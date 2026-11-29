@@ -1,5 +1,6 @@
 package com.raven.app.core.media.playback
 
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
@@ -37,6 +38,7 @@ internal data class VideoCacheEntryRecord(
 internal data class VideoCacheManifest(val entries: List<VideoCacheEntryRecord> = emptyList()) {
     val totalBytes: Long get() = entries.sumOf { entry -> entry.spans.sumOf { it.length } }
 }
+
 /** One imported offline video, ready to be surfaced as a completed download. */
 data class ImportedVideo(
     val cacheKey: String,
@@ -52,6 +54,7 @@ data class ImportedVideo(
  * `downloadId|hls|<uri>` part keys. Both are exported as a self-describing header plus the raw
  * span bytes and re-imported through `Cache.startFile` / `commitFile`.
  */
+@OptIn(UnstableApi::class)
 class VideoCachePackager(
     private val caches: DownloadCaches,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
@@ -261,10 +264,10 @@ class VideoCachePackager(
     }
 
     private companion object {
-        val MAGIC = byteArrayOf('R'.code.toByte(), 'V'.code.toByte(), 'N'.code.toByte(), 'V'.code.toByte(), 'C'.code.toByte(), '0'.code.toByte(), '1'.code.toByte(), 1)
-        const val MAX_HEADER_BYTES = 8 * 1024 * 1024
-        const val MAX_KEYS = 4096
-        const val MAX_PACKAGE_BYTES = 64L * 1024 * 1024 * 1024
-        const val BUFFER_BYTES = 64 * 1024
+        val MAGIC = ByteArray(8) { 0 }
+        private const val MAX_HEADER_BYTES = 8 * 1024 * 1024
+        private const val MAX_KEYS = 4096
+        private const val MAX_PACKAGE_BYTES: Long = 64L * 1024 * 1024 * 1024
+        private const val BUFFER_BYTES = 64 * 1024
     }
 }
