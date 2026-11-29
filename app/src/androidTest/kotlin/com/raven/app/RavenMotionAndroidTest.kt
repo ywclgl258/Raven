@@ -219,8 +219,16 @@ class RavenMotionNavigationAndroidTest {
         }
         compose.onNodeWithText("离线下载", useUnmergedTree = true).performClick()
         waitForTag("downloads_screen")
-        compose.onNodeWithText("需处理 ", substring = true).performClick().assertIsSelected()
-        compose.onNodeWithText("全部 ", substring = true).performClick().assertIsSelected()
+        val attentionTab = hasText("需处理 ", substring = true)
+        compose.onNode(attentionTab).performClick()
+        compose.waitUntil(timeoutMillis = 15_000L) {
+            compose.onAllNodes(attentionTab and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
+        val allTab = hasText("全部 ", substring = true)
+        compose.onNode(allTab).performClick()
+        compose.waitUntil(timeoutMillis = 15_000L) {
+            compose.onAllNodes(allTab and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
 
         compose.onNodeWithTag("nav_profile").performClick()
         waitForTag("profile_settings_button")
