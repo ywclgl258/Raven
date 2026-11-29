@@ -24,7 +24,7 @@ object AutoMarginBitmapScanner {
     }
 
     suspend fun detect(bitmap: Bitmap): NormalizedCropRect = withContext(dispatcher) {
-        if (bitmap.isRecycled || bitmap.config == Bitmap.Config.HARDWARE) {
+        if (bitmap.isRecycled) {
             return@withContext NormalizedCropRect.NONE
         }
         val scanContext = coroutineContext
