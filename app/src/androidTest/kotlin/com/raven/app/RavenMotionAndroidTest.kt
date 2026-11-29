@@ -212,7 +212,9 @@ class RavenMotionNavigationAndroidTest {
         waitForTag("library_hub_tabs")
         val localTab = hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("本地", substring = true)
         compose.onNode(localTab).performClick()
-        compose.waitUntil(timeoutMillis = 5_000) {
+        // CI 模拟器上库页后台同步会挤压主线程，5s 偶发不够；
+        // 与本文件 waitForTag 的 15s 惯例对齐。
+        compose.waitUntil(timeoutMillis = 15_000L) {
             compose.onAllNodes(localTab and isSelected()).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("hub_open_downloads").performClick()
