@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">渡鸦</string>
+    <string name="update_notifications_channel">收件箱更新</string>
+    <string name="update_notification_title">有新内容</string>
+    <string name="update_notification_unread">收件箱有 %1$d 条未读更新</string>
+    <string name="update_notification_redacted">打开应用查看更新</string>
+    <string name="shortcut_continue_history">继续观看/阅读</string>
+    <string name="shortcut_continue_watch">继续观看</string>
+    <string name="shortcut_continue_read">继续阅读</string>
+    <string name="shortcut_cross_site_search">跨站搜索</string>
+    <string name="shortcut_offline_downloads">离线下载</string>
+    <string name="shortcut_toggle_incognito">无痕开关</string>
+    <string name="shortcut_incognito_on">已开启无痕模式</string>
+    <string name="shortcut_incognito_off">已关闭无痕模式</string>
 </resources>

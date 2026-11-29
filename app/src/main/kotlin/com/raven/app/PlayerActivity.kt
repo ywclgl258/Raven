@@ -1,5 +1,6 @@
 package com.raven.app
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.content.Intent
@@ -300,6 +301,9 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    // dispatchKeyEvent 是框架派发回调，重写并调用 super 属正常用法；
+    // androidx lint 数据库将其标为 RestrictedApi，此处抑制。
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val lock = appLockCoordinator.state.value
         if (lock.lockInitialized && !lock.isLocked && playerKeyboardHandler?.invoke(event) == true) return true

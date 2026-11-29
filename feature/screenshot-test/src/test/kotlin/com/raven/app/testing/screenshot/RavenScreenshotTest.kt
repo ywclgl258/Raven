@@ -12,6 +12,8 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ActivityScenario
+import com.dropbox.differ.SimpleImageComparator
+import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.RavenTheme
@@ -76,7 +78,16 @@ abstract class RavenScreenshotTest {
             val root = compose.onRoot()
             assertEquals(viewport.widthDp, root.fetchSemanticsNode().size.width)
             assertEquals(viewport.fontScale, compose.runOnIdle { renderedFontScale }, 0.001f)
-            root.captureRoboImage("$surface-${viewport.widthDp}dp-font${(viewport.fontScale * 100).toInt()}.png")
+            // maxDistance 容差吸收跨平台字体抗锯齿与亚像素渲染抖动（录制端与 CI 端
+            // 最多差 2/255 级别的少量边缘像素），真实颜色变化（单通道 ≥6/255）仍会失败。
+            root.captureRoboImage(
+                "$surface-${viewport.widthDp}dp-font${(viewport.fontScale * 100).toInt()}.png",
+                roborazziOptions = RoborazziOptions(
+                    compareOptions = RoborazziOptions.CompareOptions(
+                        imageComparator = SimpleImageComparator(maxDistance = 0.02f),
+                    ),
+                ),
+            )
         }
     }
 }
