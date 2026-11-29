@@ -158,9 +158,9 @@ jobs:
           profile: pixel_6
           disable-linux-hw-accel: false
           # F3-F12 之后应用内存占用更高，guest 2GB 在 CI 上出现过 system 崩溃掉线
-          # （device offline），提到 3GB 并显式禁用快照。
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -memory 3072
-          script: ./gradlew :app:connectedDebugAndroidTest :core:database:connectedDebugAndroidTest --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
+          # （device offline），提到 3GB 并保留 -noaudio、显式禁用快照与遥测提示。
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 3072
+          script: adb shell settings put global anr_show_background 0 && adb shell settings put secure show_first_crash_dialog 0 && ./gradlew :app:connectedDebugAndroidTest :core:database:connectedDebugAndroidTest --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
 
       - name: Upload instrumented test reports
         if: failure()
