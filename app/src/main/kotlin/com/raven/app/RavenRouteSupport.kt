@@ -149,6 +149,7 @@ interface MainActivityHostActions {
     fun setReaderBrightness(value: Float)
     fun setKeepScreenOn(enabled: Boolean)
     fun registerVolumeKeyHandler(handler: ((up: Boolean, isLongPress: Boolean) -> Boolean)?)
+    fun registerReaderKeyboardHandler(handler: (android.view.KeyEvent) -> Boolean): () -> Unit
     fun shareFiles(uris: List<Uri>, mimeType: String, subject: String)
     fun openAppUpdateInstaller(apkFile: File)
 }

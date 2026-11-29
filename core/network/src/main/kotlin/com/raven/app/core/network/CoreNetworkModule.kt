@@ -127,6 +127,7 @@ val coreNetworkModule: Module = module {
             rateLimitLog = get(),
             siteRegistryProvider = { get<SiteRegistry>() },
             dispatchers = get(),
+            errorReporter = getOrNull(),
         )
     } bind HttpClientAdapter::class
 
@@ -146,7 +147,8 @@ val coreNetworkModule: Module = module {
             networkMonitor = get(),
             proxySelector = get(),
             peerTracker = get(),
-            rateLimitLog = get(),
+            hostPacer = get(),
+            mediaRedirectCache = get(),
             siteRegistryProvider = { get<SiteRegistry>() },
         )
     }

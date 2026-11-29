@@ -55,7 +55,7 @@
    # 1. 验证 Kotlin Gradle Plugin 已解析为 2.3.21
    .\gradlew.bat buildEnvironment --no-daemon | Select-String "kotlin-gradle-plugin"
 
-   # 2. 运行全部 18 模块 JVM 单元测试（当前源码静态计数 733 处 @Test）
+   # 2. 运行全部 18 模块 JVM 单元测试（当前源码静态计数 770 处 @Test）
    .\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:video:test :sites:comic:test :sites:gallery:test testDebugUnitTest --no-daemon
 
    # 3. 构建 Debug APK
@@ -151,7 +151,7 @@ flowchart TB
 
 ### 2.2 全部 18 模块清册
 
-> 截至当前源码静态计数，全部 `src/test` 共有 **728 处 JVM `@Test`**，`src/androidTest` 共有 **27 处 `@Test`**（`:app` 20 处、`:core:database` 迁移 7 处）。这些数字仅是注解静态计数，不表示测试已执行或通过；一次性核对全部基线请运行 `pwsh -File .\scripts\audit-stats.ps1`，复算测试数量见 §3.1。13 个业务/引擎模块导出 Koin `Module`；`:core:model`、`:core:common`、`:core:site-spi` 与 `:core:designsystem` 不持有 Koin 模块。
+> 截至当前源码静态计数，全部 `src/test` 共有 **770 处 JVM `@Test`**，`src/androidTest` 共有 **35 处 `@Test`**（`:app` 22 处、`:core:database` 迁移 11 处、`:core:media` 2 处）。这些数字仅是注解静态计数，不表示测试已执行或通过；一次性核对全部基线请运行 `pwsh -File .\scripts\audit-stats.ps1`，复算测试数量见 §3.1。13 个业务/引擎模块导出 Koin `Module`；`:core:model`、`:core:common`、`:core:site-spi` 与 `:core:designsystem` 不持有 Koin 模块。
 
 | # | 模块 | 类型 | 包名 / Namespace | Koin 模块 | 核心源码入口文件 | 单模块测试命令 |
 |---|---|---|---|---|---|---|
@@ -160,7 +160,7 @@ flowchart TB
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | — | `SitePlugin.kt`, `SiteCapabilities.kt`, `SiteRegistry.kt`, `SiteHttp.kt`, `SiteSessionStore.kt`, 9 个协议工具 (`Base62Packer`, `RouPngProtocol`, `CossoraAesProtocol`, `JmcomicStripMath` 等) | `.\gradlew.bat :core:site-spi:test --no-daemon` |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `coreSecurityModule` | `CoreSecurityModule.kt`, `SessionVault.kt`, `VaultCipher.kt`, `BackupCodec.kt`, `BackupValidator.kt`, `LegacyR34vBackupAdapter.kt` | `.\gradlew.bat :core:security:testDebugUnitTest --no-daemon` |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | `coreNetworkModule` | `CoreNetworkModule.kt`, `RavenOkHttpPool.kt`, `SiteHttpClient.kt`, `HostPacer.kt`, `SiteCookieJar.kt`, `Ipv4FirstDns.kt`, `SystemProxySelector.kt`, `NetworkMonitor.kt`, `RavenImageLoaderFactory.kt` | `.\gradlew.bat :core:network:testDebugUnitTest --no-daemon` |
-| 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `RavenDatabase.kt` (24 表 / Schema v8), `SettingsDataStore.kt` (45 固定 Key + 2 类动态站点 Key), `entity/*`, `dao/*`, `repository/*` (14 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
+| 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `RavenDatabase.kt` (25 表 / Schema v9), `LibraryFtsDao.kt`, `SettingsDataStore.kt` (45 固定 Key + 2 类动态站点 Key), `entity/*`, `dao/*`, `repository/*` (14 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
 | 7 | `:core:designsystem` | Android Lib (Compose) | `com.raven.app.core.designsystem` | — | `theme/RavenTheme.kt`, `RavenColors.kt`, `RavenTypography.kt`, `RavenShapes.kt`, `RavenMotion.kt`, `component/*` | `.\gradlew.bat :core:designsystem:testDebugUnitTest --no-daemon` |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | `coreMediaModule` | `CoreMediaModule.kt`, `playback/PlayerSessionController.kt`, `reader/GalleryPageRepository.kt`, `reader/ReaderBuffer.kt`, `download/DownloadCoordinator.kt`, `storage/StorageRootManager.kt`, `LocalLibraryImporter.kt`, `DuplicateScanner.kt` | `.\gradlew.bat :core:media:testDebugUnitTest --no-daemon` |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | `videoSitesModule` | `VideoSitesModule.kt`, `VideoSiteSupport.kt`, 7 个视频插件 (`R34v`, `Hanime`, `Iwara`, `Missav`, `Jable`, `Rouvideo`, `Pornhub`) | `.\gradlew.bat :sites:video:test --no-daemon` |
@@ -191,7 +191,7 @@ flowchart TB
 
 ```powershell
 # 1. 运行全部 18 模块 JVM 单元测试（7 个 Pure JVM 模块 + 11 个 Android 模块）
-# 截至当前源码静态计数为 733 处 @Test；计数不代表已执行或通过
+# 截至当前源码静态计数为 770 处 @Test；计数不代表已执行或通过
 # 注意：仅跑 testDebugUnitTest 会跳过 7 个 Pure JVM 模块！
 .\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:video:test :sites:comic:test :sites:gallery:test testDebugUnitTest --no-daemon
 
@@ -272,6 +272,29 @@ adb logcat -v time AndroidRuntime:E RavenApplication:D PlayerSession:D DownloadC
 adb logcat -c
 adb logcat -d -b crash
 ```
+
+### 3.4 Compose 编译器稳定性报告
+
+设置 `-Praven.composeMetrics=true` 后，`:app` 和应用 `raven.compose.library` 的模块会把报告写入各自的 `build/reports/compose-compiler/stability/`，把指标写入 `build/reports/compose-compiler/metrics/`。日常编译默认关闭导出。
+
+```powershell
+.\gradlew.bat :app:compileDebugKotlin :feature:browse:compileDebugKotlin :feature:library:compileDebugKotlin :feature:player:compileDebugKotlin '-Praven.composeMetrics=true' --no-daemon
+```
+
+在 `*-classes.txt` 中检查状态字段的稳定性，在 `*-composables.txt` 中检查可组合函数参数和 `skippable` 标记。审核 `HomeMasonry` 和下载页时，核对 `HomeUiState`、`DownloadsUiState` 与 `DownloadSection` 的集合是否始终通过替换快照更新。`PlayerControlsOverlay` 的 `PlayerUiState` 已声明 `@Immutable`，仍需检查集合的生产方以及 `Bitmap` 等其他参数的报告。只有在整个对象满足稳定性约定时才添加具体类型到 `compose_stability.conf`。
+
+### 3.5 Compose 截图回归
+
+Roborazzi 在 JVM 上使用 Robolectric API 34 原生绘制，覆盖首页瀑布流、鸦巢、播放器控件和阅读器的 360、600、840、1200dp 宽度，以及 360dp 下的 200% 字体场景。测试使用固定的作品、播放进度和生成的阅读页位图，无需站点连接或模拟器。首次运行时 Gradle 和 Robolectric 会解析测试依赖。
+
+在与 CI 一致的 Ubuntu 24.04 / JDK 17 环境运行以下命令。仅在有意更新界面基线时运行录制任务，检查各模块 `src/test/snapshots/debug/` 中的 PNG 后提交。
+
+```bash
+./gradlew recordRoborazziDebug --no-daemon --max-workers=2
+./gradlew verifyRoborazziDebug --no-daemon --max-workers=2
+```
+
+Windows PowerShell 下可用 `.\gradlew.bat` 运行相同任务。原生绘制可能受宿主系统和字体影响，CI 基线统一以 Ubuntu 渲染为准。验证失败时在各模块的 `build/reports/roborazzi/` 和 `build/outputs/roborazzi/` 查看报告与对比图。
 
 ---
 

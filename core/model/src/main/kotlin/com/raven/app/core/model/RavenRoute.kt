@@ -165,5 +165,8 @@ sealed interface RavenRoute {
     data object StorageMigration : RavenRoute
 
     @Serializable
+    data object StorageHealth : RavenRoute
+
+    @Serializable
     data object DuplicateScanner : RavenRoute
 }

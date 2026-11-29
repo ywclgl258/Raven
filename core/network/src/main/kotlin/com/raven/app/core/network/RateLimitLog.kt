@@ -9,8 +9,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Thread-safe ring buffer of recent rate-limit (HTTP 429) and CDN redirect invalidation events
- * surfaced by [NetworkDiagnostics]. Normal [HostPacer] pacing delays are intentionally excluded.
+ * Thread-safe ring buffer of recent rate-limit (HTTP 429) and CDN redirect invalidation events.
+ * [HostPacer] tracks pacing waits separately as a process-wide count.
  */
 class RateLimitLog(
     private val capacity: Int = DEFAULT_CAPACITY,

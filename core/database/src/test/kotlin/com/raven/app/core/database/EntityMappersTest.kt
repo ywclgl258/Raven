@@ -21,6 +21,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.PlaybackPreferences
+import com.raven.app.core.model.ReaderColorFilter
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.ReaderPreferences
@@ -43,6 +44,7 @@ import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.model.WatchProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EntityMappersTest {
@@ -314,16 +316,25 @@ class EntityMappersTest {
             reverseVolumeKeys = true,
             keepScreenOn = false,
             brightnessPercent = 200,
+            colorFilter = ReaderColorFilter.INVERT,
+            colorFilterIntensity = 150,
+            autoTrimMargins = true,
         )
         val siteReaderEntity = siteReader.toEntity()
         assertEquals("ehentai", siteReaderEntity.siteId)
         assertEquals(ReaderPreferencesEntity.SITE_DEFAULT_MEDIA_ID, siteReaderEntity.mediaId)
         assertEquals(20, siteReaderEntity.cropPercent)
         assertEquals(100, siteReaderEntity.brightnessPercent)
+        assertEquals("INVERT", siteReaderEntity.colorFilter)
+        assertEquals(100, siteReaderEntity.colorFilterIntensity)
         val restored = siteReaderEntity.toDomain()
         assertEquals(SiteId.EHENTAI, restored.siteId)
         assertNull(restored.mediaId)
         assertEquals(ReaderMode.RTL, restored.mode)
         assertEquals(20, restored.cropPercent)
+        assertEquals(ReaderColorFilter.INVERT, restored.colorFilter)
+        assertEquals(100, restored.colorFilterIntensity)
+        assertTrue(restored.autoTrimMargins)
+        assertEquals(ReaderColorFilter.NONE, siteReaderEntity.copy(colorFilter = "UNKNOWN").toDomain().colorFilter)
     }
 }

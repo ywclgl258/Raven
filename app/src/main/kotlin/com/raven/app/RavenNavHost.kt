@@ -72,6 +72,7 @@ import com.raven.app.feature.settings.DuplicateScannerScreen
 import com.raven.app.feature.settings.SettingsNavigator
 import com.raven.app.feature.settings.SettingsScreen
 import com.raven.app.feature.settings.SiteAccountScreen
+import com.raven.app.feature.settings.StorageHealthScreen
 import com.raven.app.feature.settings.StorageMigrationScreen
 import com.raven.app.feature.settings.TagDictionaryScreen
 import com.raven.app.feature.settings.lansync.LanSyncScreen
@@ -319,6 +320,7 @@ fun RavenAppShell(
                 coverUrl: String,
                 offlineOnly: Boolean,
                 queueToken: String?,
+                startPositionMs: Long?,
             ) {
                 hostActions.launchPlayer(
                     PlayerLaunchArgs(
@@ -329,6 +331,7 @@ fun RavenAppShell(
                         coverUrl = coverUrl,
                         offlineOnly = offlineOnly,
                         queueToken = queueToken,
+                        startPositionMs = startPositionMs,
                     ),
                 )
             }
@@ -630,6 +633,10 @@ fun RavenAppShell(
                 navController.navigate(RavenRoute.StorageMigration) { launchSingleTop = true }
             }
 
+            override fun openStorageHealth() {
+                navController.navigate(RavenRoute.StorageHealth) { launchSingleTop = true }
+            }
+
             override fun openDuplicateScanner() {
                 navController.navigate(RavenRoute.DuplicateScanner) { launchSingleTop = true }
             }
@@ -786,6 +793,7 @@ fun RavenAppShell(
                     navigator = readerNavigator,
                     parent = route.parent,
                     registerVolumeKeyHandler = hostActions::registerVolumeKeyHandler,
+                    registerKeyboardHandler = hostActions::registerReaderKeyboardHandler,
                 )
             }
 
@@ -867,6 +875,12 @@ fun RavenAppShell(
             }
             composable<RavenRoute.StorageMigration> {
                 StorageMigrationScreen(navigator = settingsNavigator)
+            }
+            composable<RavenRoute.StorageHealth> {
+                StorageHealthScreen(
+                    navigator = settingsNavigator,
+                    clearDiagnosticLogs = RavenDiagnostics::clear,
+                )
             }
             composable<RavenRoute.DuplicateScanner> {
                 DuplicateScannerScreen(navigator = settingsNavigator)

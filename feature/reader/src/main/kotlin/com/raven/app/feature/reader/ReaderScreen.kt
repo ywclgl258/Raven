@@ -111,6 +111,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenErrorState
@@ -142,6 +143,7 @@ import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReaderMode
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -166,6 +168,7 @@ fun ReaderScreen(
     modifier: Modifier = Modifier,
     parent: RavenRoute.ReaderParent? = null,
     registerVolumeKeyHandler: (((up: Boolean, isLongPress: Boolean) -> Boolean)?) -> Unit = {},
+    registerKeyboardHandler: ((AndroidKeyEvent) -> Boolean) -> (() -> Unit) = { {} },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
@@ -176,6 +179,13 @@ fun ReaderScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val focusRequester = remember { FocusRequester() }
     val currentRegisterVolume by rememberUpdatedState(registerVolumeKeyHandler)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val keyboardZoomSteps = remember { MutableSharedFlow<Float>(extraBufferCapacity = 4) }
+    val keyboardHandler: (AndroidKeyEvent) -> Boolean = { event ->
+        handleReaderKeyboardEvent(event, viewModel, lifecycleOwner.lifecycle, keyboardZoomSteps)
+    }
+    val currentKeyboardHandler by rememberUpdatedState(keyboardHandler)
+    val currentRegisterKeyboardHandler by rememberUpdatedState(registerKeyboardHandler)
 
     // Sync immersive system bars, window brightness, and keepScreenOn with Activity host.
     LaunchedEffect(uiState.chromeVisible, navigator) {
@@ -198,7 +208,9 @@ fun ReaderScreen(
         currentRegisterVolume { up, isLongPress ->
             viewModel.handleVolumeKey(up = up, isLongPress = isLongPress)
         }
+        val unregisterKeyboard = currentRegisterKeyboardHandler { event -> currentKeyboardHandler(event) }
         onDispose {
+            unregisterKeyboard()
             currentRegisterVolume(null)
             viewModel.flushProgress()
             navigator.setSystemBarsVisible(true)
@@ -289,7 +301,6 @@ fun ReaderScreen(
             .fillMaxSize()
             .background(colors.canvas)
             .focusRequester(focusRequester)
-            .focusable()
             .onPreviewKeyEvent { keyEvent ->
                 val isVolUp = keyEvent.key == Key.VolumeUp
                 val isVolDown = keyEvent.key == Key.VolumeDown
@@ -308,21 +319,9 @@ fun ReaderScreen(
                         true
                     }
                 }
-                if (keyEvent.type != KeyEventType.KeyDown ||
-                    uiState.activeSheet != ReaderSheet.NONE ||
-                    uiState.detail == null
-                ) {
-                    return@onPreviewKeyEvent false
-                }
-                val isRtl = uiState.preferences.mode == ReaderMode.RTL
-                when (keyEvent.key) {
-                    Key.DirectionLeft -> viewModel.navigateAdjacentPage(forward = isRtl)
-                    Key.DirectionRight -> viewModel.navigateAdjacentPage(forward = !isRtl)
-                    Key.DirectionUp, Key.PageUp -> viewModel.navigateAdjacentPage(forward = false)
-                    Key.DirectionDown, Key.PageDown, Key.Spacebar -> viewModel.navigateAdjacentPage(forward = true)
-                    else -> false
-                }
+                keyboardHandler(keyEvent.nativeKeyEvent)
             }
+            .focusable()
             .testTag(ReaderTestTags.READER_SCREEN),
     ) {
         val isLandscape = maxWidth > maxHeight
@@ -394,9 +393,11 @@ fun ReaderScreen(
                                 onConsumePendingOffset = viewModel::consumePendingStripRestoreOffset,
                                 onSingleTap = viewModel::toggleChrome,
                                 onRetryPage = viewModel::retryAppendedChapterPage,
-                                onRetryAppendChapter = { viewModel.preloadNextSerialChapterIfNeeded(forceRetry = true) },
+                                onRetryAppendChapter = { viewModel.warmNextChapter(forceRetry = true) },
                                 onInteractionChanged = viewModel::onInteractionStateChanged,
                                 onEndReached = viewModel::onStripEndReached,
+                                onChapterPullReleased = viewModel::onStripChapterPullReleased,
+                                keyboardZoomSteps = keyboardZoomSteps,
                             )
                         }
                         ReaderMode.LTR -> {
@@ -410,6 +411,7 @@ fun ReaderScreen(
                                 onZoomedChanged = viewModel::onInteractionStateChanged,
                                 onPreviousPage = { viewModel.navigateAdjacentPage(forward = false) },
                                 onNextPage = { viewModel.navigateAdjacentPage(forward = true) },
+                                keyboardZoomSteps = keyboardZoomSteps,
                             )
                         }
                         ReaderMode.RTL -> {
@@ -423,6 +425,7 @@ fun ReaderScreen(
                                 onZoomedChanged = viewModel::onInteractionStateChanged,
                                 onPreviousPage = { viewModel.navigateAdjacentPage(forward = false) },
                                 onNextPage = { viewModel.navigateAdjacentPage(forward = true) },
+                                keyboardZoomSteps = keyboardZoomSteps,
                             )
                         }
                         ReaderMode.SPREAD -> {
@@ -442,6 +445,7 @@ fun ReaderScreen(
                                     onZoomedChanged = viewModel::onInteractionStateChanged,
                                     onPreviousPage = { viewModel.navigateAdjacentPage(forward = false) },
                                     onNextPage = { viewModel.navigateAdjacentPage(forward = true) },
+                                    keyboardZoomSteps = keyboardZoomSteps,
                                 )
                             }
                         }
@@ -698,13 +702,15 @@ fun ReaderScreen(
                     }
                 }
 
+                val scrubPreview by viewModel.scrubPreviewState.collectAsStateWithLifecycle()
                 ReaderBottomControlBar(
                     uiState = uiState,
-                    onScrubStart = { viewModel.onInteractionStateChanged(true) },
-                    onScrubPreview = { targetPage -> viewModel.jumpToPage(targetPage) },
+                    scrubPreview = scrubPreview,
+                    onScrubPreview = viewModel::previewScrubPage,
+                    onScrubCancel = viewModel::endScrubPreview,
                     onScrubCommit = { targetPage ->
-                        viewModel.onInteractionStateChanged(false)
-                        viewModel.jumpToPage(targetPage)
+                        viewModel.endScrubPreview()
+                        viewModel.jumpToPage(targetPage, chapterId = uiState.displayMediaId)
                     },
                     onOpenThumbnails = { viewModel.openSheet(ReaderSheet.THUMBNAILS) },
                     onOpenBookmarks = { viewModel.openSheet(ReaderSheet.BOOKMARKS) },
@@ -806,6 +812,9 @@ fun ReaderScreen(
                 onSelectMode = viewModel::setReadingMode,
                 onSelectFit = viewModel::setReaderFit,
                 onCropChange = viewModel::setCropPercent,
+                onSelectColorFilter = viewModel::setColorFilter,
+                onColorFilterIntensityChange = viewModel::setColorFilterIntensity,
+                onAutoTrimMarginsChange = viewModel::setAutoTrimMargins,
                 onCombineCoverChange = viewModel::setCombineCover,
                 onShowStatusBarChange = viewModel::setShowStatusBar,
                 onTapZonesEnabledChange = viewModel::setTapZonesEnabled,
@@ -854,4 +863,45 @@ fun ReaderScreen(
             onSkipAll = viewModel::skipAllTutorials,
         )
     }
+}
+
+private fun handleReaderKeyboardEvent(
+    event: AndroidKeyEvent,
+    viewModel: ReaderViewModel,
+    lifecycle: Lifecycle,
+    zoomSteps: MutableSharedFlow<Float>,
+): Boolean {
+    if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+        event.isCtrlPressed || event.isAltPressed || event.isMetaPressed ||
+        (event.action != AndroidKeyEvent.ACTION_DOWN && event.action != AndroidKeyEvent.ACTION_UP)
+    ) {
+        return false
+    }
+    val state = viewModel.uiState.value
+    if (state.activeSheet != ReaderSheet.NONE || state.showReaderTutorial || state.authRequired ||
+        state.detail == null || state.pageNumbers.isEmpty()
+    ) return false
+
+    val pressed = event.action == AndroidKeyEvent.ACTION_DOWN
+    val rtl = state.preferences.mode == ReaderMode.RTL
+    val forward = when (event.keyCode) {
+        AndroidKeyEvent.KEYCODE_DPAD_LEFT -> rtl
+        AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> !rtl
+        AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_PAGE_UP -> false
+        AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN, AndroidKeyEvent.KEYCODE_SPACE -> true
+        else -> null
+    }
+    if (forward != null) {
+        if (pressed) viewModel.navigateAdjacentPage(forward)
+        return true
+    }
+
+    val zoomStep = when (event.keyCode) {
+        AndroidKeyEvent.KEYCODE_PLUS, AndroidKeyEvent.KEYCODE_NUMPAD_ADD -> 0.25f
+        AndroidKeyEvent.KEYCODE_EQUALS -> if (event.isShiftPressed) 0.25f else return false
+        AndroidKeyEvent.KEYCODE_MINUS, AndroidKeyEvent.KEYCODE_NUMPAD_SUBTRACT -> -0.25f
+        else -> return false
+    }
+    if (pressed) zoomSteps.tryEmit(zoomStep)
+    return true
 }

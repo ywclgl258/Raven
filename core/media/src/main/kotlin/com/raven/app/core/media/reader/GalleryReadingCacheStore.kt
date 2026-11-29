@@ -1,5 +1,6 @@
 package com.raven.app.core.media.reader
 
+import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.SiteId
 import java.io.File
 
@@ -20,18 +21,13 @@ internal class GalleryReadingCacheStore(
         return uniquePages to files.sumOf(File::length)
     }
 
-    fun totalBytes(): Long {
-        val current = baseDir.listFiles().orEmpty()
-            .filter { it.isDirectory }
-            .sumOf { siteDir -> imagesIn(siteDir).sumOf(File::length) }
-        val legacy = legacyBaseDir
-            ?.takeIf { it.isDirectory && it.canonicalPath != baseDir.canonicalPath }
-            ?.let { legacyRoot ->
-                legacyRoot.listFiles().orEmpty()
-                    .filter { it.isDirectory }
-                    .sumOf { siteDir -> imagesIn(siteDir).sumOf(File::length) }
-            } ?: 0L
-        return current + legacy
+    private fun roots(): List<File> = listOfNotNull(baseDir, legacyBaseDir).distinctBy { it.canonicalPath }
+
+    fun totalBytes(): Long = roots().sumOf { root ->
+        root.walkTopDown()
+            .onEnter { it == root || StorageRootManager.directChild(checkNotNull(it.parentFile), it) }
+            .filter { it.isFile && StorageRootManager.directChild(checkNotNull(it.parentFile), it) }
+            .sumOf(File::length)
     }
 
     fun clearSite(siteId: SiteId) {
@@ -44,14 +40,27 @@ internal class GalleryReadingCacheStore(
 
     fun clearAll() {
         synchronized(trimLock) {
-            baseDir.listFiles().orEmpty().forEach { siteDir ->
-                if (siteDir.isDirectory) {
-                    siteDir.listFiles().orEmpty().filter { it.isFile }.forEach { it.delete() }
+            for (root in roots()) {
+                for (file in root.walkBottomUp().onEnter {
+                    it == root || StorageRootManager.directChild(checkNotNull(it.parentFile), it)
+                }) {
+                    if (file != root) check(file.delete() || !file.exists()) { "部分图页缓存无法删除，请重试" }
                 }
             }
-            legacyBaseDir
-                ?.takeIf { it.isDirectory && it.canonicalPath != baseDir.canonicalPath }
-                ?.deleteRecursively()
+        }
+    }
+
+    fun clearBefore(siteId: SiteId, cutoffMs: Long, entries: (File) -> Sequence<File>) {
+        synchronized(trimLock) {
+            for (root in roots()) {
+                val dir = File(root, siteId.value)
+                if (!dir.isDirectory || !StorageRootManager.directChild(root, dir)) continue
+                for (file in entries(dir)) {
+                    if (file.lastModified() in 1 until cutoffMs) {
+                        check(file.delete() || !file.exists()) { "部分图页缓存无法删除，请重试" }
+                    }
+                }
+            }
         }
     }
 

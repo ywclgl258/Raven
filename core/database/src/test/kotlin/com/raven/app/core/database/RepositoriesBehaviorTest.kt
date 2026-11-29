@@ -31,6 +31,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.RavenBackupPayload
+import com.raven.app.core.model.ReaderColorFilter
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.ReaderPreferences
 import com.raven.app.core.model.ReadingProgress
@@ -329,17 +330,37 @@ class RepositoriesBehaviorTest {
         assertEquals(15, siteOverride.seekStepSeconds)
 
         // Reader hierarchy: book -> site -> global -> defaults
-        repo.saveReaderPreferences(ReaderPreferences(siteId = null, mediaId = null, mode = ReaderMode.LTR))
-        assertEquals(ReaderMode.LTR, repo.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first().mode)
+        val globalReader = ReaderPreferences(
+            mode = ReaderMode.LTR,
+            colorFilter = ReaderColorFilter.WARM_EYE_CARE,
+            colorFilterIntensity = 70,
+        )
+        val siteReader = globalReader.copy(
+            siteId = SiteId.EHENTAI,
+            mode = ReaderMode.RTL,
+            colorFilter = ReaderColorFilter.GRAYSCALE,
+            colorFilterIntensity = 25,
+            autoTrimMargins = true,
+        )
+        val bookReader = siteReader.copy(
+            mediaId = "b1",
+            mode = ReaderMode.SPREAD,
+            colorFilter = ReaderColorFilter.INVERT,
+            colorFilterIntensity = 30,
+            autoTrimMargins = false,
+        )
 
-        repo.saveReaderPreferences(ReaderPreferences(siteId = SiteId.EHENTAI, mediaId = null, mode = ReaderMode.RTL))
-        assertEquals(ReaderMode.RTL, repo.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first().mode)
-
-        repo.saveReaderPreferences(ReaderPreferences(siteId = SiteId.EHENTAI, mediaId = "b1", mode = ReaderMode.SPREAD))
-        assertEquals(ReaderMode.SPREAD, repo.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first().mode)
+        repo.saveReaderPreferences(globalReader)
+        assertEquals(globalReader.copy(siteId = SiteId.EHENTAI, mediaId = "b1"), repo.getEffectiveReaderPreferences(SiteId.EHENTAI, "b1"))
+        repo.saveReaderPreferences(siteReader)
+        assertEquals(siteReader.copy(mediaId = "b1"), repo.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first())
+        repo.saveReaderPreferences(bookReader)
+        assertEquals(bookReader, repo.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first())
 
         repo.resetBookReaderPreferences(SiteId.EHENTAI, "b1")
-        assertEquals(ReaderMode.RTL, repo.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first().mode)
+        assertEquals(siteReader.copy(mediaId = "b1"), repo.getEffectiveReaderPreferences(SiteId.EHENTAI, "b1"))
+        repo.resetSiteReaderPreferences(SiteId.EHENTAI)
+        assertEquals(globalReader.copy(siteId = SiteId.EHENTAI, mediaId = "b1"), repo.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first())
     }
 
     @Test

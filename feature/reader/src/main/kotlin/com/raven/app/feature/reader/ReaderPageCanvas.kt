@@ -1,16 +1,8 @@
 package com.raven.app.feature.reader
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroidSize
@@ -19,28 +11,12 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BrokenImage
-import androidx.compose.material.icons.rounded.AutoMode
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -53,45 +29,33 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import com.raven.app.core.designsystem.component.RavenFormatters
-import com.raven.app.core.designsystem.component.RavenButtonSize
-import com.raven.app.core.designsystem.component.RavenPrimaryButton
-import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
-import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.media.reader.NormalizedCropRect
 import com.raven.app.core.media.reader.PanOffset
 import com.raven.app.core.media.reader.ReaderGeometry
+import com.raven.app.core.media.reader.toSourceBounds
 import com.raven.app.core.model.ReaderFit
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private const val STRIP_MIN_ASPECT_RATIO = 0.20f
 private const val STRIP_MAX_ASPECT_RATIO = 3.0f
@@ -114,6 +78,8 @@ internal fun PagedReaderCanvas(
     errorMessage: String?,
     fit: ReaderFit,
     cropPercent: Int,
+    colorFilter: ColorFilter?,
+    autoTrim: NormalizedCropRect,
     onSingleTap: () -> Unit,
     onRetry: () -> Unit,
     onZoomedChanged: (Boolean) -> Unit,
@@ -123,6 +89,7 @@ internal fun PagedReaderCanvas(
     autoSplitWidePages: Boolean = false,
     onPreviousPage: () -> Unit = {},
     onNextPage: () -> Unit = {},
+    keyboardZoomSteps: SharedFlow<Float>? = null,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
@@ -147,6 +114,24 @@ internal fun PagedReaderCanvas(
     val isWideSplit = autoSplitWidePages &&
         loadedPage != null &&
         loadedPage.pixelWidth > loadedPage.pixelHeight * 1.25f
+    val source = remember(loadedPage, autoTrim, isWideSplit, isRtl, wideHalfIndex) {
+        loadedPage?.let { loaded ->
+            val bounds = autoTrim.toSourceBounds(loaded.pixelWidth, loaded.pixelHeight)
+            if (!isWideSplit) {
+                bounds
+            } else {
+                val halfWidth = loaded.pixelWidth / 2
+                val rightHalf = (isRtl && wideHalfIndex == 0) || (!isRtl && wideHalfIndex == 1)
+                if (rightHalf) {
+                    val startX = loaded.pixelWidth - halfWidth
+                    bounds.copy(offsetX = startX, width = bounds.offsetX + bounds.width - startX)
+                } else {
+                    bounds.copy(width = halfWidth - bounds.offsetX)
+                }
+            }
+        }
+    }
+    val currentSource by rememberUpdatedState(source)
     val isZoomed by remember(pageKey) { derivedStateOf { zoom > ReaderGeometry.MIN_ZOOM + 0.01f } }
 
     // Always notify parent when leaving a page or resetting zoom.
@@ -162,14 +147,32 @@ internal fun PagedReaderCanvas(
         currentOnZoomedChanged(isZoomed)
     }
 
-    // Re-clamp pan if fit, crop, or viewport dimensions change while zoomed.
-    LaunchedEffect(fit, cropPercent, viewportSize, loadedPage, isWideSplit) {
-        val loaded = loadedPage
-        if (loaded != null && viewportSize.width > 0 && viewportSize.height > 0) {
-            val effectiveWidth = if (isWideSplit) (loaded.pixelWidth / 2).coerceAtLeast(1) else loaded.pixelWidth
+    LaunchedEffect(keyboardZoomSteps) {
+        keyboardZoomSteps?.collect { step ->
+            val currentBounds = currentSource ?: return@collect
+            if (viewportSize.width <= 0 || viewportSize.height <= 0) return@collect
+            doubleTapAnimJob?.cancel()
+            zoom = ReaderGeometry.clampZoom(zoom + step)
             val limit = ReaderGeometry.computePanLimit(
-                bitmapWidth = effectiveWidth,
-                bitmapHeight = loaded.pixelHeight,
+                bitmapWidth = currentBounds.width,
+                bitmapHeight = currentBounds.height,
+                containerWidth = viewportSize.width,
+                containerHeight = viewportSize.height,
+                fit = currentFit,
+                cropPercent = currentCrop,
+                zoom = zoom,
+            )
+            pan = ReaderGeometry.clampPan(pan, limit)
+        }
+    }
+
+    // Re-clamp pan if fit, crop, or viewport dimensions change while zoomed.
+    LaunchedEffect(fit, cropPercent, viewportSize, source) {
+        if (source != null && viewportSize.width > 0 && viewportSize.height > 0) {
+            doubleTapAnimJob?.cancel()
+            val limit = ReaderGeometry.computePanLimit(
+                bitmapWidth = source.width,
+                bitmapHeight = source.height,
                 containerWidth = viewportSize.width,
                 containerHeight = viewportSize.height,
                 fit = fit,
@@ -227,23 +230,16 @@ internal fun PagedReaderCanvas(
                         val targetPan = if (nextZoom <= ReaderGeometry.MIN_ZOOM) {
                             PanOffset.ZERO
                         } else {
-                            val loaded = currentLoaded
+                            val currentBounds = currentSource
                             val vw = viewportSize.width.toFloat()
                             val vh = viewportSize.height.toFloat()
-                            if (loaded != null && vw > 0f && vh > 0f) {
-                                val activeWideSplit = currentAutoSplit &&
-                                    loaded.pixelWidth > loaded.pixelHeight * 1.25f
-                                val effectiveWidth = if (activeWideSplit) {
-                                    (loaded.pixelWidth / 2).coerceAtLeast(1)
-                                } else {
-                                    loaded.pixelWidth
-                                }
+                            if (currentBounds != null && vw > 0f && vh > 0f) {
                                 val scaleRatio = nextZoom / startZoom.coerceAtLeast(ReaderGeometry.MIN_ZOOM)
                                 val anchorPanX = startPan.x * scaleRatio + (vw / 2f - tapOffset.x) * (scaleRatio - 1f)
                                 val anchorPanY = startPan.y * scaleRatio + (vh / 2f - tapOffset.y) * (scaleRatio - 1f)
                                 val limit = ReaderGeometry.computePanLimit(
-                                    bitmapWidth = effectiveWidth,
-                                    bitmapHeight = loaded.pixelHeight,
+                                    bitmapWidth = currentBounds.width,
+                                    bitmapHeight = currentBounds.height,
                                     containerWidth = viewportSize.width,
                                     containerHeight = viewportSize.height,
                                     fit = currentFit,
@@ -294,19 +290,11 @@ internal fun PagedReaderCanvas(
                             val activePointers = event.changes.count { it.pressed }
                             val zoomChange = event.calculateZoom()
                             val panChange = event.calculatePan()
-                            val loaded = currentLoaded
-                            val activeWideSplit = currentAutoSplit &&
-                                loaded != null &&
-                                loaded.pixelWidth > loaded.pixelHeight * 1.25f
-                            val effectiveWidth = if (loaded != null) {
-                                if (activeWideSplit) (loaded.pixelWidth / 2).coerceAtLeast(1) else loaded.pixelWidth
-                            } else {
-                                viewportSize.width
-                            }
-                            val currentLimit = if (loaded != null && viewportSize.width > 0 && viewportSize.height > 0) {
+                            val currentBounds = currentSource
+                            val currentLimit = if (currentBounds != null && viewportSize.width > 0 && viewportSize.height > 0) {
                                 ReaderGeometry.computePanLimit(
-                                    bitmapWidth = effectiveWidth,
-                                    bitmapHeight = loaded.pixelHeight,
+                                    bitmapWidth = currentBounds.width,
+                                    bitmapHeight = currentBounds.height,
                                     containerWidth = viewportSize.width,
                                     containerHeight = viewportSize.height,
                                     fit = currentFit,
@@ -340,10 +328,10 @@ internal fun PagedReaderCanvas(
 
                             if (gestureZooming) {
                                 val nextZoom = ReaderGeometry.clampZoom(zoom * zoomChange)
-                                val nextPan = if (loaded != null && viewportSize.width > 0 && viewportSize.height > 0) {
+                                val nextPan = if (currentBounds != null && viewportSize.width > 0 && viewportSize.height > 0) {
                                     val limit = ReaderGeometry.computePanLimit(
-                                        bitmapWidth = effectiveWidth,
-                                        bitmapHeight = loaded.pixelHeight,
+                                        bitmapWidth = currentBounds.width,
+                                        bitmapHeight = currentBounds.height,
                                         containerWidth = viewportSize.width,
                                         containerHeight = viewportSize.height,
                                         fit = currentFit,
@@ -374,67 +362,44 @@ internal fun PagedReaderCanvas(
         contentAlignment = Alignment.Center,
     ) {
         when {
-            loadedPage?.bitmap != null -> {
-                val bmp = loadedPage.bitmap
-                val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+            loadedPage?.bitmap != null && source != null -> {
+                val bitmap = loadedPage.bitmap
+                val image = remember(bitmap) { bitmap.asImageBitmap() }
                 val cropFactor = 1f + ReaderGeometry.clampCropPercent(cropPercent) / 100f
-                if (isWideSplit) {
-                    val halfW = (imageBitmap.width / 2).coerceAtLeast(1)
-                    val takeRightHalf = (isRtl && wideHalfIndex == 0) || (!isRtl && wideHalfIndex == 1)
-                    val srcOffsetX = if (takeRightHalf) (imageBitmap.width - halfW).coerceAtLeast(0) else 0
-                    val srcSizeW = if (takeRightHalf) halfW else halfW
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val totalScale = zoom * cropFactor
-                                scaleX = totalScale
-                                scaleY = totalScale
-                                translationX = pan.x
-                                translationY = pan.y
-                            },
-                    ) {
-                        val canvasW = size.width
-                        val canvasH = size.height
-                        if (canvasW > 0f && canvasH > 0f && srcSizeW > 0 && imageBitmap.height > 0) {
-                            val scale = when (fit) {
-                                ReaderFit.WIDTH -> canvasW / srcSizeW.toFloat()
-                                ReaderFit.HEIGHT -> canvasH / imageBitmap.height.toFloat()
-                                ReaderFit.ORIGINAL -> 1f
-                            }
-                            val dstW = (srcSizeW * scale).toInt().coerceAtLeast(1)
-                            val dstH = (imageBitmap.height * scale).toInt().coerceAtLeast(1)
-                            val dstX = ((canvasW - dstW) / 2f).toInt()
-                            val dstY = ((canvasH - dstH) / 2f).toInt()
-                            drawImage(
-                                image = imageBitmap,
-                                srcOffset = IntOffset(srcOffsetX, 0),
-                                srcSize = IntSize(srcSizeW, imageBitmap.height),
-                                dstOffset = IntOffset(dstX, dstY),
-                                dstSize = IntSize(dstW, dstH),
-                            )
-                        }
-                    }
-                } else {
-                    val contentScale = when (fit) {
-                        ReaderFit.WIDTH -> ContentScale.FillWidth
-                        ReaderFit.HEIGHT -> ContentScale.FillHeight
-                        ReaderFit.ORIGINAL -> ContentScale.None
-                    }
-                    Image(
-                        bitmap = imageBitmap,
-                        contentDescription = "第 $pageNumber 页",
-                        contentScale = contentScale,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val totalScale = zoom * cropFactor
-                                scaleX = totalScale
-                                scaleY = totalScale
-                                translationX = pan.x
-                                translationY = pan.y
-                            },
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { contentDescription = "第 $pageNumber 页" }
+                        .graphicsLayer {
+                            val totalScale = zoom * cropFactor
+                            scaleX = totalScale
+                            scaleY = totalScale
+                            translationX = pan.x
+                            translationY = pan.y
+                        },
+                ) {
+                    val fitScale = ReaderGeometry.baseFitScale(
+                        bitmapWidth = source.width,
+                        bitmapHeight = source.height,
+                        containerWidth = size.width.roundToInt(),
+                        containerHeight = size.height.roundToInt(),
+                        fit = fit,
                     )
+                    if (fitScale > 0f) {
+                        val width = (source.width * fitScale).roundToInt().coerceAtLeast(1)
+                        val height = (source.height * fitScale).roundToInt().coerceAtLeast(1)
+                        drawImage(
+                            image = image,
+                            srcOffset = IntOffset(source.offsetX, source.offsetY),
+                            srcSize = IntSize(source.width, source.height),
+                            dstOffset = IntOffset(
+                                ((size.width - width) / 2).roundToInt(),
+                                ((size.height - height) / 2).roundToInt(),
+                            ),
+                            dstSize = IntSize(width, height),
+                            colorFilter = colorFilter,
+                        )
+                    }
                 }
             }
             errorMessage != null -> {
@@ -462,6 +427,8 @@ internal fun SpreadSheetCanvas(
     pagesMap: Map<Int, LoadedReaderPage>,
     errorsMap: Map<Int, String>,
     cropPercent: Int,
+    colorFilter: ColorFilter?,
+    autoTrimForPage: (Int) -> NormalizedCropRect,
     onSingleTap: () -> Unit,
     onRetryPage: (Int) -> Unit,
     onZoomedChanged: (Boolean) -> Unit,
@@ -469,6 +436,7 @@ internal fun SpreadSheetCanvas(
     tapZonesEnabled: Boolean = true,
     onPreviousPage: () -> Unit = {},
     onNextPage: () -> Unit = {},
+    keyboardZoomSteps: SharedFlow<Float>? = null,
 ) {
     if (sheetPages.size == 1) {
         val pageNum = sheetPages.first()
@@ -479,6 +447,8 @@ internal fun SpreadSheetCanvas(
             errorMessage = errorsMap[pageNum],
             fit = ReaderFit.HEIGHT,
             cropPercent = cropPercent,
+            colorFilter = colorFilter,
+            autoTrim = autoTrimForPage(pageNum),
             onSingleTap = onSingleTap,
             onRetry = { onRetryPage(pageNum) },
             onZoomedChanged = onZoomedChanged,
@@ -486,6 +456,7 @@ internal fun SpreadSheetCanvas(
             onPreviousPage = onPreviousPage,
             onNextPage = onNextPage,
             modifier = modifier,
+            keyboardZoomSteps = keyboardZoomSteps,
         )
         return
     }
@@ -515,6 +486,14 @@ internal fun SpreadSheetCanvas(
 
     LaunchedEffect(isZoomed) {
         currentOnZoomedChanged(isZoomed)
+    }
+
+    LaunchedEffect(keyboardZoomSteps) {
+        keyboardZoomSteps?.collect { step ->
+            doubleTapAnimJob?.cancel()
+            zoom = ReaderGeometry.clampZoom(zoom + step)
+            pan = clampReaderViewportPan(pan, viewportSize, ReaderFit.HEIGHT, zoom)
+        }
     }
 
     Box(
@@ -673,12 +652,16 @@ internal fun SpreadSheetCanvas(
                 ) {
                     when {
                         loaded?.bitmap != null -> {
-                            val bmp = loaded.bitmap
-                            val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
-                            Image(
-                                bitmap = imageBitmap,
-                                contentDescription = "第 $pageNum 页",
+                            val trim = autoTrimForPage(pageNum)
+                            val source = remember(loaded, trim) {
+                                trim.toSourceBounds(loaded.pixelWidth, loaded.pixelHeight)
+                            }
+                            ReaderPageImage(
+                                page = loaded,
+                                pageNumber = pageNum,
+                                source = source,
                                 contentScale = ContentScale.Fit,
+                                colorFilter = colorFilter,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -711,12 +694,15 @@ internal fun StripReaderPageItem(
     errorMessage: String?,
     preservedAspectRatio: Float?,
     cropPercent: Int,
+    colorFilter: ColorFilter?,
+    autoTrim: NormalizedCropRect,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
+    val fullRatio = loadedPage?.aspectRatio ?: preservedAspectRatio
     val resolvedRatio = RavenFormatters.clampAspectRatio(
-        aspectRatio = loadedPage?.aspectRatio ?: preservedAspectRatio,
+        aspectRatio = fullRatio?.let { it * autoTrim.contentWidthFraction / autoTrim.contentHeightFraction },
         defaultRatio = DEFAULT_PAGE_ASPECT_RATIO,
         minRatio = STRIP_MIN_ASPECT_RATIO,
         maxRatio = STRIP_MAX_ASPECT_RATIO,
@@ -733,12 +719,15 @@ internal fun StripReaderPageItem(
     ) {
         when {
             loadedPage?.bitmap != null -> {
-                val bmp = loadedPage.bitmap
-                val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
-                Image(
-                    bitmap = imageBitmap,
-                    contentDescription = "第 $pageNumber 页",
+                val source = remember(loadedPage, autoTrim) {
+                    autoTrim.toSourceBounds(loadedPage.pixelWidth, loadedPage.pixelHeight)
+                }
+                ReaderPageImage(
+                    page = loadedPage,
+                    pageNumber = pageNumber,
+                    source = source,
                     contentScale = ContentScale.FillWidth,
+                    colorFilter = colorFilter,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -761,197 +750,3 @@ internal fun StripReaderPageItem(
     }
 }
 
-@Composable
-private fun ReaderPageLoadingIndicator(pageNumber: Int) {
-    val colors = LocalRavenColors.current
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.padding(24.dp),
-    ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(28.dp),
-            strokeWidth = 2.5.dp,
-            color = colors.crimson,
-            trackColor = colors.surface3,
-        )
-        Text(
-            text = "P$pageNumber",
-            style = RavenTabularTextStyle,
-            color = colors.inkTertiary,
-        )
-    }
-}
-
-@Composable
-private fun ReaderPageErrorCard(
-    pageNumber: Int,
-    message: String,
-    onRetry: () -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    Column(
-        modifier = Modifier
-            .padding(horizontal = 24.dp, vertical = 16.dp)
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.BrokenImage,
-            contentDescription = null,
-            tint = colors.error,
-            modifier = Modifier.size(26.dp),
-        )
-        Text(
-            text = "第 $pageNumber 页加载失败",
-            style = MaterialTheme.typography.titleSmall.tabular(),
-            color = colors.inkPrimary,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.inkSecondary,
-            textAlign = TextAlign.Center,
-            maxLines = 3,
-        )
-        RavenPrimaryButton(
-            text = "重试",
-            onClick = onRetry,
-            size = RavenButtonSize.Small,
-            variant = RavenPrimaryButtonVariant.Cta,
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-            leadingIcon = Icons.Rounded.Refresh,
-        )
-    }
-}
-
-/**
- * Compact corner status HUD rendered when immersive reader chrome is hidden (`!chromeVisible`).
- * Shows live local clock (`HH:mm`), battery percentage, tabular `page / total`, progress %,
- * and an optional active auto-page badge.
- */
-@Composable
-internal fun ReaderStatusBar(
-    currentPage: Int,
-    totalPages: Int,
-    progressPercent: Int,
-    autoPageIntervalSeconds: Int,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRavenColors.current
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    var clockText by remember { mutableStateOf(formatCurrentTimeHm()) }
-    var batteryPercent by remember { mutableIntStateOf(readBatteryPercent(context)) }
-
-    // Update wall-clock time only while STARTED (zero background battery drain).
-    LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                clockText = formatCurrentTimeHm()
-                val nowMs = System.currentTimeMillis()
-                val delayToNextMinute = (60_000L - (nowMs % 60_000L)).coerceIn(1_000L, 60_000L)
-                delay(delayToNextMinute)
-            }
-        }
-    }
-
-    // Observe battery percentage cleanly via ACTION_BATTERY_CHANGED sticky broadcast.
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                if (intent != null) {
-                    val pct = extractBatteryPercent(intent)
-                    if (pct >= 0) batteryPercent = pct
-                }
-            }
-        }
-        val sticky = runCatching {
-            context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        }.getOrNull()
-        sticky?.let {
-            val pct = extractBatteryPercent(it)
-            if (pct >= 0) batteryPercent = pct
-        }
-        onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
-        }
-    }
-
-    Row(
-        modifier = modifier
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .clip(RavenShapes.PillShape)
-            .background(colors.badgeBackdrop)
-            .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-            .testTag(ReaderTestTags.READER_STATUS_BAR),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = RavenFormatters.formatPageProgress(currentPage, totalPages),
-            style = RavenTabularTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-            color = colors.inkPrimary,
-        )
-        Text(
-            text = "$progressPercent%",
-            style = RavenTabularTextStyle.copy(fontSize = 11.sp),
-            color = colors.inkSecondary,
-        )
-        if (autoPageIntervalSeconds > 0) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoMode,
-                    contentDescription = "自动翻页中",
-                    tint = colors.crimson,
-                    modifier = Modifier.size(12.dp),
-                )
-                Text(
-                    text = "${autoPageIntervalSeconds}s",
-                    style = RavenTabularTextStyle.copy(fontSize = 11.sp),
-                    color = colors.crimson,
-                )
-            }
-        }
-        Text(
-            text = clockText,
-            style = RavenTabularTextStyle.copy(fontSize = 11.sp),
-            color = colors.inkSecondary,
-        )
-        if (batteryPercent >= 0) {
-            Text(
-                text = "$batteryPercent%",
-                style = RavenTabularTextStyle.copy(fontSize = 11.sp),
-                color = if (batteryPercent <= 15) colors.warning else colors.inkSecondary,
-            )
-        }
-    }
-}
-
-private fun formatCurrentTimeHm(): String {
-    val formatter = SimpleDateFormat("HH:mm", Locale.ROOT)
-    return formatter.format(Date())
-}
-
-private fun readBatteryPercent(context: Context): Int = runCatching {
-    val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-    sticky?.let(::extractBatteryPercent) ?: -1
-}.getOrDefault(-1)
-
-private fun extractBatteryPercent(intent: Intent): Int {
-    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-    if (level < 0 || scale <= 0) return -1
-    return ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
-}

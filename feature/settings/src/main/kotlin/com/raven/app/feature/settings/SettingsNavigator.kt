@@ -28,6 +28,8 @@ interface SettingsNavigator {
 
     fun openStorageMigration()
 
+    fun openStorageHealth()
+
     fun openDuplicateScanner()
 
     fun launchWebViewAuth(siteId: SiteId)

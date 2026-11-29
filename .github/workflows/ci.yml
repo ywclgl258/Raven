@@ -42,6 +42,36 @@ jobs:
       - name: Assemble Debug APK & Compile AndroidTest Sources
         run: ./gradlew :app:assembleDebug :core:database:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin --no-daemon
 
+  screenshot-verify:
+    name: Compose Screenshot Verification (JVM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify Compose screenshots
+        run: ./gradlew verifyRoborazziDebug --no-daemon --max-workers=2
+
+      - name: Upload screenshot comparison reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-screenshot-diffs
+          path: |
+            feature/*/build/reports/roborazzi/
+            feature/*/build/outputs/roborazzi/
+
   static-gates:
     name: Static Redlines, Detekt & Docs Baseline
     runs-on: ubuntu-latest

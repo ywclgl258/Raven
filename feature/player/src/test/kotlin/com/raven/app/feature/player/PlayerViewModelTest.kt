@@ -132,6 +132,26 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun timeBookmarkOverridesExistingWatchProgress() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        val url = "https://r34v.example/video/bookmarked"
+        harness.historyRepository.saveWatchProgress(
+            WatchProgress(
+                siteId = SiteId.R34V, mediaId = "bookmarked", url = url, title = "Bookmarked",
+                positionMs = 45_000L, durationMs = 300_000L, updatedAt = harness.nowMs,
+            ),
+        )
+        harness.createViewModel(
+            registry, initialArgs = PlayerLaunchArgs(SiteId.R34V, "bookmarked", url, startPositionMs = 9_000L),
+        )
+
+        advanceUntilIdle()
+
+        assertEquals(9_000L, harness.playbackPort.onlineLoads.single().startPositionMs)
+    }
+
+    @Test
     fun completedWatchProgressRestartsFromZero() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val (registry, _) = buildRegistry()

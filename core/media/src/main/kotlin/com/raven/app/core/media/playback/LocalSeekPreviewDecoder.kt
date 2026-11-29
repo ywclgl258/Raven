@@ -21,8 +21,7 @@ import kotlin.math.roundToInt
  * 1. Locally imported video files ([forLocalFile]), and
  * 2. Complete offline downloaded progressive MP4s in Media3 cache ([forOfflineMp4]).
  *
- * Maintains a 12-frame access-order LRU cache at 160x90 scaled resolution and releases the
- * underlying [MediaMetadataRetriever] cleanly on [close].
+ * Decodes at preview resolution and releases the [MediaMetadataRetriever] on [close].
  */
 class LocalSeekPreviewDecoder private constructor(
     private val openRetriever: (MediaMetadataRetriever) -> Unit,
@@ -33,43 +32,24 @@ class LocalSeekPreviewDecoder private constructor(
     private var retriever: MediaMetadataRetriever? = null
     private var triedOpening: Boolean = false
     private var closed: Boolean = false
-    private val frameCache = LinkedHashMap<Long, Bitmap?>(MAX_CACHED_FRAMES, 0.75f, true)
 
-    suspend fun frameAt(positionMs: Long, durationMs: Long = Long.MAX_VALUE): Bitmap? =
-        withContext(dispatchers.io) {
-            val quantizedMs = if (durationMs in 1L until Long.MAX_VALUE) {
-                framePosition(positionMs, durationMs)
-            } else {
-                (positionMs.coerceAtLeast(0L) / STEP_MS) * STEP_MS
-            }
-            mutex.withLock {
-                if (closed) return@withLock null
-                if (frameCache.containsKey(quantizedMs)) {
-                    return@withLock frameCache[quantizedMs]
-                }
-                val decoded = try {
-                    (retriever ?: openLocked())?.let { media -> decodeFrame(media, quantizedMs * 1_000L) }
-                } catch (_: IOException) {
-                    null
-                } catch (_: RuntimeException) {
-                    null
-                }
-                frameCache[quantizedMs] = decoded
-                if (frameCache.size > MAX_CACHED_FRAMES) {
-                    val eldest = frameCache.entries.iterator()
-                    if (eldest.hasNext()) {
-                        eldest.next()
-                        eldest.remove()
-                    }
-                }
-                decoded
+    suspend fun frameAt(framePositionMs: Long): Bitmap? = withContext(dispatchers.io) {
+        mutex.withLock {
+            if (closed) return@withLock null
+            val timeUs = framePositionMs.coerceIn(0L, Long.MAX_VALUE / 1_000L) * 1_000L
+            try {
+                (retriever ?: openLocked())?.let { media -> decodeFrame(media, timeUs) }
+            } catch (_: IOException) {
+                null
+            } catch (_: RuntimeException) {
+                null
             }
         }
+    }
 
     suspend fun close() = withContext(NonCancellable + dispatchers.io) {
         mutex.withLock {
             closed = true
-            frameCache.clear()
             retriever?.let { media -> runCatching { media.release() } }
             retriever = null
             runCatching { closeBackingSource() }
@@ -123,9 +103,8 @@ class LocalSeekPreviewDecoder private constructor(
     }
 
     companion object {
-        const val PREVIEW_WIDTH: Int = 160
-        const val PREVIEW_HEIGHT: Int = 90
-        const val MAX_CACHED_FRAMES: Int = 12
+        private const val PREVIEW_WIDTH = SeekPreviewController.PREVIEW_WIDTH
+        private const val PREVIEW_HEIGHT = SeekPreviewController.PREVIEW_HEIGHT
         const val STEP_MS: Long = 500L
         private const val MAX_UNSCALED_PIXELS: Long = 1_920L * 1_080L
 

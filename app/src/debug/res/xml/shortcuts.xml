@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="cross_site_search"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_cross_site_search">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="raven://shortcut/search"
+            android:targetPackage="com.raven.app.debug"
+            android:targetClass="com.raven.app.LauncherShortcutEntry" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="offline_downloads"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_offline_downloads">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="raven://shortcut/downloads"
+            android:targetPackage="com.raven.app.debug"
+            android:targetClass="com.raven.app.LauncherShortcutEntry" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="toggle_incognito"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_toggle_incognito">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="raven://shortcut/incognito"
+            android:targetPackage="com.raven.app.debug"
+            android:targetClass="com.raven.app.LauncherShortcutEntry" />
+    </shortcut>
+</shortcuts>

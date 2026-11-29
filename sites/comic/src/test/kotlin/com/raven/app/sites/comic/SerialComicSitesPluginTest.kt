@@ -639,10 +639,13 @@ class SerialComicSitesPluginTest {
     fun `comic plugin regex literals escape closing braces and brackets for ART ICU`() {
         val targetClasses = listOf(
             EhSharedEngine::class.java,
+            EhFeedQuery::class.java,
+            EhLinkResolver::class.java,
             EhentaiSitePlugin::class.java,
             ExhentaiSitePlugin::class.java,
             NhentaiSitePlugin::class.java,
             HitomiSitePlugin::class.java,
+            HitomiProtocol::class.java,
             WnacgSitePlugin::class.java,
             JmcomicSitePlugin::class.java,
             MangacopySitePlugin::class.java,

@@ -26,10 +26,10 @@ flowchart LR
 
 ## 1. 数据持久化层（`:core:database`）
 
-### 1.1 `RavenDatabase` 与全部 24 张表结构
+### 1.1 `RavenDatabase` 与全部 25 张表结构
 
 - **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/RavenDatabase.kt`
-- `raven.db` 使用 Room schema v8，`build()` 注册从 v1 到 v8 的逐版迁移。
+- `raven.db` 使用 Room schema v9，`build()` 注册从 v1 到 v9 的逐版迁移。
 - **建库种子回调**：`watchLaterSeedCallback` 在 `onCreate` 时通过 `INSERT OR IGNORE` 预置内置系统片单 `id = "watch-later"`（`Shelf.WATCH_LATER_ID`，名称 `"稍后看"`，`is_system = 1`）。该片单受业务层保护，禁止重命名或删除。
 
 | # | 表名 (`tableName`) | Entity 类 | 主键 (PK) | 外键 (FK) | 索引 (Indices) | 容量上限 / 语义备注 |
@@ -50,7 +50,7 @@ flowchart LR
 | 14 | `search_history` | `SearchHistoryEntity` | `(site_id, query, scope)` | 无 | `(site_id ASC, searched_at DESC)` | 每站点上限 **30** 条 (`SearchHistoryDao.MAX_PER_SITE`) |
 | 15 | `download_items` | `DownloadItemEntity` | `id` | 无 | `(status ASC, priority DESC, updated_at DESC)`, `(site_id, media_id)` | 视频与图集统一下载队列投影表 |
 | 16 | `playback_preferences` | `PlaybackPreferencesEntity` | `site_id` | 无 | 无 | 2 级覆盖：`site_id = "*"` 为全局默认，具体 `siteId` 为按站覆盖 |
-| 17 | `reader_preferences` | `ReaderPreferencesEntity` | `(site_id, media_id)` | 无 | `(site_id)` | 3 级覆盖：`("*", "")` 全局 → `("<site>", "")` 按站 → `("<site>", "<mediaId>")` 按本 |
+| 17 | `reader_preferences` | `ReaderPreferencesEntity` | `(site_id, media_id)` | 无 | `(site_id)` | 3 级覆盖：`("*", "")` 全局 → `("<site>", "")` 按站 → `("<site>", "<mediaId>")` 按本，涵盖色彩滤镜、强度和自动裁边。 |
 | 18 | `browse_positions` | `BrowsePositionEntity` | `position_key` | 无 | `(updated_at DESC)` | 全局上限 **32** 条，跨进程恢复列表浏览锚点 |
 | 19 | `tag_translations` | `TagTranslationEntity` | `(source, namespace, raw_slug)` | 无 | `(raw_slug)`, `(chinese_name)`, `(source)` | 中文标签词典；由 `MIGRATION_1_2` 引入 |
 | 20 | `media_tag_cache` | `MediaTagCacheEntity` | `(site_id, media_id)` | 无 | `(updated_at DESC)` | 作品标签缓存，用于本地过滤与屏蔽；由 `MIGRATION_1_2` 引入 |
@@ -58,6 +58,7 @@ flowchart LR
 | 22 | `backup_restore_journal` | `BackupRestoreJournalEntity` | `id`（单例行固定为 `1`） | 无 | 无 | 单行恢复日志：在替换片库行的同一 Room 事务内绑定待写入 `SettingsDataStore` 的设置快照，进程崩溃后幂等重放；由 `MIGRATION_4_5` 引入 |
 | 23 | `series_follows` | `SeriesFollowEntity` | `(site_id, series_id)` | 无 | `(site_id)` | 连载追更记录与已见章节 ID；由 `MIGRATION_5_6` 引入 |
 | 24 | `inbox_dismissed` | `InboxDismissedEntity` | `entry_key` | 无 | `(source_kind, source_id)` | 收件箱墓碑：已忽略条目在同步后不再复活；由 `MIGRATION_7_8` 引入 |
+| 25 | `library_search_fts` | `LibrarySearchEntity` | FTS4 `rowid` | 无 | 全文与前缀索引 | 索引作品标题、作者、片单名、书签备注和标签译名；源表触发器在同一事务内同步。 |
 
 ### 1.2 14 个 Domain Repository 与 Koin 装配
 
@@ -78,7 +79,7 @@ flowchart LR
 | `MediaTagCacheRepository` | `media_tag_cache` | 按作品读写标签 JSON 缓存，供本地筛选与屏蔽使用 |
 | `LikeRepository` | `media_likes` | 本地点赞/取消点赞（`toggle` 在 `DatabaseTransactionRunner` 内原子读写）、按站点/全库订阅点赞流，并通过 `LikeRecommendationEngine` 计算加权标签偏好供智能与相似推荐 |
 | `PreferencesRepository` | `SettingsDataStore`, `playback_preferences`, `reader_preferences` | 偏好统一门面：负责解析 2 级播放偏好（全局 → 站点）与 3 级阅读偏好（全局 → 站点 → 单本）合并生效值 |
-| `BackupDataRepository` | 除 `download_items`、`browse_positions`、`media_tag_cache`、`media_likes`、`inbox_dismissed`、`backup_restore_journal` 外的 18 张表 + `SettingsDataStore` | 同一互斥锁串行化导出与恢复，避免 Room / DataStore 快照跨代；单一 Room 事务内导出/合并快照（调用 `BackupMerger`）；严格排除凭证、密钥、本地存储路径与下载队列；导出 `LOCAL` 单图收藏前剥离本地磁盘路径；Room 事务失败时全量回滚且**绝不修改 `SettingsDataStore`** |
+| `BackupDataRepository` | 除 `download_items`、`browse_positions`、`media_tag_cache`、`media_likes`、`inbox_dismissed`、`backup_restore_journal`、`library_search_fts` 外的 18 张表 + `SettingsDataStore` | 同一互斥锁串行化导出与恢复，避免 Room / DataStore 快照跨代；单一 Room 事务内导出/合并快照（调用 `BackupMerger`）；严格排除凭证、密钥、本地存储路径与下载队列；导出 `LOCAL` 单图收藏前剥离本地磁盘路径；Room 事务失败时全量回滚且**绝不修改 `SettingsDataStore`** |
 
 ### 1.3 `SettingsDataStore` 45 个固定 Key + 2 类动态站点 Key
 
@@ -136,9 +137,9 @@ flowchart LR
 | D1 | `site_language_<siteId>` | `String`（动态前缀） | 键缺失 = `ALL` | 是（经 `siteLanguages` 字段） | 按站点语言偏好；设为 `ALL` 时移除该键 |
 | D2 | `site_explore_filter_<siteId>` | `String`（JSON，动态前缀） | 键缺失 = 空筛选 | 否 | 按站点保存 `ExploreFilterState`；为空时移除 |
 
-### 1.4 当前 Schema v8 与迁移链
+### 1.4 当前 Schema v9 与迁移链
 
-`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `8.json`）。
+`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `9.json`）。
 
 | 迁移 | 数据变化 |
 |---|---|
@@ -149,6 +150,7 @@ flowchart LR
 | 5 → 6 | 增加 `series_follows` 以保存追更记录。 |
 | 6 → 7 | 阅读进度增加作品 ID、标题和地址。旧连载的复合章节 ID 可直接恢复作品归属，仅含独立章节 ID 的记录在加载该作品目录时补全。 |
 | 7 → 8 | 创建 `inbox_dismissed` 收件箱墓碑表，避免同步时已忽略条目重新出现。 |
+| 8 → 9 | 为三级阅读偏好增加色彩滤镜、强度和自动裁边字段。创建并回填 `library_search_fts`，安装源表同步触发器。 |
 
 后续表结构变更必须延续显式迁移，不得回退到破坏性重建：
 

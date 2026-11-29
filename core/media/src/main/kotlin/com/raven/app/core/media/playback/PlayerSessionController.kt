@@ -19,6 +19,7 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.cast.LanCastSource
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoStream
+import com.raven.app.core.sitespi.HttpClientAdapter
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,7 @@ class PlayerSessionController(
     private val downloadCaches: DownloadCaches,
     private val linkSpeedEstimator: LinkSpeedEstimator,
     transportFactory: MediaTransportDataSourceFactory,
+    private val seekPreviewHttp: HttpClientAdapter,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
@@ -574,11 +576,19 @@ class PlayerSessionController(
         return true
     }
 
+    fun openSeekPreview(siteId: SiteId): SeekPreviewController = SeekPreviewController(
+        context = appContext,
+        http = seekPreviewHttp,
+        siteId = siteId,
+        localDecoder = runCatching { openLocalSeekPreview() }.getOrNull(),
+        dispatchers = dispatchers,
+    )
+
     /**
      * Opens a [LocalSeekPreviewDecoder] for either the active local video file OR a complete
      * offline downloaded MP4 in [DownloadCaches]. Returns `null` for online or HLS streams.
      */
-    fun openSeekPreview(): LocalSeekPreviewDecoder? {
+    private fun openLocalSeekPreview(): LocalSeekPreviewDecoder? {
         activeLocalFilePath?.let { path ->
             val file = File(path)
             if (file.isFile && file.canRead()) {

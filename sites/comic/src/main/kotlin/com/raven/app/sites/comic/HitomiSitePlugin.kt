@@ -33,6 +33,9 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.StreamSlice
+import com.raven.app.sites.comic.HitomiProtocol.MAX_INDEX_BYTES
+import com.raven.app.sites.comic.HitomiProtocol.QUERY_TERM_REGEX
+import com.raven.app.sites.comic.HitomiProtocol.VALID_FACET_FIELDS
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -52,10 +55,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.MessageDigest
 
 /**
  * Hitomi (`SiteId.HITOMI`) plugin reading public binary `.nozomi` indexes via HTTP 206 Range requests,
@@ -875,8 +876,6 @@ class HitomiSitePlugin(
         private const val ROUTING_CACHE_KEY = "gg"
         private const val GG_ROUTING_TTL_MS = 10 * 60 * 1000L
         private const val SEARCH_CACHE_TTL_MS = 3 * 60 * 1000L
-        private const val MAX_INDEX_BYTES = 16 * 1024 * 1024
-        private const val MAX_INDEX_IDS = 500_000
         private const val MAX_CACHED_SEARCH_RESULTS = 50_000
         private const val MAX_RANGE_OFFSET = 1_000_000_000_000L
         private const val MAX_BTREE_DEPTH = 16
@@ -884,18 +883,10 @@ class HitomiSitePlugin(
         private const val MAX_PAGE = 1_000_000
         private const val CONCURRENT_METADATA_PERMITS = 3
 
-        private val VALID_FACET_FIELDS = setOf(
-            "artist", "group", "series", "character", "tag", "language", "type", "female", "male",
-        )
         private val CONTENT_RANGE_REGEX = Regex("""bytes (\d+)-(\d+)/(\d+)""")
         private val INDEX_VERSION_REGEX = Regex("""^[0-9]{1,24}$""")
         private val SHA256_HASH_REGEX = Regex("""^[0-9a-f]{64}$""")
         private val DIGITS_ONLY_REGEX = Regex("""^\d+$""")
-        private val GG_PREFIX_REGEX = Regex("""\bb\s*:\s*['"]([0-9]+/)['"]""")
-        private val GG_DEFAULT_REGEX = Regex("""var\s+o\s*=\s*([01])\s*;""")
-        private val GG_CASE_BLOCK_REGEX = Regex("""((?:\s*case\s+\d+\s*:\s*)+)o\s*=\s*([01])\s*;\s*break\s*;""")
-        private val GG_CASE_NUM_REGEX = Regex("""case\s+(\d+)""")
-        private val QUERY_TERM_REGEX = Regex("""-?(?:[^\s"]|"[^"]*")+""")
         private val GALLERY_INFO_REGEX = Regex("""^\s*var\s+galleryinfo\s*=\s*([\s\S]+?)\s*;?\s*$""")
         private val GALLERY_PATH_REGEX = Regex("""^/(?:galleries/(\d+)|(?:doujinshi|manga|cg|gamecg|artistcg)/[^/]+-(\d+))\.html$""")
         private val READER_PATH_REGEX = Regex("""^/reader/(\d+)\.html$""")
@@ -948,158 +939,22 @@ class HitomiSitePlugin(
             ),
         )
 
-        /**
-         * Pure regex-only `gg.js` parser — remote JavaScript is NEVER evaluated.
-         */
-        fun parseGgRouting(script: String): RoutingConfig {
-            val prefix = GG_PREFIX_REGEX.find(script)?.groupValues?.get(1)
-                ?: throw SiteException.ParseError("Hitomi 图片路由格式已变化（缺少 b 前缀）", siteId = SiteId.HITOMI)
-            val defaultServer = GG_DEFAULT_REGEX.find(script)?.groupValues?.get(1)?.toIntOrNull()
-                ?: throw SiteException.ParseError("Hitomi 图片路由格式已变化（缺少默认分片）", siteId = SiteId.HITOMI)
-            val overrides = HashMap<Int, Int>()
-            GG_CASE_BLOCK_REGEX.findAll(script).forEach { block ->
-                val targetServer = block.groupValues[2].toInt()
-                GG_CASE_NUM_REGEX.findAll(block.groupValues[1]).forEach { caseMatch ->
-                    val bucket = caseMatch.groupValues[1].toIntOrNull()
-                        ?.takeIf { it in 0..4095 }
-                        ?: throw SiteException.ParseError("Hitomi 路由桶号越界", siteId = SiteId.HITOMI)
-                    overrides[bucket] = targetServer
-                }
-            }
-            if (overrides.isEmpty()) {
-                throw SiteException.ParseError("Hitomi 图片分片规则不可识别，请更新客户端", siteId = SiteId.HITOMI)
-            }
-            return RoutingConfig(prefix = prefix, defaultServer = defaultServer, overrides = overrides)
-        }
+        fun parseGgRouting(script: String): RoutingConfig = HitomiProtocol.parseGgRouting(script)
 
-        fun decodeNozomiIds(bytes: ByteArray): List<Int> {
-            if (bytes.size % 4 != 0) {
-                throw SiteException.ParseError("Hitomi 索引长度无效（非 4 字节对齐）", siteId = SiteId.HITOMI)
-            }
-            val count = bytes.size / 4
-            if (count > MAX_INDEX_IDS) {
-                throw SiteException.ParseError("Hitomi 查询结果过多，请使用更具体的关键词", siteId = SiteId.HITOMI)
-            }
-            val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
-            return List(count) {
-                val id = buffer.int
-                if (id <= 0) throw SiteException.ParseError("Hitomi 索引编号无效：$id", siteId = SiteId.HITOMI)
-                id
-            }
-        }
+        fun decodeNozomiIds(bytes: ByteArray): List<Int> = HitomiProtocol.decodeNozomiIds(bytes)
 
-        fun orderedMatches(bytes: ByteArray, matches: Set<Int>): List<Int> {
-            if (bytes.size % 4 != 0) {
-                throw SiteException.ParseError("Hitomi 排行索引长度无效", siteId = SiteId.HITOMI)
-            }
-            val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
-            val selected = ArrayList<Int>()
-            while (buffer.hasRemaining()) {
-                val id = buffer.int
-                if (id <= 0) throw SiteException.ParseError("Hitomi 排行编号无效：$id", siteId = SiteId.HITOMI)
-                if (id in matches) selected.add(id)
-            }
-            return selected
-        }
+        fun orderedMatches(bytes: ByteArray, matches: Set<Int>): List<Int> =
+            HitomiProtocol.orderedMatches(bytes, matches)
 
-        fun parseBTreeNode(bytes: ByteArray): BTreeNode {
-            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
-            fun readCount(): Int {
-                val c = buf.int
-                if (c !in 0..16) throw SiteException.ParseError("Hitomi 搜索节点无效（count=$c）", siteId = SiteId.HITOMI)
-                return c
-            }
-            return try {
-                val keyCount = readCount()
-                val keys = List(keyCount) {
-                    val size = buf.int
-                    if (size !in 1..32) {
-                        throw SiteException.ParseError("Hitomi B-Tree 键长度无效：$size", siteId = SiteId.HITOMI)
-                    }
-                    ByteArray(size).also { buf.get(it) }
-                }
-                val dataCount = readCount()
-                if (dataCount != keyCount) {
-                    throw SiteException.ParseError("Hitomi B-Tree 键值数量不匹配", siteId = SiteId.HITOMI)
-                }
-                val data = List(dataCount) {
-                    val offset = buf.long
-                    val length = buf.int
-                    if (offset < 0L || length !in 1..MAX_INDEX_BYTES) {
-                        throw SiteException.ParseError("Hitomi B-Tree 数据指针越界", siteId = SiteId.HITOMI)
-                    }
-                    offset to length
-                }
-                val children = List(17) {
-                    val child = buf.long
-                    if (child < 0L) {
-                        throw SiteException.ParseError("Hitomi B-Tree 子节点偏移无效", siteId = SiteId.HITOMI)
-                    }
-                    child
-                }
-                BTreeNode(keys = keys, data = data, children = children)
-            } catch (e: BufferUnderflowException) {
-                throw SiteException.ParseError("Hitomi 搜索节点不完整", siteId = SiteId.HITOMI, cause = e)
-            }
-        }
+        fun parseBTreeNode(bytes: ByteArray): BTreeNode = HitomiProtocol.parseBTreeNode(bytes)
 
-        fun compareUnsignedBytes(left: ByteArray, right: ByteArray): Int {
-            val minLen = minOf(left.size, right.size)
-            for (i in 0 until minLen) {
-                val cmp = (left[i].toInt() and 0xFF).compareTo(right[i].toInt() and 0xFF)
-                if (cmp != 0) return cmp
-            }
-            return left.size.compareTo(right.size)
-        }
+        fun compareUnsignedBytes(left: ByteArray, right: ByteArray): Int =
+            HitomiProtocol.compareUnsignedBytes(left, right)
 
-        fun sha256Prefix4(term: String): ByteArray =
-            MessageDigest.getInstance("SHA-256").digest(term.toByteArray(Charsets.UTF_8)).copyOf(4)
+        fun sha256Prefix4(term: String): ByteArray = HitomiProtocol.sha256Prefix4(term)
 
-        fun parseTerms(query: String): List<SearchTerm> {
-            val rawTerms = QUERY_TERM_REGEX.findAll(query.lowercase()).map { it.value }.toList()
-            if (rawTerms.isEmpty() || rawTerms.size > 6) {
-                throw SiteException.ParseError("请使用 1–6 个查询词，带空格的标签可用下划线连接", siteId = SiteId.HITOMI)
-            }
-            if (rawTerms.none { !it.startsWith('-') }) {
-                throw SiteException.ParseError("请至少包含一个正向查询词", siteId = SiteId.HITOMI)
-            }
-            return rawTerms.map { raw ->
-                val excluded = raw.startsWith('-')
-                val cleaned = raw.removePrefix("-").replace("\"", "").replace('_', ' ').trim()
-                if (cleaned.isEmpty() || cleaned.length > 200 || cleaned.contains('/') || cleaned.contains('#')) {
-                    throw SiteException.ParseError("Hitomi 查询格式无效：$raw", siteId = SiteId.HITOMI)
-                }
-                SearchTerm(excluded = excluded, value = cleaned)
-            }
-        }
+        fun parseTerms(query: String): List<SearchTerm> = HitomiProtocol.parseTerms(query)
 
-        fun nozomiUrl(facet: String, popular: Boolean = false): String {
-            val base = ComicUrl.requireParse(CDN_BASE, SiteId.HITOMI)
-            if (facet.isBlank()) {
-                return if (popular) {
-                    base.addPathSegments("popular/year-all.nozomi").toString()
-                } else {
-                    base.addPathSegment("index-all.nozomi").toString()
-                }
-            }
-            val field = facet.substringBefore(':')
-            val value = facet.substringAfter(':')
-            if (field !in VALID_FACET_FIELDS || value.isBlank()) {
-                throw SiteException.Unsupported("Hitomi 不支持此查询范围：$facet", siteId = SiteId.HITOMI)
-            }
-            return if (field == "language") {
-                if (popular) {
-                    base.addPathSegments("popular/year-$value.nozomi").toString()
-                } else {
-                    base.addPathSegment("index-$value.nozomi").toString()
-                }
-            } else {
-                val dir = if (field == "female" || field == "male") "tag" else field
-                var builder = base.addPathSegment(dir)
-                if (popular) builder = builder.addPathSegments("popular/year")
-                val fileName = "${if (field == "female" || field == "male") facet else value}-all.nozomi"
-                builder.addPathSegment(fileName).toString()
-            }
-        }
+        fun nozomiUrl(facet: String, popular: Boolean = false): String = HitomiProtocol.nozomiUrl(facet, popular)
     }
 }

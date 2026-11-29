@@ -15,7 +15,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -23,7 +22,6 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.security.GeneralSecurityException
 import java.security.SecureRandom
 
 data class LanSyncIncomingEvent(
@@ -35,6 +33,8 @@ data class LanSyncIncomingEvent(
 )
 
 sealed interface LanSyncOutcome {
+    data class MediaReceived(val count: Int) : LanSyncOutcome
+
     data class Completed(
         val peerDeviceId: String,
         val peerDeviceName: String,
@@ -55,141 +55,8 @@ sealed interface LanSyncOutcome {
         val warnings: List<String>,
         val pairedNewDevice: Boolean,
         val fetchedAtMs: Long,
+        val diffStats: LanSyncDiffStats,
     ) : LanSyncOutcome
-}
-
-internal object LanSyncEnvelopeCipher {
-    fun buildAad(
-        frameType: Byte,
-        sequence: Int,
-        clientDeviceId: String,
-        serverDeviceId: String,
-    ): ByteArray = buildString {
-        append(LanSyncConstants.PROTOCOL_VERSION)
-        append('|')
-        append(frameType.toInt())
-        append('|')
-        append(sequence)
-        append('|')
-        append(clientDeviceId)
-        append('|')
-        append(serverDeviceId)
-    }.toByteArray(Charsets.UTF_8)
-
-    fun encryptJsonPayload(
-        sessionKey: ByteArray,
-        frameType: Byte,
-        sequence: Int,
-        clientDeviceId: String,
-        serverDeviceId: String,
-        plaintext: ByteArray,
-        random: SecureRandom,
-    ): ByteArray {
-        val iv = LanSyncCrypto.randomBytes(LanSyncCrypto.IV_BYTES, random)
-        val aad = buildAad(frameType, sequence, clientDeviceId, serverDeviceId)
-        val ciphertext = LanSyncCrypto.encryptFrame(
-            sessionKey = sessionKey,
-            iv = iv,
-            aad = aad,
-            plaintext = plaintext,
-        )
-        val envelope = EncryptedSnapshotEnvelope(
-            ivBase64 = LanSyncCrypto.encodeBase64(iv),
-            ciphertextBase64 = LanSyncCrypto.encodeBase64(ciphertext),
-        )
-        return LanSyncJson.codec.encodeToString(envelope).toByteArray(Charsets.UTF_8)
-    }
-
-    fun decryptEnvelope(
-        sessionKey: ByteArray,
-        frameType: Byte,
-        sequence: Int,
-        clientDeviceId: String,
-        serverDeviceId: String,
-        rawEnvelopeBytes: ByteArray,
-    ): ByteArray {
-        val envelope = try {
-            LanSyncJson.codec.decodeFromString<EncryptedSnapshotEnvelope>(
-                String(rawEnvelopeBytes, Charsets.UTF_8),
-            )
-        } catch (e: Exception) {
-            throw LanSyncException(LanSyncErrorCode.INVALID_PROTOCOL, "无法解析加密数据信封", e)
-        }
-        val iv = try {
-            LanSyncCrypto.decodeBase64(envelope.ivBase64)
-        } catch (e: IllegalArgumentException) {
-            throw LanSyncException(LanSyncErrorCode.INVALID_PROTOCOL, "加密 IV 格式无效", e)
-        }
-        val ciphertext = try {
-            LanSyncCrypto.decodeBase64(envelope.ciphertextBase64)
-        } catch (e: IllegalArgumentException) {
-            throw LanSyncException(LanSyncErrorCode.INVALID_PROTOCOL, "加密密文格式无效", e)
-        }
-        val aad = buildAad(frameType, sequence, clientDeviceId, serverDeviceId)
-        return try {
-            LanSyncCrypto.decryptFrame(
-                sessionKey = sessionKey,
-                iv = iv,
-                aad = aad,
-                ciphertext = ciphertext,
-            )
-        } catch (e: GeneralSecurityException) {
-            throw LanSyncException(LanSyncErrorCode.AUTH_FAILED, "同步数据密文认证失败", e)
-        }
-    }
-
-    fun encodeCompressedBackup(payload: RavenBackupPayload): ByteArray {
-        val jsonBytes = LanSyncJson.codec.encodeToString(payload).toByteArray(Charsets.UTF_8)
-        return try {
-            if (jsonBytes.size > RavenBackupPayload.MAX_PLAINTEXT_BYTES) {
-                throw LanSyncException(
-                    errorCode = LanSyncErrorCode.PAYLOAD_TOO_LARGE,
-                    message = "本机同步数据超过 16 MiB 上限",
-                )
-            }
-            LanSyncCrypto.gzipCompress(jsonBytes)
-        } finally {
-            jsonBytes.fill(0)
-        }
-    }
-
-    fun decodeCompressedBackup(
-        compressed: ByteArray,
-        validator: BackupValidator,
-    ): Pair<RavenBackupPayload, SecurityBackupSummary> {
-        val plain = try {
-            LanSyncCrypto.gzipDecompressBounded(compressed, RavenBackupPayload.MAX_PLAINTEXT_BYTES)
-        } catch (e: IOException) {
-            throw LanSyncException(
-                errorCode = LanSyncErrorCode.PAYLOAD_TOO_LARGE,
-                message = e.message ?: "解压同步快照失败",
-                cause = e,
-            )
-        }
-        return try {
-            val payload = try {
-                LanSyncJson.codec.decodeFromString<RavenBackupPayload>(String(plain, Charsets.UTF_8))
-            } catch (e: SerializationException) {
-                throw LanSyncException(
-                    errorCode = LanSyncErrorCode.VALIDATION_FAILED,
-                    message = "对端快照 JSON 格式无效",
-                    cause = e,
-                )
-            }
-            val summary = try {
-                validator.validate(payload)
-            } catch (e: Exception) {
-                throw LanSyncException(
-                    errorCode = LanSyncErrorCode.VALIDATION_FAILED,
-                    message = e.message ?: "对端快照校验未通过",
-                    cause = e,
-                )
-            }
-            payload to summary
-        } finally {
-            plain.fill(0)
-        }
-    }
 }
 
 /**
@@ -206,6 +73,7 @@ class LanSyncServer(
     private val allowLoopbackForTest: Boolean = false,
     private val clock: () -> Long = System::currentTimeMillis,
     private val random: SecureRandom = SecureRandom(),
+    private val media: LanMediaCatalog? = null,
 ) {
     private val stateLock = Any()
     private var serverSocket: ServerSocket? = null
@@ -470,6 +338,7 @@ class LanSyncServer(
                     )
                 }
 
+                if (hello.syncMode == LanSyncMode.MEDIA_TRANSFER) client.soTimeout = MEDIA_TIMEOUT_MS
                 executeServerTransfer(
                     syncMode = hello.syncMode,
                     clientDeviceId = hello.clientDeviceId,
@@ -509,6 +378,14 @@ class LanSyncServer(
         onIncomingEvent: (LanSyncIncomingEvent) -> Unit,
     ) {
         when (syncMode) {
+            LanSyncMode.MEDIA_TRANSFER -> {
+                val channel = LanMediaChannel(input, output, sessionKey, clientDeviceId, serverDeviceId)
+                if (sendMedia(channel, checkNotNull(media)) > 0) {
+                    val now = clock()
+                    trustStore.recordSyncSuccess(clientDeviceId, peerName, remoteIp, 0, now)
+                    onIncomingEvent(LanSyncIncomingEvent(clientDeviceId, peerName, syncMode, now, null))
+                }
+            }
             LanSyncMode.TWO_WAY -> {
                 val frame = LanSyncFrameCodec.readFrame(input, LanSyncConstants.MAX_ENCRYPTED_FRAME_BYTES)
                 if (frame.type != LanSyncFrameCodec.FRAME_DATA_SNAPSHOT) {
@@ -675,7 +552,15 @@ class LanSyncClient(
     private val allowLoopbackForTest: Boolean = false,
     private val clock: () -> Long = System::currentTimeMillis,
     private val random: SecureRandom = SecureRandom(),
+    private val media: LanMediaCatalog? = null,
 ) {
+
+    suspend fun receiveMedia(
+        host: String, port: Int, expectedDeviceId: String?, pin: String?, rememberDevice: Boolean,
+        choose: suspend (List<LanMediaOffer>) -> Set<String>,
+    ): LanSyncOutcome.MediaReceived = executeSync(
+        LanSyncMode.MEDIA_TRANSFER, host, port, expectedDeviceId, pin, rememberDevice, choose,
+    ) as LanSyncOutcome.MediaReceived
 
     suspend fun syncTwoWay(
         host: String,
@@ -754,6 +639,7 @@ class LanSyncClient(
         expectedDeviceId: String?,
         pin: String?,
         rememberDevice: Boolean,
+        choose: (suspend (List<LanMediaOffer>) -> Set<String>)? = null,
     ): LanSyncOutcome = withContext(dispatchers.io) {
         val cleanHost = host.trim()
         if (!LanSyncAddressValidator.isAllowedLanIpv4(cleanHost, allowLoopbackForTest)) {
@@ -925,6 +811,13 @@ class LanSyncClient(
                 }
 
                 when (mode) {
+                    LanSyncMode.MEDIA_TRANSFER -> {
+                        socket.soTimeout = MEDIA_TIMEOUT_MS
+                        val channel = LanMediaChannel(input, output, sessionKeys.sessionKey, localIdentity.localDeviceId, helloAck.serverDeviceId)
+                        val count = receiveSelectedMedia(channel, checkNotNull(media), helloAck.serverDeviceId, checkNotNull(choose))
+                        if (count > 0) trustStore.recordSyncSuccess(helloAck.serverDeviceId, peerName, cleanHost, port, clock())
+                        LanSyncOutcome.MediaReceived(count)
+                    }
                     LanSyncMode.TWO_WAY -> {
                         val compressed = LanSyncEnvelopeCipher.encodeCompressedBackup(exportedSnapshot!!)
                         val outEnvelope = LanSyncEnvelopeCipher.encryptJsonPayload(
@@ -1047,6 +940,7 @@ class LanSyncClient(
                             payload = remotePayload,
                             summary = summary,
                             warnings = warnings,
+                            diffStats = previewDiff(backupDataRepository.exportPayload(appVersion), remotePayload),
                             pairedNewDevice = pairedNewDevice,
                             fetchedAtMs = clock(),
                         )

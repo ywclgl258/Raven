@@ -8,9 +8,13 @@ import android.util.Log
 import com.raven.app.core.common.log.Diagnostics
 import com.raven.app.core.common.log.LogClock
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.network.SiteErrorReporter
+import com.raven.app.core.network.SiteErrorType
 import com.raven.app.feature.settings.FeedbackDiagnosticSource
 import com.raven.app.feature.settings.RavenAppInfo
 import java.io.File
+import java.net.URI
 import java.util.Locale
 
 /**
@@ -19,10 +23,11 @@ import java.util.Locale
  * Install order matters. [install] must run in `Application.onCreate` before anything else logs so a
  * crash during startup is still recorded.
  */
-object RavenDiagnostics : FeedbackDiagnosticSource {
+object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
     private const val PREFS = "raven_diagnostics"
     private const val KEY_INSTALL_ID = "install_id"
     private const val LOGCAT_MAX_LINES = "600"
+    private val siteErrors = AnonymousSiteErrorCounts()
 
     @Volatile
     private var diagnostics: Diagnostics? = null
@@ -58,6 +63,10 @@ object RavenDiagnostics : FeedbackDiagnosticSource {
     }
 
     fun isInstalled(): Boolean = diagnostics != null
+
+    override fun record(siteId: SiteId, type: SiteErrorType, mirrorHost: String?, httpStatus: Int?) {
+        siteErrors.record(siteId, type, mirrorHost, httpStatus)
+    }
 
     override fun snapshot(): File? {
         val engine = diagnostics ?: return null
@@ -96,6 +105,7 @@ object RavenDiagnostics : FeedbackDiagnosticSource {
     /** Wipes both the timeline and the crash record; used after the user confirms a report is sent. */
     fun clear() {
         diagnostics?.clear()
+        siteErrors.clear()
         RavenLog.i(TAG, "diagnostics cleared")
     }
 
@@ -113,6 +123,7 @@ object RavenDiagnostics : FeedbackDiagnosticSource {
         put("进程ID", Process.myPid().toString())
         put("运行时长", runtimeSinceStart())
         put("内存", memorySnapshot(context))
+        siteErrors.summary()?.let { put("匿名站点错误统计（本次运行）", "\n$it") }
     }
 
     private fun runtimeSinceStart(): String {
@@ -173,4 +184,53 @@ object RavenDiagnostics : FeedbackDiagnosticSource {
 
     /** Exposed for tests/diagnostics UI: local ISO timestamp of the last entry. */
     fun lastEntryTimestamp(): String? = RavenLog.snapshot(1).lastOrNull()?.let { LogClock.iso(it.timestampMs) }
+}
+
+/** Bounded, in-memory counts. Keys contain no exception messages or request data. */
+internal class AnonymousSiteErrorCounts {
+    private data class Key(val siteId: SiteId, val type: SiteErrorType, val host: String?, val status: Int?) {
+        fun summary(count: Long): String =
+            "${siteId.value} · ${type.name} · ${host ?: "—"} · ${status?.let { "HTTP $it" } ?: "—"} · $count"
+    }
+
+    private val counts = LinkedHashMap<Key, Long>()
+    private var overflowCount = 0L
+
+    fun record(siteId: SiteId, type: SiteErrorType, mirrorHost: String?, httpStatus: Int?) {
+        if (!siteId.isLive) return
+        val host = mirrorHost?.lowercase(Locale.ROOT)?.let { candidate ->
+            candidate.takeIf { it.length <= 253 && '.' in it }?.let {
+                runCatching { URI("https", it, null, null).host }.getOrNull()?.takeIf { it == candidate }
+            }
+        }
+        val key = Key(siteId, type, host, httpStatus?.takeIf { it in 100..599 })
+        synchronized(counts) {
+            val existing = counts[key]
+            when {
+                existing != null -> counts[key] = existing + 1L
+                counts.size < MAX_GROUPS -> counts[key] = 1L
+                else -> overflowCount++
+            }
+        }
+    }
+
+    fun summary(): String? = synchronized(counts) {
+        if (counts.isEmpty()) return null
+        buildString {
+            appendLine("站点 · 错误类型 · 镜像域名 · HTTP 状态 · 次数")
+            for ((key, count) in counts.entries.sortedByDescending { it.value }) {
+                appendLine(key.summary(count))
+            }
+            if (overflowCount > 0) append("其余分组 · $overflowCount 次")
+        }.trimEnd()
+    }
+
+    fun clear() = synchronized(counts) {
+        counts.clear()
+        overflowCount = 0L
+    }
+
+    private companion object {
+        const val MAX_GROUPS = 128
+    }
 }

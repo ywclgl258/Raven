@@ -35,7 +35,10 @@ object ImageStructureValidator {
     ): Int {
         if (width <= 0 || height <= 0 || maxPixels <= 0L) return 1
         var sample = 1
-        while ((width.toLong() / sample) * (height.toLong() / sample) > maxPixels) {
+        // Some decoders round sampled edges up for dimensions that are not multiples of the sample.
+        while (sample <= Int.MAX_VALUE / 2 &&
+            ((width.toLong() + sample - 1) / sample) * ((height.toLong() + sample - 1) / sample) > maxPixels
+        ) {
             sample *= 2
         }
         return sample

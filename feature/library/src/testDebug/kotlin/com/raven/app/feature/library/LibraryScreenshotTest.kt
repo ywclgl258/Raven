@@ -1,0 +1,107 @@
+package com.raven.app.feature.library
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
+import com.raven.app.core.database.model.ShelfWithSummary
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.Shelf
+import com.raven.app.core.model.ShelfItem
+import com.raven.app.core.model.SiteId
+import com.raven.app.testing.screenshot.RavenScreenshotTest
+import com.raven.app.testing.screenshot.ScreenshotViewport
+
+class LibraryScreenshotTest : RavenScreenshotTest() {
+    override fun render(viewport: ScreenshotViewport) {
+        val siteId = SiteId("screenshot-library")
+        val state = LibraryHubUiState(
+            historyCount = 12,
+            favoriteCount = 28,
+            completedDownloadCount = 8,
+            completedDownloadBytes = 48L * 1024 * 1024,
+            activeDownloadCount = 2,
+            unreadInboxCount = 3,
+            watchLaterItems = listOf("Night Train", "The Atlas Room", "Winter Orchard").mapIndexed { index, title ->
+                ShelfItem(
+                    shelfId = Shelf.WATCH_LATER_ID,
+                    siteId = siteId,
+                    mediaId = "comic-$index",
+                    url = "https://screenshot.invalid/comics/$index",
+                    kind = MediaKind.COMIC,
+                    title = title,
+                    pageCount = 24 + index,
+                )
+            },
+            shelves = listOf(
+                ShelfWithSummary(Shelf("weekend", "Weekend reading", note = "Short stories", isPinned = true), 6, 2),
+                ShelfWithSummary(Shelf("archive", "Travel journals"), 4, 1),
+            ),
+            siteLabels = mapOf(siteId to "Raven Comics"),
+        )
+
+        capture("library", viewport, "library_hub_screen", {
+            compose.onNodeWithTag("library_metric_tiles", useUnmergedTree = true).assertIsDisplayed()
+        }) {
+            LibraryHubScreenContent(
+                uiState = state,
+                navigator = ScreenshotLibraryNavigator,
+                onSelectTab = {},
+                onCreateShelf = { _, _, _ -> },
+                onUpdateShelf = { _, _, _, _ -> },
+                onToggleShelfPinned = {},
+                onDeleteShelf = {},
+                onSaveSmartShelf = { _, _, _, _, _, _ -> },
+                onDeleteSmartShelf = {},
+                onResolveLink = { null },
+                onImportArchiveClick = {},
+                onImportFolderClick = {},
+                onImportVideoClick = {},
+                onRemoveLocalBook = {},
+                onDismissMessage = {},
+                onDismissImportStatus = {},
+            )
+        }
+    }
+}
+
+private object ScreenshotLibraryNavigator : LibraryNavigator {
+    override fun openVideo(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        title: String,
+        coverUrl: String,
+        offlineOnly: Boolean,
+        queueToken: String?,
+        startPositionMs: Long?,
+    ) = Unit
+
+    override fun openGallery(siteId: SiteId, mediaId: String, url: String) = Unit
+
+    override fun openReader(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        startPage: Int,
+        offlineOnly: Boolean,
+        queueToken: String?,
+    ) = Unit
+
+    override fun openSiteFeed(route: RavenRoute.SiteFeed) = Unit
+    override fun openSiteDirectory(siteId: SiteId, section: String) = Unit
+    override fun openSiteFunctions(siteId: SiteId) = Unit
+    override fun openSiteAccount(siteId: SiteId) = Unit
+    override fun openSearch(initialQuery: String?, crossSite: Boolean, sourceSiteId: SiteId?) = Unit
+    override fun openShelfDetail(shelfId: String) = Unit
+    override fun openSmartShelfDetail(smartShelfId: String) = Unit
+    override fun openDownloads(siteId: SiteId?) = Unit
+    override fun openFavorites(siteId: SiteId?) = Unit
+    override fun openStats() = Unit
+    override fun openHistory() = Unit
+    override fun openImageFavorites() = Unit
+    override fun openSubscriptions(siteId: SiteId?) = Unit
+    override fun openGlobalInbox() = Unit
+    override fun openLocalLibrary() = Unit
+    override fun openSettings() = Unit
+    override fun navigateBack() = Unit
+}

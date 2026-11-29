@@ -67,35 +67,27 @@ class JmcomicBitmapUnscrambler {
             }
             val slices = unscrambler.computeSlicePlan(height, stripCount)
             val rendered = createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            try {
-                val canvas = Canvas(rendered)
-                for (slice in slices) {
-                    val region = decoder.decodeRegion(
-                        Rect(0, slice.sourceTop, width, slice.sourceTop + slice.height),
-                        null,
-                    ) ?: error("无法解码分条图页")
-                    try {
-                        // Explicit pixel rect keeps output density-independent.
-                        canvas.drawBitmap(
-                            region,
-                            null,
-                            Rect(0, slice.destinationTop, width, slice.destinationTop + slice.height),
-                            null,
-                        )
-                    } finally {
-                        region.recycle()
-                    }
-                }
-                val format = chooseEncodeFormat(bytes, rendered)
-                val quality = if (format == Bitmap.CompressFormat.PNG) 100 else 92
-                val out = ByteArrayOutputStream(bytes.size)
-                check(rendered.compress(format, quality, out) && out.size() <= JmcomicStripMath.MAX_GALLERY_IMAGE_BYTES) {
-                    "无法保存还原后的分条图页"
-                }
-                return out.toByteArray()
-            } finally {
-                rendered.recycle()
+            val canvas = Canvas(rendered)
+            for (slice in slices) {
+                val region = decoder.decodeRegion(
+                    Rect(0, slice.sourceTop, width, slice.sourceTop + slice.height),
+                    null,
+                ) ?: error("无法解码分条图页")
+                // Explicit pixel rect keeps output density-independent.
+                canvas.drawBitmap(
+                    region,
+                    null,
+                    Rect(0, slice.destinationTop, width, slice.destinationTop + slice.height),
+                    null,
+                )
             }
+            val format = chooseEncodeFormat(bytes, rendered)
+            val quality = if (format == Bitmap.CompressFormat.PNG) 100 else 92
+            val out = ByteArrayOutputStream(bytes.size)
+            check(rendered.compress(format, quality, out) && out.size() <= JmcomicStripMath.MAX_GALLERY_IMAGE_BYTES) {
+                "无法保存还原后的分条图页"
+            }
+            return out.toByteArray()
         } finally {
             decoder.recycle()
         }
@@ -126,29 +118,20 @@ class JmcomicBitmapUnscrambler {
             }
             val slices = unscrambler.computeSlicePlan(height, stripCount)
             val rendered = createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-            try {
-                val canvas = Canvas(rendered)
-                val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-                for (slice in slices) {
-                    val destTop = (slice.destinationTop.toLong() * targetHeight / height).toInt()
-                    val destBottom = ((slice.destinationTop + slice.height).toLong() * targetHeight / height).toInt()
-                    if (destBottom > destTop) {
-                        val strip = decoder.decodeRegion(
-                            Rect(0, slice.sourceTop, width, slice.sourceTop + slice.height),
-                            sampleOptions,
-                        ) ?: error("无法解码分条图页缩略图")
-                        try {
-                            canvas.drawBitmap(strip, null, Rect(0, destTop, targetWidth, destBottom), paint)
-                        } finally {
-                            strip.recycle()
-                        }
-                    }
+            val canvas = Canvas(rendered)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+            for (slice in slices) {
+                val destTop = (slice.destinationTop.toLong() * targetHeight / height).toInt()
+                val destBottom = ((slice.destinationTop + slice.height).toLong() * targetHeight / height).toInt()
+                if (destBottom > destTop) {
+                    val strip = decoder.decodeRegion(
+                        Rect(0, slice.sourceTop, width, slice.sourceTop + slice.height),
+                        sampleOptions,
+                    ) ?: error("无法解码分条图页缩略图")
+                    canvas.drawBitmap(strip, null, Rect(0, destTop, targetWidth, destBottom), paint)
                 }
-                return rendered
-            } catch (t: Throwable) {
-                rendered.recycle()
-                throw t
             }
+            return rendered
         } finally {
             decoder.recycle()
         }

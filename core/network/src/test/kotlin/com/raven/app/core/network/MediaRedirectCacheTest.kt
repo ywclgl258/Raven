@@ -54,6 +54,8 @@ class MediaRedirectCacheTest {
             assertEquals(1, origin.requestCount)
             assertEquals(2, cdn.requestCount)
             assertEquals(cdnUrl, cache.getCachedRedirect(originUrl)?.toString())
+            assertEquals(MediaRedirectCache.LookupStats(hits = 1L, misses = 1L), cache.lookupStats())
+            assertEquals(0.5, requireNotNull(cache.lookupStats().hitRate), 0.0)
         } finally {
             origin.shutdown()
             cdn.shutdown()
@@ -88,6 +90,7 @@ class MediaRedirectCacheTest {
                 assertEquals(2, origin.requestCount)
                 assertEquals(4, cdn.requestCount)
                 assertTrue(log.report().contains("CDN HTTP $rejectCode"))
+                assertEquals(MediaRedirectCache.LookupStats(hits = 2L, misses = 1L), cache.lookupStats())
             } finally {
                 origin.shutdown()
                 cdn.shutdown()

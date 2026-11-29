@@ -127,8 +127,19 @@ class SiteKitRoutingAndCacheTest {
         val diag = router.diagnostics()
         assertEquals("jmcomic-zzz.org", diag.activeHost)
         assertTrue("18comic.ink" in diag.coolingDownHosts)
+        assertEquals(listOf(MirrorSwitchCount("18comic.ink", "jmcomic-zzz.org", 1L)), diag.recentMirrorSwitches)
         router.resetLease()
         assertNull(router.diagnostics().activeHost)
+        router.reportHostSuccess("18comic.ink", "route-wifi")
+        router.reportHostSuccess("18comic.ink", "route-proxy")
+        router.reportHostSuccess("jmcomic-zzz.org", "route-proxy")
+        assertEquals(
+            listOf(
+                MirrorSwitchCount("18comic.ink", "jmcomic-zzz.org", 2L),
+                MirrorSwitchCount("jmcomic-zzz.org", "18comic.ink", 1L),
+            ),
+            router.diagnostics().recentMirrorSwitches,
+        )
     }
 
     @Test

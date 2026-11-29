@@ -8,9 +8,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.raven.app.core.media.cast.LanCastSource
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.OfflineMediaHandle
-import com.raven.app.core.media.playback.LocalSeekPreviewDecoder
 import com.raven.app.core.media.playback.PlayerEngineState
 import com.raven.app.core.media.playback.PlayerSessionController
+import com.raven.app.core.media.playback.SeekPreviewController
 import com.raven.app.core.media.playback.VideoLoopRange
 import com.raven.app.core.media.storage.LocalBook
 import com.raven.app.core.media.storage.LocalLibraryImporter
@@ -42,6 +42,7 @@ data class PlayerLaunchArgs(
     val autoplay: Boolean = true,
     val offlineOnly: Boolean = false,
     val queueToken: String? = null,
+    val startPositionMs: Long? = null,
 ) {
     val compositeKey: String get() = "${siteId.value}:$mediaId"
 
@@ -58,6 +59,8 @@ data class PlayerLaunchArgs(
         } else {
             removeExtra(EXTRA_QUEUE_TOKEN)
         }
+        if (startPositionMs != null) putExtra(EXTRA_START_POSITION, startPositionMs)
+        else removeExtra(EXTRA_START_POSITION)
     }
 
     fun toIntent(context: Context, activityClass: Class<*>): Intent =
@@ -72,6 +75,7 @@ data class PlayerLaunchArgs(
         const val EXTRA_AUTOPLAY: String = "com.raven.app.player.AUTOPLAY"
         const val EXTRA_OFFLINE_ONLY: String = "com.raven.app.player.OFFLINE_ONLY"
         const val EXTRA_QUEUE_TOKEN: String = "com.raven.app.player.QUEUE_TOKEN"
+        private const val EXTRA_START_POSITION = "com.raven.app.player.START_POSITION"
 
         fun fromIntent(intent: Intent?): PlayerLaunchArgs? {
             if (intent == null) return null
@@ -88,6 +92,7 @@ data class PlayerLaunchArgs(
                 autoplay = intent.getBooleanExtra(EXTRA_AUTOPLAY, true),
                 offlineOnly = intent.getBooleanExtra(EXTRA_OFFLINE_ONLY, false),
                 queueToken = intent.getStringExtra(EXTRA_QUEUE_TOKEN)?.takeIf { it.isNotBlank() },
+                startPositionMs = intent.getLongExtra(EXTRA_START_POSITION, -1).takeIf { it >= 0 },
             )
         }
 
@@ -264,7 +269,7 @@ interface PlayerPlaybackPort {
 
     fun pipAspectRatioPair(): Pair<Int, Int>?
 
-    fun openSeekPreview(): LocalSeekPreviewDecoder?
+    fun openSeekPreview(siteId: SiteId): SeekPreviewController?
 
     fun clearNotice()
 
@@ -384,7 +389,7 @@ class Media3PlayerPlaybackPort(
         return PlayerSessionController.computePipAspectRatio(snapshot.videoWidth, snapshot.videoHeight)
     }
 
-    override fun openSeekPreview(): LocalSeekPreviewDecoder? = controller.openSeekPreview()
+    override fun openSeekPreview(siteId: SiteId): SeekPreviewController = controller.openSeekPreview(siteId)
 
     override fun clearNotice() = controller.clearNotice()
 

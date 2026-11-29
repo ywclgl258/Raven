@@ -1,0 +1,40 @@
+WEBVTT - Thumbnail track
+X-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:0
+
+NOTE This cue-shaped block is ignored.
+00:00.000 --> 00:10.000
+ignored.png#xywh=0,0,1,1
+
+STYLE
+::cue { color: white }
+
+REGION
+id:previews
+
+first-frame
+00:00.000 --> 00:05.500 align:start
+sprites.png#xywh=0,0,2,2
+
+00:05.500 --> 00:10.000
+./sprites.png#xywh=pixel:2,0,2,2
+
+00:11.000 --> 00:12.000
+sprites.png#xywh=0,0,0,2
+
+00:12.000 --> 00:13.000
+sprites.png#xywh=2147483648,0,2,2
+
+00:13.000 --> 00:14.000
+sprites.png
+
+00:15.000 --> 00:14.000
+sprites.png#xywh=0,0,2,2
+
+00:32.000 --> 00:33.000
+sprites.png#xywh=2,0,2,2
+
+00:30.000 --> 00:35.000
+sprites.png#xywh=0,0,2,2
+
+01:02:03.004 --> 01:02:05.000
+../sprites.png?size=small#xywh=2,0,2,2

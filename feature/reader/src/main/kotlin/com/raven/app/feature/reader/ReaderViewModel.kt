@@ -11,6 +11,7 @@ import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
+import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.reader.ExportMode
@@ -22,6 +23,7 @@ import com.raven.app.core.media.reader.SpreadNavigator
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.ReaderColorFilter
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.ReaderStartPosition
@@ -56,7 +58,7 @@ enum class ReaderQuickPanel {
     BRIGHTNESS_AUTO_PAGE,
 }
 
-class ReaderViewModel(
+class ReaderViewModel internal constructor(
     private val route: RavenRoute.Reader,
     private val siteRegistry: SiteRegistry,
     private val pageLoader: ReaderPageLoader,
@@ -74,9 +76,11 @@ class ReaderViewModel(
     private val resolveConcurrency: (Int) -> Int = { requested ->
         requested.coerceIn(1, ReaderBuffer.MAX_CONCURRENT_LOADS)
     },
+    subscriptionRepository: SubscriptionRepository? = null,
+    handoff: ReaderChapterHandoff = ReaderChapterHandoff(),
 ) : ViewModel() {
 
-    constructor(
+    internal constructor(
         route: RavenRoute.Reader,
         siteRegistry: SiteRegistry,
         galleryPageRepository: GalleryPageRepository,
@@ -88,6 +92,8 @@ class ReaderViewModel(
         playbackQueueStore: PlaybackQueueStore,
         dispatchers: AppDispatchers,
         applicationScope: CoroutineScope,
+        subscriptionRepository: SubscriptionRepository,
+        handoff: ReaderChapterHandoff,
     ) : this(
         route = route,
         siteRegistry = siteRegistry,
@@ -100,6 +106,8 @@ class ReaderViewModel(
         playbackQueueStore = playbackQueueStore,
         dispatchers = dispatchers,
         persistenceScope = applicationScope,
+        subscriptionRepository = subscriptionRepository,
+        handoff = handoff,
         resolveConcurrency = { requested ->
             val targetSiteId = try {
                 SiteId.of(route.siteId)
@@ -165,6 +173,8 @@ class ReaderViewModel(
         offlineOnly = offlineOnly,
     )
 
+    private val autoTrim = ReaderAutoTrim(uiState) { transform -> _uiState.update(transform) }
+
     /** Primary page buffer (see [ReaderPageBufferController]). */
     private val pageBuffer = ReaderPageBufferController(
         scope = viewModelScope,
@@ -174,7 +184,20 @@ class ReaderViewModel(
         update = { transform -> _uiState.update(transform) },
         offlineOnly = offlineOnly,
         sharedRatios = { sharedAspectRatios },
+        autoTrim = autoTrim,
     )
+
+    /** Slider-drag preview capsule (see [ReaderScrubPreviewController]). */
+    private val scrubPreview = ReaderScrubPreviewController(
+        scope = viewModelScope,
+        dispatchers = dispatchers,
+        pageLoader = pageLoader,
+        supportsOriginalImages = supportsOriginalImages,
+        state = { _uiState.value },
+    )
+
+    /** Live scrubber preview for the bottom control bar; `null` while the user is not dragging. */
+    internal val scrubPreviewState: StateFlow<ReaderScrubPreview?> = scrubPreview.preview
 
     /** Auto-page / slideshow loop (see [ReaderAutoPageLoop]). */
     private val autoPageLoop = ReaderAutoPageLoop(
@@ -183,7 +206,7 @@ class ReaderViewModel(
         state = uiState,
         update = { transform -> _uiState.update(transform) },
         random = random,
-        isUserInteracting = { isUserZoomedOrDragging },
+        isUserInteracting = { isUserZoomedOrDragging || isScrubbing },
         jumpToPage = { page -> jumpToPage(page) },
         jumpToChapterPage = { chapterId, page -> jumpToPage(page = page, chapterId = chapterId) },
         preloadNextChapter = { preloadNextSerialChapterIfNeeded() },
@@ -201,6 +224,7 @@ class ReaderViewModel(
         memoryBudgetBytes = { pageBuffer.budgetBytes },
         maxConcurrency = { pageBuffer.concurrency },
         prefetchAhead = { pageBuffer.prefetchAhead },
+        autoTrim = autoTrim,
     )
 
     private val preferenceController = ReaderPreferenceController(
@@ -226,6 +250,7 @@ class ReaderViewModel(
         routeUrl = url,
         isInvalidSiteId = isInvalidSiteId,
         historyRepository = historyRepository,
+        subscriptionRepository = subscriptionRepository,
         dispatchers = dispatchers,
         viewModelScope = viewModelScope,
         persistenceScope = persistenceScope,
@@ -250,6 +275,7 @@ class ReaderViewModel(
         pageLoader = pageLoader,
         appendedChapters = appendedChapters,
         progressStore = progressStore,
+        handoff = handoff,
         supportsOriginalImages = { supportsOriginalImages },
         onVisiblePagesChanged = ::onVisiblePagesChanged,
         retryPage = ::retryPage,
@@ -267,6 +293,7 @@ class ReaderViewModel(
         isInvalidSiteId = isInvalidSiteId,
         initialState = uiState.value,
         pageLoader = pageLoader,
+        handoff = handoff,
         historyRepository = historyRepository,
         preferences = preferenceController,
         chapters = chapterController,
@@ -305,9 +332,11 @@ class ReaderViewModel(
     )
 
     private var isUserZoomedOrDragging = false
+    private var isScrubbing = false
 
     init {
         preferenceController.observe()
+        autoTrim.observe(viewModelScope)
         bookmarks.observe()
         queue.observe()
         loadGallery()
@@ -316,7 +345,11 @@ class ReaderViewModel(
     private fun seriesForProgress(detail: GalleryDetail): RavenRoute.ReaderParent? =
         chapterController.seriesFor(detail)
 
-    fun loadGallery(forceRefresh: Boolean = false) = galleryLoader.load(forceRefresh)
+    fun loadGallery(forceRefresh: Boolean = false) {
+        scrubPreview.cancel()
+        isScrubbing = false
+        galleryLoader.load(forceRefresh)
+    }
 
     fun onStripViewportProgress(
         anchorChapterId: String,
@@ -350,6 +383,10 @@ class ReaderViewModel(
     /** Kept for the reader UI retry affordance. */
     fun preloadNextSerialChapterIfNeeded(forceRetry: Boolean = false) =
         chapterController.preloadNextSerialChapterIfNeeded(forceRetry)
+
+    internal fun warmNextChapter(forceRetry: Boolean = false) = chapterController.warmNextChapter(forceRetry)
+
+    internal fun onStripChapterPullReleased() = chapterController.onStripChapterPullReleased()
 
     fun refreshChapters() = chapterController.refreshChapters()
 
@@ -443,6 +480,18 @@ class ReaderViewModel(
 
     fun onInteractionStateChanged(isZoomedOrDragging: Boolean) {
         isUserZoomedOrDragging = isZoomedOrDragging
+    }
+
+    /** Requests a thumbnail preview for [pageNumber] while the scrubber is being dragged. */
+    internal fun previewScrubPage(pageNumber: Int) {
+        isScrubbing = true
+        scrubPreview.previewPage(pageNumber)
+    }
+
+    /** Clears the scrubber preview capsule after the drag commits or is cancelled. */
+    internal fun endScrubPreview() {
+        isScrubbing = false
+        scrubPreview.end()
     }
 
     // ---- Chrome, Panels & Sheets ----
@@ -574,6 +623,12 @@ class ReaderViewModel(
 
     fun setCropPercent(cropPercent: Int) = preferenceController.setCropPercent(cropPercent)
 
+    fun setColorFilter(filter: ReaderColorFilter) = preferenceController.setColorFilter(filter)
+
+    fun setColorFilterIntensity(percent: Int) = preferenceController.setColorFilterIntensity(percent)
+
+    fun setAutoTrimMargins(enabled: Boolean) = preferenceController.setAutoTrimMargins(enabled)
+
     fun setCombineCover(combineCover: Boolean) = preferenceController.setCombineCover(combineCover)
 
     fun setPreferOriginalImages(preferOriginal: Boolean) =
@@ -681,6 +736,7 @@ class ReaderViewModel(
         chapterController.cancel()
         exporter.cancel()
         progressStore.cancel()
+        scrubPreview.cancel()
         pageBuffer.close()
         flushProgress()
         appendedChapters.closeAll()

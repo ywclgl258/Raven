@@ -261,7 +261,7 @@ class PlayerViewModel internal constructor(
         viewModelScope.launch {
             // Persist the exact failure position first; otherwise resume may fall back seconds.
             flushWatchProgress()
-            open(target, forceReload = true)
+            open(target.copy(startPositionMs = null), forceReload = true)
         }
     }
 

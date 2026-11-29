@@ -36,6 +36,15 @@ internal suspend fun executeCancellable(call: Call): Response =
             })
         }
 
+internal fun galleryDecodePixelBudget(isLowRamDevice: Boolean, densityDpi: Int, smallestWidthDp: Int): Long {
+    val highDensity = densityDpi >= 320
+    return when {
+        isLowRamDevice -> if (highDensity) 4_000_000L else 3_000_000L
+        smallestWidthDp >= 600 -> if (highDensity) 8_000_000L else 6_000_000L
+        else -> ImageStructureValidator.DEFAULT_MAX_DECODE_PIXELS
+    }
+}
+
 internal fun decodeSampledBitmap(bytes: ByteArray, maxPixels: Long): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -63,9 +72,5 @@ internal fun decodeThumbnailBitmap(bytes: ByteArray, targetSizePx: Int): Bitmap?
         val dstW = ImageStructureValidator.computeThumbnailEdge(width, longEdge, targetSizePx)
         val dstH = ImageStructureValidator.computeThumbnailEdge(height, longEdge, targetSizePx)
         if (sampled.width == dstW && sampled.height == dstH) return sampled
-        return try {
-            sampled.scale(dstW, dstH, true)
-        } finally {
-            sampled.recycle()
-        }
+        return sampled.scale(dstW, dstH, true)
     }

@@ -53,10 +53,13 @@ class DownloadCaches(
 ) : Closeable {
     private val appContext = context.applicationContext
     private val downloadCacheMap = LinkedHashMap<String, SimpleCache>()
+    private val streamCacheDir = File(appContext.cacheDir, "raven-streams")
+    private val seekCacheDir = File(appContext.cacheDir, "raven-seeks")
+    private val hlsSeekCacheDir = File(appContext.cacheDir, "raven-hls-seeks")
 
     private val streamCacheLazy = lazy {
         SimpleCache(
-            File(appContext.cacheDir, "raven-streams"),
+            streamCacheDir,
             LeastRecentlyUsedCacheEvictor(STREAM_CACHE_MAX_BYTES),
             databaseProvider,
         )
@@ -64,7 +67,7 @@ class DownloadCaches(
 
     private val seekCacheLazy = lazy {
         SimpleCache(
-            File(appContext.cacheDir, "raven-seeks"),
+            seekCacheDir,
             LeastRecentlyUsedCacheEvictor(MP4_SEEK_CACHE_MAX_BYTES),
             databaseProvider,
         )
@@ -72,7 +75,7 @@ class DownloadCaches(
 
     private val hlsSeekCacheLazy = lazy {
         SimpleCache(
-            File(appContext.cacheDir, "raven-hls-seeks"),
+            hlsSeekCacheDir,
             LeastRecentlyUsedCacheEvictor(HLS_SEEK_CACHE_MAX_BYTES),
             databaseProvider,
         ).also { cache ->
@@ -542,20 +545,18 @@ class DownloadCaches(
     }
 
     fun streamingCacheBytes(): Long =
-        if (streamCacheLazy.isInitialized()) streamCacheLazy.value.cacheSpace else directorySizeBytes(File(appContext.cacheDir, "raven-streams"))
+        if (streamCacheLazy.isInitialized()) streamCacheLazy.value.cacheSpace else directorySizeBytes(streamCacheDir)
 
     fun seekCacheBytes(): Long {
-        val mp4Bytes = if (seekCacheLazy.isInitialized()) seekCacheLazy.value.cacheSpace else directorySizeBytes(File(appContext.cacheDir, "raven-seeks"))
-        val hlsBytes = if (hlsSeekCacheLazy.isInitialized()) hlsSeekCacheLazy.value.cacheSpace else directorySizeBytes(File(appContext.cacheDir, "raven-hls-seeks"))
+        val mp4Bytes = if (seekCacheLazy.isInitialized()) seekCacheLazy.value.cacheSpace else directorySizeBytes(seekCacheDir)
+        val hlsBytes = if (hlsSeekCacheLazy.isInitialized()) hlsSeekCacheLazy.value.cacheSpace else directorySizeBytes(hlsSeekCacheDir)
         return mp4Bytes + hlsBytes
     }
 
     fun clearStreamingCache() {
-        if (streamCacheLazy.isInitialized()) {
+        if (streamCacheLazy.isInitialized() || streamCacheDir.isDirectory) {
             val cache = streamCacheLazy.value
-            cache.keys.toList().forEach { key -> runCatching { cache.removeResource(key) } }
-        } else {
-            runCatching { File(appContext.cacheDir, "raven-streams").deleteRecursively() }
+            cache.keys.forEach(cache::removeResource)
         }
     }
 
@@ -563,17 +564,34 @@ class DownloadCaches(
         synchronized(seekSessionLock) {
             activeSeekSessionKey = null
         }
-        if (seekCacheLazy.isInitialized()) {
+        if (seekCacheLazy.isInitialized() || seekCacheDir.isDirectory) {
             val cache = seekCacheLazy.value
-            cache.keys.toList().forEach { key -> runCatching { cache.removeResource(key) } }
-        } else {
-            runCatching { File(appContext.cacheDir, "raven-seeks").deleteRecursively() }
+            cache.keys.forEach(cache::removeResource)
         }
-        if (hlsSeekCacheLazy.isInitialized()) {
+        if (hlsSeekCacheLazy.isInitialized() || hlsSeekCacheDir.isDirectory) {
             val cache = hlsSeekCacheLazy.value
-            cache.keys.toList().forEach { key -> runCatching { cache.removeResource(key) } }
-        } else {
-            runCatching { File(appContext.cacheDir, "raven-hls-seeks").deleteRecursively() }
+            cache.keys.forEach(cache::removeResource)
+        }
+    }
+
+    /** Removes old stream and MP4 seek spans whose keys identify a finished item. */
+    fun clearFinishedPlaybackCaches(mediaKeys: Set<String>, cutoffMs: Long) {
+        if (mediaKeys.isEmpty()) return
+
+        fun evict(cache: SimpleCache, downloadKey: (String) -> String) {
+            for (key in cache.keys) {
+                if (downloadKey(key).substringBeforeLast(':', missingDelimiterValue = "") !in mediaKeys) continue
+                for (span in cache.getCachedSpans(key)) {
+                    if (span.lastTouchTimestamp in 1 until cutoffMs) cache.removeSpan(span)
+                }
+            }
+        }
+
+        if (streamCacheLazy.isInitialized() || streamCacheDir.isDirectory) {
+            evict(streamCacheLazy.value) { it.substringBefore("|hls|") }
+        }
+        if (seekCacheLazy.isInitialized() || seekCacheDir.isDirectory) {
+            evict(seekCacheLazy.value) { it.substringBeforeLast('#') }
         }
     }
 

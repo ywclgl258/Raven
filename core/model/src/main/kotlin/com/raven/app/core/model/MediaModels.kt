@@ -1,5 +1,6 @@
 package com.raven.app.core.model
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -102,7 +103,8 @@ data class VideoDetail(
     val categories: List<TagRef> = emptyList(),
     val comments: List<CommentItem> = emptyList(),
     val related: List<MediaItem> = emptyList(),
-    val thumbnailVttUrl: String? = null,
+    @SerialName("thumbnailVttUrl")
+    val seekPreviewVttUrl: String? = null,
     val isPreviewOnly: Boolean = false,
 )
 

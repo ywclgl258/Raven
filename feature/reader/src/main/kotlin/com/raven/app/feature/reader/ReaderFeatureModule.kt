@@ -12,6 +12,8 @@ import org.koin.dsl.module
  * Registers [GalleryDetailViewModel] and [ReaderViewModel].
  */
 val readerFeatureModule: Module = module {
+    single { ReaderChapterHandoff() }
+
     viewModel { params ->
         GalleryDetailViewModel(
             route = params.get<RavenRoute.GalleryDetail>(),
@@ -48,6 +50,8 @@ val readerFeatureModule: Module = module {
             playbackQueueStore = get(),
             dispatchers = get(),
             applicationScope = get(NetworkQualifiers.APPLICATION_SCOPE),
+            subscriptionRepository = get(),
+            handoff = get(),
         )
     }
 }

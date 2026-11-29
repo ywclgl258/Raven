@@ -20,6 +20,7 @@ internal class ReaderGalleryLoader(
     private val isInvalidSiteId: Boolean,
     initialState: ReaderUiState,
     private val pageLoader: ReaderPageLoader,
+    private val handoff: ReaderChapterHandoff,
     private val historyRepository: HistoryRepository,
     private val preferences: ReaderPreferenceController,
     private val chapters: ReaderSerialChapterController,
@@ -82,7 +83,8 @@ internal class ReaderGalleryLoader(
             try {
                 val effectivePrefs = preferences.currentEffective()
                 val savedProgress = historyRepository.getReadingProgress(siteId, mediaId)
-                val snapshot = pageLoader.loadDetail(
+                val prepared = handoff.take(route).takeUnless { forceRefresh }
+                val snapshot = prepared?.snapshot ?: pageLoader.loadDetail(
                     siteId = siteId,
                     mediaId = mediaId,
                     url = url,
@@ -106,13 +108,14 @@ internal class ReaderGalleryLoader(
                     }
                 }
 
-                val initialPage = resolveInitialPage(
+                val initialPage = if (prepared != null) pageNumbers.first() else resolveInitialPage(
                     requestedStartPage = route.startPage,
                     pageNumbers = pageNumbers,
                     startPosition = effectivePrefs.startPosition,
                     savedProgress = savedProgress,
                 )
                 val initialOffset = if (
+                    prepared == null &&
                     savedProgress != null &&
                     savedProgress.currentPage == initialPage &&
                     effectivePrefs.mode == ReaderMode.STRIP
@@ -135,6 +138,7 @@ internal class ReaderGalleryLoader(
                         stripScrollOffsetPx = initialOffset,
                         pendingStripRestoreOffsetPx = initialOffset.takeIf { off -> off > 0 },
                         pageAspectRatios = sharedAspectRatios.toMap(),
+                        pageTrims = emptyMap(),
                         preferences = effectivePrefs,
                         showStatusBar = currentSettings?.readerShowStatusBar ?: it.showStatusBar,
                         tapZonesEnabled = currentSettings?.readerTapZonesEnabled ?: it.tapZonesEnabled,
@@ -149,11 +153,12 @@ internal class ReaderGalleryLoader(
                     pageNumbers = pageNumbers,
                     sourceRoot = snapshot.sourceRoot,
                     preferOriginal = preferOriginal,
+                    preparedPageLinks = prepared?.takeIf { it.preferOriginal == preferOriginal }?.pageLinks.orEmpty(),
                 )
 
                 emitEvent(ReaderEvent.ScrollToPage(page = initialPage, scrollOffsetPx = initialOffset))
                 progressStore.schedule(page = initialPage, scrollOffsetPx = initialOffset)
-                chapters.prepare(detail)
+                chapters.prepare(detail, prepared?.catalog)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (auth: SiteException.AuthRequired) {

@@ -14,6 +14,7 @@ import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.dao.ImageFavoriteDao
 import com.raven.app.core.database.dao.InboxDismissedDao
+import com.raven.app.core.database.dao.LibraryFtsDao
 import com.raven.app.core.database.dao.MediaLikeDao
 import com.raven.app.core.database.dao.MediaTagCacheDao
 import com.raven.app.core.database.dao.PageBookmarkDao
@@ -38,6 +39,7 @@ import com.raven.app.core.database.entity.BrowsePositionEntity
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.entity.FavoriteEntity
 import com.raven.app.core.database.entity.ImageFavoriteEntity
+import com.raven.app.core.database.entity.LibrarySearchEntity
 import com.raven.app.core.database.entity.MediaLikeEntity
 import com.raven.app.core.database.entity.MediaTagCacheEntity
 import com.raven.app.core.database.entity.PageBookmarkEntity
@@ -84,6 +86,7 @@ import com.raven.app.core.model.Shelf
         MediaLikeEntity::class,
         BackupRestoreJournalEntity::class,
         SeriesFollowEntity::class,
+        LibrarySearchEntity::class,
     ],
     version = RavenDatabase.SCHEMA_VERSION,
     exportSchema = true,
@@ -114,10 +117,11 @@ abstract class RavenDatabase : RoomDatabase() {
     abstract fun mediaLikeDao(): MediaLikeDao
     abstract fun backupRestoreJournalDao(): BackupRestoreJournalDao
     abstract fun seriesFollowDao(): SeriesFollowDao
+    abstract fun libraryFtsDao(): LibraryFtsDao
 
     companion object {
         const val DATABASE_NAME: String = "raven.db"
-        const val SCHEMA_VERSION: Int = 8
+        const val SCHEMA_VERSION: Int = 9
         const val DEFAULT_WATCH_LATER_NAME: String = "稍后看"
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -277,9 +281,19 @@ abstract class RavenDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `reader_preferences` ADD COLUMN `color_filter` TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("ALTER TABLE `reader_preferences` ADD COLUMN `color_filter_intensity` INTEGER NOT NULL DEFAULT 100")
+                db.execSQL("ALTER TABLE `reader_preferences` ADD COLUMN `auto_trim_margins` INTEGER NOT NULL DEFAULT 0")
+                LibrarySearchIndex.migrateFrom8(db)
+            }
+        }
+
         private val watchLaterSeedCallback = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
+                LibrarySearchIndex.installTriggers(db)
                 val now = System.currentTimeMillis()
                 db.execSQL(
                     """
@@ -292,11 +306,13 @@ abstract class RavenDatabase : RoomDatabase() {
             }
         }
 
-        fun build(context: Context): RavenDatabase =
+        fun build(context: Context): RavenDatabase = build(context, DATABASE_NAME)
+
+        internal fun build(context: Context, databaseName: String): RavenDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 RavenDatabase::class.java,
-                DATABASE_NAME,
+                databaseName,
             )
                 .addMigrations(
                     MIGRATION_1_2,
@@ -306,6 +322,7 @@ abstract class RavenDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
                 )
                 .addCallback(watchLaterSeedCallback)
                 .build()

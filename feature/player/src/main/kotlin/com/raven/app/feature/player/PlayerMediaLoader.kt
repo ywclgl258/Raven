@@ -8,8 +8,8 @@ import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.media.download.OfflineMediaHandle
-import com.raven.app.core.media.playback.LocalSeekPreviewDecoder
 import com.raven.app.core.media.playback.PlayerSessionController
+import com.raven.app.core.media.playback.SeekPreviewController
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.LikedTagWeight
@@ -25,6 +25,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +56,8 @@ internal class PlayerMediaLoader(
     private var metadataEnrichJob: Job? = null
     private var refreshStreamJob: Job? = null
     private var seekPreviewJob: Job? = null
-    private var seekPreviewDecoder: LocalSeekPreviewDecoder? = null
+    private var seekPreviewRequests: Channel<Long>? = null
+    private var seekPreviewController: SeekPreviewController? = null
     private var lastHandledEndedKey: String? = null
 
     fun normalizeArgs(args: PlayerLaunchArgs): PlayerLaunchArgs {
@@ -76,6 +78,7 @@ internal class PlayerMediaLoader(
     fun cancelPendingWork() {
         metadataEnrichJob?.cancel()
         refreshStreamJob?.cancel()
+        clearSeekPreviewFrame()
         lastHandledEndedKey = null
     }
 
@@ -84,28 +87,17 @@ internal class PlayerMediaLoader(
      * detail + stream playback. Progress is persisted by [progress] on the caller side.
      */
     suspend fun load(args: PlayerLaunchArgs) {
-        val savedProgress = progress.progressFor(args.siteId, args.mediaId)
-        val resumePositionMs = progress.resumePositionOf(savedProgress)
+        val explicitPosition = args.startPositionMs?.takeIf { it >= 0 }
+        val savedProgress = if (explicitPosition == null) progress.progressFor(args.siteId, args.mediaId) else null
+        val resumePositionMs = explicitPosition ?: progress.resumePositionOf(savedProgress)
 
-        val appSettings = runCatchingCancellable { preferencesRepository.currentSettings() }
-            .getOrDefault(AppSettings())
+        val launch = prepareLaunchSettings(args)
+        val effectiveArgs = launch.args
+        val appSettings = launch.settings
+        val effectivePrefs = launch.preferences
         session.latestAppSettings.value = appSettings
-        val effectiveArgs = args.copy(autoplay = args.autoplay && appSettings.autoplayVideo)
-        val effectivePrefs = runCatchingCancellable {
-            preferencesRepository.observeEffectivePlaybackPreferences(args.siteId).first()
-        }.getOrDefault(
-            PlaybackPreferences(
-                siteId = args.siteId,
-                defaultSpeed = appSettings.defaultPlaybackSpeed,
-                preferredQuality = appSettings.preferredQuality,
-                autoFullscreen = appSettings.autoFullscreen,
-            ),
-        )
         session.effectivePlaybackPrefs.value = effectivePrefs
-
-        val initialSpeed = (session.localState.value.sessionUserSpeed ?: effectivePrefs.defaultSpeed)
-            .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
-        playback.setPlaybackSpeed(initialSpeed)
+        playback.setPlaybackSpeed(launch.speed)
 
         // Branch 1: Locally imported video (`SiteId.LOCAL` or `ravenlocal://` / `r34local://`)
         val parsedLocalId = LocalLibraryImporter.parseLocalBookId(args.url)
@@ -184,7 +176,7 @@ internal class PlayerMediaLoader(
         val resolvedMediaId = detail.item.id.ifBlank { args.mediaId }
         val resolvedUrl = detail.item.url.ifBlank { args.url }
         var effectiveResumeMs = resumePositionMs
-        if (resolvedMediaId != args.mediaId && savedProgress == null) {
+        if (explicitPosition == null && resolvedMediaId != args.mediaId && savedProgress == null) {
             val resolvedProgress = progress.progressFor(args.siteId, resolvedMediaId)
             effectiveResumeMs = progress.resumePositionOf(resolvedProgress)
         }
@@ -239,6 +231,8 @@ internal class PlayerMediaLoader(
                 streamCacheEnabled = appSettings.streamCacheEnabled,
                 seekCacheEnabled = appSettings.seekCacheEnabled,
             )
+            val vttUrl = detail.seekPreviewVttUrl
+            if (!vttUrl.isNullOrBlank()) attachSeekPreview(args.siteId, vttUrl)
         } catch (ce: CancellationException) {
             throw ce
         } catch (error: Throwable) {
@@ -246,6 +240,36 @@ internal class PlayerMediaLoader(
                 it.copy(loadError = error.message?.takeIf { it.isNotBlank() } ?: "视频初始化失败")
             }
         }
+    }
+
+    private data class PreparedLaunch(
+        val args: PlayerLaunchArgs,
+        val settings: AppSettings,
+        val preferences: PlaybackPreferences,
+        val speed: Float,
+    )
+
+    private suspend fun prepareLaunchSettings(args: PlayerLaunchArgs): PreparedLaunch {
+        val appSettings = runCatchingCancellable { preferencesRepository.currentSettings() }
+            .getOrDefault(AppSettings())
+        val prefs = runCatchingCancellable {
+            preferencesRepository.observeEffectivePlaybackPreferences(args.siteId).first()
+        }.getOrDefault(
+            PlaybackPreferences(
+                siteId = args.siteId,
+                defaultSpeed = appSettings.defaultPlaybackSpeed,
+                preferredQuality = appSettings.preferredQuality,
+                autoFullscreen = appSettings.autoFullscreen,
+            ),
+        )
+        val speed = (session.localState.value.sessionUserSpeed ?: prefs.defaultSpeed)
+            .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
+        return PreparedLaunch(
+            args = args.copy(autoplay = args.autoplay && appSettings.autoplayVideo),
+            settings = appSettings,
+            preferences = prefs,
+            speed = speed,
+        )
     }
 
     /**
@@ -308,30 +332,39 @@ internal class PlayerMediaLoader(
     }
 
     fun requestSeekPreviewFrame(positionMs: Long) {
-        val decoder = seekPreviewDecoder ?: return
-        val durationMs = progress.currentEffectiveDurationMs()
-        seekPreviewJob?.cancel()
-        seekPreviewJob = session.scope.launch {
-            val bitmap = runCatching {
-                decoder.frameAt(
-                    positionMs = positionMs,
-                    durationMs = if (durationMs > 0L) durationMs else Long.MAX_VALUE,
-                )
-            }.getOrNull()
-            _seekPreviewFrame.value = bitmap
+        val controller = seekPreviewController ?: return
+        if (!session.localState.value.hasSeekPreview) return
+        val requests = seekPreviewRequests ?: Channel<Long>(Channel.CONFLATED).also { channel ->
+            seekPreviewRequests = channel
+            seekPreviewJob = session.scope.launch {
+                for (position in channel) {
+                    val frame = runCatchingCancellable {
+                        controller.frameAt(
+                            positionMs = position,
+                            durationMs = progress.currentEffectiveDurationMs(),
+                            vttUrl = session.localState.value.detail?.seekPreviewVttUrl,
+                        )
+                    }.getOrNull()
+                    currentCoroutineContext().ensureActive()
+                    _seekPreviewFrame.value = frame
+                }
+            }
         }
+        requests.trySend(positionMs)
     }
 
     fun clearSeekPreviewFrame() {
         seekPreviewJob?.cancel()
         seekPreviewJob = null
+        seekPreviewRequests?.cancel()
+        seekPreviewRequests = null
         _seekPreviewFrame.value = null
     }
 
     suspend fun closeSeekPreview() {
         clearSeekPreviewFrame()
-        val existing = seekPreviewDecoder
-        seekPreviewDecoder = null
+        val existing = seekPreviewController
+        seekPreviewController = null
         session.localState.update { it.copy(hasSeekPreview = false) }
         if (existing != null) {
             withContext(NonCancellable) {
@@ -344,13 +377,13 @@ internal class PlayerMediaLoader(
     fun dispose() {
         metadataEnrichJob?.cancel()
         refreshStreamJob?.cancel()
-        seekPreviewJob?.cancel()
-        val decoder = seekPreviewDecoder
-        seekPreviewDecoder = null
-        if (decoder != null) {
+        clearSeekPreviewFrame()
+        val controller = seekPreviewController
+        seekPreviewController = null
+        if (controller != null) {
             session.backgroundScope.launch {
                 withContext(NonCancellable) {
-                    runCatching { decoder.close() }
+                    runCatching { controller.close() }
                 }
             }
         }
@@ -392,7 +425,7 @@ internal class PlayerMediaLoader(
                 startPositionMs = resumePositionMs,
                 autoPlay = args.autoplay,
             )
-            attachSeekPreviewDecoder()
+            attachSeekPreview(SiteId.LOCAL)
             session.localState.update {
                 it.copy(
                     isLoadingDetail = false,
@@ -442,7 +475,7 @@ internal class PlayerMediaLoader(
                 startPositionMs = resumePositionMs,
                 autoPlay = args.autoplay,
             )
-            attachSeekPreviewDecoder()
+            attachSeekPreview(args.siteId)
             session.localState.update {
                 it.copy(
                     isLoadingDetail = false,
@@ -476,7 +509,13 @@ internal class PlayerMediaLoader(
                     withContext(session.dispatchers.io) { videoSource.loadVideoDetail(args.url) }
                 }.getOrNull() ?: return@launch
                 if (session.activeTarget.value?.compositeKey == args.compositeKey) {
-                    session.localState.update { it.copy(detail = enriched) }
+                    session.localState.update {
+                        it.copy(
+                            detail = enriched,
+                            hasSeekPreview = seekPreviewController != null &&
+                                (it.hasSeekPreview || !enriched.seekPreviewVttUrl.isNullOrBlank()),
+                        )
+                    }
                     library.cacheDetailTags(args.siteId, enriched.item.id.ifBlank { args.mediaId }, enriched)
                 }
             }
@@ -511,10 +550,12 @@ internal class PlayerMediaLoader(
         }
     }
 
-    private fun attachSeekPreviewDecoder() {
-        val decoder = runCatching { playback.openSeekPreview() }.getOrNull()
-        seekPreviewDecoder = decoder
-        session.localState.update { it.copy(hasSeekPreview = decoder != null) }
+    private fun attachSeekPreview(siteId: SiteId, vttUrl: String? = null) {
+        val controller = runCatching { playback.openSeekPreview(siteId) }.getOrNull()
+        seekPreviewController = controller
+        session.localState.update {
+            it.copy(hasSeekPreview = controller != null && (controller.hasLocalDecoder || !vttUrl.isNullOrBlank()))
+        }
     }
 
     private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =

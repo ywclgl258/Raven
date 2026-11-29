@@ -2,6 +2,7 @@ package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
@@ -10,8 +11,11 @@ import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -29,6 +33,7 @@ internal class ReaderProgressStore(
     private val routeUrl: String,
     private val isInvalidSiteId: Boolean,
     private val historyRepository: HistoryRepository,
+    private val subscriptionRepository: SubscriptionRepository?,
     private val dispatchers: AppDispatchers,
     private val viewModelScope: CoroutineScope,
     private val persistenceScope: CoroutineScope?,
@@ -37,15 +42,19 @@ internal class ReaderProgressStore(
     private val persistedIncognito: suspend () -> Boolean,
     private val seriesFor: (GalleryDetail) -> RavenRoute.ReaderParent?,
 ) {
+    private val writeMutex = Mutex()
     private var progressSaveJob: Job? = null
     private var appendedProgressSaveJob: Job? = null
     private var pendingAppended: PendingAppendedChapterProgress? = null
     private var hasDirtyProgress: Boolean = false
     private var lastSavedPage: Int = -1
     private var lastSavedOffsetPx: Int = -1
+    @Volatile
+    private var stripHandoffInProgress = false
 
     fun schedule(page: Int, scrollOffsetPx: Int) {
         if (state().detail == null) return
+        if (stripHandoffInProgress) return
         hasDirtyProgress = true
         progressSaveJob?.cancel()
         progressSaveJob = viewModelScope.launch(dispatchers.io) {
@@ -55,6 +64,7 @@ internal class ReaderProgressStore(
     }
 
     fun scheduleAppended(chapter: SerialStripChapter, page: Int, scrollOffsetPx: Int) {
+        if (stripHandoffInProgress) return
         val series = seriesFor(chapter.detail)
         // Remember the newest appended-chapter anchor so an early exit (before the debounce elapses)
         // can still flush it instead of only persisting the first chapter's stale position.
@@ -103,6 +113,7 @@ internal class ReaderProgressStore(
      * Safe to invoke from `DisposableEffect.onDispose`, `ON_STOP`, and `onCleared`.
      */
     fun flush() {
+        if (stripHandoffInProgress) return
         progressSaveJob?.cancel()
         progressSaveJob = null
         appendedProgressSaveJob?.cancel()
@@ -158,6 +169,7 @@ internal class ReaderProgressStore(
 
     /** Suspend helper for immediate deterministic flushing (e.g., tests or pre-navigation). */
     suspend fun flushNow() {
+        if (stripHandoffInProgress) return
         progressSaveJob?.cancel()
         progressSaveJob = null
         appendedProgressSaveJob?.cancel()
@@ -199,6 +211,47 @@ internal class ReaderProgressStore(
         }
     }
 
+    suspend fun completeStripChapter(snapshot: ReaderUiState) {
+        val tail = snapshot.appendedChapters.lastOrNull()
+        val detail = tail?.detail ?: snapshot.detail ?: return
+        val chapter = snapshot.chapters.getOrNull(snapshot.stripTailChapterIndex)
+        val series = seriesFor(detail)
+        val totalPages = tail?.pageNumbers?.size ?: snapshot.totalPages.coerceAtLeast(1)
+        stripHandoffInProgress = true
+        progressSaveJob?.cancelAndJoin()
+        appendedProgressSaveJob?.cancelAndJoin()
+        pendingAppended = null
+        if (isInvalidSiteId || persistedIncognito()) return
+
+        writeMutex.withLock {
+            historyRepository.saveReadingProgress(
+                ReadingProgress(
+                    siteId = siteId,
+                    mediaId = tail?.mediaId ?: mediaId,
+                    url = tail?.url ?: detail.item.url.ifBlank { routeUrl },
+                    title = tail?.title ?: detail.item.title,
+                    coverUrl = detail.item.coverUrl,
+                    kind = detail.item.kind,
+                    currentPage = totalPages,
+                    totalPages = totalPages,
+                    completed = true,
+                    updatedAt = clock(),
+                    scrollOffsetPx = if (tail != null) snapshot.activeStripChapterOffsetPx else snapshot.stripScrollOffsetPx,
+                    seriesId = series?.seriesId,
+                    seriesTitle = series?.title?.takeIf(String::isNotBlank),
+                    seriesUrl = series?.url?.takeIf(String::isNotBlank),
+                ),
+            )
+            if (series != null && chapter != null) {
+                subscriptionRepository?.recordSeriesChapterRead(siteId, series.seriesId, chapter.id)
+            }
+        }
+    }
+
+    fun resumeAfterStripHandoff() {
+        stripHandoffInProgress = false
+    }
+
     /** Cancels every pending write; used from `onCleared` before the final [flush]. */
     fun cancel() {
         progressSaveJob?.cancel()
@@ -238,13 +291,14 @@ internal class ReaderProgressStore(
         totalPages: Int,
         scrollOffsetPx: Int,
         series: RavenRoute.ReaderParent?,
-    ) {
+    ): Unit = writeMutex.withLock {
+        if (stripHandoffInProgress) return@withLock
         val isPrimary = mediaId == this.mediaId
         if (isInvalidSiteId || persistedIncognito()) {
             if (isPrimary) {
                 hasDirtyProgress = false
             }
-            return
+            return@withLock
         }
         val clampedPage = currentPage.coerceIn(1, totalPages.coerceAtLeast(1))
         val clampedOffset = scrollOffsetPx.coerceAtLeast(0)
@@ -272,6 +326,7 @@ internal class ReaderProgressStore(
                 lastSavedOffsetPx = clampedOffset
             }
         }
+        Unit
     }
 
     /** Persists the pending appended-chapter anchor synchronously; safe under cancellation. */

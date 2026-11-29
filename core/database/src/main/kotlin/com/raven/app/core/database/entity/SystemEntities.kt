@@ -87,6 +87,9 @@ data class ReaderPreferencesEntity(
     @ColumnInfo(name = "reverse_volume_keys") val reverseVolumeKeys: Boolean,
     @ColumnInfo(name = "keep_screen_on") val keepScreenOn: Boolean,
     @ColumnInfo(name = "brightness_percent") val brightnessPercent: Int,
+    @ColumnInfo(name = "color_filter", defaultValue = "'NONE'") val colorFilter: String = "NONE",
+    @ColumnInfo(name = "color_filter_intensity", defaultValue = "100") val colorFilterIntensity: Int = 100,
+    @ColumnInfo(name = "auto_trim_margins", defaultValue = "0") val autoTrimMargins: Boolean = false,
 ) {
     companion object {
         const val GLOBAL_SITE_ID: String = "*"

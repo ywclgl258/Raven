@@ -253,10 +253,18 @@ class PreferencesRepository(
             observeSiteReaderPreferences(siteId),
             observeGlobalReaderPreferences(),
         ) { bookOverride, siteOverride, globalDefault ->
-            bookOverride
-                ?: siteOverride?.copy(mediaId = mediaId)
-                ?: globalDefault.copy(siteId = siteId, mediaId = mediaId)
+            bookOverride ?: siteOverride?.copy(mediaId = mediaId) ?: globalDefault.copy(siteId = siteId, mediaId = mediaId)
         }
+
+    suspend fun getEffectiveReaderPreferences(siteId: SiteId, mediaId: String): ReaderPreferences {
+        val row = readerPreferencesDao.getEffective(siteId.value, mediaId)
+        val preferences = row?.toDomain() ?: ReaderPreferences()
+        return if (row?.siteId == siteId.value && row.mediaId == mediaId) {
+            preferences
+        } else {
+            preferences.copy(siteId = siteId, mediaId = mediaId)
+        }
+    }
 
     suspend fun saveReaderPreferences(preferences: ReaderPreferences) {
         readerPreferencesDao.upsert(preferences.toEntity())

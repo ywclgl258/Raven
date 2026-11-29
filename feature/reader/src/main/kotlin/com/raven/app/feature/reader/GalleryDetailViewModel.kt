@@ -6,10 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.ContentFilter
-import com.raven.app.core.common.PageSelectionParser
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.domain.LikeRecommendationEngine
-import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.FavoriteRepository
@@ -21,37 +19,27 @@ import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.download.DownloadCoordinator
-import com.raven.app.core.media.reader.ExportMode
 import com.raven.app.core.media.reader.GalleryExporter
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.PreparedExport
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadItem
-import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FeatureTutorialIds
-import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.LikedMedia
-import com.raven.app.core.model.LikedTagWeight
-import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReadingProgress
-import com.raven.app.core.model.workId
-import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
-import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
-import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -64,7 +52,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
@@ -201,23 +188,54 @@ class GalleryDetailViewModel(
 
 
     private var loadJob: Job? = null
-    private var exportJob: Job? = null
-    private var chaptersJob: Job? = null
-    private var similarJob: Job? = null
-    private var resumeApplied: Boolean = false
     private val activeMediaId = MutableStateFlow(mediaId)
-    @Volatile
-    private var latestCachedTagsByKey: Map<String, List<TagRef>> = emptyMap()
-    @Volatile
-    private var latestLikedTagWeights: List<LikedTagWeight> = emptyList()
-    @Volatile
-    private var latestRawSimilarCandidates: List<MediaItem> = emptyList()
-    @Volatile
-    private var latestAuthorCandidateKeys: Set<String> = emptySet()
-    @Volatile
-    private var latestTitleCandidateKeys: Set<String> = emptySet()
-    @Volatile
-    private var latestTagHintKeysByItem: Map<String, Set<String>> = emptyMap()
+
+    /** Similar-work discovery + reactive ranking state (see [GallerySimilarController]). */
+    private val similar = GallerySimilarController(
+        scope = viewModelScope,
+        dispatchers = dispatchers,
+        siteId = siteId,
+        plugin = { plugin },
+        dictionary = tagDictionary,
+        state = { _uiState.value },
+        update = { transform -> _uiState.update(transform) },
+    )
+
+    /** Serial chapter loading, auto-resume, and series follow (see [GalleryChapterController]). */
+    private val chapters = GalleryChapterController(
+        siteId = siteId,
+        mediaId = mediaId,
+        scope = viewModelScope,
+        dispatchers = dispatchers,
+        siteRegistry = siteRegistry,
+        pageLoader = pageLoader,
+        history = historyRepository,
+        favorites = favoriteRepository,
+        subscriptions = subscriptionRepository,
+        dictionary = tagDictionary,
+        plugin = { plugin },
+        cachedTagsByKey = { similar.cachedTags() },
+        state = { _uiState.value },
+        update = { transform -> _uiState.update(transform) },
+        snackbar = ::emitSnackbar,
+        setActiveMediaId = { id -> activeMediaId.value = id },
+    )
+
+    /** CBZ export + SAF commit flow (see [GalleryExportController]). */
+    private val exporter = GalleryExportController(
+        scope = viewModelScope,
+        dispatchers = dispatchers,
+        siteId = siteId,
+        mediaId = mediaId,
+        descriptor = { descriptor },
+        preferences = preferencesRepository,
+        gateway = exportGateway,
+        pageLoader = pageLoader,
+        state = { _uiState.value },
+        update = { transform -> _uiState.update(transform) },
+        snackbar = ::emitSnackbar,
+        emitEvent = { event -> _events.emit(event) },
+    )
 
     init {
         observeLocalPersonalState()
@@ -295,19 +313,12 @@ class GalleryDetailViewModel(
             }
             viewModelScope.launch(dispatchers.main) {
                 likesRepo.observeTagWeights().collectLatest { weights ->
-                    latestLikedTagWeights = weights
+                    similar.updateLikedTagWeights(weights)
                     val detail = _uiState.value.detail ?: return@collectLatest
-                    val base = latestRawSimilarCandidates.ifEmpty { detail.related }
-                    if (base.isNotEmpty()) {
+                    val candidates = similar.candidates(detail)
+                    if (candidates.isNotEmpty()) {
                         _uiState.update { state ->
-                            state.copy(
-                                filteredRelated = rankAndFilterSimilar(
-                                    detail = detail,
-                                    candidates = base,
-                                    blockedTerms = state.blockedTerms,
-                                    cachedTagsByKey = latestCachedTagsByKey,
-                                ),
-                            )
+                            state.copy(filteredRelated = similar.rank(detail, candidates, state.blockedTerms))
                         }
                     }
                 }
@@ -361,7 +372,7 @@ class GalleryDetailViewModel(
             ) { snapshot, currentTargetId ->
                 snapshot to currentTargetId
             }.collectLatest { (snapshot, currentTargetId) ->
-                latestCachedTagsByKey = snapshot.cachedTagsByKey
+                similar.updateCachedTags(snapshot.cachedTagsByKey)
                 _uiState.update { state ->
                     val detailKind = state.detail?.item?.kind
                     val isWorkFav = snapshot.favorites.any { fav ->
@@ -384,12 +395,7 @@ class GalleryDetailViewModel(
                         )
                     }
                     val filteredRelated = state.detail?.let { detail ->
-                        rankAndFilterSimilar(
-                            detail = detail,
-                            candidates = latestRawSimilarCandidates.ifEmpty { detail.related },
-                            blockedTerms = snapshot.blockedTerms,
-                            cachedTagsByKey = snapshot.cachedTagsByKey,
-                        )
+                        similar.rank(detail, similar.candidates(detail), snapshot.blockedTerms, snapshot.cachedTagsByKey)
                     } ?: emptyList()
                     state.copy(
                         isFavorite = isWorkFav,
@@ -470,22 +476,14 @@ class GalleryDetailViewModel(
                 }.getOrDefault(_uiState.value.isFavorite)
                 cacheDetailTags(snapshot.detail)
 
-                latestRawSimilarCandidates = snapshot.detail.related
-                latestAuthorCandidateKeys = emptySet()
-                latestTitleCandidateKeys = emptySet()
-                latestTagHintKeysByItem = emptyMap()
+                similar.resetFor(snapshot.detail)
 
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         detail = snapshot.detail,
-                        workSeriesId = resolveWorkSeriesId(snapshot.detail),
-                        filteredRelated = rankAndFilterSimilar(
-                            detail = snapshot.detail,
-                            candidates = snapshot.detail.related,
-                            blockedTerms = it.blockedTerms,
-                            cachedTagsByKey = latestCachedTagsByKey,
-                        ),
+                        workSeriesId = chapters.resolveWorkSeriesId(snapshot.detail),
+                        filteredRelated = similar.rank(snapshot.detail, snapshot.detail.related, it.blockedTerms),
                         downloadedPages = snapshot.downloadedPages,
                         isOfflineComplete = snapshot.isComplete,
                         sourceRoot = snapshot.sourceRoot,
@@ -497,11 +495,8 @@ class GalleryDetailViewModel(
                     )
                 }
                 if (!offlineOnly) {
-                    launchEnhancedSimilarRecommendations(snapshot.detail, resolvedId)
-                }
-                if (!resumeApplied && !offlineOnly) {
-                    resumeApplied = true
-                    loadChaptersAndMaybeResume(snapshot.detail)
+                    similar.refresh(snapshot.detail, resolvedId)
+                    chapters.autoResume(snapshot.detail)
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -528,318 +523,9 @@ class GalleryDetailViewModel(
     }
 
     /** 手动刷新章节列表（详情页「选集」面板打开时调用）。 */
-    fun refreshChapters() {
-        val detail = _uiState.value.detail ?: return
-        if (_uiState.value.chaptersLoading) return
-        chaptersJob?.cancel()
-        chaptersJob = viewModelScope.launch(dispatchers.io) {
-            _uiState.update { it.copy(chaptersLoading = true, chaptersError = null) }
-            try {
-                val chapters = fetchChapters(detail)
-                _uiState.update {
-                    it.copy(
-                        chaptersLoading = false,
-                        chapters = chapters,
-                        chaptersError = if (chapters.isEmpty()) "没有可用章节" else null,
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Throwable) {
-                _uiState.update {
-                    it.copy(
-                        chaptersLoading = false,
-                        chaptersError = error.message?.takeIf(String::isNotBlank) ?: "章节列表加载失败",
-                    )
-                }
-            }
-        }
-    }
+    fun refreshChapters() = chapters.refreshChapters()
 
-    private suspend fun fetchChapters(detail: GalleryDetail): List<MediaItem> {
-        if (detail.chaptersUrl.isNullOrBlank()) return emptyList()
-        val feed = siteRegistry.get(siteId)?.feedSource ?: return emptyList()
-        val comicId = detail.item.extra["comicId"]?.takeIf { it.isNotBlank() }
-            ?: detail.item.id.substringBefore(':')
-        if (comicId.isBlank()) return emptyList()
-        val chapters = feed.loadFeed(
-            FeedRequest(siteId = siteId, section = "chapters", category = comicId, page = 1),
-        ).items
-        if (chapters.isNotEmpty()) {
-            val title = if (detail.item.id == comicId) detail.item.title else detail.item.title.substringBefore(" · ", "")
-            historyRepository.linkReadingChapters(
-                siteId, comicId, title.takeIf { it.isNotBlank() }, detail.chaptersUrl?.substringBefore('#'),
-                chapters.map { it.id } + comicId,
-            )
-        }
-        return chapters
-    }
-
-    /**
-     * Fetches same-author, same-title/series, and high-weight shared-tag candidates on the same site,
-     * merges them with plugin-provided `related`, and ranks strictly by:
-     * 1. Same author -> 2. Same title / series -> 3. High-weight shared tags.
-     */
-    private fun launchEnhancedSimilarRecommendations(
-        detail: GalleryDetail,
-        expectedMediaId: String,
-    ) {
-        similarJob?.cancel()
-        similarJob = viewModelScope.launch(dispatchers.io) {
-            val feed = plugin?.feedSource ?: return@launch
-            val supportedScopes = descriptor?.searchScopes.orEmpty()
-            val merged = LinkedHashMap<String, MediaItem>()
-            detail.related.forEach { merged.putIfAbsent(it.compositeKey, it) }
-
-            val authorKeys = LinkedHashSet<String>()
-            val titleKeys = LinkedHashSet<String>()
-            val tagHints = LinkedHashMap<String, MutableSet<String>>()
-
-            val authorName = (detail.authors.firstOrNull() ?: detail.item.author)
-                ?.name
-                ?.trim()
-                .orEmpty()
-            if (authorName.length >= 2) {
-                val authorScope = if (SearchScope.AUTHOR in supportedScopes) SearchScope.AUTHOR else SearchScope.ALL
-                val authorItems = runCatching {
-                    feed.loadFeed(
-                        FeedRequest(siteId = siteId, query = authorName, scope = authorScope, page = 1),
-                    ).items
-                }.getOrDefault(emptyList())
-                for (item in authorItems.take(12)) {
-                    if (item.compositeKey != detail.item.compositeKey && item.id != expectedMediaId) {
-                        merged.putIfAbsent(item.compositeKey, item)
-                        authorKeys.add(item.compositeKey)
-                    }
-                }
-            }
-
-            val coreTitle = LikeRecommendationEngine.extractCoreTitleQuery(detail.item.title)
-            if (coreTitle.length >= 2 && !coreTitle.equals(authorName, ignoreCase = true)) {
-                val titleItems = runCatching {
-                    feed.loadFeed(
-                        FeedRequest(siteId = siteId, query = coreTitle, scope = SearchScope.ALL, page = 1),
-                    ).items
-                }.getOrDefault(emptyList())
-                for (item in titleItems.take(10)) {
-                    if (item.compositeKey != detail.item.compositeKey && item.id != expectedMediaId) {
-                        merged.putIfAbsent(item.compositeKey, item)
-                        titleKeys.add(item.compositeKey)
-                    }
-                }
-            }
-
-            val sourceTags = (detail.tags + detail.characters + detail.categories + detail.item.tags)
-                .distinctBy { LikeRecommendationEngine.canonicalTagKey(it) }
-            val topTags = LikeRecommendationEngine.selectPrioritizedTags(
-                sourceTags = sourceTags,
-                likedTagWeights = latestLikedTagWeights,
-                limit = 2,
-            )
-            val tagScope = if (SearchScope.TAG in supportedScopes) SearchScope.TAG else SearchScope.ALL
-            for (tag in topTags) {
-                val query = tag.slug.trim().ifEmpty { tag.label.trim() }
-                if (query.isEmpty()) continue
-                val hintKey = LikeRecommendationEngine.canonicalTagKey(tag)
-                val tagItems = runCatching {
-                    feed.loadFeed(
-                        FeedRequest(siteId = siteId, query = query, scope = tagScope, page = 1),
-                    ).items
-                }.getOrDefault(emptyList())
-                for (item in tagItems.take(10)) {
-                    if (item.compositeKey != detail.item.compositeKey && item.id != expectedMediaId) {
-                        merged.putIfAbsent(item.compositeKey, item)
-                        if (hintKey != null) {
-                            tagHints.getOrPut(item.compositeKey) { LinkedHashSet() }.add(hintKey)
-                        }
-                    }
-                }
-            }
-
-            if (_uiState.value.detail?.item?.id != expectedMediaId) return@launch
-            val allCandidates = merged.values.toList()
-            latestRawSimilarCandidates = allCandidates
-            latestAuthorCandidateKeys = authorKeys
-            latestTitleCandidateKeys = titleKeys
-            latestTagHintKeysByItem = tagHints.mapValues { it.value.toSet() }
-
-            _uiState.update { state ->
-                state.copy(
-                    filteredRelated = rankAndFilterSimilar(
-                        detail = detail,
-                        candidates = allCandidates,
-                        blockedTerms = state.blockedTerms,
-                        cachedTagsByKey = latestCachedTagsByKey,
-                    ),
-                )
-            }
-        }
-    }
-
-    private fun rankAndFilterSimilar(
-        detail: GalleryDetail,
-        candidates: List<MediaItem>,
-        blockedTerms: Set<String>,
-        cachedTagsByKey: Map<String, List<TagRef>>,
-    ): List<MediaItem> = rankSimilarRelated(
-        detail = detail,
-        candidates = candidates,
-        blockedTerms = blockedTerms,
-        cachedTagsByKey = cachedTagsByKey,
-        tagDictionary = tagDictionary,
-        inputs = SimilarRankingInputs(
-            likedTagWeights = latestLikedTagWeights,
-            tagHintKeysByItem = latestTagHintKeysByItem,
-            authorCandidateKeys = latestAuthorCandidateKeys,
-            titleCandidateKeys = latestTitleCandidateKeys,
-        ),
-    )
-
-    /**
-     * 连载漫画：自动载入章节列表，并在存在历史记录时切换到最近阅读的章节；
-     * 没有历史则停留在插件默认的第一章。
-     */
-    private fun loadChaptersAndMaybeResume(detail: GalleryDetail) {
-        if (detail.chaptersUrl.isNullOrBlank()) return
-        chaptersJob?.cancel()
-        chaptersJob = viewModelScope.launch(dispatchers.io) {
-            _uiState.update { it.copy(chaptersLoading = true, chaptersError = null) }
-            val chapters = try {
-                fetchChapters(detail)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Throwable) {
-                _uiState.update {
-                    it.copy(
-                        chaptersLoading = false,
-                        chaptersError = error.message?.takeIf(String::isNotBlank) ?: "章节列表加载失败",
-                    )
-                }
-                return@launch
-            }
-
-            _uiState.update {
-                it.copy(
-                    chaptersLoading = false,
-                    chapters = chapters,
-                    chaptersError = if (chapters.isEmpty()) "没有可用章节" else null,
-                )
-            }
-            // Explicit chapter selections must never be replaced by an older reading-history entry.
-            if (!isSeriesRootEntry(detail) || chapters.size <= 1) return@launch
-            val chapterIds = chapters.mapTo(HashSet()) { it.id }
-            val history = runCatching {
-                historyRepository.observeReadingProgressBySite(siteId).first()
-            }.getOrElse { emptyList() }
-            val candidates = history.filter {
-                (it.mediaId == detail.item.id || it.mediaId in chapterIds) && it.currentPage > 0
-            }
-            // Prefer the newest unfinished chapter; a finished chapter is only a fallback.
-            val resume = candidates.firstOrNull { !it.completed } ?: candidates.firstOrNull() ?: return@launch
-            val chapter = chapters.firstOrNull { it.id == resume.mediaId } ?: return@launch
-            if (chapter.id == detail.item.id) return@launch
-            val snapshot = try {
-                pageLoader.loadDetail(siteId, chapter.id, chapter.url, offlineOnly = false)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Throwable) {
-                emitSnackbar(error.message?.takeIf(String::isNotBlank) ?: "历史续读章节加载失败，请手动选话")
-                return@launch
-            }
-            // A refresh or a newer selection may have changed the visible detail while resume was loading.
-            if (_uiState.value.detail?.item?.id != detail.item.id) return@launch
-            val resumedId = snapshot.detail.item.id.ifBlank { chapter.id }
-            activeMediaId.value = resumedId
-            val resumedFav = runCatching {
-                favoriteRepository.isFavorite(siteId, favoriteKindFor(snapshot.detail.item.kind), resumedId)
-            }.getOrDefault(_uiState.value.isFavorite)
-            _uiState.update {
-                it.copy(
-                    detail = snapshot.detail,
-                    downloadedPages = snapshot.downloadedPages,
-                    isOfflineComplete = snapshot.isComplete,
-                    sourceRoot = snapshot.sourceRoot,
-                    isFavorite = resumedFav,
-                    workSeriesId = resolveWorkSeriesId(snapshot.detail),
-                    readingProgress = it.readingProgressByMediaId[chapter.id],
-                    localSizeLabel = snapshot.detail.fileSizeLabel,
-                    filteredRelated = filterRelatedItems(
-                        raw = snapshot.detail.related,
-                        blockedTerms = it.blockedTerms,
-                        cachedTagsByKey = latestCachedTagsByKey,
-                    ),
-                )
-            }
-        }
-    }
-
-    /** Work identity shared by every chapter row of the same serial comic. */
-    private fun resolveWorkSeriesId(detail: GalleryDetail): String? {
-        val extras = detail.item.extra
-        // Only serial comics group chapters; photo sets and one-shot comics keep their own id.
-        val isSerialWork = detail.item.kind.isSerialComic || extras["comicId"]?.isNotBlank() == true
-        if (!isSerialWork) return null
-        val explicit = listOf("comicId", "seriesId", "albumId")
-            .firstNotNullOfOrNull { key -> extras[key]?.trim()?.takeIf(String::isNotBlank) }
-        if (explicit != null) return explicit
-        return detail.item.id.substringBefore(':').takeIf { detail.item.id.contains(':') && it.isNotBlank() }
-    }
-
-    private fun isSeriesRootEntry(detail: GalleryDetail): Boolean {
-        val comicId = detail.item.extra["comicId"]?.takeIf { it.isNotBlank() }
-        if (comicId != null) {
-            return mediaId == comicId && detail.item.id == comicId
-        }
-        val chaptersBaseUrl = detail.chaptersUrl
-            ?.substringBefore('#')
-            ?.trimEnd('/')
-            ?: return false
-        return mediaId == detail.item.id && chaptersBaseUrl == detail.item.url.trimEnd('/')
-    }
-
-    fun toggleSeriesFollow() {
-        if (_uiState.value.seriesFollowInProgress) return
-        val detail = _uiState.value.detail ?: return
-        val seriesSource = plugin?.seriesSource ?: return
-        val siteId = this.siteId ?: return
-        val seriesId = detail.item.extra["comicId"]?.takeIf { it.isNotBlank() }
-            ?: detail.item.id.substringBefore(':').takeIf { it.isNotBlank() }
-            ?: return
-        val seriesUrl = detail.chaptersUrl?.substringBefore('#')?.takeIf { it.isNotBlank() }
-            ?: detail.item.url.substringBefore("/chapter/").trimEnd('/')
-        val seriesTitle = detail.item.title.substringBefore(" · ").ifBlank { detail.item.title }
-        val currentlyFollowed = _uiState.value.isSeriesFollowed
-        _uiState.update { it.copy(seriesFollowInProgress = true) }
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                if (currentlyFollowed) {
-                    subscriptionRepository.unfollowSeries(siteId, seriesId)
-                } else {
-                    val chapters = seriesSource.loadChapters(seriesId)
-                    subscriptionRepository.followSeries(
-                        SeriesFollow(
-                            siteId = siteId,
-                            seriesId = seriesId,
-                            title = seriesTitle,
-                            url = seriesUrl,
-                        ),
-                        chapters,
-                    )
-                }
-                _uiState.update { it.copy(isSeriesFollowed = !currentlyFollowed, seriesFollowInProgress = false) }
-            } catch (ce: CancellationException) {
-                _uiState.update { it.copy(seriesFollowInProgress = false) }
-                throw ce
-            } catch (error: Throwable) {
-                _uiState.update {
-                    it.copy(
-                        seriesFollowInProgress = false,
-                        snackbarMessage = error.message?.takeIf(String::isNotBlank) ?: "作品追更失败",
-                    )
-                }
-            }
-        }
-    }
+    fun toggleSeriesFollow() = chapters.toggleSeriesFollow()
 
     fun formatTagLabel(tag: TagRef): String =
         formatTagLabelInternal(tag, _uiState.value.translateTags)
@@ -1050,104 +736,15 @@ class GalleryDetailViewModel(
     fun saveCustomTagTranslation(tag: TagRef, chineseName: String) =
         tagActions.saveCustomTranslation(tag, chineseName)
 
-    // ---- CBZ Export ----
+    // ---- CBZ Export（实现见 GalleryExportController）----
 
-    fun exportCbz(selectedPages: List<Int>? = null) {
-        val state = _uiState.value
-        val detail = state.detail ?: return
-        if (state.isExporting) return
-
-        val pages = selectedPages?.takeIf { it.isNotEmpty() } ?: (1..detail.pageCount).toList()
-        if (pages.isEmpty()) {
-            emitSnackbar("没有可导出的图页")
-            return
-        }
-
-        exportJob?.cancel()
-        exportJob = viewModelScope.launch(dispatchers.io) {
-            _uiState.update { it.copy(isExporting = true, exportStatusText = "正在准备导出 CBZ…") }
-            try {
-                val preferOriginal = if (descriptor?.hasCapability(SiteCapability.ORIGINAL_IMAGES) == true) {
-                    runCatching {
-                        preferencesRepository.observeEffectiveReaderPreferences(siteId, mediaId).first().preferOriginalImages
-                    }.getOrDefault(false)
-                } else {
-                    false
-                }
-                val offlineOnly = state.isLocal || state.isOfflineComplete
-                val prepared = exportGateway.prepare(
-                    title = detail.item.title,
-                    pages = pages,
-                    mode = ExportMode.CBZ,
-                    loadPageBytes = { pageIndex ->
-                        pageLoader.loadOriginalBytes(
-                            detail = detail,
-                            pageIndex = pageIndex,
-                            preferOriginal = preferOriginal,
-                            offlineOnly = offlineOnly,
-                            sourceRoot = state.sourceRoot,
-                        )
-                    },
-                    onProgress = { progressText ->
-                        _uiState.update { it.copy(exportStatusText = progressText) }
-                    },
-                )
-                val firstFile = prepared.files.firstOrNull()
-                if (firstFile != null) {
-                    _uiState.update { it.copy(isExporting = false, exportStatusText = null) }
-                    _events.emit(
-                        GalleryDetailEvent.RequestSaveDocument(
-                            prepared = prepared,
-                            suggestedFileName = firstFile.file.name,
-                            mimeType = firstFile.mimeType,
-                        ),
-                    )
-                } else {
-                    runCatching { exportGateway.removeStagingFolder(prepared.folder) }
-                    _uiState.update { it.copy(isExporting = false, exportStatusText = null) }
-                    emitSnackbar("导出文件为空")
-                }
-            } catch (ce: CancellationException) {
-                _uiState.update { it.copy(isExporting = false, exportStatusText = null) }
-                throw ce
-            } catch (error: Throwable) {
-                _uiState.update { it.copy(isExporting = false, exportStatusText = null) }
-                emitSnackbar(error.message?.takeIf(String::isNotBlank) ?: "导出 CBZ 失败")
-            }
-        }
-    }
+    fun exportCbz(selectedPages: List<Int>? = null) = exporter.exportCbz(selectedPages)
 
     fun completeSafExport(
         prepared: PreparedExport,
         targetUri: Uri?,
         contentResolver: ContentResolver,
-    ) {
-        viewModelScope.launch(dispatchers.io) {
-            if (targetUri == null) {
-                runCatching { exportGateway.removeStagingFolder(prepared.folder) }
-                emitSnackbar("已取消导出")
-                return@launch
-            }
-            _uiState.update { it.copy(isExporting = true, exportStatusText = "正在写入目标文件…") }
-            try {
-                val outcome = exportGateway.saveToSaf(
-                    prepared = prepared,
-                    targetUri = targetUri,
-                    isTree = false,
-                    contentResolver = contentResolver,
-                    onProgress = { text -> _uiState.update { it.copy(exportStatusText = text) } },
-                )
-                _uiState.update { it.copy(isExporting = false, exportStatusText = null) }
-                emitSnackbar("已成功导出 CBZ（${outcome.savedCount} 个文件）")
-            } catch (ce: CancellationException) {
-                _uiState.update { it.copy(isExporting = false, exportStatusText = null) }
-                throw ce
-            } catch (error: Throwable) {
-                _uiState.update { it.copy(isExporting = false, exportStatusText = null) }
-                emitSnackbar(error.message?.takeIf(String::isNotBlank) ?: "保存 CBZ 失败")
-            }
-        }
-    }
+    ) = exporter.completeSafExport(prepared, targetUri, contentResolver)
 
     fun clearSnackbar() {
         _uiState.update { it.copy(snackbarMessage = null) }
@@ -1166,12 +763,6 @@ class GalleryDetailViewModel(
             runCatching { repo.upsertTags(siteId, mediaId, allTags) }
         }
     }
-
-    private fun filterRelatedItems(
-        raw: List<MediaItem>,
-        blockedTerms: Set<String>,
-        cachedTagsByKey: Map<String, List<TagRef>>,
-    ): List<MediaItem> = filterRelatedCandidates(raw, blockedTerms, cachedTagsByKey, tagDictionary)
 
     private fun matchesBlockedTerms(tag: TagRef, blockedTerms: Set<String>): Boolean =
         tagMatchesBlockedTerms(tag, blockedTerms, tagDictionary)

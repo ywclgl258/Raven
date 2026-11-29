@@ -30,6 +30,7 @@ interface LibraryNavigator {
         coverUrl: String = "",
         offlineOnly: Boolean = false,
         queueToken: String? = null,
+        startPositionMs: Long? = null,
     )
 
     fun openGallery(

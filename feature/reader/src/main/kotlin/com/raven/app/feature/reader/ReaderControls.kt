@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,11 +43,13 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,8 +63,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
@@ -86,7 +87,8 @@ import kotlin.math.roundToInt
 @Composable
 internal fun ReaderBottomControlBar(
     uiState: ReaderUiState,
-    onScrubStart: () -> Unit,
+    scrubPreview: ReaderScrubPreview?,
+    onScrubCancel: () -> Unit,
     onScrubPreview: (Int) -> Unit,
     onScrubCommit: (Int) -> Unit,
     onOpenThumbnails: () -> Unit,
@@ -101,23 +103,30 @@ internal fun ReaderBottomControlBar(
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
-    val pages = uiState.pageNumbers
+    val chapterId = uiState.displayMediaId
+    val activeChapter = uiState.appendedChapters.firstOrNull { it.mediaId == chapterId }
+    val pages = activeChapter?.pageNumbers ?: uiState.pageNumbers
+    val currentPage = uiState.displayCurrentPage
+    val totalPages = uiState.displayTotalPages
     val maxIdx = (pages.size - 1).coerceAtLeast(0)
-    val currentIdx = remember(pages, uiState.currentPage) {
-        pages.indexOf(uiState.currentPage).coerceIn(0, maxIdx)
-    }
-
-    var isScrubbing by remember { mutableStateOf(false) }
-    var scrubIndex by remember(currentIdx) { mutableIntStateOf(currentIdx) }
-    LaunchedEffect(isScrubbing, scrubIndex) {
-        if (isScrubbing) {
-            kotlinx.coroutines.delay(250L)
-            val target = pages.getOrElse(scrubIndex) { uiState.currentPage }
-            onScrubPreview(target)
+    val currentIdx = remember(pages, currentPage) { pages.indexOf(currentPage).coerceIn(0, maxIdx) }
+    val scrubInteractions = remember(chapterId) { MutableInteractionSource() }
+    val currentOnScrubCancel by rememberUpdatedState(onScrubCancel)
+    var isScrubbing by remember(chapterId) { mutableStateOf(false) }
+    var scrubIndex by remember(chapterId) { mutableIntStateOf(0) }
+    LaunchedEffect(scrubInteractions) {
+        scrubInteractions.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Cancel && isScrubbing) {
+                isScrubbing = false
+                currentOnScrubCancel()
+            }
         }
     }
-    val displayPage = pages.getOrElse(if (isScrubbing) scrubIndex else currentIdx) { uiState.currentPage }
-    val displayPercent = if (uiState.totalPages <= 0) 0 else ((displayPage.toFloat() / uiState.totalPages) * 100f).toInt().coerceIn(0, 100)
+    DisposableEffect(chapterId) {
+        onDispose { if (isScrubbing) currentOnScrubCancel() }
+    }
+    val displayPage = pages.getOrElse(if (isScrubbing) scrubIndex else currentIdx) { currentPage }
+    val displayPercent = if (totalPages <= 0) 0 else (displayPage * 100L / totalPages).coerceIn(0L, 100L).toInt()
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -130,19 +139,12 @@ internal fun ReaderBottomControlBar(
             enter = if (motionReduced) EnterTransition.None else fadeIn(tween(100)),
             exit = if (motionReduced) ExitTransition.None else fadeOut(tween(120)),
         ) {
-            RavenFrostedBox(
-                shape = RavenShapes.PillShape,
-                reduceTransparency = reduceTransparency,
-                borderColor = colors.rimHighlight,
-                modifier = Modifier.testTag(ReaderTestTags.READER_SCRUBBER_PILL),
-            ) {
-                Text(
-                    text = "第 ${RavenFormatters.formatPageProgress(displayPage, uiState.totalPages)} 页 · $displayPercent%",
-                    style = RavenTabularTextStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                    color = colors.inkPrimary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                )
-            }
+            ReaderScrubPreviewCard(
+                preview = scrubPreview,
+                displayPage = displayPage,
+                displayPercent = displayPercent,
+                totalPages = totalPages,
+            )
         }
 
         RavenFrostedBox(
@@ -226,19 +228,22 @@ internal fun ReaderBottomControlBar(
                     Slider(
                         value = (if (isScrubbing) scrubIndex else currentIdx).toFloat(),
                         onValueChange = { raw ->
-                            if (!isScrubbing) {
+                            val next = raw.roundToInt().coerceIn(0, maxIdx)
+                            if (!isScrubbing || next != scrubIndex) {
                                 isScrubbing = true
-                                onScrubStart()
+                                scrubIndex = next
+                                onScrubPreview(pages.getOrElse(next) { currentPage })
                             }
-                            scrubIndex = raw.roundToInt().coerceIn(0, maxIdx)
                         },
                         onValueChangeFinished = {
-                            val target = pages.getOrElse(scrubIndex) { uiState.currentPage }
+                            if (!isScrubbing) return@Slider
+                            val target = pages.getOrElse(scrubIndex) { currentPage }
                             isScrubbing = false
                             onScrubCommit(target)
                         },
                         valueRange = 0f..maxIdx.coerceAtLeast(1).toFloat(),
                         enabled = pages.size > 1,
+                        interactionSource = scrubInteractions,
                         colors = SliderDefaults.colors(
                             thumbColor = colors.inkPrimary,
                             activeTrackColor = colors.crimson,
@@ -247,7 +252,7 @@ internal fun ReaderBottomControlBar(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = uiState.totalPages.toString(),
+                        text = totalPages.toString(),
                         style = RavenTabularTextStyle,
                         color = colors.inkSecondary,
                         modifier = Modifier.width(34.dp),

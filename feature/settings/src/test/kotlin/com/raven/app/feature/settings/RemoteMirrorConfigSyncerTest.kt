@@ -8,10 +8,12 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import java.security.KeyPairGenerator
 import java.security.Signature
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
@@ -28,6 +30,9 @@ class RemoteMirrorConfigSyncerTest {
         update(bytes)
         sign()
     }
+
+    private fun MockWebServer.nextRequest(): RecordedRequest =
+        checkNotNull(takeRequest(5, TimeUnit.SECONDS)) { "Expected a mirror request" }
 
     @Test fun rejectedSignedFieldsAndUnsafeOrigins() {
         for (invalid in listOf(
@@ -60,7 +65,7 @@ class RemoteMirrorConfigSyncerTest {
             server.enqueue(MockResponse().setResponseCode(404))
             syncer().syncIfDue()
             assertEquals("builtin.example", router.activeHost())
-            assertEquals("/mirrors.json", server.takeRequest().path)
+            assertEquals("/mirrors.json", server.nextRequest().path)
             now += 12 * 60 * 60 * 1000L
             server.enqueue(MockResponse().setBody(body).setHeader("ETag", "\"revision\""))
             server.enqueue(MockResponse().setBody(Buffer().write(signature)))
@@ -68,9 +73,10 @@ class RemoteMirrorConfigSyncerTest {
             syncer().syncIfDue()
             assertEquals("new.example", router.activeHost("route"))
             assertFalse(plugin.descriptor.matchesRequestHost("new.example"))
-            assertNull(server.takeRequest().getHeader("Cookie"))
-            assertNull(server.takeRequest().getHeader("Authorization"))
-            val signatureRequest = server.takeRequest()
+            val manifestRequest = server.nextRequest()
+            assertNull(manifestRequest.getHeader("Cookie"))
+            assertNull(manifestRequest.getHeader("Authorization"))
+            val signatureRequest = server.nextRequest()
             assertEquals("/mirror-revisions/${body.encodeUtf8().sha256().hex()}/mirrors.json.sig", signatureRequest.path)
             assertNull(signatureRequest.getHeader("Cookie"))
             assertNull(signatureRequest.getHeader("Authorization"))
@@ -84,13 +90,13 @@ class RemoteMirrorConfigSyncerTest {
             now += 12 * 60 * 60 * 1000L
             server.enqueue(MockResponse().setResponseCode(304))
             restored.syncIfDue()
-            assertEquals("\"revision\"", server.takeRequest().getHeader("If-None-Match"))
+            assertEquals("\"revision\"", server.nextRequest().getHeader("If-None-Match"))
             assertEquals("new.example", router.activeHost())
 
             now += 12 * 60 * 60 * 1000L
             server.enqueue(MockResponse().setResponseCode(404))
             restored.syncIfDue()
-            assertEquals("/mirrors.json", server.takeRequest().path)
+            assertEquals("/mirrors.json", server.nextRequest().path)
             assertEquals("new.example", router.activeHost())
             assertEquals(5, server.requestCount)
 

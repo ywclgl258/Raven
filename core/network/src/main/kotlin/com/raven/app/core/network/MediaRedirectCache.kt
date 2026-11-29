@@ -58,6 +58,15 @@ class MediaRedirectCache(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ResolvedEntry>?): Boolean =
             size > maxEntries
     }
+    private var hits = 0L
+    private var misses = 0L
+
+    data class LookupStats(val hits: Long, val misses: Long) {
+        val hitRate: Double? get() = (hits + misses).takeIf { it > 0L }?.let { hits.toDouble() / it }
+    }
+
+    /** Counts eligible request lookups. A cached redirect can later be rejected by the CDN. */
+    fun lookupStats(): LookupStats = synchronized(lock) { LookupStats(hits, misses) }
 
     val interceptor: Interceptor = Interceptor { chain -> interceptApplication(chain) }
     val networkInterceptor: Interceptor = Interceptor { chain -> interceptNetwork(chain) }
@@ -111,7 +120,7 @@ class MediaRedirectCache(
         val accountId = resolveAccount(original.url)
         val epoch = accountId?.let { currentEpoch(it) }
         val tag = RedirectOriginTag(key, accountId, epoch)
-        val hit = getActive(key, accountId, epoch)
+        val hit = getActive(key, accountId, epoch, countLookup = true)
         if (hit != null) {
             val crossHost = !hit.targetUrl.host.equals(original.url.host, ignoreCase = true)
             val directBuilder = original.newBuilder()
@@ -161,18 +170,19 @@ class MediaRedirectCache(
     private fun currentEpoch(accountId: SiteId): Long? =
         runCatching { credentialEpochProvider?.invoke(accountId) }.getOrNull()
 
-    private fun getActive(key: String, accountId: SiteId?, epoch: Long?): ResolvedEntry? {
+    private fun getActive(key: String, accountId: SiteId?, epoch: Long?, countLookup: Boolean = false): ResolvedEntry? {
         val now = clockMs()
         return synchronized(lock) {
-            val entry = cache[key] ?: return null
-            if (entry.expiresAtMs <= now) {
-                cache.remove(key)
-                return null
+            val entry = cache[key]
+            if (entry != null && entry.expiresAtMs <= now) cache.remove(key)
+            val active = entry?.takeIf {
+                it.expiresAtMs > now && it.accountId == accountId &&
+                    (it.accountId == null || it.credentialEpoch == epoch)
             }
-            // A credential-scoped entry is only valid for the same account and the same auth epoch.
-            if (entry.accountId != accountId) return null
-            if (entry.accountId != null && entry.credentialEpoch != epoch) return null
-            entry
+            if (countLookup) {
+                if (active == null) misses++ else hits++
+            }
+            active
         }
     }
 

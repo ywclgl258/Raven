@@ -60,9 +60,9 @@ import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.download.InMemoryPlaybackQueuePersistence
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.download.PlaybackQueueStore
-import com.raven.app.core.media.playback.LocalSeekPreviewDecoder
 import com.raven.app.core.media.playback.PlayerEngineState
 import com.raven.app.core.media.playback.PlayerSessionController
+import com.raven.app.core.media.playback.SeekPreviewController
 import com.raven.app.core.media.playback.StreamSelector
 import com.raven.app.core.media.playback.VideoLoopRange
 import com.raven.app.core.media.storage.LocalBook
@@ -406,7 +406,7 @@ internal class FakePlayerPlaybackPort(
     override fun pipAspectRatioPair(): Pair<Int, Int>? =
         PlayerSessionController.computePipAspectRatio(_state.value.videoWidth, _state.value.videoHeight)
 
-    override fun openSeekPreview(): LocalSeekPreviewDecoder? = null
+    override fun openSeekPreview(siteId: SiteId): SeekPreviewController? = null
 
     override fun clearNotice() {
         _state.update { it.copy(lastNotice = null) }

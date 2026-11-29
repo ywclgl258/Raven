@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToLong
 import kotlin.random.Random
 
@@ -29,6 +30,10 @@ class HostPacer(
     }
 
     private val slots = ConcurrentHashMap<String, HostSlot>()
+    private val waits = AtomicLong()
+
+    /** Number of requests that entered a pacing delay during this process. */
+    val waitCount: Long get() = waits.get()
 
     /**
      * Reserves the next start slot for [host] separated by [gapMs] and suspends via [delayFn]
@@ -47,6 +52,7 @@ class HostPacer(
             (start - now).coerceAtLeast(0L)
         }
         if (waitMs > 0L) {
+            waits.incrementAndGet()
             delayFn(waitMs)
         }
         return waitMs

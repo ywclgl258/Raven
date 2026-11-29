@@ -369,6 +369,24 @@ class SubscriptionRepository(
         }
     }
 
+    /**
+     * Appends one completed chapter ID to the existing follow transactionally. Timestamps and
+     * previously seen chapter IDs are untouched; a no-op when the follow row is absent.
+     */
+    suspend fun recordSeriesChapterRead(siteId: SiteId, seriesId: String, chapterId: String): Boolean {
+        require(seriesId.isNotBlank() && chapterId.isNotBlank()) { "章节标识为空，无法记录已读" }
+        val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }
+        return transactionRunner {
+            val existing = dao.getOne(siteId.value, seriesId) ?: return@transactionRunner false
+            if (chapterId in existing.seenChapterIds) return@transactionRunner true
+            dao.updateSeen(
+                siteId.value,
+                seriesId,
+                (existing.seenChapterIds + chapterId).distinct(),
+            )
+            true
+        }
+    }
     suspend fun syncSeries(follow: SeriesFollow, chapters: List<com.raven.app.core.model.MediaItem>): Int {
         validateSeriesCatalog(follow, chapters)
         val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }

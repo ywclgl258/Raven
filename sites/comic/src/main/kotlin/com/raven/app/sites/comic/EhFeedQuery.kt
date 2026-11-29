@@ -1,0 +1,208 @@
+package com.raven.app.sites.comic
+
+import com.raven.app.core.model.AdvancedSearchFilters
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+
+/**
+ * Builds E-Hentai/ExHentai gallery-list URLs from feed requests: native discovery surfaces,
+ * `f_cats` bitmask categories, language/`advsearch` toggles, and advanced filter parameters.
+ * Pure URL logic extracted from [EhSharedEngine].
+ */
+internal class EhFeedQuery(
+    private val descriptor: SiteDescriptor,
+    private val siteId: SiteId,
+) {
+    fun resolveFeedUrl(request: FeedRequest): String {
+        val cursorRaw = request.cursor?.trim().orEmpty()
+        if (cursorRaw.isNotEmpty()) {
+            val cursor = ComicUrl.parseStrictHttps(cursorRaw)
+                ?.takeIf { descriptor.matchesHost(it.host) && it.encodedPath in VALID_CURSOR_PATHS }
+                ?: throw SiteException.ParseError("原站翻页地址无效，请刷新列表", siteId = siteId)
+            return applyFiltersAndLanguage(cursor, request, fromCursor = true)
+        }
+
+        var builder = ComicUrl.requireParse(descriptor.baseUrl, siteId)
+        when (request.section) {
+            // Native pages that share the standard gallery-list markup.
+            "toplist" -> builder = builder.addPathSegment("toplist.php").setQueryParameter("tl", "1")
+            "watched" -> builder = builder.addPathSegment("watched")
+            "mytags" -> builder = builder.addPathSegment("mytags")
+            else -> if (isPopularRequest(request)) {
+                builder = builder.addPathSegment("popular")
+            }
+        }
+
+        val categoryKey = EhSharedEngine.resolveCategoryKey(request.category)
+            ?: request.section?.takeIf { it in EhSharedEngine.CATEGORIES }
+        if (categoryKey != null) {
+            builder = builder.setQueryParameter(
+                "f_cats",
+                EhSharedEngine.computeFCats(categoryKey.toInt()).toString(),
+            )
+        }
+
+        val initialSearch = buildPrimaryQuery(request)
+        if (initialSearch.isNotEmpty()) {
+            builder = builder.setQueryParameter("f_search", initialSearch)
+        }
+
+        return applyFiltersAndLanguage(builder, request, fromCursor = false)
+    }
+
+    fun isPopularRequest(request: FeedRequest): Boolean =
+        request.section.equals("popular", ignoreCase = true) ||
+            (request.sort == FeedSort.POPULAR && request.query.isNullOrBlank() && request.category.isNullOrBlank())
+
+    fun feedHeading(request: FeedRequest): String {
+        val category = request.category
+        val section = request.section
+        val query = request.query
+        return when {
+            isPopularRequest(request) -> "热门画廊"
+            section == "toplist" -> "排行榜"
+            section == "watched" -> "我的关注"
+            section == "mytags" -> "我的标签"
+            !category.isNullOrBlank() -> EhSharedEngine.CATEGORIES[EhSharedEngine.resolveCategoryKey(category)] ?: category
+            section != null && section in EhSharedEngine.CATEGORIES -> EhSharedEngine.CATEGORIES[section] ?: "画廊分类"
+            !query.isNullOrBlank() -> query
+            else -> "最新画廊"
+        }
+    }
+
+    private fun applyFiltersAndLanguage(
+        initialUrl: ComicUrl,
+        request: FeedRequest,
+        fromCursor: Boolean,
+    ): String {
+        var url = initialUrl
+        val filters = request.advancedFilters
+        validateFilters(filters)
+
+        val primaryQuery = buildPrimaryQuery(request)
+        val baseQuery = if (primaryQuery.isNotEmpty()) {
+            primaryQuery
+        } else if (fromCursor) {
+            url.queryParameter("f_search").orEmpty()
+        } else {
+            ""
+        }
+
+        val languageTerms = EhSharedEngine.buildLanguageTerms(request.language)
+        val includeTerms = filters.includeTags.mapNotNull { formatSearchTag(it, exclude = false) }
+        val excludeTerms = filters.excludeTags.mapNotNull { formatSearchTag(it, exclude = true) }
+
+        val existingTokens = tokenizeSearchTerms(baseQuery)
+        val combinedTerms = (existingTokens + languageTerms + includeTerms + excludeTerms)
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .distinct()
+
+        if (combinedTerms.isNotEmpty() || url.queryParameter("f_search") != null) {
+            url = url.setQueryParameter("f_search", combinedTerms.joinToString(" "))
+        }
+
+        if (request.language != ComicLanguage.ALL) {
+            url = url.setQueryParameter("f_sfl", "on")
+        }
+        val minPages = filters.minPages ?: 0
+        val maxPages = filters.maxPages ?: 0
+        val minRating = filters.minRating ?: 0
+        if (minPages > 0) {
+            url = url.setQueryParameter("f_spf", minPages.toString())
+        }
+        if (maxPages > 0) {
+            url = url.setQueryParameter("f_spt", maxPages.toString())
+        }
+        if (minRating > 0) {
+            url = url.setQueryParameter("f_sr", "on")
+            url = url.setQueryParameter("f_srdd", minRating.toString())
+        }
+
+        val hasDirectCategory = EhSharedEngine.resolveCategoryKey(request.category) != null ||
+            (request.section != null && request.section in EhSharedEngine.CATEGORIES)
+        if (!filters.category.isNullOrBlank() && !hasDirectCategory) {
+            val catKey = EhSharedEngine.resolveCategoryKey(filters.category)
+                ?: throw SiteException.Unsupported("不支持的画廊分类：${filters.category}", siteId = siteId)
+            url = url.setQueryParameter(
+                "f_cats",
+                EhSharedEngine.computeFCats(catKey.toInt()).toString(),
+            )
+        }
+
+        if (!filters.isEmpty) {
+            url = url.setQueryParameter("advsearch", "1")
+        }
+
+        url = url.setQueryParameter("inline_set", "dm_l")
+        return url.toString()
+    }
+
+    private fun formatSearchTag(raw: String, exclude: Boolean): String? {
+        val cleaned = raw.trim().let { if (exclude) it.removePrefix("-").trim() else it }
+        if (cleaned.isEmpty()) return null
+        val prefix = if (exclude) "-" else ""
+        if (cleaned.contains('"')) return "$prefix$cleaned"
+        val colonIdx = cleaned.indexOf(':')
+        if (colonIdx > 0 && colonIdx < cleaned.lastIndex) {
+            val ns = cleaned.substring(0, colonIdx).trim()
+            val value = cleaned.substring(colonIdx + 1).trim()
+            if (ns.isNotEmpty() && value.isNotEmpty()) {
+                return if (value.any(Char::isWhitespace)) {
+                    "$prefix$ns:\"$value\""
+                } else {
+                    "$prefix$ns:$value"
+                }
+            }
+        }
+        return if (cleaned.any(Char::isWhitespace)) {
+            "$prefix\"$cleaned\""
+        } else {
+            "$prefix$cleaned"
+        }
+    }
+
+    private fun buildPrimaryQuery(request: FeedRequest): String {
+        val query = request.query?.trim().orEmpty()
+        if (query.isEmpty()) return ""
+        return when (request.scope) {
+            SearchScope.AUTHOR -> {
+                if (query.startsWith("uploader:", ignoreCase = true)) query
+                else "uploader:\"${query.replace("\"", "\\\"")}\""
+            }
+            SearchScope.TAG, SearchScope.CHARACTER -> formatSearchTag(query, exclude = false) ?: query
+            SearchScope.ALL -> query
+        }
+    }
+
+    private fun validateFilters(filters: AdvancedSearchFilters) {
+        val minP = filters.minPages ?: 0
+        val maxP = filters.maxPages ?: 0
+        val minR = filters.minRating ?: 0
+        if (minP < 0 || maxP < 0 || (minP > 0 && maxP > 0 && minP > maxP)) {
+            throw SiteException.ParseError("页数筛选范围无效", siteId = siteId)
+        }
+        if (minR != 0 && minR !in 1..5) {
+            throw SiteException.ParseError("评分筛选必须在 1 到 5 之间", siteId = siteId)
+        }
+    }
+
+    private fun tokenizeSearchTerms(query: String): List<String> {
+        if (query.isBlank()) return emptyList()
+        return SEARCH_TOKEN_REGEX.findAll(query).map { it.value.trim() }.filter { it.isNotEmpty() }.toList()
+    }
+
+    private companion object {
+        private val VALID_CURSOR_PATHS: Set<String> = setOf(
+            "/", "/popular", "/popular/",
+            // Native discovery surfaces whose pagination links (e.g. `/toplist.php?...&p=2`) are valid.
+            "/toplist.php", "/watched", "/watched/", "/mytags", "/mytags/",
+        )
+        private val SEARCH_TOKEN_REGEX = Regex("""-?(?:[^\s"]|"[^"]*")+""")
+    }
+}

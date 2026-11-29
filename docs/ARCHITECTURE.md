@@ -103,7 +103,7 @@ The three `:sites:*` modules are **Pure JVM** modules. Their Gradle project depe
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | Composable `SitePlugin` SPI, `HttpClientAdapter`, immutable `SiteRegistry`, 9 `SiteKit` pure-Kotlin utilities | **LOCKED by Foundation Lead** |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `SessionVault`, `PrivacyLockStore`, `WebDavCredentialStore` (AndroidKeyStore AES-256-GCM), `BackupCodec` (`RVNBK01` + `R34VBK01` import), TLS/cert helpers | Core Infra Builder |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | Shared OkHttp pool (`page`/`api`/`image`/`media`/`probe`), coroutine `HostPacer`, `Ipv4FirstDns`, `SystemProxySelector`, `MediaRedirectCache`, encrypted `SiteCookieJar`, `SiteHttpClient`, single Coil3 `ImageLoader` | Core Infra Builder |
-| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 24 Room entities/DAOs (schema v8), 14 repositories, `SettingsDataStore` (45 fixed keys + 2 dynamic per-site key families) | Core Infra Builder |
+| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 25 Room entities (schema v9) including the local library FTS4 index, 14 repositories, `SettingsDataStore` (45 fixed keys + 2 dynamic per-site key families) | Core Infra Builder |
 | 7 | `:core:designsystem` | Android Lib + Compose | `com.raven.app.core.designsystem` | Raven Obsidian × Apple HIG × Netflix Cinema tokens, HarmonyOS-readable typography and geometry, adaptive navigation shell (`>= 1200dp` Drawer), cards, sheets (`RavenShelfPickerSheet`), `RavenAppLockOverlay`, HUD components | Design System Builder |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `LanCastManager`, `StreamSelection`, `StallPolicy`, 4-tier caches, `RouPngDataSource`, `GalleryPageStore` + `ImageStructure` + JMComic strip bitmap renderer, `DownloadCoordinator` (Video + Gallery), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 7 video plugins: `r34v`, `hanime1`, `iwara` (dual-media), `missav`, `jable`, `rouvideo`, `pornhub` + JVM fixture tests | Video Sites Builder |
@@ -138,7 +138,7 @@ Each module exposes a single top-level `val <moduleName>Module: Module` inside i
 |---|---|---|
 | `:core:security` | `coreSecurityModule` | `SessionVault`, `PrivacyLockStore`, `WebDavCredentialStore`, `BackupCodec`, `BackupValidator` |
 | `:core:network` | `coreNetworkModule` | `AppDispatchers`, `ApplicationScope`, `Ipv4FirstDns`, `SystemProxySelector`, `HostPacer`, `SiteCookieJar`, `OkHttpClient` (named: `page`, `api`, `image`, `media`, `probe`), `HttpClientAdapter` (`SiteHttpClient`), `ImageLoader` (Coil3) |
-| `:core:database` | `coreDatabaseModule` | `RavenDatabase`, all 24 Room DAOs, `SettingsDataStore`, 14 domain repositories (`HistoryRepository`, `FavoriteRepository`, `ShelfRepository`, `BookmarkRepository`, `SubscriptionRepository`, `BlockedTermsRepository`, `SearchHistoryRepository`, `DownloadStateRepository`, `BrowsePositionRepository`, `PreferencesRepository`, `TagDictionaryRepository`, `MediaTagCacheRepository`, `LikeRepository`, `BackupDataRepository`) |
+| `:core:database` | `coreDatabaseModule` | `RavenDatabase`, Room DAOs including `LibraryFtsDao`, `SettingsDataStore`, 14 domain repositories (`HistoryRepository`, `FavoriteRepository`, `ShelfRepository`, `BookmarkRepository`, `SubscriptionRepository`, `BlockedTermsRepository`, `SearchHistoryRepository`, `DownloadStateRepository`, `BrowsePositionRepository`, `PreferencesRepository`, `TagDictionaryRepository`, `MediaTagCacheRepository`, `LikeRepository`, `BackupDataRepository`) |
 | `:core:media` | `coreMediaModule` | `DownloadCaches`, `PlayerSessionController`, `LanCastManager`, `GalleryPageRepository`, `DownloadCoordinator`, `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner`, WorkManager workers (`workerOf(...)`) |
 | `:sites:video` | `videoSitesModule` | 7 video `SitePlugin` singletons bound with `bind<SitePlugin>()` |
 | `:sites:comic` | `comicSitesModule` | 12 comic `SitePlugin` singletons (6 standard + 6 serial) bound with `bind<SitePlugin>()` |
@@ -318,7 +318,7 @@ sealed interface RavenRoute {
 
 Replaces R34V's monolithic single-key `SharedPreferences` JSON blob (`personal_library_v1`) and 13 blocking `.commit()` calls with normalized **Room SQLite (`2.8.5`)** + **Preferences DataStore (`1.3.0`)**.
 
-### 6.1 Room Database (`RavenDatabase`, schema v8)
+### 6.1 Room Database (`RavenDatabase`, schema v9)
 
 | Table Name | Primary Key | Key Indices | Purpose |
 |---|---|---|---|
@@ -346,6 +346,7 @@ Replaces R34V's monolithic single-key `SharedPreferences` JSON blob (`personal_l
 | `backup_restore_journal` | `id` (singleton row) | — | Single-row journal capturing settings + site-language snapshots before a restore, enabling rollback |
 | `tag_translations` | `(source, namespace, raw_slug)` | `(raw_slug)`, `(chinese_name)`, `(source)` | Synchronized community/user Chinese tag dictionary translations |
 | `media_tag_cache` | `(site_id, media_id)` | `(updated_at DESC)` | Cached per-item tag metadata used for local filtering & blocking |
+| `library_search_fts` | `rowid` | FTS4 | Local full-text search for the personal library |
 
 All DAOs expose `Flow<List<T>>` / `Flow<T?>` so Compose screens react atomically with zero `revision++` hacks.
 

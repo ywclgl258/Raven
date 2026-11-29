@@ -3,6 +3,7 @@ package com.raven.app.feature.reader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.GalleryPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,7 @@ internal class ReaderPageBufferController(
     private val update: ((ReaderUiState) -> ReaderUiState) -> Unit,
     private val offlineOnly: Boolean,
     private val sharedRatios: () -> MutableMap<Int, Float>,
+    private val autoTrim: ReaderAutoTrim,
 ) {
     var preferOriginal: Boolean = false
     var prefetchAhead: Int = ReaderBuffer.PREFETCH_AHEAD
@@ -50,6 +52,7 @@ internal class ReaderPageBufferController(
         prefetchAhead: Int = this.prefetchAhead,
         offscreenBudgetBytes: Long = this.budgetBytes,
         maxConcurrency: Int = this.concurrency,
+        preparedPageLinks: Map<Int, GalleryPage> = emptyMap(),
     ) {
         collectJob?.cancel()
         buffer?.close()
@@ -75,7 +78,9 @@ internal class ReaderPageBufferController(
                     forceReload = forceReload,
                     offlineOnly = offlineOnly,
                     sourceRoot = sourceRoot,
+                    preparedPage = preparedPageLinks[pageNumber],
                 )
+                    .also { autoTrim.onDecoded(state.value.mediaId, pageNumber, it) }
             },
         )
         this.buffer = buffer

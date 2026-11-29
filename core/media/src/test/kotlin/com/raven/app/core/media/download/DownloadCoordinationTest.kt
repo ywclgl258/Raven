@@ -692,6 +692,57 @@ class DownloadCoordinationTest {
         }
 
     @Test
+    fun `finished gallery cleanup removes linked old cache files only`() {
+        val cacheRoot = tempFolder.newFolder("reading-cache")
+        val storage = StorageRootManager(
+            context = null,
+            settingsDataStore = null,
+            privateRootOverride = tempFolder.newFolder("offline-storage"),
+        )
+        val repo = GalleryPageRepository(
+            context = null,
+            imageClient = OkHttpClient(),
+            storageRootManager = storage,
+            localLibraryImporter = LocalLibraryImporter(context = null, rootDir = tempFolder.newFolder("imports")),
+            siteRegistryProvider = { SiteRegistry(emptyList()) },
+            cacheRootOverride = cacheRoot,
+            requireAndroidImageDecoder = false,
+        )
+        val dir = File(cacheRoot, SiteId.EHENTAI.value).apply { mkdirs() }
+        val galleryUrl = "https://e-hentai.org/g/778/token/"
+        val pageUrl = "https://e-hentai.org/s/xyz/778-1"
+        val cutoff = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1_000
+        val galleryKey = StorageRootManager.sha256Hex(galleryUrl)
+        fun oldFile(name: String, text: String = "cached") = File(dir, name).apply {
+            writeText(text)
+            assertTrue(setLastModified(cutoff - 60_000))
+        }
+        val sampleKey = StorageRootManager.sha256Hex("$pageUrl#1|orig=false")
+        val originalKey = StorageRootManager.sha256Hex("$pageUrl#1|orig=true")
+        val samplePage = oldFile("$sampleKey.image")
+        val sampleMetadata = oldFile("$sampleKey.page.json")
+        val detail = oldFile("$galleryKey.gallery.json")
+        val links = oldFile("$galleryKey.links.json", """{"links":{"1":"$pageUrl"}}""")
+        val originalPage = File(dir, "$originalKey.image").apply { writeText("recently cached original") }
+        val unrelatedPage = oldFile("unrelated.image")
+        val offlinePage = File(storage.layout().comicsDir, "offline.image").apply {
+            parentFile?.mkdirs()
+            writeText("offline copy")
+        }
+
+        repo.clearFinishedReadingCaches(mapOf(SiteId.EHENTAI to setOf(galleryUrl)), cutoff)
+
+        assertFalse(samplePage.exists())
+        assertFalse(sampleMetadata.exists())
+        assertFalse(detail.exists())
+        assertTrue(links.exists())
+        assertTrue(originalPage.exists())
+        assertTrue(unrelatedPage.exists())
+        assertTrue(offlinePage.exists())
+        assertEquals(links.length() + originalPage.length() + unrelatedPage.length(), repo.readingCacheBytes())
+    }
+
+    @Test
     fun `gallery download engine transitions to RETRY_WAIT on long Retry-After and respects manual pause`() =
         runBlocking {
             val appDispatchers = DefaultAppDispatchers()

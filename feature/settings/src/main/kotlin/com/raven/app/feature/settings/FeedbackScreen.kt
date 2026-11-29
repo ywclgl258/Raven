@@ -160,7 +160,7 @@ fun FeedbackScreenContent(
             RavenStaggeredReveal(index = 2) {
                 RavenGroupedSection(
                     title = "诊断日志",
-                    footer = "日志只记录本应用的事件、错误和崩溃栈，不含浏览内容与账号凭据。",
+                    footer = "诊断报告包含应用事件、错误、崩溃栈和匿名站点错误统计。",
                 ) {
                     RavenGroupedSwitchRow(
                         title = "附带诊断日志",

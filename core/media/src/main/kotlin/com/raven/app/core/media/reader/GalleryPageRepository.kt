@@ -1,53 +1,34 @@
 package com.raven.app.core.media.reader
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import androidx.core.graphics.scale
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
-import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.media.storage.DiskSidecarRecord
 import com.raven.app.core.media.storage.DuplicateBookCandidate
-import com.raven.app.core.media.storage.DuplicateSource
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.StorageLayout
 import com.raven.app.core.media.storage.StorageRootManager
-import com.raven.app.core.model.DownloadKind
-import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
-import com.raven.app.core.network.SiteHttpErrorMapper
-import com.raven.app.core.network.SiteRequestTag
+import com.raven.app.core.network.SiteErrorReporter
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.ImageUnscrambler
-import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRegistry
-import com.raven.app.core.sitespi.SiteRequestKind
-import java.io.ByteArrayOutputStream
-import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import okhttp3.Call
-import okhttp3.Callback
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 class GalleryStorageException(
     message: String,
@@ -99,30 +80,25 @@ data class OfflineGallerySnapshot(
 
 /**
  * Manages the 256 MiB LRU reading cache, permanent downloaded book storage, atomic `.part` writes,
- * 4MP `inSampleSize` power-of-2 decoding, JMComic strip unscrambling, EH `?nl=` error recovery
+ * device-aware `inSampleSize` decoding, JMComic strip unscrambling, EH `?nl=` error recovery
  * via [GallerySource.reloadUrlOnError], and single-page cache self-healing.
  */
 class GalleryPageRepository(
     private val context: Context?,
-    private val imageClient: OkHttpClient,
+    imageClient: OkHttpClient,
     private val storageRootManager: StorageRootManager,
     private val localLibraryImporter: LocalLibraryImporter,
     private val siteRegistryProvider: () -> SiteRegistry,
     private val unscrambler: JmcomicBitmapUnscrambler = JmcomicBitmapUnscrambler(),
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
-    private val cacheRootOverride: File? = null,
+    cacheRootOverride: File? = null,
     private val requireAndroidImageDecoder: Boolean = true,
-    private val hostPacer: HostPacer? = null,
+    hostPacer: HostPacer? = null,
+    errorReporter: SiteErrorReporter? = null,
 ) {
     @Serializable
     internal data class KnownPageLinks(
         val links: Map<Int, String> = emptyMap(),
-    )
-
-    @Serializable
-    private data class SavedPageMeta(
-        val page: GalleryPage,
-        val encodedBytes: Long,
     )
 
     @Serializable
@@ -224,6 +200,14 @@ class GalleryPageRepository(
         siteDir = ::readingCacheDir,
     )
 
+    private val imageFetcher = GalleryImageFetcher(
+        imageClient = imageClient,
+        siteRegistryProvider = siteRegistryProvider,
+        unscrambler = unscrambler,
+        requireAndroidImageDecoder = requireAndroidImageDecoder,
+        hostPacer = hostPacer,
+        errorReporter = errorReporter,
+    )
 
     private fun readingCacheDir(siteId: SiteId): File =
         File(readingCacheBaseDir, siteId.value).apply { mkdirs() }
@@ -423,7 +407,36 @@ class GalleryPageRepository(
         }
     }
 
-    // ---- Page Loading & Decoding (4MP power-of-2 inSampleSize) ----
+    private val isLowRamDevice by lazy {
+        context?.getSystemService(ActivityManager::class.java)?.isLowRamDevice ?: false
+    }
+
+    private val decodePixelBudget: Long
+        get() {
+            val configuration = context?.resources?.configuration
+            return galleryDecodePixelBudget(
+                isLowRamDevice = isLowRamDevice,
+                densityDpi = configuration?.densityDpi ?: 0,
+                smallestWidthDp = configuration?.smallestScreenWidthDp ?: 0,
+            )
+        }
+
+    /** Resolves a page's image URL without downloading its image. */
+    suspend fun resolveReaderPageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage =
+        withContext(dispatchers.io) {
+            val gallerySource = siteRegistryProvider().require(detail.item.siteId).gallerySource
+                ?: throw SiteException.Unsupported("图集不支持读取", siteId = detail.item.siteId)
+            val page = detail.pages.firstOrNull { it.index == pageIndex }
+            if (!preferOriginal && page != null && page.imageUrl.isNotBlank()) return@withContext page
+            imageFetcher.resolveOnlineGalleryPage(
+                detail = detail,
+                pageIndex = pageIndex,
+                hintPageUrl = page?.pageUrl,
+                gallerySource = gallerySource,
+                preferOriginal = preferOriginal,
+                forceReload = false,
+            )
+        }
 
     suspend fun loadRenderedPage(
         detail: GalleryDetail,
@@ -432,6 +445,7 @@ class GalleryPageRepository(
         forceReload: Boolean = false,
         offlineOnly: Boolean = false,
         sourceRoot: String = "",
+        preparedPage: GalleryPage? = null,
     ): RenderedGalleryPage = withContext(dispatchers.io) {
         val original = loadOriginalPage(
             detail = detail,
@@ -440,10 +454,11 @@ class GalleryPageRepository(
             forceReload = forceReload,
             offlineOnly = offlineOnly,
             sourceRoot = sourceRoot,
+            preparedPage = preparedPage,
         )
         RenderedGalleryPage(
             page = original.page,
-            bitmap = decodeSampledBitmap(original.bytes, ImageStructureValidator.DEFAULT_MAX_DECODE_PIXELS),
+            bitmap = decodeSampledBitmap(original.bytes, decodePixelBudget),
             fromCache = original.fromCache,
         )
     }
@@ -455,6 +470,7 @@ class GalleryPageRepository(
         forceReload: Boolean = false,
         offlineOnly: Boolean = false,
         sourceRoot: String = "",
+        preparedPage: GalleryPage? = null,
     ): OriginalGalleryPage = withContext(dispatchers.io) {
         val item = detail.item
         if (item.siteId.isLocal) {
@@ -488,12 +504,7 @@ class GalleryPageRepository(
             if (!downloadUrl.isNullOrBlank()) {
                 val saved = readSavedPage(bookDir, downloadUrl, expectedIndex = pageIndex, json = json)
                 if (saved != null) {
-                    if (saved.isValid(requireAndroidImageDecoder)) {
-                        val bytes = readBytesBounded(saved.file, MAX_GALLERY_IMAGE_BYTES)
-                        if (bytes != null) {
-                            return@withContext OriginalGalleryPage(saved.page, bytes, fromCache = true)
-                        }
-                    }
+                    saved.readOriginal(requireAndroidImageDecoder)?.let { return@withContext it }
                     if (offlineOnly) {
                         error("下载图页已损坏，请在下载中心检查并修复")
                     }
@@ -518,6 +529,7 @@ class GalleryPageRepository(
                 imageUnscrambler = plugin.imageUnscrambler,
                 preferOriginal = preferOriginal,
                 forceReload = forceReload,
+                preparedPage = preparedPage,
             )
         } catch (ce: CancellationException) {
             throw ce
@@ -525,8 +537,8 @@ class GalleryPageRepository(
             // The host asked us to wait. Refreshing the page link would immediately retry it.
             throw limited
         } catch (error: Exception) {
-            if (!forceReload && !knownPageUrl.isNullOrBlank()) {
-                forgetCachedPageLink(item.siteId, item.url, pageIndex, knownPageUrl)
+            if (!forceReload && (!knownPageUrl.isNullOrBlank() || preparedPage != null)) {
+                knownPageUrl?.let { forgetCachedPageLink(item.siteId, item.url, pageIndex, it) }
                 loadOnlinePageBytes(
                     siteId = item.siteId,
                     galleryUrl = item.url,
@@ -542,6 +554,37 @@ class GalleryPageRepository(
                 throw error
             }
         }
+    }
+
+    /** Loads a scrub preview from the local library, downloads, or reading cache. */
+    suspend fun loadCachedThumbnail(
+        detail: GalleryDetail,
+        pageIndex: Int,
+        targetSizePx: Int,
+        preferOriginal: Boolean = false,
+        offlineOnly: Boolean = false,
+        sourceRoot: String = "",
+    ): RenderedGalleryPage? = withContext(dispatchers.io) {
+        if (targetSizePx <= 0) return@withContext null
+        val item = detail.item
+        val original = if (item.siteId.isLocal) {
+            try {
+                loadOriginalPage(detail, pageIndex, offlineOnly = true, sourceRoot = sourceRoot)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: IllegalStateException) {
+                null
+            }
+        } else {
+            val resolvedRoot = sourceRoot.ifBlank { resolveReadingRoot(item.siteId, item.id) }
+            val knownPageUrl = cachedPageUrl(item.siteId, item.id, item.url, pageIndex, resolvedRoot)
+                ?: detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl
+            readThumbnailPage(item, resolvedRoot, knownPageUrl, pageIndex, preferOriginal, offlineOnly)
+        } ?: return@withContext null
+        val thumbnail = decodeThumbnailBitmap(original.bytes, targetSizePx) ?: return@withContext null
+        RenderedGalleryPage(original.page, thumbnail, original.fromCache)
     }
 
     suspend fun loadThumbnail(
@@ -562,56 +605,25 @@ class GalleryPageRepository(
                 offlineOnly = offlineOnly,
                 sourceRoot = sourceRoot,
             )
-            val thumb = decodeThumbnailBitmap(original.bytes, targetSizePx)
-                ?: decodeSampledBitmap(original.bytes, ImageStructureValidator.DEFAULT_MAX_DECODE_PIXELS)
-            return@withContext RenderedGalleryPage(original.page, thumb, original.fromCache)
+            return@withContext original.renderThumbnail(targetSizePx)
         }
 
         val resolvedRoot = sourceRoot.ifBlank { resolveReadingRoot(item.siteId, item.id) }
         val knownPageUrl = cachedPageUrl(item.siteId, item.id, item.url, pageIndex, resolvedRoot)
             ?: detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl
 
-        if (!knownPageUrl.isNullOrBlank()) {
-            val layout = storageRootManager.resolveSourceLayout(resolvedRoot)
-            val bookDir = bookFolder(item.siteId, item.id, layout)
-            val downloadUrl = readLinksMap(bookDir)[pageIndex] ?: knownPageUrl
-            val saved = readSavedPage(bookDir, downloadUrl, expectedIndex = pageIndex, json = json)
-            if (saved != null && saved.isValid(requireAndroidImageDecoder)) {
-                val bytes = readBytesBounded(saved.file, MAX_GALLERY_IMAGE_BYTES)
-                if (bytes != null) {
-                    val thumb = decodeThumbnailBitmap(bytes, targetSizePx)
-                        ?: decodeSampledBitmap(bytes, ImageStructureValidator.DEFAULT_MAX_DECODE_PIXELS)
-                    return@withContext RenderedGalleryPage(saved.page, thumb, fromCache = true)
-                }
-            }
-
-            val cacheDir = readingCacheDir(item.siteId)
-            val cached = readSavedPage(
-                folder = cacheDir,
-                pageUrl = knownPageUrl,
-                expectedIndex = pageIndex,
-                json = json,
-                preferOriginal = preferOriginal,
-            )
-            if (cached != null && cached.isValid(requireAndroidImageDecoder)) {
-                val bytes = readBytesBounded(cached.file, MAX_GALLERY_IMAGE_BYTES)
-                if (bytes != null) {
-                    val thumb = decodeThumbnailBitmap(bytes, targetSizePx)
-                        ?: decodeSampledBitmap(bytes, ImageStructureValidator.DEFAULT_MAX_DECODE_PIXELS)
-                    return@withContext RenderedGalleryPage(cached.page, thumb, fromCache = true)
-                }
-            }
+        readThumbnailPage(item, resolvedRoot, knownPageUrl, pageIndex, preferOriginal)?.let {
+            return@withContext it.renderThumbnail(targetSizePx)
         }
 
         val plugin = siteRegistryProvider().require(item.siteId)
         val gallerySource = plugin.gallerySource
             ?: throw SiteException.Unsupported("站点 ${item.siteId.value} 不支持图集读取", siteId = item.siteId)
         val resolvedPage = try {
-            resolveOnlineGalleryPage(
+            imageFetcher.resolveOnlineGalleryPage(
                 detail = detail,
                 pageIndex = pageIndex,
                 hintPageUrl = knownPageUrl,
-                cacheDir = readingCacheDir(item.siteId),
                 gallerySource = gallerySource,
                 preferOriginal = preferOriginal,
                 forceReload = false,
@@ -621,11 +633,10 @@ class GalleryPageRepository(
         } catch (error: Exception) {
             if (!knownPageUrl.isNullOrBlank()) {
                 forgetCachedPageLink(item.siteId, item.url, pageIndex, knownPageUrl)
-                resolveOnlineGalleryPage(
+                imageFetcher.resolveOnlineGalleryPage(
                     detail = detail,
                     pageIndex = pageIndex,
                     hintPageUrl = null,
-                    cacheDir = readingCacheDir(item.siteId),
                     gallerySource = gallerySource,
                     preferOriginal = preferOriginal,
                     forceReload = true,
@@ -635,7 +646,7 @@ class GalleryPageRepository(
             }
         }
 
-        val (fetchedPage, rawBytes) = fetchRawImageBytesWithReload(
+        val (fetchedPage, rawBytes) = imageFetcher.fetchRawImageBytesWithReload(
             siteId = item.siteId,
             initialPage = resolvedPage,
             gallerySource = gallerySource,
@@ -652,49 +663,36 @@ class GalleryPageRepository(
             )
         } else {
             decodeThumbnailBitmap(rawBytes, targetSizePx)
-                ?: decodeSampledBitmap(rawBytes, ImageStructureValidator.DEFAULT_MAX_DECODE_PIXELS)
+                ?: decodeSampledBitmap(rawBytes, decodePixelBudget)
         }
         RenderedGalleryPage(fetchedPage, thumb, fromCache = false)
     }
 
-    private suspend fun resolveOnlineGalleryPage(
-        detail: GalleryDetail,
+    private fun OriginalGalleryPage.renderThumbnail(targetSizePx: Int): RenderedGalleryPage = RenderedGalleryPage(
+        page = page,
+        bitmap = decodeThumbnailBitmap(bytes, targetSizePx) ?: decodeSampledBitmap(bytes, decodePixelBudget),
+        fromCache = fromCache,
+    )
+
+    private fun readThumbnailPage(
+        item: MediaItem,
+        resolvedRoot: String,
+        knownPageUrl: String?,
         pageIndex: Int,
-        hintPageUrl: String?,
-        cacheDir: File,
-        gallerySource: GallerySource,
         preferOriginal: Boolean,
-        forceReload: Boolean,
-    ): GalleryPage {
-        val resolvedPage = if (!hintPageUrl.isNullOrBlank()) {
-            val previous = if (forceReload) {
-                readSavedPage(
-                    folder = cacheDir,
-                    pageUrl = hintPageUrl,
-                    expectedIndex = pageIndex,
-                    json = json,
-                    preferOriginal = preferOriginal,
-                )?.page
-            } else {
-                null
-            }
-            val reloadUrl = if (forceReload && previous != null) {
-                gallerySource.reloadUrlOnError(SiteException.Network("用户手动重试", siteId = detail.item.siteId), previous)
-                    ?: hintPageUrl
-            } else {
-                hintPageUrl
-            }
-            gallerySource.resolvePageImage(reloadUrl, preferOriginal = preferOriginal, forceReload = forceReload)
-        } else {
-            val page = gallerySource.loadGalleryPage(detail, pageIndex, forceReload = forceReload)
-            if (page.imageUrl.isBlank()) {
-                gallerySource.resolvePageImage(page.pageUrl, preferOriginal = preferOriginal, forceReload = forceReload)
-            } else {
-                page
-            }
-        }
-        check(resolvedPage.index == pageIndex) { "原站返回了错误的图页编号（期望 $pageIndex，实际 ${resolvedPage.index}）" }
-        return resolvedPage
+        offlineOnly: Boolean = false,
+    ): OriginalGalleryPage? {
+        if (knownPageUrl.isNullOrBlank()) return null
+        val layout = storageRootManager.resolveSourceLayout(resolvedRoot)
+        return readStoredThumbnailPage(
+            bookDir = bookFolder(item.siteId, item.id, layout),
+            cacheDir = if (offlineOnly) null else File(readingCacheBaseDir, item.siteId.value),
+            knownPageUrl = knownPageUrl,
+            pageIndex = pageIndex,
+            json = json,
+            preferOriginal = preferOriginal,
+            requireAndroidDecoder = requireAndroidImageDecoder,
+        )
     }
 
     private suspend fun loadOnlinePageBytes(
@@ -707,6 +705,7 @@ class GalleryPageRepository(
         imageUnscrambler: ImageUnscrambler,
         preferOriginal: Boolean,
         forceReload: Boolean,
+        preparedPage: GalleryPage? = null,
     ): OriginalGalleryPage {
         val cacheDir = readingCacheDir(siteId)
         val initialPageUrl = hintPageUrl
@@ -718,27 +717,32 @@ class GalleryPageRepository(
                 json = json,
                 preferOriginal = preferOriginal,
             )
-            if (cached != null && cached.isValid(requireAndroidImageDecoder)) {
-                val bytes = readBytesBounded(cached.file, MAX_GALLERY_IMAGE_BYTES)
-                if (bytes != null) {
+            if (cached != null) {
+                cached.readOriginal(requireAndroidImageDecoder)?.let { original ->
                     cached.file.setLastModified(System.currentTimeMillis())
-                    rememberCacheLink(siteId, galleryUrl, cached.page)
-                    return OriginalGalleryPage(cached.page, bytes, fromCache = true)
+                    rememberCacheLink(siteId, galleryUrl, original.page)
+                    return original
                 }
             }
         }
 
-        val resolvedPage = resolveOnlineGalleryPage(
+        val previousPage = if (forceReload && !initialPageUrl.isNullOrBlank()) {
+            readSavedPage(cacheDir, initialPageUrl, pageIndex, json, preferOriginal)?.page
+        } else {
+            null
+        }
+        val suppliedPage = preparedPage?.takeIf { !forceReload && it.index == pageIndex && it.imageUrl.isNotBlank() }
+        val resolvedPage = suppliedPage ?: imageFetcher.resolveOnlineGalleryPage(
             detail = detail,
             pageIndex = pageIndex,
             hintPageUrl = initialPageUrl,
-            cacheDir = cacheDir,
             gallerySource = gallerySource,
             preferOriginal = preferOriginal,
             forceReload = forceReload,
+            previousPage = previousPage,
         )
 
-        val (finalPage, finalBytes) = fetchAndUnscrambleWithReload(
+        val (finalPage, finalBytes) = imageFetcher.fetchAndUnscrambleWithReload(
             siteId = siteId,
             initialPage = resolvedPage,
             gallerySource = gallerySource,
@@ -750,14 +754,8 @@ class GalleryPageRepository(
         val canonicalPageUrl = initialPageUrl ?: finalPage.pageUrl
         val normalizedPage = finalPage.copy(pageUrl = canonicalPageUrl)
         val key = readingCacheKey(canonicalPageUrl, normalizedPage.index, preferOriginal)
-        val imageFile = File(cacheDir, "$key.image")
-        val metaFile = File(cacheDir, "$key.page.json")
         runCatching {
-            atomicWriteBytes(imageFile, finalBytes)
-            atomicWriteBytes(
-                metaFile,
-                json.encodeToString(SavedPageMeta.serializer(), SavedPageMeta(normalizedPage, finalBytes.size.toLong())).toByteArray(),
-            )
+            writeSavedPage(cacheDir, key, normalizedPage, finalBytes, json)
             rememberCacheLink(siteId, galleryUrl, normalizedPage)
             readingCache.trim()
         }
@@ -843,7 +841,7 @@ class GalleryPageRepository(
                 }
             }
             check(resolved.index == pageIndex) { "原站返回了错误的图页编号（期望 $pageIndex，实际 ${resolved.index}）" }
-            fetchAndUnscrambleWithReload(
+            imageFetcher.fetchAndUnscrambleWithReload(
                 siteId = siteId,
                 initialPage = resolved,
                 gallerySource = gallerySource,
@@ -855,14 +853,8 @@ class GalleryPageRepository(
 
         val canonicalPageUrl = existingLink ?: finalPage.pageUrl
         val normalized = finalPage.copy(pageUrl = canonicalPageUrl)
-        // Key includes the page number: plugins such as 瓜子漫画 append the page index after `?`,
-        // so hashing only the query-stripped URL made every page of a chapter share one file.
         val key = pageFileKey(normalized.pageUrl, normalized.index)
-        atomicWriteBytes(File(folder, "$key.image"), bytes)
-        atomicWriteBytes(
-            File(folder, "$key.page.json"),
-            json.encodeToString(SavedPageMeta.serializer(), SavedPageMeta(normalized, bytes.size.toLong())).toByteArray(),
-        )
+        writeSavedPage(folder, key, normalized, bytes, json)
         rememberDownloadLink(folder, normalized)
         normalized to bytes.size.toLong()
     }
@@ -912,168 +904,10 @@ class GalleryPageRepository(
 
     fun clearAllReadingCaches() = readingCache.clearAll()
 
-    // ---- Network Fetch + EH ?nl= Error Recovery + JMComic Unscrambling ----
-
-    private suspend fun fetchAndUnscrambleWithReload(
-        siteId: SiteId,
-        initialPage: GalleryPage,
-        gallerySource: GallerySource,
-        imageUnscrambler: ImageUnscrambler,
-        preferOriginal: Boolean,
-        refererHint: String?,
-    ): Pair<GalleryPage, ByteArray> {
-        val (currentPage, rawBytes) = fetchRawImageBytesWithReload(
-            siteId = siteId,
-            initialPage = initialPage,
-            gallerySource = gallerySource,
-            preferOriginal = preferOriginal,
-            refererHint = refererHint,
-        )
-
-        val finalBytes = if (unscrambler.needsUnscramble(currentPage, imageUnscrambler)) {
-            unscrambler.unscrambleToBytes(rawBytes, currentPage, imageUnscrambler)
-        } else {
-            rawBytes
-        }
-
-        check(ImageStructureValidator.isValidImageBytes(finalBytes, MAX_GALLERY_IMAGE_BYTES, requireAndroidImageDecoder)) {
-            "图源未返回可识别的完整图片，请重试此页"
-        }
-        return currentPage to finalBytes
-    }
-
-    private suspend fun fetchRawImageBytesWithReload(
-        siteId: SiteId,
-        initialPage: GalleryPage,
-        gallerySource: GallerySource,
-        preferOriginal: Boolean,
-        refererHint: String?,
-    ): Pair<GalleryPage, ByteArray> {
-        var currentPage = initialPage
-        suspend fun fetchAndValidate(page: GalleryPage): ByteArray {
-            val bytes = fetchImageBytes(siteId, page, gallerySource, preferOriginal, refererHint)
-            if (!ImageStructureValidator.isValidImageBytes(bytes, MAX_GALLERY_IMAGE_BYTES, requireAndroidImageDecoder)) {
-                throw SiteException.Network("图源未返回可识别的完整图片，正在尝试备用线路", siteId = siteId)
-            }
-            return bytes
-        }
-
-        val rawBytes = try {
-            fetchAndValidate(currentPage)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (cause: SiteException) {
-            if (cause is SiteException.RateLimited) throw cause
-            val reloadUrl = gallerySource.reloadUrlOnError(cause, currentPage)
-                ?.takeIf { it.isNotBlank() }
-                ?: throw cause
-            currentPage = gallerySource.resolvePageImage(reloadUrl, preferOriginal = preferOriginal, forceReload = true)
-            check(currentPage.index == initialPage.index) { "刷新图源返回了错误的图页编号" }
-            fetchAndValidate(currentPage)
-        }
-        return currentPage to rawBytes
-    }
-
-    private suspend fun fetchImageBytes(
-        siteId: SiteId,
-        page: GalleryPage,
-        gallerySource: GallerySource,
-        preferOriginal: Boolean,
-        refererHint: String?,
-    ): ByteArray {
-        val targetUrl = if (preferOriginal && !page.originalImageUrl.isNullOrBlank()) {
-            page.originalImageUrl!!
-        } else {
-            page.imageUrl
-        }
-        val parsedTarget = targetUrl.toHttpUrlOrNull()
-            ?: throw SiteException.Network("无效的图片地址：$targetUrl", siteId = siteId)
-        val referer = refererHint?.takeIf { it.isNotBlank() }
-            ?: page.pageUrl.substringBefore('#').takeIf { it.startsWith("http", ignoreCase = true) }
-
-        val reqBuilder = Request.Builder()
-            .url(parsedTarget)
-            .tag(
-                SiteRequestTag::class.java,
-                SiteRequestTag(
-                    siteId = siteId,
-                    siteRequest = SiteHttpRequest(
-                        url = targetUrl,
-                        siteId = siteId,
-                        kind = SiteRequestKind.IMAGE,
-                    ),
-                ),
-            )
-        if (!referer.isNullOrBlank()) {
-            reqBuilder.header("Referer", referer)
-        }
-
-        val descriptor = siteRegistryProvider().get(siteId)?.descriptor
-        hostPacer?.paceForImageWithJitter(parsedTarget.host, descriptor)
-
-        val response = try {
-            executeCancellable(imageClient.newCall(reqBuilder.build()))
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Throwable) {
-            throw SiteHttpErrorMapper.fromThrowable(e, siteId)
-        }
-
-        val ctx = currentCoroutineContext()
-        return response.use { res ->
-            if (gallerySource.rejectCrossHostImageRedirect &&
-                !res.request.url.host.equals(parsedTarget.host, ignoreCase = true)
-            ) {
-                throw SiteException.Network(
-                    message = "图片发生跨站重定向 (${parsedTarget.host} -> ${res.request.url.host})",
-                    siteId = siteId,
-                )
-            }
-            if (!res.isSuccessful) {
-                val retryAfter = com.raven.app.core.media.download.DownloadErrorClassifier
-                    .parseRetryAfterMs(res.header("Retry-After"))
-                    ?.let { it / 1_000L }
-                when (res.code) {
-                    429, 503 -> {
-                        val cooldownMs = ((retryAfter ?: 4L) * 1_000L).coerceIn(1_500L, 60_000L)
-                        hostPacer?.penalize(parsedTarget.host, cooldownMs)
-                    }
-                    509 -> hostPacer?.penalize(parsedTarget.host, 8_000L)
-                }
-                throw when (res.code) {
-                    401 -> SiteException.AuthRequired("图片需要登录访问 (HTTP 401)", siteId = siteId)
-                    403 -> SiteException.Forbidden(isChallenge = false, message = "图片访问被拒绝 (HTTP 403)", siteId = siteId)
-                    404, 410 -> SiteException.NotFound("图片已被移除 (HTTP ${res.code})", siteId = siteId)
-                    429, 503 -> SiteException.RateLimited(
-                        retryAfterSeconds = retryAfter,
-                        message = "图片服务暂时不可用 (HTTP ${res.code})",
-                        siteId = siteId,
-                    )
-                    509 -> SiteException.QuotaExceeded("原站图片配额已用尽 (HTTP 509)", siteId = siteId)
-                    else -> SiteException.Network("图片读取失败：HTTP ${res.code}", siteId = siteId)
-                }
-            }
-            val body = res.body ?: throw SiteException.Network("图片响应为空", siteId = siteId)
-            val rawBytes = body.byteStream().use { stream ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(16 * 1024)
-                while (true) {
-                    ctx.ensureActive()
-                    val count = stream.read(buf)
-                    if (count < 0) break
-                    if (out.size() + count > MAX_GALLERY_IMAGE_BYTES) {
-                        throw SiteException.ParseError("单张图片超过 24 MiB 限制", siteId = siteId)
-                    }
-                    out.write(buf, 0, count)
-                }
-                out.toByteArray()
-            }
-            val transportHook = siteRegistryProvider().get(siteId)?.mediaTransportHook
-            if (transportHook != null && transportHook.requiresFullResponseUnwrap(targetUrl)) {
-                transportHook.unwrapMediaBytes(targetUrl, rawBytes)?.bytes ?: rawBytes
-            } else {
-                rawBytes
-            }
+    /** Uses persisted gallery-to-page links so cache eviction can be scoped to finished works. */
+    fun clearFinishedReadingCaches(galleryUrls: Map<SiteId, Set<String>>, cutoffMs: Long) {
+        for ((siteId, urls) in galleryUrls) {
+            readingCache.clearBefore(siteId, cutoffMs) { dir -> finishedReadingCacheEntries(dir, urls, cutoffMs, json) }
         }
     }
 
@@ -1109,7 +943,6 @@ class GalleryPageRepository(
         private const val STRICT_PAGE_INTERVAL_THRESHOLD_MS: Long = 1_000L
         internal const val MAX_PAGE_NUMBER: Int = 100_000
         internal const val MAX_BOOK_JSON_BYTES: Long = 16L * 1024L * 1024L
-        private const val MAX_PAGE_JSON_BYTES: Long = 128L * 1024L
 
         const val RECOVERY_NOTE: String =
             "本文件夹是一份已下载的图集（漫画或写真），由 Raven（渡鸦）保存。\n\n" +
@@ -1119,26 +952,8 @@ class GalleryPageRepository(
                 "complete   整本下载完成标记\n\n" +
                 "把整个文件夹放回 Raven/comics/<站点>/ 之下，应用重装后可自动识别恢复。"
 
-        private fun readingCacheKey(pageUrl: String, pageIndex: Int, preferOriginal: Boolean): String =
-            StorageRootManager.sha256Hex("${pageUrl.substringBefore('?')}#$pageIndex|orig=$preferOriginal")
-
-        /**
-         * Stable per-page file key. The page index is part of the key because some plugins encode
-         * the page only in the query string, which [substringBefore] strips; two pages of the same
-         * chapter therefore hashed to one file and the later write silently replaced the earlier.
-         */
         internal fun pageFileKey(pageUrl: String, pageIndex: Int): String =
-            StorageRootManager.sha256Hex("${pageUrl.substringBefore('?')}#$pageIndex")
-
-        private fun legacyReadingCacheKey(pageUrl: String, preferOriginal: Boolean): String =
-            StorageRootManager.sha256Hex("${pageUrl.substringBefore('?')}|orig=$preferOriginal")
-
-        /**
-         * Legacy key without the page index, kept only so downloads created before this fix keep
-         * resolving. Never written to.
-         */
-        private fun legacyPageFileKey(pageUrl: String): String =
-            StorageRootManager.sha256Hex(pageUrl.substringBefore('?'))
+            downloadPageFileKey(pageUrl, pageIndex)
 
         internal fun <T> readJsonFile(
             file: File,
@@ -1151,50 +966,6 @@ class GalleryPageRepository(
                 return null
             }
             json.decodeFromString(serializer, file.readText())
-        }.getOrNull()
-
-        internal fun readSavedPage(
-            folder: File,
-            pageUrl: String,
-            expectedIndex: Int?,
-            json: Json,
-            preferOriginal: Boolean? = null,
-        ): SavedPageFile? = runCatching {
-            if (pageUrl.isBlank()) return null
-            val candidates = buildList {
-                // Current layout: page index is part of the key and of the preference variant.
-                if (expectedIndex != null) {
-                    add(if (preferOriginal != null) readingCacheKey(pageUrl, expectedIndex, preferOriginal) else pageFileKey(pageUrl, expectedIndex))
-                }
-                // Legacy layouts written before the page index was part of the key.
-                if (preferOriginal != null) add(legacyReadingCacheKey(pageUrl, preferOriginal))
-                add(legacyPageFileKey(pageUrl))
-            }.distinct()
-            for (key in candidates) {
-                readSavedPageAt(folder, pageUrl, expectedIndex, json, key)?.let { return it }
-            }
-            null
-        }.getOrNull()
-
-        private fun readSavedPageAt(
-            folder: File,
-            pageUrl: String,
-            expectedIndex: Int?,
-            json: Json,
-            key: String,
-        ): SavedPageFile? = runCatching {
-            val metaFile = File(folder, "$key.page.json")
-            val meta = readJsonFile(metaFile, SavedPageMeta.serializer(), MAX_PAGE_JSON_BYTES, json) ?: return null
-            if (meta.page.pageUrl != pageUrl ||
-                meta.page.index !in 1..MAX_PAGE_NUMBER ||
-                (expectedIndex != null && meta.page.index != expectedIndex) ||
-                meta.encodedBytes !in 1L..MAX_GALLERY_IMAGE_BYTES
-            ) {
-                return null
-            }
-            val imageFile = File(folder, "$key.image")
-            if (!StorageRootManager.directChild(folder, imageFile)) return null
-            SavedPageFile(meta.page, imageFile, meta.encodedBytes)
         }.getOrNull()
     }
 }

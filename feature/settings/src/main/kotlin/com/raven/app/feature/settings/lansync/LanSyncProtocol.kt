@@ -28,6 +28,10 @@ enum class LanSyncMode(
         displayLabel = "拉取到本机",
         description = "从对方拉取快照并先预览摘要，确认后再合并到本机",
     ),
+    MEDIA_TRANSFER(
+        displayLabel = "离线媒体快传",
+        description = "逐块加密传输已完成的图集与离线视频，接收端可立即离线打开",
+    ),
 }
 
 enum class LanAuthMode {
@@ -49,6 +53,10 @@ enum class LanSyncErrorCode {
     PAYLOAD_TOO_LARGE,
     VALIDATION_FAILED,
     INTERNAL_ERROR,
+    /** Whole-payload SHA-256 did not match after all chunks were assembled. */
+    CHECKSUM_MISMATCH,
+    /** Requested media item is not a completed local download. */
+    MEDIA_NOT_FOUND,
 }
 
 data class DiscoveredLanPeer(
@@ -223,6 +231,7 @@ internal data class ErrorPayload(
     val code: LanSyncErrorCode,
     val message: String,
 )
+
 
 internal object LanSyncJson {
     val codec = kotlinx.serialization.json.Json {

@@ -39,6 +39,8 @@ class MirrorLeaseRouter(
 
     private var activeLease: Lease? = null
     private val failedUntilMs = HashMap<String, Long>()
+    private var lastSelectedHost: String? = null
+    private val recentSwitches = LinkedHashMap<Pair<String, String>, Long>()
 
     init {
         require(candidates.isNotEmpty()) { "MirrorLeaseRouter requires at least one candidate host" }
@@ -111,11 +113,7 @@ class MirrorLeaseRouter(
             }
 
             synchronized(stateLock) {
-                activeLease = Lease(
-                    routeKey = routeKey,
-                    host = selected,
-                    expiresAtMs = clockMs() + leaseDurationMs,
-                )
+                selectLeaseLocked(selected, routeKey, clockMs())
             }
             selected
         }
@@ -138,11 +136,7 @@ class MirrorLeaseRouter(
         synchronized(stateLock) {
             if (normalized !in candidates) return
             failedUntilMs.remove(normalized)
-            activeLease = Lease(
-                routeKey = routeKey,
-                host = normalized,
-                expiresAtMs = now + leaseDurationMs,
-            )
+            selectLeaseLocked(normalized, routeKey, now)
         }
     }
 
@@ -168,6 +162,9 @@ class MirrorLeaseRouter(
                 leaseRouteKey = validLease?.routeKey,
                 leaseRemainingMs = validLease?.let { (it.expiresAtMs - now).coerceAtLeast(0L) } ?: 0L,
                 coolingDownHosts = cooling,
+                recentMirrorSwitches = recentSwitches.entries.toList().asReversed().map { (hosts, count) ->
+                    MirrorSwitchCount(hosts.first, hosts.second, count)
+                },
             )
         }
     }
@@ -181,6 +178,19 @@ class MirrorLeaseRouter(
             activeLease = null
             failedUntilMs.clear()
         }
+    }
+
+    private fun selectLeaseLocked(host: String, routeKey: String, now: Long) {
+        val previous = lastSelectedHost
+        if (previous != null && previous != host) {
+            val transition = previous to host
+            recentSwitches[transition] = (recentSwitches.remove(transition) ?: 0L) + 1L
+            if (recentSwitches.size > MAX_SWITCH_HISTORY) {
+                recentSwitches.remove(recentSwitches.keys.first())
+            }
+        }
+        lastSelectedHost = host
+        activeLease = Lease(routeKey, host, now + leaseDurationMs)
     }
 
     private fun markFailureInternal(host: String, now: Long) {
@@ -199,6 +209,7 @@ class MirrorLeaseRouter(
     }
 
     companion object {
+        private const val MAX_SWITCH_HISTORY = 12
         const val DEFAULT_LEASE_DURATION_MS: Long = 10 * 60 * 1000L
         const val DEFAULT_FAILURE_COOLDOWN_MS: Long = 2 * 60 * 1000L
     }

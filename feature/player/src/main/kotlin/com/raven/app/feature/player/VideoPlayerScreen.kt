@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.provider.Settings
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -30,6 +32,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -97,6 +100,7 @@ fun VideoPlayerScreen(
     isFullscreen: Boolean? = null,
     onVideoBoundsChanged: (android.graphics.Rect) -> Unit = {},
     onInteractiveOverlayChanged: (Boolean) -> Unit = {},
+    registerKeyboardHandler: (((KeyEvent) -> Boolean)?) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
@@ -257,6 +261,51 @@ fun VideoPlayerScreen(
 
     val toggleFullscreenAction = {
         if (effectiveFullscreen) exitFullscreenAction() else enterFullscreenAction()
+    }
+
+    val keyboardHandler by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
+        if (isInPipMode || uiState.isLocked || activeSheet != null ||
+            !event.isFromSource(InputDevice.SOURCE_KEYBOARD) ||
+            event.isCtrlPressed || event.isAltPressed || event.isMetaPressed ||
+            (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP)
+        ) {
+            return@rememberUpdatedState false
+        }
+
+        val pressed = event.action == KeyEvent.ACTION_DOWN
+        val firstPress = pressed && event.repeatCount == 0
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_SPACE -> if (firstPress) {
+                viewModel.togglePlayPause()
+                controlsVisible = true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (pressed) viewModel.seekByConfiguredStep(forward = false)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (pressed) viewModel.seekByConfiguredStep(forward = true)
+            KeyEvent.KEYCODE_DPAD_UP -> if (pressed) {
+                audioManager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (pressed) {
+                audioManager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            }
+            KeyEvent.KEYCODE_F -> if (firstPress) toggleFullscreenAction()
+            KeyEvent.KEYCODE_M -> if (firstPress) {
+                viewModel.currentPlayer()?.let { player ->
+                    if (player.volume > 0f) player.mute() else player.unmute()
+                }
+            }
+            KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.KEYCODE_RIGHT_BRACKET -> if (pressed) {
+                val delta = if (event.keyCode == KeyEvent.KEYCODE_LEFT_BRACKET) -0.25f else 0.25f
+                viewModel.setSessionSpeed(viewModel.uiState.value.effectivePlaybackSpeed + delta)
+                controlsVisible = true
+            }
+            else -> return@rememberUpdatedState false
+        }
+        true
+    }
+    val currentRegisterKeyboardHandler by rememberUpdatedState(registerKeyboardHandler)
+    DisposableEffect(Unit) {
+        currentRegisterKeyboardHandler { event -> keyboardHandler(event) }
+        onDispose { currentRegisterKeyboardHandler(null) }
     }
 
     val backAction: () -> Unit = {

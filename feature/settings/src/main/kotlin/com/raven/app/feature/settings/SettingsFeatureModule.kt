@@ -25,9 +25,7 @@ import org.koin.dsl.module
  * Koin DI module for `:feature:settings` per `ARCHITECTURE.md` §3.1.
  *
  * Registers [RavenUpdater], [BackupSafBridge], [StorageMigrationExecutor], [DuplicateCopyDeleter],
- * and all 6 Settings ViewModels:
- * [SettingsViewModel], [SiteAccountViewModel], [BlockedTermsViewModel],
- * [BackupRestoreViewModel], [StorageMigrationViewModel], and [DuplicateScannerViewModel].
+ * and Settings ViewModels for preferences, site accounts, terms, backup, storage and duplicate scanning.
  */
 val settingsFeatureModule: Module = module {
     single {
@@ -229,12 +227,42 @@ val settingsFeatureModule: Module = module {
         )
     }
 
+    viewModel { params ->
+        StorageHealthViewModel(
+            repository = StorageHealthRepository(
+                storage = get(),
+                downloads = get(),
+                downloadState = get(),
+                localLibrary = get(),
+                history = get(),
+                shelves = get(),
+                reader = get(),
+                playback = get(),
+                imageLoader = get(),
+                siteRegistry = get(),
+                diagnostics = get(),
+                clearDiagnosticLogs = params.get<() -> Unit>(),
+                dispatchers = get(),
+            ),
+        )
+    }
+
     viewModel {
         DuplicateScannerViewModel(
             duplicateScanner = get(),
             copyDeleter = get(),
             siteRegistry = get(),
             dispatchers = get(),
+        )
+    }
+
+    single { com.raven.app.core.media.playback.VideoCachePackager(get()) }
+    single {
+        com.raven.app.feature.settings.lansync.LanMediaCatalog(
+            downloads = get(),
+            storageRootManager = get(),
+            videos = get(),
+            tempDir = androidContext().cacheDir,
         )
     }
 
@@ -253,6 +281,7 @@ val settingsFeatureModule: Module = module {
             trustStore = get(),
             appVersion = info.versionName,
             dispatchers = get(),
+            media = get(),
             defaultDeviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Raven 设备",
         )
     }
@@ -265,6 +294,7 @@ val settingsFeatureModule: Module = module {
             trustStore = get(),
             appVersion = info.versionName,
             dispatchers = get(),
+            media = get(),
             defaultDeviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Raven 设备",
         )
     }

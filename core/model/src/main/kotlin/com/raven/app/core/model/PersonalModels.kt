@@ -356,6 +356,20 @@ enum class ReaderStartPosition {
     LAST,
 }
 
+/**
+ * GPU color-matrix filters applied on the reader draw stage.
+ *
+ * Converted to a Compose `ColorFilter` at composition time, so switching filters never
+ * re-decodes or copies page bitmaps.
+ */
+@Serializable
+enum class ReaderColorFilter {
+    NONE,
+    WARM_EYE_CARE,
+    GRAYSCALE,
+    INVERT,
+}
+
 @Serializable
 data class ReaderPreferences(
     val siteId: SiteId? = null,
@@ -370,6 +384,10 @@ data class ReaderPreferences(
     val reverseVolumeKeys: Boolean = false,
     val keepScreenOn: Boolean = true,
     val brightnessPercent: Int = -1,
+    val colorFilter: ReaderColorFilter = ReaderColorFilter.NONE,
+    /** `0..100` filter strength; `100` = full matrix, `0` = identity. */
+    val colorFilterIntensity: Int = 100,
+    val autoTrimMargins: Boolean = false,
 )
 
 @Serializable

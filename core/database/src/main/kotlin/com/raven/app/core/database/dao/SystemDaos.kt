@@ -179,6 +179,12 @@ interface ReaderPreferencesDao {
     @Query("SELECT * FROM reader_preferences WHERE site_id = :siteId AND media_id = :mediaId")
     suspend fun get(siteId: String, mediaId: String): ReaderPreferencesEntity?
 
+    @Transaction
+    suspend fun getEffective(siteId: String, mediaId: String): ReaderPreferencesEntity? =
+        get(siteId, mediaId)
+            ?: get(siteId, ReaderPreferencesEntity.SITE_DEFAULT_MEDIA_ID)
+            ?: get(ReaderPreferencesEntity.GLOBAL_SITE_ID, ReaderPreferencesEntity.SITE_DEFAULT_MEDIA_ID)
+
     @Query("SELECT * FROM reader_preferences")
     suspend fun getAll(): List<ReaderPreferencesEntity>
 

@@ -33,6 +33,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
 import com.raven.app.core.database.model.AppSettings
+import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
@@ -47,6 +48,7 @@ import com.raven.app.feature.settings.RavenPrivacyGate
 import com.raven.app.feature.settings.RavenUpdateInstaller
 import com.raven.app.feature.settings.auth.SiteAuthActivity
 import java.io.File
+import kotlinx.coroutines.flow.first
 import org.koin.android.ext.android.inject
 
 /**
@@ -57,18 +59,21 @@ import org.koin.android.ext.android.inject
 class MainActivity : ComponentActivity(), MainActivityHostActions {
 
     private val siteRegistry: SiteRegistry by inject()
+    private val historyRepository: HistoryRepository by inject()
     private val preferencesRepository: PreferencesRepository by inject()
     private val subscriptionRepository: SubscriptionRepository by inject()
     private val appLockCoordinator: AppLockSessionCoordinator by inject()
 
     private var pendingNavigationRoute by mutableStateOf<RavenRoute?>(null)
     private var pendingSharedLink by mutableStateOf<SharedLinkPrompt?>(null)
+    private var pendingLauncherShortcut by mutableStateOf<LauncherShortcut?>(null)
 
     private var pendingInstallApk: File? = null
 
     private var volumeKeyHandler: ((up: Boolean, isLongPress: Boolean) -> Boolean)? = null
     private var volumeKeyConsumedDown: Boolean = false
     private var volumeLongPressTriggered: Boolean = false
+    private var readerKeyboardHandler: ((KeyEvent) -> Boolean)? = null
 
     private val unknownSourcesLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -96,6 +101,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         super.onCreate(savedInstanceState)
         (application as RavenApplication).observeFirstFrame(window.decorView)
         pendingInstallApk = savedInstanceState?.getString(STATE_INSTALL_APK)?.let(::File)
+        pendingLauncherShortcut = savedInstanceState?.getString(STATE_LAUNCHER_SHORTCUT)?.let(LauncherShortcut::valueOf)
         if (savedInstanceState?.getBoolean(STATE_OPEN_UPDATE_INBOX) == true) {
             pendingNavigationRoute = RavenRoute.GlobalInbox
         }
@@ -150,6 +156,11 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
                         } else null,
                     ) {
                         LaunchedEffect(Unit) { resumePendingInstall() }
+                        LaunchedEffect(pendingLauncherShortcut) {
+                            val shortcut = pendingLauncherShortcut ?: return@LaunchedEffect
+                            openLauncherShortcut(shortcut)
+                            pendingLauncherShortcut = null
+                        }
                         RavenAppShell(
                             siteRegistry = siteRegistry,
                             hostActions = this@MainActivity,
@@ -169,6 +180,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_INSTALL_APK, pendingInstallApk?.absolutePath)
+        outState.putString(STATE_LAUNCHER_SHORTCUT, pendingLauncherShortcut?.name)
         outState.putBoolean(STATE_OPEN_UPDATE_INBOX, pendingNavigationRoute == RavenRoute.GlobalInbox)
         super.onSaveInstanceState(outState)
     }
@@ -233,6 +245,10 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        LauncherShortcut.fromIntent(intent)?.let { shortcut ->
+            pendingLauncherShortcut = shortcut
+            return
+        }
         if (intent.action == RavenUpdateNotifications.ACTION_OPEN_INBOX) {
             intent.action = null
             pendingNavigationRoute = RavenRoute.GlobalInbox
@@ -320,6 +336,11 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         }
     }
 
+    override fun registerReaderKeyboardHandler(handler: (KeyEvent) -> Boolean): () -> Unit {
+        readerKeyboardHandler = handler
+        return { if (readerKeyboardHandler === handler) readerKeyboardHandler = null }
+    }
+
     override fun registerVolumeKeyHandler(
         handler: ((up: Boolean, isLongPress: Boolean) -> Boolean)?,
     ) {
@@ -403,7 +424,52 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         }
     }
 
+    private suspend fun openLauncherShortcut(shortcut: LauncherShortcut) {
+        when (shortcut) {
+            LauncherShortcut.SEARCH -> pendingNavigationRoute = RavenRoute.Search(crossSite = true)
+            LauncherShortcut.DOWNLOADS -> pendingNavigationRoute = RavenRoute.Downloads()
+            LauncherShortcut.INCOGNITO -> {
+                val enabled = !preferencesRepository.settings.first().incognitoMode
+                preferencesRepository.setIncognitoMode(enabled)
+                val message = if (enabled) R.string.shortcut_incognito_on else R.string.shortcut_incognito_off
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            }
+            LauncherShortcut.CONTINUE_LATEST -> {
+                when (val target = historyRepository.observeShortcutHistory().first()) {
+                    is ShortcutHistoryTarget.Video -> {
+                        val progress = target.progress
+                        launchPlayer(
+                            PlayerLaunchArgs(
+                                siteId = progress.siteId,
+                                mediaId = progress.mediaId,
+                                url = progress.url,
+                                title = progress.title,
+                                coverUrl = progress.coverUrl,
+                                offlineOnly = progress.siteId.isLocal,
+                            ),
+                        )
+                    }
+                    is ShortcutHistoryTarget.Gallery -> {
+                        val progress = target.progress
+                        pendingNavigationRoute = RavenRoute.Reader(
+                            siteId = progress.siteId.value,
+                            mediaId = progress.mediaId,
+                            url = progress.url,
+                            startPage = progress.currentPage.coerceAtLeast(1),
+                            offlineOnly = progress.siteId.isLocal,
+                            parent = progress.seriesId?.let { seriesId ->
+                                RavenRoute.ReaderParent(seriesId, progress.seriesTitle.orEmpty(), progress.seriesUrl.orEmpty())
+                            },
+                        )
+                    }
+                    null -> pendingNavigationRoute = RavenRoute.History
+                }
+            }
+        }
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (readerKeyboardHandler?.invoke(event) == true) return true
         val handler = volumeKeyHandler
         if (handler != null &&
             (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
@@ -424,6 +490,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (readerKeyboardHandler?.invoke(event) == true) return true
         if ((keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
             volumeKeyConsumedDown
         ) {
@@ -437,5 +504,6 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     private companion object {
         const val STATE_INSTALL_APK = "pending_install_apk"
         const val STATE_OPEN_UPDATE_INBOX = "pending_open_update_inbox"
+        const val STATE_LAUNCHER_SHORTCUT = "pending_launcher_shortcut"
     }
 }

@@ -101,6 +101,8 @@ fun LanSyncScreen(
         onConfirmPullPreview = viewModel::confirmPullPreview,
         onCancelPullPreview = viewModel::cancelPullPreview,
         onRemoveTrustedPeer = viewModel::removeTrustedPeer,
+        onConfirmMediaSelection = viewModel::confirmMediaSelection,
+        onCancelMediaSelection = viewModel::cancelMediaSelection,
         modifier = modifier,
     )
 }
@@ -120,9 +122,12 @@ fun LanSyncScreenContent(
     onConfirmPullPreview: () -> Unit,
     onCancelPullPreview: () -> Unit,
     onRemoveTrustedPeer: (String) -> Unit,
+    onConfirmMediaSelection: (Set<String>) -> Unit = {},
+    onCancelMediaSelection: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
+    var selectedOfferIds by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
 
     // Protect the pairing PIN from screenshots while this screen is active.
     SecureWindowEffect(enabled = true)
@@ -339,6 +344,7 @@ fun LanSyncScreenContent(
                                 LanSyncMode.TWO_WAY -> Icons.Outlined.Sync
                                 LanSyncMode.PUSH -> Icons.Outlined.Upload
                                 LanSyncMode.PULL -> Icons.Outlined.Download
+                                LanSyncMode.MEDIA_TRANSFER -> Icons.Outlined.Devices
                             }
                             RavenFilterChip(
                                 label = mode.displayLabel,
@@ -368,7 +374,7 @@ fun LanSyncScreenContent(
                         ) {
                             SettingsNoticeBanner(
                                 title = "来自 ${preview.peerDeviceName} (${preview.peerEndpoint})",
-                                message = preview.summary.toDisplayText(),
+                                message = "${preview.summary.toDisplayText()}\n${preview.diffText}",
                                 icon = Icons.Outlined.CheckCircle,
                                 tone = RavenStatusTone.ACCENT,
                             )
@@ -714,6 +720,69 @@ fun LanSyncScreenContent(
             }
         }
     }
+
+    // 离线媒体选择底部面板
+    if (uiState.mediaSelectionPending) {
+        RavenBottomSheet(
+            onDismissRequest = onCancelMediaSelection,
+            title = "选择要接收的离线媒体",
+            subtitle = "逐块加密传输；完成后可直接离线打开",
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val offeredIds = uiState.mediaOffers.mapTo(HashSet()) { it.offerId }
+                val validSelection = selectedOfferIds intersect offeredIds
+                uiState.mediaOffers.forEach { offer ->
+                    val selected = offer.offerId in validSelection
+                    RavenGroupedRow(
+                        title = "${if (selected) "✓ " else ""}${offer.title.ifBlank { offer.mediaId }}",
+                        subtitle = "${if (offer.kind.name == "VIDEO") "视频" else "图集"} · ${formatMediaBytes(offer.totalBytes)}",
+                        value = if (selected) "已选" else "点击选择",
+                        onClick = {
+                            selectedOfferIds = if (selected) {
+                                selectedOfferIds - offer.offerId
+                            } else {
+                                selectedOfferIds + offer.offerId
+                            }
+                        },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SettingsSecondaryButton(
+                        text = "取消",
+                        onClick = {
+                            selectedOfferIds = emptySet()
+                            onCancelMediaSelection()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SettingsPrimaryButton(
+                        text = "接收 ${validSelection.size} 项",
+                        icon = Icons.Outlined.Download,
+                        enabled = validSelection.isNotEmpty(),
+                        onClick = {
+                            val ids = validSelection
+                            selectedOfferIds = emptySet()
+                            onConfirmMediaSelection(ids)
+                        },
+                        modifier = Modifier.weight(1.5f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatMediaBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024L * 1024L -> "%.1f GiB".format(bytes / (1024.0 * 1024.0 * 1024.0))
+    bytes >= 1024L * 1024L -> "%.1f MiB".format(bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> "${bytes / 1024L} KiB"
+    else -> "$bytes B"
 }
 
 @Composable

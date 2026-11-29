@@ -1,0 +1,109 @@
+package com.raven.app.core.database
+
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+internal object LibrarySearchIndex {
+    // Room creates the same virtual table on fresh installs. Migrations create it explicitly.
+    private const val TOKENIZER = "unicode" + "61"
+    private const val CREATE_TABLE = "CREATE VIRTUAL TABLE IF NOT EXISTS `library_search_fts` USING FTS4(" +
+        "`source` TEXT NOT NULL, `site_id` TEXT NOT NULL, `target_id` TEXT NOT NULL, " +
+        "`media_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, `subtitle` TEXT NOT NULL, " +
+        "`url` TEXT NOT NULL, `page_number` INTEGER NOT NULL, `position_ms` INTEGER NOT NULL, " +
+        "`search_text` TEXT NOT NULL, `sync_key` TEXT NOT NULL, tokenize=$TOKENIZER, " +
+        "notindexed=`source`, notindexed=`site_id`, notindexed=`target_id`, notindexed=`media_id`, " +
+        "notindexed=`kind`, notindexed=`title`, notindexed=`subtitle`, notindexed=`url`, " +
+        "notindexed=`page_number`, notindexed=`position_ms`, prefix=`2,3,4`)"
+
+    private const val INSERT = "INSERT INTO library_search_fts " +
+        "(source, site_id, target_id, media_id, kind, title, subtitle, url, page_number, position_ms, search_text, sync_key)"
+
+    private const val REMOTE_URL = "CASE WHEN src.site_id <> 'local' AND " +
+        "(src.url LIKE 'https://%' OR src.url LIKE 'http://%') THEN src.url ELSE '' END"
+
+    private val sourceColumn = Regex("src\\.([a-z_]+)")
+
+    // Keep each table's primary key distinct, even when several records point to the same work.
+    private data class Source(
+        val table: String,
+        val key: List<String>,
+        val target: String = "src.media_id",
+        val site: String = "src.site_id",
+        val media: String = "src.media_id",
+        val kind: String = "''",
+        val title: String = "src.title",
+        val subtitle: String = "''",
+        val url: String = REMOTE_URL,
+        val page: String = "0",
+        val position: String = "-1",
+    ) {
+        // The indexed key uses the source's actual primary key, so VACUUM cannot invalidate it.
+        val syncKey = (listOf("hex('$table')") + key.map { "hex(src.$it)" }).joinToString(" || 'x' || ")
+        val projection = listOf(
+            "'$table'", site, target, media, kind, title, subtitle, url, page, position,
+            "$title || ' ' || $subtitle", syncKey,
+        ).joinToString(", ")
+
+        val updateCondition = sourceColumn.findAll(projection).map { it.groupValues[1] }.distinct()
+            .joinToString(" OR ") { "OLD.$it IS NOT NEW.$it" }
+    }
+
+    private val sources = listOf(
+        Source(
+            "favorites", listOf("site_id", "kind", "target_id"),
+            target = "src.target_id", media = "src.target_id", kind = "src.kind",
+        ),
+        Source("watch_progress", listOf("site_id", "media_id"), kind = "'VIDEO'"),
+        Source(
+            "reading_progress", listOf("site_id", "media_id"),
+            kind = "src.kind", subtitle = "COALESCE(src.series_title, '')",
+        ),
+        Source("shelves", listOf("id"), target = "src.id", site = "''", media = "''", title = "src.name", url = "''"),
+        Source("smart_shelves", listOf("id"), target = "src.id", site = "''", media = "''", title = "src.name", url = "''"),
+        Source("shelf_items", listOf("shelf_id", "site_id", "media_id"), kind = "src.kind"),
+        Source("page_bookmarks", listOf("id"), target = "src.id", subtitle = "src.note", page = "src.page"),
+        Source("time_bookmarks", listOf("id"), target = "src.id", kind = "'VIDEO'", subtitle = "src.label", position = "src.position_ms"),
+        Source("image_favorites", listOf("id"), target = "src.id", title = "src.media_title", url = "''", page = "src.page_index + 1"),
+        Source("download_items", listOf("id"), target = "src.id", kind = "src.kind"),
+        Source("media_likes", listOf("site_id", "media_id"), kind = "src.kind", subtitle = "src.author_name"),
+        Source(
+            "tag_translations", listOf("source", "namespace", "raw_slug"),
+            target = "src.raw_slug", site = "''", media = "''", title = "src.chinese_name",
+            subtitle = "src.raw_slug", url = "''",
+        ),
+        Source("series_follows", listOf("site_id", "series_id"), target = "src.series_id", media = "src.series_id", kind = "'SERIAL_COMIC'"),
+    )
+
+    fun migrateFrom8(db: SupportSQLiteDatabase) {
+        db.execSQL(CREATE_TABLE)
+        installTriggers(db)
+        backfillStatements().forEach { db.execSQL(it) }
+    }
+
+    fun installTriggers(db: SupportSQLiteDatabase) {
+        triggerStatements().forEach { db.execSQL(it) }
+    }
+
+    private fun backfillStatements(): Sequence<String> = sources.asSequence().map { source ->
+        "$INSERT SELECT ${source.projection} FROM `${source.table}` AS src"
+    }
+
+    private fun triggerStatements(): Sequence<String> = sources.asSequence().flatMap { source ->
+        val trigger = "library_search_sync_${source.table}"
+        val table = "`${source.table}`"
+        val insert = "$INSERT VALUES (${source.projection.replace("src.", "NEW.")});"
+        fun delete(row: String): String {
+            val key = source.syncKey.replace("src.", "$row.")
+            return "DELETE FROM library_search_fts WHERE rowid IN (" +
+                "SELECT rowid FROM library_search_fts WHERE library_search_fts MATCH 'sync_key:' || $key);"
+        }
+        sequenceOf(
+            // An INSERT OR REPLACE may skip the source's DELETE trigger with recursive triggers off.
+            "CREATE TRIGGER IF NOT EXISTS ${trigger}_insert AFTER INSERT ON $table " +
+                "BEGIN ${delete("NEW")} $insert END",
+            "CREATE TRIGGER IF NOT EXISTS ${trigger}_update AFTER UPDATE ON $table WHEN ${source.updateCondition} " +
+                "BEGIN ${delete("OLD")} $insert END",
+            "CREATE TRIGGER IF NOT EXISTS ${trigger}_delete AFTER DELETE ON $table " +
+                "BEGIN ${delete("OLD")} END",
+        )
+    }
+}

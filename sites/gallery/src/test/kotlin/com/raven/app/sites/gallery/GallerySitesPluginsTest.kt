@@ -573,6 +573,7 @@ class GallerySitesPluginsTest {
             GalleryEpicSitePlugin::class.java,
             CosplayteleSitePlugin::class.java,
             WordPressPhotoEngine::class.java,
+            WordPressPhotoRoutes::class.java,
             GalleryUrlUtils::class.java,
             PhotoPageAddress::class.java,
         )

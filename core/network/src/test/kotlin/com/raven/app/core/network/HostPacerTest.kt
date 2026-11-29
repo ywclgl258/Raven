@@ -53,6 +53,7 @@ class HostPacerTest {
         // Arriving after idle period -> 0 wait
         advanceTimeBy(5_000L)
         assertEquals(0L, pacer.pace("rule34video.com", 400L))
+        assertEquals(1L, pacer.waitCount)
     }
 
     @Test
@@ -68,6 +69,7 @@ class HostPacerTest {
 
         assertEquals(listOf(0L, 100L, 200L, 300L, 400L), waitResults.sorted())
         assertEquals(400L, currentTime)
+        assertEquals(4L, pacer.waitCount)
     }
 
     @Test
@@ -99,6 +101,7 @@ class HostPacerTest {
 
         assertEquals(800L, deferred3.await())
         assertEquals(800L, currentTime)
+        assertEquals(2L, pacer.waitCount)
     }
 
     @Test

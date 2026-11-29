@@ -2,15 +2,20 @@ package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.ReaderMode
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 
 /** Direction of a serial-chapter step; `null` means an explicit chapter was requested. */
 internal enum class SerialChapterDirection {
@@ -40,13 +45,19 @@ internal class ReaderChapterPrefetcher(
 ) {
     private var chapterJob: Job? = null
     private var appendJob: Job? = null
+    private var warmJob: Deferred<PreparedReaderChapter?>? = null
+    private var warmTarget: MediaItem? = null
     private var preparedNext: MediaItem? = null
     private var preparedPrevious: MediaItem? = null
     private var prepared = false
 
     /** Drops prepared neighbours and cancels the chapter list (new gallery loaded). */
     fun reset() {
-        chapterJob?.cancel()
+        cancelAll()
+        chapterJob = null
+        appendJob = null
+        warmJob = null
+        warmTarget = null
         prepared = false
         preparedNext = null
         preparedPrevious = null
@@ -56,6 +67,7 @@ internal class ReaderChapterPrefetcher(
     fun cancelAll() {
         chapterJob?.cancel()
         appendJob?.cancel()
+        warmJob?.cancel()
     }
 
     fun prepared(direction: SerialChapterDirection?): MediaItem? = when (direction) {
@@ -79,12 +91,19 @@ internal class ReaderChapterPrefetcher(
     /** Rebuilds the chapter list from scratch. */
     fun refresh(detail: GalleryDetail) {
         chapterJob?.cancel()
+        warmJob?.cancel()
+        warmJob = null
+        warmTarget = null
         prepared = false
         prepare(detail)
     }
 
-    fun prepare(detail: GalleryDetail) {
-        if (offlineOnly || detail.chaptersUrl.isNullOrBlank()) return
+    fun prepare(detail: GalleryDetail, catalog: List<MediaItem>? = null) {
+        if (!uiState().isSerialComic) return
+        if (catalog != null) {
+            cacheAdjacentChapters(catalog, detail)
+            return
+        }
         chapterJob = scope.launch(dispatchers.io) {
             update {
                 it.copy(isChapterListLoading = true, chapterListError = null)
@@ -125,7 +144,7 @@ internal class ReaderChapterPrefetcher(
         val previous = chapters.getOrNull(currentIndex - 1)?.takeIf { currentIndex > 0 && it.url.isNotBlank() }
         val next = chapters.getOrNull(currentIndex + 1)?.takeIf { currentIndex >= 0 && it.url.isNotBlank() }
         preparedPrevious = previous
-                preparedNext = next
+        preparedNext = next
         prepared = true
         update {
             it.copy(
@@ -140,6 +159,55 @@ internal class ReaderChapterPrefetcher(
         }
     }
 
+    fun warmNextChapter(forceRetry: Boolean = false): Deferred<PreparedReaderChapter?>? {
+        val state = uiState()
+        return state.nextStripChapter?.let { warmChapter(it, forceRetry) }
+    }
+
+    private fun warmChapter(target: MediaItem, forceRetry: Boolean = false): Deferred<PreparedReaderChapter?> {
+        val current = warmJob
+        if (warmTarget == target && current != null && !current.isCancelled &&
+            (!forceRetry || current.isActive || uiState().appendNextChapterError == null)
+        ) {
+            return current
+        }
+        current?.cancel()
+        warmTarget = target
+        val catalog = uiState().chapters
+        return scope.async(dispatchers.io) {
+            update { it.copy(appendNextChapterError = null) }
+            try {
+                val snapshot = pageLoader.loadDetail(siteId, target.id, target.url, offlineOnly = false)
+                val detail = snapshot.detail
+                val total = maxOf(detail.pageCount, detail.pages.size)
+                check(total > 0) { "下一话暂无可加载图片" }
+                val preferOriginal = supportsOriginalImages() && uiState().preferences.preferOriginalImages
+                val pageLinks = LinkedHashMap<Int, GalleryPage>(3)
+                for (page in 1..minOf(3, total)) {
+                    try {
+                        pageLoader.resolvePageLink(detail, page, preferOriginal)?.let { pageLinks[page] = it }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: SiteException.RateLimited) {
+                        break
+                    } catch (_: Exception) {
+                        // A page whose link failed can still load through the regular reader buffer.
+                    }
+                }
+                coroutineContext.ensureActive()
+                PreparedReaderChapter(target, snapshot, pageLinks, preferOriginal, catalog)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                coroutineContext.ensureActive()
+                update {
+                    it.copy(appendNextChapterError = error.message?.takeIf(String::isNotBlank) ?: "下一话加载失败")
+                }
+                null
+            }
+        }.also { warmJob = it }
+    }
+
     /**
      * Seamlessly loads the next serial chapter and appends it to the continuous STRIP stream
      * without reloading or interrupting the active reader viewport.
@@ -147,160 +215,52 @@ internal class ReaderChapterPrefetcher(
     fun preloadNextSerialChapterIfNeeded(forceRetry: Boolean = false) {
         val state = uiState()
         if (offlineOnly || !state.isSerialComic || state.preferences.mode != ReaderMode.STRIP || isInvalidSiteId) return
-        if (appendJob?.isActive == true) return
-        if (!forceRetry && state.hasReachedFinalSerialChapter) return
+        if (appendJob?.isActive == true || state.isChapterTransitionLoading || state.hasReachedFinalSerialChapter) return
+        if (!forceRetry && state.appendNextChapterError != null) return
 
-        appendJob = scope.launch(dispatchers.io) {
+        appendJob = scope.launch(dispatchers.main) {
+            update { it.copy(isAppendingNextChapter = true) }
             try {
-                chapterJob?.join()
-                val baseDetail = uiState().detail ?: return@launch
-                if (!prepared) {
-                    update { it.copy(isChapterListLoading = true, chapterListError = null) }
-                    cacheAdjacentChapters(serialChapterLoader.loadChapters(siteId, baseDetail), baseDetail)
-                }
-                val chapterList = uiState().chapters
-                if (chapterList.isEmpty()) return@launch
-
-                val lastChapter = uiState().appendedChapters.lastOrNull()
-                val tailMediaId = lastChapter?.mediaId ?: mediaId
-                val tailDetail = lastChapter?.detail ?: baseDetail
-                val tailHints = listOfNotNull(
-                    tailDetail.item.id,
-                    tailDetail.item.extra["chapterId"],
-                    tailDetail.item.extra["chapterUuid"],
-                    tailDetail.item.extra["chapterHid"],
-                )
-                val tailUrlHint = tailDetail.item.extra["chapterUrl"]?.trim().orEmpty()
-                val tailIndex = chapterList.indexOfFirst { chapter ->
-                    isMatchingSerialChapter(
-                        chapter = chapter,
-                        currentChapterId = tailMediaId,
-                        currentChapterUrl = tailUrlHint,
-                        hints = tailHints,
-                    )
-                }
-                val nextChapterItem = chapterList.getOrNull(tailIndex + 1)
-                    ?.takeIf { tailIndex >= 0 && it.url.isNotBlank() }
-
-                if (nextChapterItem == null) {
-                    update {
-                        it.copy(
-                            isAppendingNextChapter = false,
-                            appendNextChapterError = null,
-                            hasReachedFinalSerialChapter = true,
-                        )
-                    }
-                    return@launch
-                }
-
-                if (!forceRetry && chapters.isFailed(nextChapterItem.id)) return@launch
-                val alreadyLoaded = nextChapterItem.id == mediaId ||
-                    uiState().appendedChapters.any { it.mediaId == nextChapterItem.id }
-                if (alreadyLoaded) return@launch
-
-                update {
-                    it.copy(
-                        isAppendingNextChapter = true,
-                        appendNextChapterError = null,
-                    )
-                }
-
-                val snapshot = pageLoader.loadDetail(
-                    siteId = siteId,
-                    mediaId = nextChapterItem.id,
-                    url = nextChapterItem.url,
-                    offlineOnly = false,
-                )
+                awaitList()
+                val current = uiState()
+                val baseDetail = current.detail ?: return@launch
+                withContext(dispatchers.io) { ensurePrepared(baseDetail) }
+                val tail = uiState()
+                val target = tail.nextStripChapter ?: return@launch
+                if (target.id == mediaId || tail.appendedChapters.any { it.mediaId == target.id }) return@launch
+                val preparedChapter = warmChapter(target, forceRetry).await() ?: return@launch
+                if (uiState().isChapterTransitionLoading || uiState().preferences.mode != ReaderMode.STRIP) return@launch
+                val (item, snapshot, links, preferOriginal) = preparedChapter
                 val nextDetail = snapshot.detail
-                val resolvedMediaId = nextDetail.item.id.ifBlank { nextChapterItem.id }
-                val total = maxOf(nextDetail.pageCount, nextDetail.pages.size).coerceAtLeast(0)
-                val nextPages = if (nextDetail.pages.isNotEmpty()) {
-                    nextDetail.pages.map { it.index }.distinct().sorted()
-                } else {
-                    (1..total).toList()
-                }
-                if (nextPages.isEmpty()) {
-                    throw IllegalStateException("下一话暂无可加载图片")
-                }
-
-                val ratioMap = ConcurrentHashMap<Int, Float>()
+                val nextPages = (1..maxOf(nextDetail.pageCount, nextDetail.pages.size)).toList()
+                val ratioMap = chapters.ratiosFor(item.id)
                 for (page in nextDetail.pages) {
-                    val w = page.width
-                    val h = page.height
-                    if (w != null && h != null && w > 0 && h > 0) {
-                        ratioMap.putIfAbsent(page.index, w.toFloat() / h.toFloat())
-                    }
+                    val width = page.width ?: continue
+                    val height = page.height ?: continue
+                    if (width > 0 && height > 0) ratioMap.putIfAbsent(page.index, width.toFloat() / height)
                 }
-                chapters.ratiosFor(resolvedMediaId).putAll(ratioMap)
-                chapters.clearFailed(nextChapterItem.id)
-                chapters.clearFailed(resolvedMediaId)
-
-                val preferOriginal = supportsOriginalImages() && uiState().preferences.preferOriginalImages
-                val chapterTitle = nextChapterItem.title.ifBlank { nextDetail.item.title }
                 val newChapter = SerialStripChapter(
-                    mediaId = resolvedMediaId,
-                    title = chapterTitle,
-                    url = nextChapterItem.url,
+                    mediaId = item.id,
+                    title = item.title.ifBlank { nextDetail.item.title },
+                    url = item.url,
                     detail = nextDetail,
                     sourceRoot = snapshot.sourceRoot,
                     pageNumbers = nextPages,
                     pageAspectRatios = ratioMap.toMap(),
+                    preparedPageLinks = links,
+                    preparedPreferOriginal = preferOriginal,
                 )
-
-                val hasAnotherAfter = chapterList.getOrNull(tailIndex + 2)?.url?.isNotBlank() == true
-                update { state ->
-                    if (state.appendedChapters.any { it.mediaId == resolvedMediaId }) {
-                        state.copy(isAppendingNextChapter = false, appendNextChapterError = null)
-                    } else {
-                        state.copy(
-                            appendedChapters = state.appendedChapters + newChapter,
-                            isAppendingNextChapter = false,
-                            appendNextChapterError = null,
-                            hasReachedFinalSerialChapter = !hasAnotherAfter,
-                        )
-                    }
-                }
-
-                chapters.attach(
-                    chapter = newChapter,
-                    preferOriginal = preferOriginal,
-                )
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Throwable) {
-                val tailId = uiState().let { state ->
-                    val list = state.chapters
-                    val lastChapter = state.appendedChapters.lastOrNull()
-                    val lastId = lastChapter?.mediaId ?: mediaId
-                    val tailDetail = lastChapter?.detail ?: state.detail
-                    val tailHints = tailDetail?.let { detail ->
-                        listOfNotNull(
-                            detail.item.id,
-                            detail.item.extra["chapterId"],
-                            detail.item.extra["chapterUuid"],
-                            detail.item.extra["chapterHid"],
-                        )
-                    }.orEmpty()
-                    val tailUrlHint = tailDetail?.item?.extra?.get("chapterUrl")?.trim().orEmpty()
-                    val idx = list.indexOfFirst { chapter ->
-                        isMatchingSerialChapter(
-                            chapter = chapter,
-                            currentChapterId = lastId,
-                            currentChapterUrl = tailUrlHint,
-                            hints = tailHints,
-                        )
-                    }
-                    if (idx >= 0) list.getOrNull(idx + 1)?.id else null
-                }
-                if (!tailId.isNullOrBlank()) {
-                    chapters.markFailed(tailId)
-                }
                 update {
-                    it.copy(
-                        isAppendingNextChapter = false,
-                        appendNextChapterError = error.message?.takeIf(String::isNotBlank) ?: "下一话加载失败，点击重试",
-                    )
+                    val hasAnotherAfter = it.chapters.getOrNull(tail.stripTailChapterIndex + 2)?.url?.isNotBlank() == true
+                    it.copy(appendedChapters = it.appendedChapters + newChapter, hasReachedFinalSerialChapter = !hasAnotherAfter)
                 }
+                chapters.attach(newChapter, supportsOriginalImages() && uiState().preferences.preferOriginalImages)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                update { it.copy(appendNextChapterError = error.message?.takeIf(String::isNotBlank) ?: "下一话加载失败") }
+            } finally {
+                update { it.copy(isAppendingNextChapter = false) }
             }
         }
     }

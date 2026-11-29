@@ -10,6 +10,7 @@ import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -86,6 +87,7 @@ class PlayerActivity : ComponentActivity() {
     private var latestVideoBounds: android.graphics.Rect? = null
     private var latestAppSettings: AppSettings = AppSettings()
     private var pipLockTimerJob: Job? = null
+    private var playerKeyboardHandler: ((KeyEvent) -> Boolean)? = null
 
     private val playerNavigator: PlayerNavigator = object : PlayerNavigator {
         override fun openTagFeed(siteId: SiteId, tag: TagRef) {
@@ -290,11 +292,18 @@ class PlayerActivity : ComponentActivity() {
                             onInteractiveOverlayChanged = { active ->
                                 hasInteractiveOverlay = active
                             },
+                            registerKeyboardHandler = { playerKeyboardHandler = it },
                         )
                     }
                 }
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val lock = appLockCoordinator.state.value
+        if (lock.lockInitialized && !lock.isLocked && playerKeyboardHandler?.invoke(event) == true) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onNewIntent(intent: Intent) {

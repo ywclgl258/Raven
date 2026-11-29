@@ -31,6 +31,7 @@ import com.raven.app.core.model.ImageFavorite
 import com.raven.app.core.model.LikedMedia
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.PlaybackPreferences
+import com.raven.app.core.model.ReaderColorFilter
 import com.raven.app.core.model.ReaderPreferences
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SavedSearch
@@ -515,6 +516,7 @@ fun ReaderPreferences.sanitized(): ReaderPreferences = copy(
     mediaId = mediaId?.takeIf(String::isNotBlank),
     cropPercent = cropPercent.coerceIn(0, 20),
     brightnessPercent = brightnessPercent.coerceIn(-1, 100),
+    colorFilterIntensity = colorFilterIntensity.coerceIn(0, 100),
 )
 
 fun ReaderPreferences.toEntity(): ReaderPreferencesEntity {
@@ -532,6 +534,9 @@ fun ReaderPreferences.toEntity(): ReaderPreferencesEntity {
         reverseVolumeKeys = clean.reverseVolumeKeys,
         keepScreenOn = clean.keepScreenOn,
         brightnessPercent = clean.brightnessPercent,
+        colorFilter = clean.colorFilter.name,
+        colorFilterIntensity = clean.colorFilterIntensity,
+        autoTrimMargins = clean.autoTrimMargins,
     )
 }
 
@@ -549,6 +554,9 @@ fun ReaderPreferencesEntity.toDomain(): ReaderPreferences = ReaderPreferences(
     reverseVolumeKeys = reverseVolumeKeys,
     keepScreenOn = keepScreenOn,
     brightnessPercent = brightnessPercent,
+    colorFilter = ReaderColorFilter.entries.firstOrNull { it.name == colorFilter } ?: ReaderColorFilter.NONE,
+    colorFilterIntensity = colorFilterIntensity.coerceIn(0, 100),
+    autoTrimMargins = autoTrimMargins,
 )
 
 fun BrowsePosition.toEntity(): BrowsePositionEntity = BrowsePositionEntity(

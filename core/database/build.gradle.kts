@@ -10,6 +10,7 @@ android {
 
     sourceSets {
         getByName("androidTest").assets.directories.add("$projectDir/schemas")
+        getByName("test").resources.srcDir("$projectDir/schemas")
     }
 }
 
@@ -35,6 +36,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.androidx.room.testing)
+    testImplementation("org.xerial:sqlite-jdbc:3.41.2.2")
 
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.room.testing)

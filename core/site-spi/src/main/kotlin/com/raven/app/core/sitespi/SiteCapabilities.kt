@@ -156,12 +156,15 @@ interface LinkResolver {
     fun resolve(url: String): ResolvedLink?
 }
 
+data class MirrorSwitchCount(val fromHost: String, val toHost: String, val count: Long)
+
 data class HostRouterDiagnostics(
     val candidateHosts: List<String>,
     val activeHost: String?,
     val leaseRouteKey: String? = null,
     val leaseRemainingMs: Long = 0L,
     val coolingDownHosts: Map<String, Long> = emptyMap(),
+    val recentMirrorSwitches: List<MirrorSwitchCount> = emptyList(),
 )
 
 interface HostRouter {

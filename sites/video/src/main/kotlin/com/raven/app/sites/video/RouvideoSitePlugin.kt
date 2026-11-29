@@ -400,6 +400,9 @@ class RouvideoSitePlugin(
             if (videoPath.isNullOrBlank()) {
                 videoPath = videoUrlRegex.find(html)?.groupValues?.get(1)?.let(JsExtractor::unescapeJsString)
             }
+            if (vttPath.isNullOrBlank()) {
+                vttPath = thumbVttRegex.find(html)?.groupValues?.get(1)?.let(JsExtractor::unescapeJsString)
+            }
 
             val resolvedStreamUrl = VideoSiteSupport.resolveAbsolute(baseUrl, videoPath)
             val resolvedVttUrl = VideoSiteSupport.resolveAbsolute(baseUrl, vttPath).ifBlank { null }
@@ -421,7 +424,7 @@ class RouvideoSitePlugin(
             canonicalUrl: String,
             baseUrl: String,
             streams: List<VideoStream>,
-            thumbnailVttUrl: String?,
+            seekPreviewVttUrl: String?,
         ): VideoDetail {
             val id = canonicalUrl.substringAfterLast('/')
             val heading = HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
@@ -483,7 +486,7 @@ class RouvideoSitePlugin(
                 tags = seriesTags,
                 categories = categories,
                 related = related,
-                thumbnailVttUrl = thumbnailVttUrl,
+                seekPreviewVttUrl = seekPreviewVttUrl,
             )
         }
 

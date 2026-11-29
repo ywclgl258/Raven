@@ -1,10 +1,13 @@
 package com.raven.app.core.database
 
+import android.os.SystemClock
+import android.util.Log
 import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,6 +34,56 @@ class RavenDatabaseMigrationTest {
     @Test fun migrateFrom5() = verifyUpgrade(5)
     @Test fun migrateFrom6() = verifyUpgrade(6)
     @Test fun migrateFrom7() = verifyUpgrade(7)
+    @Test fun migrateFrom8() = verifyUpgrade(8)
+
+    @Test
+    fun freshInstallIndexesTheSystemShelfAndNewWrites() = runBlocking {
+        val context = instrumentation.targetContext
+        val name = "raven-fresh-v9.db"
+        context.deleteDatabase(name)
+        val room = RavenDatabase.build(context, name)
+        try {
+            val search = room.libraryFtsDao()
+            assertEquals("watch-later", search.search(RavenDatabase.DEFAULT_WATCH_LATER_NAME).single().targetId)
+            room.openHelper.writableDatabase.execSQL(
+                "INSERT INTO shelves VALUES ('s', 'Fresh shelf', '', 0, 0, NULL, 1, 1)",
+            )
+            assertEquals("s", search.search("fresh she").single().targetId)
+        } finally {
+            room.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun searchesTenThousandRecordsByPrefixAndChineseInfix() = runBlocking {
+        val room = Room.inMemoryDatabaseBuilder(instrumentation.targetContext, RavenDatabase::class.java).build()
+        try {
+            val db = room.openHelper.writableDatabase
+            LibrarySearchIndex.installTriggers(db)
+            db.execSQL(
+                """WITH RECURSIVE rows(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM rows WHERE n < 10000)
+                    INSERT INTO shelves (id, name, note, is_pinned, is_system, cover_composite_key, created_at, modified_at)
+                    SELECT 's' || n, CASE n WHEN 10000 THEN '星海旅行记录' WHEN 9999 THEN 'Amber Observatory'
+                        ELSE 'Collection ' || n END, '', 0, 0, NULL, 1, 1 FROM rows""".trimIndent(),
+            )
+            val search = room.libraryFtsDao()
+            for ((query, expected) in listOf("amb obse" to "s9999", "海旅行" to "s10000")) {
+                assertEquals(expected, search.search(query).single().targetId)
+                val samples = LongArray(15) {
+                    val start = SystemClock.elapsedRealtimeNanos()
+                    val hits = search.search(query)
+                    val elapsed = SystemClock.elapsedRealtimeNanos() - start
+                    assertEquals(expected, hits.single().targetId)
+                    elapsed
+                }
+                samples.sort()
+                Log.i("RavenFtsTiming", "query=$query medianMs=${samples[7] / 1_000_000.0} maxMs=${samples.last() / 1_000_000.0}")
+            }
+        } finally {
+            room.close()
+        }
+    }
 
     private fun verifyUpgrade(oldVersion: Int) {
         val name = "raven-upgrade-from-$oldVersion.db"
@@ -45,6 +98,14 @@ class RavenDatabaseMigrationTest {
                 db.execSQL("""
                     INSERT INTO shelf_items (shelf_id, site_id, media_id, url, kind, title, cover_url, position, added_at, completed, duration_seconds, page_count)
                     VALUES ('s', 'r34v', 'v1', 'https://rule34video.com/v1', 'VIDEO', 'Demo', '', 0, 1000, 1, NULL, NULL)
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO reader_preferences
+                    (site_id, media_id, mode, fit, start_position, crop_percent, combine_cover,
+                     prefer_original_images, volume_key_paging, reverse_volume_keys, keep_screen_on, brightness_percent)
+                    VALUES ('*', '', 'STRIP', 'WIDTH', 'RESUME', 0, 0, 0, 0, 0, 1, -1),
+                           ('r34v', '', 'STRIP', 'WIDTH', 'RESUME', 1, 0, 0, 0, 0, 1, -1),
+                           ('r34v', 'v1', 'STRIP', 'WIDTH', 'RESUME', 2, 0, 0, 0, 0, 1, -1)
                 """.trimIndent())
                 if (oldVersion >= 4) {
                     db.execSQL("INSERT INTO media_likes VALUES ('r34v', 'v1', 'VIDEO', 'Demo', '', '', '', '[]', 1234)")
@@ -63,6 +124,7 @@ class RavenDatabaseMigrationTest {
                 name, RavenDatabase.SCHEMA_VERSION, true,
                 RavenDatabase.MIGRATION_1_2, RavenDatabase.MIGRATION_2_3,
                 RavenDatabase.MIGRATION_3_4, RavenDatabase.MIGRATION_4_5, RavenDatabase.MIGRATION_5_6, RavenDatabase.MIGRATION_6_7, RavenDatabase.MIGRATION_7_8,
+                RavenDatabase.MIGRATION_8_9,
             ).close()
             val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
             try {
@@ -84,6 +146,24 @@ class RavenDatabaseMigrationTest {
                 }
                 db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='inbox_dismissed'").use {
                     assertTrue("迁移后应存在 inbox_dismissed 墓碑表", it.moveToFirst())
+                }
+                db.query("SELECT color_filter, color_filter_intensity, auto_trim_margins, crop_percent FROM reader_preferences ORDER BY crop_percent").use {
+                    repeat(3) { level ->
+                        assertTrue(it.moveToNext())
+                        assertEquals("NONE", it.getString(0))
+                        assertEquals(100, it.getInt(1))
+                        assertEquals(0, it.getInt(2))
+                        assertEquals(level, it.getInt(3))
+                    }
+                    assertFalse(it.moveToNext())
+                }
+                runBlocking {
+                    val search = room.libraryFtsDao()
+                    assertEquals("s", search.search("的片单").single().targetId)
+                    assertTrue(search.search("dem").any { it.source == "shelf_items" && it.targetId == "v1" })
+                    db.execSQL("UPDATE shelves SET name = 'Updated Shelf' WHERE id = 's'")
+                    assertTrue(search.search("的片单").isEmpty())
+                    assertEquals("s", search.search("upd she").single().targetId)
                 }
                 if (oldVersion >= 6) {
                     db.query("SELECT series_id FROM reading_progress WHERE media_id = 'series-1:chapter-2'").use {

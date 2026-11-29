@@ -13,7 +13,7 @@
     <ID>CyclomaticComplexMethod:ExploreScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun ExploreScreenContent</ID>
     <ID>CyclomaticComplexMethod:GalleryDetailHero.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun GalleryHeroHeader</ID>
     <ID>CyclomaticComplexMethod:GalleryDetailScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun GalleryDetailScreen</ID>
-    <ID>CyclomaticComplexMethod:GalleryPageRepository.kt:GalleryPageRepository$private suspend fun fetchImageBytes: ByteArray</ID>
+    <ID>CyclomaticComplexMethod:GalleryImageFetcher.kt:GalleryImageFetcher$private suspend fun fetchImageBytes: ByteArray</ID>
     <ID>CyclomaticComplexMethod:HanimeSitePlugin.kt:HanimeSitePlugin.Companion$fun resolveFeedUrl: String</ID>
     <ID>CyclomaticComplexMethod:HipmhSitePlugin.kt:HipmhSitePlugin$private suspend fun loadChapters: List&lt;ChapterEntry&gt;</ID>
     <ID>CyclomaticComplexMethod:HomeCinema.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun CinemaVideoHome</ID>
@@ -33,15 +33,16 @@
     <ID>CyclomaticComplexMethod:RavenNavHost.kt:@Composable fun RavenAppShell</ID>
     <ID>CyclomaticComplexMethod:RavenOkHttpPool.kt:RavenOkHttpPool$fun clientFor: OkHttpClient</ID>
     <ID>CyclomaticComplexMethod:ReaderAutoPageLoop.kt:ReaderAutoPageLoop$fun restart</ID>
-    <ID>CyclomaticComplexMethod:ReaderChapterPrefetcher.kt:ReaderChapterPrefetcher$fun preloadNextSerialChapterIfNeeded</ID>
     <ID>CyclomaticComplexMethod:ReaderGalleryLoader.kt:ReaderGalleryLoader$fun load</ID>
     <ID>CyclomaticComplexMethod:ReaderPageCanvas.kt:@Composable internal fun PagedReaderCanvas</ID>
     <ID>CyclomaticComplexMethod:ReaderScreen.kt:@Composable fun ReaderScreen</ID>
     <ID>CyclomaticComplexMethod:ReaderSettingsSheets.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable internal fun ReaderSettingsSheet</ID>
     <ID>CyclomaticComplexMethod:ReaderViewports.kt:@Composable internal fun StripReaderViewport</ID>
     <ID>CyclomaticComplexMethod:SearchScreen.kt:@Composable fun SearchScreenContent</ID>
+    <ID>CyclomaticComplexMethod:SearchUiStateFactory.kt:internal fun buildSearchUiState: SearchUiState</ID>
     <ID>CyclomaticComplexMethod:SettingsDataStore.kt:SettingsDataStore$private fun mapPreferences: AppSettings</ID>
     <ID>CyclomaticComplexMethod:SettingsScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun SettingsScreenContent</ID>
+    <ID>CyclomaticComplexMethod:SettingsSheets.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun NetworkDiagnosticsSheet</ID>
     <ID>CyclomaticComplexMethod:ShelfDetailScreen.kt:@Composable internal fun ShelfDetailScreenBody</ID>
     <ID>CyclomaticComplexMethod:ShelfDetailViewModel.kt:ShelfDetailViewModel$private fun buildUiState: ShelfDetailUiState</ID>
     <ID>CyclomaticComplexMethod:SiteAccountScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun SiteAccountScreenContent</ID>
@@ -54,8 +55,8 @@
     <ID>CyclomaticComplexMethod:TagDictionary.kt:TagDictionary$fun suggest: List&lt;TagSuggestion&gt;</ID>
     <ID>CyclomaticComplexMethod:TagDictionarySyncer.kt:EhTagTranslationSyncer$suspend fun syncNow: TagSyncResult</ID>
     <ID>CyclomaticComplexMethod:VideoPlayerScreen.kt:@Composable fun VideoPlayerScreen</ID>
-    <ID>CyclomaticComplexMethod:WordPressPhotoEngine.kt:WordPressPhotoEngine$fun resolveFeedUrl: String</ID>
-    <ID>CyclomaticComplexMethod:WordPressPhotoEngine.kt:WordPressPhotoEngine$private fun resolveNonPostLink: ResolvedLink?</ID>
+    <ID>CyclomaticComplexMethod:WordPressPhotoRoutes.kt:WordPressPhotoRoutes$fun resolveFeedUrl: String</ID>
+    <ID>CyclomaticComplexMethod:WordPressPhotoRoutes.kt:WordPressPhotoRoutes$private fun resolveNonPostLink: ResolvedLink?</ID>
     <ID>LongMethod:AdvancedSearchFilterSheet.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable internal fun AdvancedSearchFilterSheet</ID>
     <ID>LongMethod:BackupRestoreScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun BackupRestoreScreenContent</ID>
     <ID>LongMethod:BackupValidator.kt:BackupValidator$fun validate: BackupSummary</ID>
@@ -85,10 +86,8 @@
     <ID>LongMethod:LanSyncScreen.kt:@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class) @Composable fun LanSyncScreenContent</ID>
     <ID>LongMethod:LegacyR34vBackupAdapter.kt:LegacyR34vBackupAdapter$fun decodeToRavenPayload: RavenBackupPayload</ID>
     <ID>LongMethod:LibraryHubScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun LibraryHubScreenContent</ID>
-    <ID>LongMethod:LibraryHubViewModel.kt:LibraryHubViewModel$fun refreshSmartRecommendations</ID>
     <ID>LongMethod:LibrarySheets.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable internal fun SmartShelfEditorBottomSheet</ID>
     <ID>LongMethod:LocalLibraryScreen.kt:@Composable fun LocalLibraryScreen</ID>
-    <ID>LongMethod:PlayerControlsOverlay.kt:@Composable internal fun PlayerAbScrubber</ID>
     <ID>LongMethod:PlayerControlsOverlay.kt:@Composable internal fun PlayerControlsOverlay</ID>
     <ID>LongMethod:PlayerDetailPane.kt:@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class) @Composable internal fun PlayerDetailPane</ID>
     <ID>LongMethod:PlayerGestures.kt:@Composable internal fun PlayerGestureLayer</ID>
@@ -115,10 +114,10 @@
     <ID>LongMethod:SearchDiscovery.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun SearchDiscoveryPanel</ID>
     <ID>LongMethod:SearchResults.kt:@Composable internal fun CrossSiteResultsBody</ID>
     <ID>LongMethod:SearchScreen.kt:@Composable fun SearchScreenContent</ID>
+    <ID>LongMethod:SearchUiStateFactory.kt:internal fun buildSearchUiState: SearchUiState</ID>
     <ID>LongMethod:SettingsScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun SettingsScreenContent</ID>
     <ID>LongMethod:SettingsSheets.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun NetworkDiagnosticsSheet</ID>
     <ID>LongMethod:ShelfDetailScreen.kt:@Composable internal fun ShelfDetailScreenBody</ID>
-    <ID>LongMethod:ShelfDetailScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable private fun ShelfMetadataEditBottomSheet</ID>
     <ID>LongMethod:SiteAccountScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun SiteAccountScreenContent</ID>
     <ID>LongMethod:SiteDirectoryScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun SiteDirectoryScreenContent</ID>
     <ID>LongMethod:SiteFeedScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun SiteFeedScreenContent</ID>
@@ -130,55 +129,25 @@
     <ID>LongMethod:SubscriptionsScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable private fun SubscriptionEditorSheet</ID>
     <ID>LongMethod:TagDictionaryScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun TagDictionaryScreenContent</ID>
     <ID>LongMethod:VideoPlayerScreen.kt:@Composable fun VideoPlayerScreen</ID>
-    <ID>TooManyFunctions:BackupMerger.kt:BackupMerger</ID>
     <ID>TooManyFunctions:BackupRestoreViewModel.kt:BackupRestoreViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:BrowseNavigator.kt:BrowseNavigator</ID>
-    <ID>TooManyFunctions:CopyHotApiSupport.kt:CopyHotApiSupport</ID>
-    <ID>TooManyFunctions:DiscoveryDaos.kt:TagSubscriptionDao</ID>
-    <ID>TooManyFunctions:DiscoveryDaos.kt:UpdateInboxDao</ID>
     <ID>TooManyFunctions:DownloadsViewModel.kt:DownloadsViewModel : ViewModel</ID>
     <ID>TooManyFunctions:EhSharedEngine.kt:EhSharedEngine : FeedSourceGallerySourceSearchSourceAuthProviderLinkResolver</ID>
     <ID>TooManyFunctions:EntityMappers.kt:com.raven.app.core.database.mapper.EntityMappers.kt</ID>
     <ID>TooManyFunctions:GalleryDetailViewModel.kt:GalleryDetailViewModel : ViewModel</ID>
     <ID>TooManyFunctions:GalleryPageRepository.kt:GalleryPageRepository</ID>
-    <ID>TooManyFunctions:GalleryUrlUtils.kt:GalleryUrlUtils</ID>
-    <ID>TooManyFunctions:ImageStructureValidator.kt:ImageStructureValidator</ID>
-    <ID>TooManyFunctions:IwaraSitePlugin.kt:IwaraSitePlugin$Companion</ID>
     <ID>TooManyFunctions:JmcomicSitePlugin.kt:JmcomicSitePlugin : SitePlugin</ID>
-    <ID>TooManyFunctions:LanSyncCrypto.kt:LanSyncCrypto</ID>
-    <ID>TooManyFunctions:LegacyR34vBackupAdapter.kt:LegacyR34vBackupAdapter</ID>
-    <ID>TooManyFunctions:LibraryDaos.kt:FavoriteDao</ID>
-    <ID>TooManyFunctions:LibraryDaos.kt:ShelfItemDao</ID>
-    <ID>TooManyFunctions:LibraryDownloadGateway.kt:LibraryDownloadGateway</ID>
-    <ID>TooManyFunctions:LibraryNavigator.kt:LibraryNavigator</ID>
-    <ID>TooManyFunctions:MorphIconEngine.kt:MorphIconEngine</ID>
-    <ID>TooManyFunctions:PlayerContracts.kt:PlayerPlaybackPort</ID>
     <ID>TooManyFunctions:PlayerSessionController.kt:PlayerSessionController</ID>
     <ID>TooManyFunctions:PlayerViewModel.kt:PlayerViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:PornhubSitePlugin.kt:PornhubSitePlugin$Companion</ID>
     <ID>TooManyFunctions:PreferencesRepository.kt:PreferencesRepository</ID>
-    <ID>TooManyFunctions:ProgressDaos.kt:ReadingProgressDao</ID>
-    <ID>TooManyFunctions:ProgressDaos.kt:WatchProgressDao</ID>
-    <ID>TooManyFunctions:R34vSitePlugin.kt:R34vSitePlugin$Companion</ID>
-    <ID>TooManyFunctions:RavenDiagnostics.kt:RavenDiagnostics : FeedbackDiagnosticSource</ID>
-    <ID>TooManyFunctions:RavenLog.kt:RavenLog</ID>
-    <ID>TooManyFunctions:RavenMotion.kt:RavenMotion</ID>
     <ID>TooManyFunctions:RavenTypeConverters.kt:RavenTypeConverters</ID>
-    <ID>TooManyFunctions:ReaderNavigator.kt:ReaderNavigator</ID>
     <ID>TooManyFunctions:ReaderViewModel.kt:ReaderViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:RouPngProtocol.kt:RouPngProtocol</ID>
     <ID>TooManyFunctions:SearchViewModel.kt:SearchViewModel : ViewModel</ID>
     <ID>TooManyFunctions:SessionVault.kt:SessionVault : SiteSessionStore</ID>
     <ID>TooManyFunctions:SettingsDataStore.kt:SettingsDataStore</ID>
-    <ID>TooManyFunctions:SettingsDataStore.kt:SettingsDataStore$Companion</ID>
-    <ID>TooManyFunctions:SettingsNavigator.kt:SettingsNavigator</ID>
     <ID>TooManyFunctions:SettingsViewModel.kt:SettingsViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:SiteSessionStore.kt:SiteSessionStore</ID>
     <ID>TooManyFunctions:StorageRootManager.kt:StorageRootManager</ID>
     <ID>TooManyFunctions:SubscriptionRepository.kt:SubscriptionRepository</ID>
-    <ID>TooManyFunctions:SystemDaos.kt:DownloadItemDao</ID>
     <ID>TooManyFunctions:VideoDownloadEngine.kt:VideoDownloadEngine</ID>
-    <ID>TooManyFunctions:VideoSiteSupport.kt:VideoSiteSupport</ID>
     <ID>TooManyFunctions:WebDavSyncClient.kt:WebDavSyncClient</ID>
     <ID>TooManyFunctions:WordPressPhotoEngine.kt:WordPressPhotoEngine : FeedSourceGallerySourceSearchSourceLinkResolver</ID>
   </CurrentIssues>

@@ -4,8 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.BlockedTermExcludeInjection
-import com.raven.app.core.common.ContentFilter
-import com.raven.app.core.common.MediaDateParser
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.common.TagSuggestion
 import com.raven.app.core.database.model.AppSettings
@@ -20,7 +18,6 @@ import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
-import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
@@ -32,7 +29,6 @@ import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SearchHistoryEntry
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.Shelf
-import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -66,83 +62,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
-
-enum class SearchMode {
-    SINGLE_SITE,
-    CROSS_SITE,
-}
-
-enum class CrossSiteStatus {
-    IDLE,
-    LOADING,
-    SUCCESS,
-    EMPTY,
-    ERROR,
-    AUTH_REQUIRED,
-}
-
-
-internal fun requestLanguage(plugin: SitePlugin, input: SearchInputState, siteLanguage: ComicLanguage): ComicLanguage {
-    val supported = plugin.descriptor.hasCapability(SiteCapability.LANGUAGE_FILTER) ||
-        AdvancedFilterField.LANGUAGE in plugin.searchSource?.supportedFilters.orEmpty()
-    if (!supported) return ComicLanguage.ALL
-    return input.advancedFilters.siteLanguages[plugin.id] ?: input.languageOverride ?: siteLanguage
-}
-
-internal data class SearchInputState(
-    val mode: SearchMode = SearchMode.SINGLE_SITE,
-    val query: String = "",
-    val submittedQuery: String = "",
-    val scope: SearchScope = SearchScope.ALL,
-    val sort: FeedSort = FeedSort.DEFAULT,
-    val languageOverride: ComicLanguage? = null,
-    val advancedFilters: AdvancedSearchFilters = AdvancedSearchFilters(),
-    val crossSiteFilterSiteId: SiteId? = null,
-    val lastSavedNotice: String? = null,
-)
-
-internal data class SingleSiteResultState(
-    val siteId: SiteId? = null,
-    val isLoading: Boolean = false,
-    val isLoadingMore: Boolean = false,
-    val hasSearched: Boolean = false,
-    val authRequired: Boolean = false,
-    val errorMessage: String? = null,
-    val paginationErrorMessage: String? = null,
-    val rawItems: List<MediaItem> = emptyList(),
-    val fetchedSort: FeedSort? = null,
-    val isDirectoryResults: Boolean = false,
-    val currentPage: Int = 1,
-    val nextPage: Int? = null,
-    val nextCursor: String? = null,
-    val hasMore: Boolean = false,
-)
-
-internal data class CrossSiteResultState(
-    val hasSearched: Boolean = false,
-    val fetchedSort: FeedSort? = null,
-    val bucketsBySite: Map<SiteId, CrossSiteBucketState> = emptyMap(),
-)
-
-/**
- * 合并全站最近搜索：同一关键词 + 范围只保留最新一条，按 searchedAt 倒序后截断。
- * GLOBAL 记录在同秒并列时优先，确保跨站搜索仍可一键恢复。
- */
-internal fun mergeSearchHistoryEntries(
-    entries: List<SearchHistoryEntry>,
-    limit: Int = 30,
-): List<SearchHistoryEntry> {
-    val merged = LinkedHashMap<Pair<String, SearchScope>, SearchHistoryEntry>()
-    entries
-        .sortedWith(
-            compareByDescending<SearchHistoryEntry> { it.searchedAt }
-                .thenByDescending { it.siteId.isGlobal },
-        )
-        .forEach { entry ->
-            merged.putIfAbsent(entry.query to entry.scope, entry)
-        }
-    return merged.values.take(limit)
-}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchViewModel(
@@ -348,207 +267,19 @@ class SearchViewModel(
         val (input, discovery) = inputAndDiscovery
         // A search launched from a gallery's site targets that site, not the ambient active one.
         val activeSiteId = resolveSearchSiteId(settings)
-        val activePlugin = siteRegistry.get(activeSiteId)
-        val activeDescriptor = activePlugin?.descriptor
-        val searchSource = activePlugin?.searchSource
-        val translateTags = settings.translateTags
-
-        val supportedScopes = SearchScope.entries.filter { scope ->
-            val supported = searchSource?.supportedScopes ?: setOf(SearchScope.ALL)
-            scope in supported
-        }.ifEmpty { listOf(SearchScope.ALL) }
-        val effectiveScope = if (input.scope in supportedScopes) input.scope else supportedScopes.first()
-
-        val supportedFilters = searchSource?.supportedFilters ?: emptySet()
-        val supportsExcludeTags = searchSource?.supportsExcludeTags == true ||
-            AdvancedFilterField.EXCLUDE_TAGS in supportedFilters
-        val supportsLang = activeDescriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true ||
-            AdvancedFilterField.LANGUAGE in supportedFilters
-        val effectiveLanguage = if (supportsLang) {
-            input.languageOverride ?: settings.languageFor(activeSiteId)
-        } else {
-            ComicLanguage.ALL
-        }
-
-        val singleNativeSorts = resolveNativeSearchSorts(activePlugin, effectiveScope)
-        val singleLocalSorts = buildLocalFallbackSorts(
-            primaryKind = activeDescriptor?.primaryKind,
-            nativeSorts = singleNativeSorts,
-        )
-        val nativeSorts = when (input.mode) {
-            SearchMode.SINGLE_SITE -> singleNativeSorts
-            SearchMode.CROSS_SITE -> CROSS_SITE_SORTS
-        }
-        val localSorts = when (input.mode) {
-            SearchMode.SINGLE_SITE -> singleLocalSorts
-            SearchMode.CROSS_SITE -> emptyList()
-        }
-        val availableSorts = nativeSorts + localSorts
-        val effectiveSort = when {
-            input.sort == FeedSort.DEFAULT -> nativeSorts.first()
-            input.sort in availableSorts -> input.sort
-            else -> nativeSorts.first()
-        }
-        val isLocalSortActive = input.mode == SearchMode.SINGLE_SITE && effectiveSort !in singleNativeSorts
-
-        // TagDictionary live suggestions from active trailing query token
-        val activeToken = extractLastQueryToken(input.query)
-        val suggestions = if (activeToken.isNotEmpty()) {
-            tagDictionary.suggest(activeToken, limit = 8)
-        } else {
-            emptyList()
-        }
-
-        val blockedBySite = db.blockedTermsBySite
-        val globalBlocked = blockedBySite[SiteId.GLOBAL].orEmpty()
-        val activeSiteBlocked = db.activeSiteEffectiveBlocked
-        val cachedTags = db.cachedTagsByKey
-        val activeFromDate = input.advancedFilters.publishedFrom
-        val activeToDate = input.advancedFilters.publishedTo
-
-        val singleAligned = single.siteId == activeSiteId
-        val baseSingleItems = if (singleAligned) {
-            single.rawItems
-                .filter { item ->
-                    ContentFilter.isAllowed(
-                        item = item,
-                        blockedTerms = activeSiteBlocked,
-                        tagDictionary = tagDictionary,
-                        extraTags = cachedTags[item.compositeKey].orEmpty(),
-                    ) && MediaDateParser.matchesDateRange(
-                        dateLabel = item.dateLabel,
-                        publishedFrom = activeFromDate,
-                        publishedTo = activeToDate,
-                    )
-                }
-                .withLocalizedTags(tagDictionary, translateTags)
-        } else {
-            emptyList()
-        }
-        val filteredSingleItems = if (isLocalSortActive && !single.isDirectoryResults) {
-            sortMediaItemsClientSide(baseSingleItems, effectiveSort)
-        } else {
-            baseSingleItems
-        }
-
-        // Selected cross-site sources: empty persisted list means ALL searchable sites
-        val selectedCrossIds = settings.crossSearchSiteIds
-            .filter { it in searchableIdSet }
-            .ifEmpty { searchableDescriptors.map { it.id } }
-
-        val orderedCrossBuckets = selectedCrossIds.mapNotNull { id ->
-            val rawBucket = cross.bucketsBySite[id] ?: return@mapNotNull null
-            val siteBlocked = (globalBlocked + blockedBySite[id].orEmpty()).distinct()
-            val allowed = rawBucket.items
-                .filter { item ->
-                    ContentFilter.isAllowed(
-                        item = item,
-                        blockedTerms = siteBlocked,
-                        tagDictionary = tagDictionary,
-                        extraTags = cachedTags[item.compositeKey].orEmpty(),
-                    ) && MediaDateParser.matchesDateRange(
-                        dateLabel = item.dateLabel,
-                        publishedFrom = activeFromDate,
-                        publishedTo = activeToDate,
-                    )
-                }
-                .withLocalizedTags(tagDictionary, translateTags)
-            rawBucket.copy(items = allowed)
-        }
-
-        val hotWorks = discovery.works
-            .filter { item ->
-                ContentFilter.isAllowed(
-                    item = item,
-                    blockedTerms = activeSiteBlocked,
-                    tagDictionary = tagDictionary,
-                    extraTags = cachedTags[item.compositeKey].orEmpty(),
-                )
-            }
-            .distinctBy { it.compositeKey }
-            .take(MAX_HOT_WORKS_RANKING)
-            .withLocalizedTags(tagDictionary, translateTags)
-
-        val rankedTags = buildTrendingTags(
-            siteId = activeSiteId,
-            works = hotWorks,
-            cachedTagsByKey = cachedTags,
-            blockedTerms = activeSiteBlocked,
-            translateTags = translateTags,
+        buildSearchUiState(
+            settings = settings,
+            input = input,
+            discovery = discovery,
+            single = single,
+            cross = cross,
+            db = db,
+            activeSiteId = activeSiteId,
+            activePlugin = siteRegistry.get(activeSiteId),
+            allDescriptors = allDescriptors,
+            searchableDescriptors = searchableDescriptors,
+            searchableIdSet = searchableIdSet,
             tagDictionary = tagDictionary,
-        )
-
-        val directoryBuckets = orderedCrossBuckets.filter { it.isDirectorySearch }
-        val mediaBuckets = orderedCrossBuckets.filterNot { it.isDirectorySearch }
-        val activeFilterSite = input.crossSiteFilterSiteId?.takeIf { filterId ->
-            mediaBuckets.any { it.site.id == filterId }
-        }
-        val visibleMediaBuckets = if (activeFilterSite != null) {
-            mediaBuckets.filter { it.site.id == activeFilterSite }
-        } else {
-            mediaBuckets
-        }
-        val interleavedMediaItems = interleaveBuckets(visibleMediaBuckets)
-        val mixedMediaItems = if (
-            input.mode == SearchMode.CROSS_SITE &&
-            effectiveSort != FeedSort.RELEVANCE &&
-            effectiveSort != FeedSort.DEFAULT
-        ) {
-            sortMediaItemsClientSide(interleavedMediaItems, effectiveSort)
-        } else {
-            interleavedMediaItems
-        }
-
-        SearchUiState(
-            mode = input.mode,
-            activeSite = activeDescriptor,
-            allSites = settings.sortSitesByUsage(allDescriptors) { it.id },
-            searchableSites = settings.sortSitesByUsage(searchableDescriptors) { it.id },
-            pinnedSiteIds = settings.pinnedSiteIds,
-            dynamicSiteSorting = settings.dynamicSiteSorting,
-            siteOpenCounts = settings.siteOpenCounts,
-            startupDefaultSiteId = settings.startupDefaultSiteId,
-            query = input.query,
-            submittedQuery = input.submittedQuery,
-            scope = effectiveScope,
-            supportedScopes = supportedScopes,
-            supportedFilters = supportedFilters,
-            supportsExcludeTags = supportsExcludeTags,
-            supportsLanguageFilter = supportsLang,
-            sort = effectiveSort,
-            availableSorts = availableSorts,
-            nativeSorts = nativeSorts,
-            localSorts = localSorts,
-            isLocalSortActive = isLocalSortActive,
-            comicLanguage = effectiveLanguage,
-            advancedFilters = input.advancedFilters,
-            tagSuggestions = suggestions,
-            trendingTags = rankedTags.take(MAX_TRENDING_TAGS),
-            hotTagRanking = rankedTags.take(MAX_HOT_TAG_RANKING),
-            hotWorksRanking = hotWorks,
-            isLoadingDiscovery = discovery.isLoading,
-            searchHistory = db.history,
-            savedSearches = db.savedSearches,
-            singleSiteItems = filteredSingleItems,
-            singleSiteIsDirectory = singleAligned && single.isDirectoryResults,
-            singleSiteLoading = singleAligned && single.isLoading,
-            singleSiteLoadingMore = singleAligned && single.isLoadingMore,
-            singleSiteHasMore = singleAligned && single.hasMore,
-            singleSiteAuthRequired = singleAligned && single.authRequired,
-            singleSiteError = if (singleAligned) single.errorMessage else null,
-            singleSitePaginationError = if (singleAligned) single.paginationErrorMessage else null,
-            hasSearchedSingleSite = singleAligned && single.hasSearched,
-            selectedCrossSiteIds = selectedCrossIds,
-            crossSiteBuckets = orderedCrossBuckets,
-            crossSiteMediaItems = mixedMediaItems,
-            crossSiteDirectoryBuckets = directoryBuckets,
-            crossSiteFilterSiteId = activeFilterSite,
-            hasSearchedCrossSite = cross.hasSearched,
-            watchProgressMap = db.watchProgressMap,
-            readingProgressMap = db.readingProgressMap,
-            watchLaterKeys = db.watchLaterKeys,
-            showSearchTutorial = !settings.hasSeenTutorial(com.raven.app.core.model.FeatureTutorialIds.SEARCH_DISCOVER),
-            lastSavedSearchNotice = input.lastSavedNotice,
         )
     }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,

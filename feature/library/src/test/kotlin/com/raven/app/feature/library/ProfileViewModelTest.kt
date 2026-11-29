@@ -390,6 +390,7 @@ private class RecordingLibraryNavigator : LibraryNavigator {
         coverUrl: String,
         offlineOnly: Boolean,
         queueToken: String?,
+        startPositionMs: Long?,
     ) = Unit
 
     override fun openGallery(siteId: SiteId, mediaId: String, url: String) = Unit

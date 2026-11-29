@@ -24,13 +24,12 @@ import org.koin.dsl.module
 
 /**
  * Koin DI module for `:core:database` per `ARCHITECTURE.md` §3.1.
- * Provides [RavenDatabase], all 20 Room DAOs, [SettingsDataStore], and 13 domain repositories.
+ * Provides [RavenDatabase], Room DAOs, [SettingsDataStore], and domain repositories.
  */
 val coreDatabaseModule: Module = module {
     single<RavenDatabase> { RavenDatabase.build(androidContext()) }
     single<DatabaseTransactionRunner> { RoomTransactionRunner(get()) }
 
-    // 20 Room DAOs
     single { get<RavenDatabase>().watchProgressDao() }
     single { get<RavenDatabase>().readingProgressDao() }
     single { get<RavenDatabase>().favoriteDao() }
@@ -55,6 +54,7 @@ val coreDatabaseModule: Module = module {
     single { get<RavenDatabase>().mediaLikeDao() }
     single { get<RavenDatabase>().backupRestoreJournalDao() }
     single { get<RavenDatabase>().seriesFollowDao() }
+    single { get<RavenDatabase>().libraryFtsDao() }
 
     // Preferences DataStore
     single<DataStore<Preferences>> { SettingsDataStore.createDataStore(androidContext()) }

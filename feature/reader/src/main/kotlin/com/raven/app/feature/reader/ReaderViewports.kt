@@ -30,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -46,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -57,6 +59,8 @@ import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.media.reader.PanOffset
 import com.raven.app.core.media.reader.ReaderGeometry
 import com.raven.app.core.media.reader.SpreadNavigator
@@ -123,8 +127,11 @@ internal fun StripReaderViewport(
     onRetryAppendChapter: () -> Unit,
     onInteractionChanged: (Boolean) -> Unit,
     onEndReached: () -> Unit,
+    onChapterPullReleased: () -> Unit,
+    keyboardZoomSteps: SharedFlow<Float>,
 ) {
     val colors = LocalRavenColors.current
+    val colorFilter = rememberReaderColorFilter(uiState.preferences)
     val pageNumbers = uiState.pageNumbers
     val stripEntries = remember(uiState.mediaId, pageNumbers, uiState.appendedChapters) {
         buildList {
@@ -163,9 +170,25 @@ internal fun StripReaderViewport(
     val currentEntries by rememberUpdatedState(stripEntries)
     val currentIsSerialComic by rememberUpdatedState(uiState.isSerialComic)
     val isZoomed by remember { derivedStateOf { zoom > ReaderGeometry.MIN_ZOOM + 0.01f } }
+    val nextChapter = uiState.nextStripChapter
+    val chapterPull = rememberStripChapterPull(
+        listState = listState,
+        nextChapterId = nextChapter?.id,
+        enabled = nextChapter != null && !isZoomed && !uiState.isChapterTransitionLoading &&
+            !uiState.isAppendingNextChapter && uiState.activeSheet == ReaderSheet.NONE,
+        onRelease = onChapterPullReleased,
+    )
 
-    LaunchedEffect(isZoomed) {
-        currentOnInteraction(isZoomed)
+    LaunchedEffect(listState) {
+        snapshotFlow { isZoomed || listState.isScrollInProgress }.collect { currentOnInteraction(it) }
+    }
+
+    LaunchedEffect(keyboardZoomSteps) {
+        keyboardZoomSteps.collect { step ->
+            doubleTapAnimJob?.cancel()
+            zoom = ReaderGeometry.clampZoom(zoom + step)
+            pan = clampReaderViewportPan(pan, viewportSize, ReaderFit.WIDTH, zoom)
+        }
     }
 
     // Restore exact pixel offset when returning to STRIP mode or initial resume.
@@ -192,7 +215,7 @@ internal fun StripReaderViewport(
     }
 
     // 120Hz zero-recomposition page & seamless-chapter tracker.
-    LaunchedEffect(listState, stripEntries) {
+    LaunchedEffect(listState, stripEntries, nextChapter?.id) {
         snapshotFlow {
             val visibleInfo = listState.layoutInfo.visibleItemsInfo
             val byChapter = LinkedHashMap<String, MutableSet<Int>>()
@@ -321,7 +344,7 @@ internal fun StripReaderViewport(
         }
     }
 
-    // Trigger end callback only when scrolled to the absolute end (non-serial queue or serial fallback).
+    // Queue transitions still use the normal end-of-list callback.
     LaunchedEffect(listState, stripEntries) {
         snapshotFlow {
             val totalCount = listState.layoutInfo.totalItemsCount
@@ -334,8 +357,6 @@ internal fun StripReaderViewport(
             .collectLatest { atEnd ->
                 if (atEnd && !currentIsSerialComic) {
                     onEndReached()
-                } else if (atEnd && currentIsSerialComic) {
-                    onEndReached()
                 }
             }
     }
@@ -344,6 +365,7 @@ internal fun StripReaderViewport(
         modifier = Modifier
             .fillMaxSize()
             .clipToBounds()
+            .nestedScroll(chapterPull)
             .onSizeChanged { viewportSize = it }
             .pointerInput(Unit) {
                 detectTapGestures(
@@ -453,12 +475,15 @@ internal fun StripReaderViewport(
             ) { entry ->
                 when (entry) {
                     is StripFeedEntry.PrimaryPage -> {
+                        val loaded = uiState.bufferState.pages[entry.pageNumber]
                         StripReaderPageItem(
                             pageNumber = entry.pageNumber,
-                            loadedPage = uiState.bufferState.pages[entry.pageNumber],
+                            loadedPage = loaded,
                             errorMessage = uiState.bufferState.errors[entry.pageNumber],
                             preservedAspectRatio = uiState.pageAspectRatios[entry.pageNumber],
                             cropPercent = uiState.preferences.cropPercent,
+                            colorFilter = colorFilter,
+                            autoTrim = uiState.pageTrim(entry.chapterId, entry.pageNumber, loaded?.bitmap),
                             onRetry = { onRetryPage(entry.chapterId, entry.pageNumber) },
                         )
                     }
@@ -497,12 +522,15 @@ internal fun StripReaderViewport(
                     }
                     is StripFeedEntry.AppendedPage -> {
                         val chapter = appendedChapterMap[entry.chapterId]
+                        val loaded = chapter?.bufferState?.pages?.get(entry.pageNumber)
                         StripReaderPageItem(
                             pageNumber = entry.pageNumber,
-                            loadedPage = chapter?.bufferState?.pages?.get(entry.pageNumber),
+                            loadedPage = loaded,
                             errorMessage = chapter?.bufferState?.errors?.get(entry.pageNumber),
                             preservedAspectRatio = chapter?.pageAspectRatios?.get(entry.pageNumber),
                             cropPercent = uiState.preferences.cropPercent,
+                            colorFilter = colorFilter,
+                            autoTrim = uiState.pageTrim(entry.chapterId, entry.pageNumber, loaded?.bitmap),
                             onRetry = { onRetryPage(entry.chapterId, entry.pageNumber) },
                         )
                     }
@@ -517,7 +545,7 @@ internal fun StripReaderViewport(
                         contentAlignment = Alignment.Center,
                     ) {
                         when {
-                            uiState.isAppendingNextChapter -> {
+                            uiState.isAppendingNextChapter || uiState.isChapterTransitionLoading -> {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -528,7 +556,7 @@ internal fun StripReaderViewport(
                                         color = colors.crimson,
                                     )
                                     Text(
-                                        text = "正在无感衔接下一话…",
+                                        text = "正在加载下一话…",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = colors.inkSecondary,
                                     )
@@ -548,9 +576,38 @@ internal fun StripReaderViewport(
                                     color = colors.inkTertiary,
                                 )
                             }
+                            nextChapter != null -> {
+                                Text(
+                                    text = "继续上拉进入下一话：${nextChapter.title.ifBlank { "下一话" }}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.inkSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
+            }
+        }
+        val pullHint by chapterPull.hint.collectAsState()
+        if (nextChapter != null && pullHint != null) {
+            RavenFrostedBox(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 16.dp),
+                shape = RavenShapes.PillShape,
+                borderColor = colors.rimHighlight,
+            ) {
+                val prefix = if (pullHint == StripChapterPullHint.RELEASE) "松开进入下一话" else "继续上拉进入下一话"
+                Text(
+                    text = "$prefix：${nextChapter.title.ifBlank { "下一话" }}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.inkPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                )
             }
         }
     }
@@ -567,8 +624,10 @@ internal fun PagedHorizontalViewport(
     onZoomedChanged: (Boolean) -> Unit,
     onPreviousPage: () -> Unit,
     onNextPage: () -> Unit,
+    keyboardZoomSteps: SharedFlow<Float>,
 ) {
     val pageNumbers = uiState.pageNumbers
+    val colorFilter = rememberReaderColorFilter(uiState.preferences)
     key(reverseLayout, pageNumbers.size) {
         val initialIdx = remember(pageNumbers) {
             pageNumbers.indexOf(uiState.currentPage).coerceIn(0, (pageNumbers.size - 1).coerceAtLeast(0))
@@ -609,13 +668,16 @@ internal fun PagedHorizontalViewport(
             modifier = Modifier.fillMaxSize(),
         ) { idx ->
             val pageNumber = pageNumbers[idx]
+            val loaded = uiState.bufferState.pages[pageNumber]
             PagedReaderCanvas(
                 pageKey = "${if (reverseLayout) "rtl" else "ltr"}_$pageNumber",
                 pageNumber = pageNumber,
-                loadedPage = uiState.bufferState.pages[pageNumber],
+                loadedPage = loaded,
                 errorMessage = uiState.bufferState.errors[pageNumber],
                 fit = uiState.preferences.fit,
                 cropPercent = uiState.preferences.cropPercent,
+                colorFilter = colorFilter,
+                autoTrim = uiState.pageTrim(uiState.mediaId, pageNumber, loaded?.bitmap),
                 onSingleTap = onSingleTap,
                 onRetry = { onRetryPage(pageNumber) },
                 onZoomedChanged = { zoomed ->
@@ -629,6 +691,7 @@ internal fun PagedHorizontalViewport(
                 autoSplitWidePages = uiState.autoSplitWidePages,
                 onPreviousPage = onPreviousPage,
                 onNextPage = onNextPage,
+                keyboardZoomSteps = keyboardZoomSteps.takeIf { pagerState.currentPage == idx },
             )
         }
     }
@@ -645,8 +708,10 @@ internal fun SpreadReaderViewport(
     onZoomedChanged: (Boolean) -> Unit,
     onPreviousPage: () -> Unit,
     onNextPage: () -> Unit,
+    keyboardZoomSteps: SharedFlow<Float>,
 ) {
     val sheets = navigator.sheets
+    val colorFilter = rememberReaderColorFilter(uiState.preferences)
     key(navigator.spread, navigator.combineCover, sheets.size) {
         val initialSheet = remember(sheets) {
             navigator.sheetIndex(uiState.currentPage).coerceIn(0, (sheets.size - 1).coerceAtLeast(0))
@@ -692,6 +757,10 @@ internal fun SpreadReaderViewport(
                 pagesMap = uiState.bufferState.pages,
                 errorsMap = uiState.bufferState.errors,
                 cropPercent = uiState.preferences.cropPercent,
+                colorFilter = colorFilter,
+                autoTrimForPage = { page ->
+                    uiState.pageTrim(uiState.mediaId, page, uiState.bufferState.pages[page]?.bitmap)
+                },
                 onSingleTap = onSingleTap,
                 onRetryPage = onRetryPage,
                 onZoomedChanged = { zoomed ->
@@ -703,8 +772,23 @@ internal fun SpreadReaderViewport(
                 tapZonesEnabled = uiState.tapZonesEnabled,
                 onPreviousPage = onPreviousPage,
                 onNextPage = onNextPage,
+                keyboardZoomSteps = keyboardZoomSteps.takeIf { pagerState.currentPage == idx },
             )
         }
     }
+}
+
+internal fun clampReaderViewportPan(pan: PanOffset, viewport: IntSize, fit: ReaderFit, zoom: Float): PanOffset {
+    if (viewport.width <= 0 || viewport.height <= 0) return PanOffset.ZERO
+    val limit = ReaderGeometry.computePanLimit(
+        bitmapWidth = viewport.width,
+        bitmapHeight = viewport.height,
+        containerWidth = viewport.width,
+        containerHeight = viewport.height,
+        fit = fit,
+        cropPercent = 0,
+        zoom = zoom,
+    )
+    return ReaderGeometry.clampPan(pan, limit)
 }
 

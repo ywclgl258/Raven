@@ -1,11 +1,15 @@
 package com.raven.app.feature.reader
 
+import android.graphics.Bitmap
 import com.raven.app.core.media.download.PlaybackQueueSession
+import com.raven.app.core.media.reader.NormalizedCropRect
 import com.raven.app.core.media.reader.PreparedExport
 import com.raven.app.core.media.reader.ReaderBufferState
 import com.raven.app.core.media.reader.SpreadNavigator
 import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReaderMode
@@ -31,6 +35,8 @@ data class SerialStripChapter(
     val pageNumbers: List<Int>,
     val bufferState: ReaderBufferState<LoadedReaderPage> = ReaderBufferState(),
     val pageAspectRatios: Map<Int, Float> = emptyMap(),
+    val preparedPageLinks: Map<Int, GalleryPage> = emptyMap(),
+    val preparedPreferOriginal: Boolean = false,
 )
 
 /**
@@ -53,6 +59,7 @@ data class ReaderUiState(
     val pendingStripRestoreOffsetPx: Int? = null,
     val bufferState: ReaderBufferState<LoadedReaderPage> = ReaderBufferState(),
     val pageAspectRatios: Map<Int, Float> = emptyMap(),
+    val pageTrims: Map<String, Map<Int, ReaderPageTrim>> = emptyMap(),
     val appendedChapters: List<SerialStripChapter> = emptyList(),
     val isAppendingNextChapter: Boolean = false,
     val appendNextChapterError: String? = null,
@@ -93,8 +100,34 @@ data class ReaderUiState(
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
 ) {
+    internal fun pageTrim(chapterId: String, pageNumber: Int, bitmap: Bitmap?): NormalizedCropRect {
+        if (!preferences.autoTrimMargins) return NormalizedCropRect.NONE
+        val trim = pageTrims[chapterId]?.get(pageNumber) ?: return NormalizedCropRect.NONE
+        return if (bitmap == null || trim.matches(bitmap)) trim.rect else NormalizedCropRect.NONE
+    }
+
     val isSerialComic: Boolean
-        get() = !offlineOnly && !detail?.chaptersUrl.isNullOrBlank()
+        get() = !offlineOnly && detail?.let {
+            it.item.kind == MediaKind.SERIAL_COMIC || !it.chaptersUrl.isNullOrBlank()
+        } == true
+
+    internal val stripTailChapterIndex: Int
+        get() {
+            val tail = appendedChapters.lastOrNull()
+            val item = tail?.detail?.item ?: detail?.item ?: return -1
+            val chapterId = tail?.mediaId ?: mediaId
+            val chapterUrl = tail?.url ?: item.extra["chapterUrl"].orEmpty()
+            val hints = listOfNotNull(item.id, item.extra["chapterId"], item.extra["chapterUuid"], item.extra["chapterHid"])
+            return chapters.indexOfFirst { isMatchingSerialChapter(it, chapterId, chapterUrl, hints) }
+        }
+
+    internal val nextStripChapter: MediaItem?
+        get() = if (appendedChapters.isEmpty()) {
+            nextChapter
+        } else {
+            val index = stripTailChapterIndex
+            if (index < 0) null else chapters.getOrNull(index + 1)?.takeIf { it.url.isNotBlank() }
+        }
 
     val displayTitle: String
         get() = if (preferences.mode == ReaderMode.STRIP && !activeStripChapterTitle.isNullOrBlank()) {

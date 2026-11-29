@@ -24,6 +24,7 @@ dependencies {
     api(libs.androidx.work.runtime.ktx)
 
     implementation(libs.androidx.core.ktx)
+    implementation("io.coil-kt.coil3:coil:${libs.versions.coil3.get()}")
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

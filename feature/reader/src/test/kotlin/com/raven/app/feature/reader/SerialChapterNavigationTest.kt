@@ -1,12 +1,14 @@
 package com.raven.app.feature.reader
 
 import app.cash.turbine.test
+import com.raven.app.core.database.entity.SeriesFollowEntity
 import com.raven.app.core.media.reader.ExportMode
 import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -16,6 +18,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -671,6 +674,137 @@ class SerialChapterNavigationTest {
             }
         }
 
+    @Test
+    fun `strip handoff reuses the prefetched chapter across consecutive reader destinations`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+            val chapters = chapters()
+            val details = chapters.associate { it.id to serialDetail(it, pageCount = 8) }
+            val siteId = chapters.first().siteId
+            val parent = RavenRoute.ReaderParent("parent-comic", "Series", "https://mangacopy.example/series")
+            val follow = SeriesFollowEntity(siteId.value, parent.seriesId, parent.title, parent.url, createdAt = 1)
+            harness.seriesFollowDao.upsert(follow)
+            val handoff = ReaderChapterHandoff()
+            val detailRequests = mutableListOf<String>()
+            val warmRequests = mutableListOf<Pair<String, Int>>()
+            val gate = CompletableDeferred<Unit>()
+            val loader = FakeReaderPageLoader(
+                detailLoader = { _, mediaId, _, _ ->
+                    detailRequests += mediaId
+                    if (mediaId == chapters[1].id) gate.await()
+                    OfflineGallerySnapshot(details.getValue(mediaId), emptyList(), emptyList(), "", false)
+                },
+                pageLinkHandler = { detail, page ->
+                    warmRequests += detail.item.id to page
+                    GalleryPage(page, "${detail.item.url}/$page", "https://cdn.example/page/$page")
+                },
+            )
+            fun open(item: MediaItem) = reader(
+                harness = harness,
+                detail = details.getValue(item.id),
+                persistenceScope = backgroundScope,
+                chapterLoader = SerialChapterLoader { _, _ -> chapters },
+                pageLoader = loader,
+                handoff = handoff,
+                parent = parent,
+            )
+
+            var reader = open(chapters[0])
+            advanceUntilIdle()
+            for (index in 0..1) {
+                val current = chapters[index]
+                val next = chapters[index + 1]
+                reader.onStripViewportProgress(current.id, 5, mapOf(current.id to setOf(5)), 0, 3)
+                advanceUntilIdle()
+                assertFalse(next.id in detailRequests)
+                reader.onStripViewportProgress(current.id, 6, mapOf(current.id to setOf(6)), 10, 2)
+                advanceUntilIdle()
+                assertEquals(1, detailRequests.count { it == next.id })
+                assertTrue(reader.uiState.value.appendedChapters.isEmpty())
+
+                reader.events.test {
+                    reader.onStripChapterPullReleased()
+                    reader.onStripChapterPullReleased()
+                    if (index == 0) {
+                        advanceUntilIdle()
+                        assertTrue(reader.uiState.value.isChapterTransitionLoading)
+                        expectNoEvents()
+                        gate.complete(Unit)
+                    }
+                    advanceUntilIdle()
+                    assertEquals(ReaderEvent.OpenChapter(next, parent), awaitItem())
+                    reader.onStripChapterPullReleased()
+                    expectNoEvents()
+                }
+                reader.flushProgressNow()
+                val progress = harness.historyRepository.getReadingProgress(siteId, current.id)
+                assertEquals(8, progress?.currentPage)
+                assertEquals(true, progress?.completed)
+                assertEquals(listOf(1, 2, 3), warmRequests.filter { it.first == next.id }.map { it.second })
+
+                reader = open(next)
+                advanceUntilIdle()
+                assertEquals(1, detailRequests.count { it == next.id })
+                assertEquals(1, reader.uiState.value.currentPage)
+                assertEquals(next.id, reader.uiState.value.displayMediaId)
+            }
+            assertEquals(listOf(1, 2, 3, 1, 2, 3), loader.preparedRenderRequests.map { it.index })
+            assertEquals(
+                follow.copy(seenChapterIds = chapters.take(2).map { it.id }),
+                harness.seriesFollowDao.getOne(siteId.value, parent.seriesId),
+            )
+            reader.events.test {
+                reader.onStripChapterPullReleased()
+                advanceUntilIdle()
+                expectNoEvents()
+            }
+        }
+
+    @Test
+    fun `failed silent warmup leaves the route in place until a retry succeeds`() = runTest(mainDispatcherRule.dispatcher) {
+        val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+        val chapters = chapters()
+        val current = serialDetail(chapters[0], pageCount = 8).copy(chaptersUrl = null)
+        val next = serialDetail(chapters[1], pageCount = 8)
+        var nextAttempts = 0
+        val viewModel = reader(
+            harness = harness,
+            detail = current,
+            persistenceScope = backgroundScope,
+            chapterLoader = SerialChapterLoader { _, _ -> chapters },
+            pageLoader = FakeReaderPageLoader(
+                detailLoader = { _, mediaId, _, _ ->
+                    val detail = if (mediaId == next.item.id) {
+                        if (nextAttempts++ == 0) error("暂时无法加载")
+                        next
+                    } else {
+                        current
+                    }
+                    OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false)
+                },
+            ),
+        )
+        advanceUntilIdle()
+
+        viewModel.events.test {
+            val visible = mapOf(current.item.id to setOf(6))
+            viewModel.onStripViewportProgress(current.item.id, 6, visible, 0, 2)
+            advanceUntilIdle()
+            assertEquals("暂时无法加载", viewModel.uiState.value.appendNextChapterError)
+            viewModel.onStripViewportProgress(current.item.id, 6, visible, 100, 2)
+            advanceUntilIdle()
+            assertEquals(1, nextAttempts)
+            assertFalse(harness.historyRepository.getReadingProgress(current.item.siteId, current.item.id)?.completed == true)
+            expectNoEvents()
+
+            viewModel.onStripChapterPullReleased()
+            advanceUntilIdle()
+            assertEquals(chapters[1], (awaitItem() as ReaderEvent.OpenChapter).nextItem)
+            assertEquals(2, nextAttempts)
+            assertNull(viewModel.uiState.value.appendNextChapterError)
+        }
+    }
+
     private fun reader(
         harness: ReaderTestHarness,
         detail: GalleryDetail,
@@ -678,6 +812,8 @@ class SerialChapterNavigationTest {
         chapterLoader: SerialChapterLoader,
         extraDetails: Map<String, GalleryDetail> = emptyMap(),
         parent: RavenRoute.ReaderParent? = null,
+        pageLoader: ReaderPageLoader? = null,
+        handoff: ReaderChapterHandoff = ReaderChapterHandoff(),
     ): ReaderViewModel {
         val descriptor = sampleSiteDescriptor(
             detail.item.siteId,
@@ -693,7 +829,7 @@ class SerialChapterNavigationTest {
             siteRegistry = SiteRegistry(
                 listOf(FakeGallerySitePlugin(descriptor, detailHandler = { detail })),
             ),
-            pageLoader = FakeReaderPageLoader(
+            pageLoader = pageLoader ?: FakeReaderPageLoader(
                 detailLoader = { _, requestedMediaId, _, _ ->
                     val resolved = extraDetails[requestedMediaId] ?: detail
                     OfflineGallerySnapshot(resolved, emptyList(), emptyList(), "", false)
@@ -709,6 +845,8 @@ class SerialChapterNavigationTest {
             dispatchers = harness.dispatchers,
             persistenceScope = persistenceScope,
             clock = harness.clock,
+            subscriptionRepository = harness.subscriptionRepository,
+            handoff = handoff,
         )
     }
 

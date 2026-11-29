@@ -21,11 +21,11 @@ internal class ReaderAppendedChapterCache(
     private val memoryBudgetBytes: () -> Long,
     private val maxConcurrency: () -> Int,
     private val prefetchAhead: () -> Int,
+    private val autoTrim: ReaderAutoTrim,
 ) {
     private val buffers = ConcurrentHashMap<String, ReaderBuffer<LoadedReaderPage>>()
     private val collectJobs = ConcurrentHashMap<String, Job>()
     private val ratios = ConcurrentHashMap<String, MutableMap<Int, Float>>()
-    private val failedChapterIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     fun bufferFor(chapterId: String): ReaderBuffer<LoadedReaderPage>? = buffers[chapterId]
 
@@ -33,15 +33,6 @@ internal class ReaderAppendedChapterCache(
     fun ratiosFor(chapterId: String): MutableMap<Int, Float> =
         ratios.getOrPut(chapterId) { ConcurrentHashMap() }
 
-    fun isFailed(chapterId: String): Boolean = chapterId in failedChapterIds
-
-    fun markFailed(chapterId: String) {
-        failedChapterIds.add(chapterId)
-    }
-
-    fun clearFailed(chapterId: String) {
-        failedChapterIds.remove(chapterId)
-    }
 
     /** (Re)creates the buffer for an appended chapter and mirrors its window into the UI state. */
     fun attach(chapter: SerialStripChapter, preferOriginal: Boolean) {
@@ -67,7 +58,9 @@ internal class ReaderAppendedChapterCache(
                     forceReload = forceReload,
                     offlineOnly = false,
                     sourceRoot = chapter.sourceRoot,
+                    preparedPage = chapter.preparedPageLinks[pageNumber].takeIf { preferOriginal == chapter.preparedPreferOriginal },
                 )
+                    .also { autoTrim.onDecoded(chapterId, pageNumber, it) }
             },
         )
         buffers[chapterId] = buffer
@@ -145,6 +138,5 @@ internal class ReaderAppendedChapterCache(
         buffers.values.forEach { it.close() }
         buffers.clear()
         ratios.clear()
-        failedChapterIds.clear()
     }
 }

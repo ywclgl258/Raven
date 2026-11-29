@@ -25,14 +25,10 @@ import com.raven.app.core.media.storage.deleteLocalBookCompletely
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.FeatureTutorialIds
 import com.raven.app.core.model.FeedRequest
-import com.raven.app.core.model.LikedMedia
-import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
-import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
-import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.SmartShelfRule
@@ -82,6 +78,7 @@ data class WeightedTagDisplay(
     val displayLabel: String,
     val normalizedWeight: Float,
     val likeCount: Int,
+    val preference: LibraryTagPreference = LibraryTagPreference.DEFAULT,
 )
 
 data class ResolvedLinkPreview(
@@ -173,6 +170,7 @@ class LibraryHubViewModel(
     private val mediaTagCacheRepository: MediaTagCacheRepository? = null,
     private val preferencesRepository: PreferencesRepository? = null,
     private val tagDictionary: TagDictionary = TagDictionary.default,
+    private val tastePreferences: LibraryTastePreferences? = null,
 ) : ViewModel() {
 
     private val selectedTab = MutableStateFlow(LibraryHubTab.WATCH_LATER)
@@ -180,9 +178,11 @@ class LibraryHubViewModel(
     private val transientMessage = MutableStateFlow<String?>(null)
     private val recommendationState = MutableStateFlow(RecommendationState())
     private var recommendationJob: Job? = null
+    private val recommendationCandidates = MutableStateFlow<List<MediaItem>?>(null)
 
     private val likesFlow = likeRepository?.observeAll() ?: flowOf(emptyList())
     private val settingsFlow = preferencesRepository?.settings ?: flowOf(null)
+    private val tasteAdjustments = tastePreferences?.adjustments ?: flowOf(emptyMap())
 
     private val metricCountsFlow = combine(
         historyRepository.observeAllWatchProgress(),
@@ -251,8 +251,9 @@ class LibraryHubViewModel(
         likesFlow,
         recommendationState,
         settingsFlow,
-    ) { likes, recState, appSettings ->
-        Triple(likes, recState, appSettings)
+        tasteAdjustments,
+    ) { likes, recState, appSettings, adjustments ->
+        Triple(likes, recState, appSettings) to adjustments
     }
 
     private val contentFlow = combine(
@@ -261,7 +262,8 @@ class LibraryHubViewModel(
         shelfDataFlow,
         controlsFlow,
         recommendationInputsFlow,
-    ) { metrics, secondary, shelfData, controls, (likes, recState, appSettings) ->
+    ) { metrics, secondary, shelfData, controls, (inputs, adjustments) ->
+        val (likes, recState, appSettings) = inputs
         val now = clockMs()
         val translateTags = appSettings?.translateTags ?: true
         val sortedShelves = shelfData.shelves.sortedWith(
@@ -284,13 +286,20 @@ class LibraryHubViewModel(
                 )
             }
 
-        val rawWeights = LikeRecommendationEngine.computeTagWeights(likes = likes, nowMs = now, limit = 16)
-        val displayWeights = rawWeights.map { entry ->
+        val rawWeights = LikeRecommendationEngine.computeTagWeights(
+            likes = likes, nowMs = now, limit = if (adjustments.isEmpty()) 16 else Int.MAX_VALUE,
+        )
+        val adjustedWeights = adjustedLibraryTagWeights(rawWeights, adjustments)
+        val displayWeights = adjustedWeights.take(16).plus(adjustedWeights.drop(16).filter { entry ->
+            LikeRecommendationEngine.canonicalTagKey(entry.tag) in adjustments
+        }).map { entry ->
             WeightedTagDisplay(
                 tag = entry.tag,
                 displayLabel = formatTagDisplay(entry.tag, translateTags),
                 normalizedWeight = entry.normalizedWeight,
                 likeCount = entry.likeCount,
+                preference = adjustments[LikeRecommendationEngine.canonicalTagKey(entry.tag)]
+                    ?: LibraryTagPreference.DEFAULT,
             )
         }
 
@@ -406,7 +415,24 @@ class LibraryHubViewModel(
 
     // ---- Like-Powered Smart Recommendations ----
 
-    fun refreshSmartRecommendations(force: Boolean = true) {
+    fun adjustRecommendationTag(tag: TagRef, preference: LibraryTagPreference) {
+        val preferences = tastePreferences ?: return
+        viewModelScope.launch {
+            try {
+                preferences.set(tag, preference)
+                launchRecommendationRefresh(force = true, localOnly = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                transientMessage.value = "无法保存标签偏好"
+            }
+        }
+    }
+
+    fun refreshSmartRecommendations(force: Boolean = true) = launchRecommendationRefresh(force, localOnly = false)
+
+    private fun launchRecommendationRefresh(force: Boolean, localOnly: Boolean) {
+        if (localOnly && recommendationCandidates.value == null) return
         val likesRepo = likeRepository ?: return
         if (!force && recommendationJob?.isActive == true) return
         recommendationJob?.cancel()
@@ -440,74 +466,12 @@ class LibraryHubViewModel(
                     mediaTagCacheRepository?.observeAllTags()?.first().orEmpty()
                 }.getOrDefault(emptyMap())
 
-                // Prioritize sites where the user has liked works, then fall back to the active site.
-                val likedSiteOrder = likes
-                    .groupingBy { it.siteId }
-                    .eachCount()
-                    .entries
-                    .sortedByDescending { it.value }
-                    .map { it.key }
-                    .toMutableList()
-                appSettings?.activeSiteId?.let { active ->
-                    if (active !in likedSiteOrder) likedSiteOrder.add(active)
+                val candidates = if (localOnly) recommendationCandidates.value.orEmpty() else {
+                    fetchRecommendationCandidates(appSettings?.activeSiteId).also { recommendationCandidates.value = it }
                 }
+                val adjustments = tasteAdjustments.first()
 
-                val targetPlugins = likedSiteOrder
-                    .mapNotNull { siteRegistry.get(it) }
-                    .filter { plugin ->
-                        !plugin.id.isLocal &&
-                            plugin.feedSource != null &&
-                            plugin.descriptor.hasCapability(SiteCapability.SEARCH)
-                    }
-                    .take(3)
-
-                val topTags = weights.take(4)
-                val candidatesByKey = LinkedHashMap<String, MediaItem>()
-                val hintKeysByItem = LinkedHashMap<String, MutableSet<String>>()
-
-                coroutineScope {
-                    val queries = buildList {
-                        for (plugin in targetPlugins) {
-                            val supportedScopes = plugin.descriptor.searchScopes
-                            val tagScope = if (SearchScope.TAG in supportedScopes) SearchScope.TAG else SearchScope.ALL
-                            for (tagWeight in topTags.take(3)) {
-                                val query = tagWeight.tag.slug.trim().ifEmpty { tagWeight.tag.label.trim() }
-                                if (query.isNotEmpty()) {
-                                    add(Triple(plugin, tagScope, tagWeight))
-                                }
-                            }
-                        }
-                    }
-
-                    val fetched = queries.map { (plugin, scope, tagWeight) ->
-                        async {
-                            val query = tagWeight.tag.slug.trim().ifEmpty { tagWeight.tag.label.trim() }
-                            val items = runCatching {
-                                plugin.feedSource?.loadFeed(
-                                    FeedRequest(
-                                        siteId = plugin.id,
-                                        query = query,
-                                        scope = scope,
-                                        page = 1,
-                                    ),
-                                )?.items.orEmpty()
-                            }.getOrDefault(emptyList())
-                            tagWeight to items.take(12)
-                        }
-                    }.awaitAll()
-
-                    for ((tagWeight, items) in fetched) {
-                        val hintKey = LikeRecommendationEngine.canonicalTagKey(tagWeight.tag)
-                        for (item in items) {
-                            candidatesByKey.putIfAbsent(item.compositeKey, item)
-                            if (hintKey != null) {
-                                hintKeysByItem.getOrPut(item.compositeKey) { LinkedHashSet() }.add(hintKey)
-                            }
-                        }
-                    }
-                }
-
-                val blockedBySite = candidatesByKey.values
+                val blockedBySite = candidates
                     .map { it.siteId }
                     .distinct()
                     .associateWith { siteId ->
@@ -520,21 +484,23 @@ class LibraryHubViewModel(
                         }
                     }
 
-                val allowedCandidates = candidatesByKey.values.filter { item ->
+                val allowedCandidates = candidates.filter { item ->
                     val siteBlocked = blockedBySite[item.siteId] ?: blockedGlobal
-                    ContentFilter.isAllowed(
-                        item = item,
-                        blockedTerms = siteBlocked,
-                        tagDictionary = tagDictionary,
-                        extraTags = cachedTags[item.compositeKey].orEmpty(),
-                    )
+                    val tags = cachedTags[item.compositeKey].orEmpty()
+                    item.tags.none { isBlockedLibraryTag(it, adjustments) } &&
+                        tags.none { isBlockedLibraryTag(it, adjustments) } &&
+                        ContentFilter.isAllowed(
+                            item = item,
+                            blockedTerms = siteBlocked,
+                            tagDictionary = tagDictionary,
+                            extraTags = tags,
+                        )
                 }
 
                 val ranked = LikeRecommendationEngine.rankSmartRecommendations(
                     likes = likes,
-                    tagWeights = weights,
+                    tagWeights = adjustedLibraryTagWeights(weights, adjustments).filter { it.weight > 0 },
                     candidates = allowedCandidates,
-                    sourceTagHintByKey = hintKeysByItem.mapValues { it.value.toSet() },
                     cachedTagsByKey = cachedTags,
                     limit = 30,
                 )
@@ -574,6 +540,25 @@ class LibraryHubViewModel(
                 }
             }
         }
+    }
+
+    private suspend fun fetchRecommendationCandidates(activeSite: SiteId?): List<MediaItem> = coroutineScope {
+        // Public browse requests never contain liked tags, local history, or adjustments.
+        siteRegistry.allPlugins()
+            .filter { plugin -> !plugin.id.isLocal && plugin.feedSource != null }
+            .sortedByDescending { it.id == activeSite }
+            .take(3)
+            .map { plugin ->
+                async {
+                    try {
+                        plugin.feedSource?.loadFeed(FeedRequest(siteId = plugin.id))?.items.orEmpty()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+            }.awaitAll().flatten().distinctBy { it.compositeKey }
     }
 
     private fun formatTagDisplay(tag: TagRef, translateTags: Boolean): String {

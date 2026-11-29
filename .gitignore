@@ -36,3 +36,7 @@ deploy/feedback-server/.venv/
 
 # Exported feedback contains user-submitted text/PII; keep it out of the repo
 docs/agent/FEEDBACK_INBOX.md
+
+# Agent runtime scratch (coordination state, local logs)
+.pi/
+.tmp/

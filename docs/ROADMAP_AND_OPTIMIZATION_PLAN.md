@@ -180,6 +180,7 @@
   - **Room v9 FTS4**：新增 `library_search_fts`（选用 FTS4 以原生兼容 `minSdk = 24`）索引作品标题、作者、片单名、书签备注与中文标签译名，配合 `DatabaseTransactionRunner` 在写入或 `MIGRATION_8_9` 时完成全量索引建表与触发器/仓储同步。
   - **端侧推荐画像升级**：在“资料库 / 发现”提供可选的「端侧口味画像」卡片，展示 `LikeRecommendationEngine` 计算出的 Top 标签与权重，支持用户“负向屏蔽/降低某标签权重”，全部运算在本地完成，**零数据上传**。
 - **验收标准**：通过 `:core:database:connectedDebugAndroidTest` 验证 `v1..v8 -> v9` 全链迁移；万级记录全文检索耗时 `< 50ms` `[INFERENCE]`。
+- **本地验证**：API 34 模拟器通过 v1–v8 到 v9 的全链迁移及新装索引测试。以 10,000 条片单记录和 15 次热查询测得，英文多词前缀搜索中位数 5.97 ms、最大值 9.86 ms，中文词内搜索中位数 5.44 ms、最大值 6.28 ms。计时涵盖 Room 查询及结果映射。
 
 #### F10：`LanSync` 二期：差异预览与局域网离线媒体加密快传
 - **痛点**：[LanSyncEngine.kt](file:///d:/Raven/feature/settings/src/main/kotlin/com/raven/app/feature/settings/lansync/LanSyncEngine.kt) 已跑通设备发现与库快照（进度/收藏/片单）加密同步，但手机已下载的几 GB 漫画/视频在平板上仍需重新从限流站点缓慢下载。
@@ -260,11 +261,10 @@
    - **优化**：在 `build-logic` 中增加可选 Gradle 参数 `-Praven.composeMetrics=true` 导出 Compose Compiler stability reports；定期排查 `:feature:*` 中携带 `List`/`Map`/`Set` 的 `UiState` 是否因跨模块集合参数被标记为 `Unstable`，及时补入稳定包装或 `compose_stability.conf` 白名单，重点消减 `HomeMasonry`、`DownloadsScreen` 与 `PlayerControlsOverlay` 的无效重组。
 
 4. **阅读器动态内存与像素解码预算**
-   - **现状**：[GalleryPageRepository.kt](file:///d:/Raven/core/media/src/main/kotlin/com/raven/app/core/media/reader/GalleryPageRepository.kt) 采用固定 4MP 解码上限与默认 24 MiB 屏外内存预算。
-   - **优化**：基于 `ActivityManager.isLowRamDevice` 与屏幕物理像素密度分档计算解码上限（低内存设备保持 3–4MP，中高内存平板放宽至 6–8MP 以提升条漫双页小字清晰度，同时严格维持 `24 MiB` 单图下载上限与**严禁 `Bitmap.recycle()`** 的硬件加速安全红线）。
+   - **已实现**：`GalleryPageRepository` 按 `ActivityManager.isLowRamDevice`、屏幕密度和最小宽度选择渲染解码上限。密度自 320 dpi 起使用较高档。低内存设备为 3–4 MP，最小宽度至少 600 dp 的非低内存设备为 6–8 MP，其余设备为 4 MP。单图下载上限仍为 24 MiB，阅读位图交由 GC 回收。
 
 5. **网络与站点可观测性面板**
-   - 将 `HostPacer` 限流等待次数、`MediaRedirectCache` 命中率、镜像切换历史聚合到设置页「网络诊断」面板（复用 `NetworkDiagnostics`），帮助高级用户与开发者在无须抓包的情况下判断究竟是本地代理、DNS 还是上游镜像故障。
+   - **已实现**：设置页「网络诊断」显示本次运行的限速等待次数、媒体重定向缓存命中率和按域名归并的镜像切换历史。
 
 ---
 
@@ -291,6 +291,8 @@
 ### 6.3 反馈与诊断可观测性升级
 
 利用现有 `deploy/feedback-server` 的双端脱敏日志体系，在 `RavenDiagnostics` 中新增**匿名聚合错误计数**（仅记录 `siteId`、`SiteException` 类型、错误发生时的镜像 host 与 HTTP 状态码，**绝不记录完整请求 URL、作品标题、搜索词或账号信息**），并在反馈表单中附带摘要，快速识别全网共性站点失效。
+
+**已实现**：应用内反馈勾选「附带诊断日志」时，报告头部包含本次运行的匿名站点错误计数。共享站点 HTTP 客户端与阅读器图源请求记录已知镜像域名、错误类型与可用的 HTTP 状态码，报告沿用客户端和服务端日志脱敏。
 
 ### 6.4 现存文档漂移修复清单
 
@@ -354,3 +356,28 @@ flowchart LR
 | **8** | **T8 · `LanCastHttpProxy` 本地投屏中继（F1）** | Phase 2 | 3–4 天 | `:core:media`、`:feature:player` | 离线/本地/防盗链/`rou.video` 投屏成功，无 Cookie 泄露 |
 | **9** | **T9 · `RavenPlaybackService` 真后台音频（F2）** | Phase 2 | 3 天 | `:core:media`、`:app`、`:feature:player` | 熄屏播放不断线，严格遵守自动播放不自动全屏规则 |
 | **10** | **T10 · 签名 `mirrors.json` 热更新 + 24 站 Canary 巡检（F11 + F12-A）** | Phase 3 | 4–5 天 | `deploy/update-server`、`:core:site-spi`、`:core:security`、`.github/workflows/` | 篡改配置拒绝加载；24 站每日自动巡检并推送告警 |
+
+---
+
+## 10. 执行状态（2026-11-29 更新）
+
+本文档规划范围的实现状态如下；条目仍然保留为设计与验收参考。
+
+| 范围 | 状态 | 说明 |
+|---|---|---|
+| T1–T10 / Phase 1 工程收敛 | 已完成 | 文档基线、Detekt 与红线门禁、裸按钮清零、四大热点拆分、Baseline Profile、冷启动后置任务、后台追更/WebDAV/隐私通知、LAN 投屏中继、后台媒体服务、签名镜像与 Canary 巡检 |
+| `PlayerViewModel` / `ReaderViewModel` / `PlayerSessionController` / `MangacopySitePlugin` | 已完成 | 778 / < 800 / 737 / 412 行；生产源码已全部低于 1,000 行 |
+| F3 拖动缩略图 | 已完成 | 本地帧 → WebVTT 雪碧图 → 时间胶囊回退；未提供 VTT 的站点零预览请求 |
+| F4 / F5 阅读滤镜与自动裁边 | 已完成 | GPU 色彩矩阵（零 Bitmap 拷贝）与后台边缘检测视图矩阵裁切，不修改磁盘缓存 |
+| F6 / F7 阅读拖动预览与跨话连读 | 已完成 | 已缓存页即时缩略图、180 ms 节流、STRIP 触底跨话原位替换 |
+| F9 Room v9 FTS 与端侧口味画像 | 已完成 | v1–v8 → v9 迁移通过；25 表、FTS4 索引、匿名本地调权 |
+| F10 LanSync 离线媒体快传 | 已完成 | 图集按文件清单打包，视频按 Media3 span 打包；1 MiB AES-GCM 分块、整包 SHA-256、断点续传；协议版本仍为 1 |
+| F11 / F12-A 镜像热更新与 24 站巡检 | 已完成 | 验签失败 fail-closed；定时工作流默认仅记录，配置反馈地址后才外发 |
+| F12-B / F12-C 存储体检、快捷方式、键鼠与宽屏 | 已完成 | 840dp List-Detail、静态/动态快捷方式、播放器与阅读器键盘映射 |
+| §5.3–§5.5 性能与可观测性 | 已完成 | `-Praven.composeMetrics=true`、设备分档解码预算、网络诊断面板 |
+| §6.2 Compose 截图回归、§6.3 匿名错误聚合 | 已完成 | Roborazzi 四断点 + 200% 字体；反馈报告含脱敏错误计数 |
+| Phase 4 API 37 / AGP 9.1 升级 | 未触发 | 本机与 CI 均未安装 `platforms;android-37`，按文档触发条件保留 |
+
+**仍需人工设备验证**（不属于代码交付缺口）：真实 DLNA 电视/机顶盒起播与拖动、手机↔平板实体设备 LAN 快传、30 分钟熄屏音频浸泡、蓝牙/耳机焦点切换，以及生产环境 `mirrors.json` 发布与首个定时巡检结果。
+
+**验证记录**：Room v9 迁移与新装索引在 API 34 模拟器通过；10,000 条记录 FTS 检索中位数约 6 ms；JVM 单测、Detekt、红线、文档基线与截图录制均以仓库脚本执行（见 `docs/ONBOARDING.md` §3.2–§3.5）。

@@ -222,7 +222,10 @@ class JavAndStreamVideoPluginsTest {
         val detail = plugin.videoSource.loadVideoDetail("https://rou.video/v/$videoId")
         assertEquals("https://rou.video/api/hls/$videoId", detail.streams.single().url)
         assertTrue(detail.streams.single().isHls)
-        assertEquals("https://rou.video/api/vtt/$videoId.vtt", detail.thumbnailVttUrl)
+        assertEquals("https://rou.video/api/vtt/$videoId.vtt", detail.seekPreviewVttUrl)
+        val plainMetadata = """{"videoUrl":"/api/hls/$videoId","thumbVTTUrl":"/api/vtt/$videoId.vtt"}"""
+        val (_, plainVttUrl) = RouvideoSitePlugin.extractStreamsAndVtt(plainMetadata)
+        assertEquals(detail.seekPreviewVttUrl, plainVttUrl)
         assertEquals("series1234567890abcd", detail.tags.single().slug)
         assertEquals("原创", detail.categories.single().slug)
 

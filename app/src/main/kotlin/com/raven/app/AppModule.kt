@@ -4,6 +4,7 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.coreDatabaseModule
 import com.raven.app.core.media.coreMediaModule
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.network.SiteErrorReporter
 import com.raven.app.core.network.coreNetworkModule
 import com.raven.app.core.security.coreSecurityModule
 import com.raven.app.core.sitespi.SitePlugin
@@ -63,9 +64,8 @@ val appModule: Module = module {
         )
     }
 
-    single<FeedbackDiagnosticSource> {
-        RavenDiagnostics
-    }
+    single<FeedbackDiagnosticSource> { RavenDiagnostics }
+    single<SiteErrorReporter> { RavenDiagnostics }
 
     single<SiteRegistry> {
         createOrderedSiteRegistry(getAll<SitePlugin>())

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withContext
 
 data class LanSyncPullPreviewUi(
@@ -25,6 +26,7 @@ data class LanSyncPullPreviewUi(
     val fetchedAtMs: Long,
     val summary: SecurityBackupSummary,
     val warnings: List<String>,
+    val diffText: String,
 )
 
 data class LanSyncUiState(
@@ -44,6 +46,8 @@ data class LanSyncUiState(
     val pullPreview: LanSyncPullPreviewUi? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
+    val mediaOffers: List<LanMediaOffer> = emptyList(),
+    val mediaSelectionPending: Boolean = false,
     val incomingEvents: List<LanSyncIncomingEvent> = emptyList(),
 ) {
     val isBusy: Boolean get() = syncingPeerId != null || isManualSyncing
@@ -66,6 +70,7 @@ class LanSyncViewModel(
     private var discoveryCollectorJob: Job? = null
     private var addressesCollectorJob: Job? = null
     private var cachedPullPreview: LanSyncOutcome.PullPreviewReady? = null
+    private var pendingMediaSelection: CompletableDeferred<Set<String>>? = null
     private var sessionActive: Boolean = false
 
     init {
@@ -247,6 +252,14 @@ class LanSyncViewModel(
         _uiState.update { it.copy(selectedSyncMode = mode, errorMessage = null) }
     }
 
+    fun confirmMediaSelection(offerIds: Set<String>) {
+        pendingMediaSelection?.complete(offerIds)
+    }
+
+    fun cancelMediaSelection() {
+        pendingMediaSelection?.complete(emptySet())
+    }
+
     fun syncWithPeer(
         peer: DiscoveredLanPeer,
         pin: String? = null,
@@ -399,6 +412,22 @@ class LanSyncViewModel(
                 LanSyncMode.TWO_WAY -> client.syncTwoWay(host, port, expectedDeviceId, pin, rememberDevice)
                 LanSyncMode.PUSH -> client.pushSnapshot(host, port, expectedDeviceId, pin, rememberDevice)
                 LanSyncMode.PULL -> client.pullPreview(host, port, expectedDeviceId, pin, rememberDevice)
+                LanSyncMode.MEDIA_TRANSFER ->
+                    client.receiveMedia(host, port, expectedDeviceId, pin, rememberDevice) { offers ->
+                        val selection = CompletableDeferred<Set<String>>()
+                        pendingMediaSelection = selection
+                        _uiState.update {
+                            it.copy(mediaOffers = offers, mediaSelectionPending = true, errorMessage = null)
+                        }
+                        try {
+                            selection.await()
+                        } finally {
+                            pendingMediaSelection = null
+                            _uiState.update {
+                                it.copy(mediaOffers = emptyList(), mediaSelectionPending = false)
+                            }
+                        }
+                    }
             }
             val trustState = withContext(dispatchers.io) {
                 trustStore.loadOrCreate(defaultDeviceName)
@@ -427,8 +456,22 @@ class LanSyncViewModel(
                                 fetchedAtMs = outcome.fetchedAtMs,
                                 summary = outcome.summary,
                                 warnings = outcome.warnings,
+                                diffText = outcome.diffStats.displayText,
                             ),
                             statusMessage = "已解密来自 ${outcome.peerDeviceName} 的快照，确认后才会合并到本机",
+                        )
+                    }
+                }
+                is LanSyncOutcome.MediaReceived -> {
+                    _uiState.update { state ->
+                        state.withRefreshedTrust(trustState).copy(
+                            syncingPeerId = if (manual) state.syncingPeerId else null,
+                            isManualSyncing = if (manual) false else state.isManualSyncing,
+                            statusMessage = if (outcome.count > 0) {
+                                "已接收 ${outcome.count} 个离线媒体，可在下载页直接打开"
+                            } else {
+                                "未选择任何离线媒体"
+                            },
                         )
                     }
                 }
@@ -462,6 +505,7 @@ class LanSyncViewModel(
                 }
                 LanSyncMode.PUSH -> "已接收来自 ${event.peerDeviceName} 的推送并合并到本机"
                 LanSyncMode.PULL -> "已向 ${event.peerDeviceName} 加密发送本机快照"
+                LanSyncMode.MEDIA_TRANSFER -> "已向 ${event.peerDeviceName} 发送所选离线媒体"
             }
             _uiState.update { state ->
                 val base = if (trustState != null) state.withRefreshedTrust(trustState) else state
@@ -496,6 +540,7 @@ class LanSyncViewModel(
             LanSyncMode.TWO_WAY -> "双向合并完成"
             LanSyncMode.PUSH -> "已加密推送到对端"
             LanSyncMode.PULL -> "拉取合并完成"
+            LanSyncMode.MEDIA_TRANSFER -> "离线媒体传输完成"
         }
         val trustNote = if (outcome.pairedNewDevice) " · 已记住设备" else ""
         return "$actionLabel（${outcome.peerDeviceName}$trustNote）：${summary.favoritesCount} 收藏 · ${summary.totalHistoryCount} 历史 · ${summary.shelvesCount} 片单"

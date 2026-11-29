@@ -350,9 +350,9 @@ flowchart LR
    - 仅服务声明 `AuthMode.WebViewCookie` 的站点（E-Hentai / ExHentai），由 7 状态有限状态机 `SiteAuthPhase`（`RESETTING` → `FORUM` → `COPYING_IDENTITY` → `LOADING_TARGET` → `TARGET_READY` / `TARGET_FAILED` → `VERIFYING`）驱动。
    - 严格安全隔离：零 JS 桥接、`allowFileAccess = false`、`allowContentAccess = false`、`acceptThirdPartyCookies = false`、`MIXED_CONTENT_NEVER_ALLOW`、`LOAD_NO_CACHE`、`allowedHosts` HTTPS 白名单、所有 `onReceivedSslError` 无条件 `handler.cancel()`；退出时彻底清除 `WebStorage`、全部 WebView `CookieManager` 缓存、历史与表单数据。
 
-### 4.2 全部 29 条 Type-Safe `RavenRoute` 清单（`RavenRoute.kt`）
+### 4.2 全部 30 条 Type-Safe `RavenRoute` 清单（`RavenRoute.kt`）
 
-所有路由定义于 `:core:model` 的 `@Serializable sealed interface RavenRoute`，由 `RavenNavHost.kt` 统一注册，并在 `AppDiGraphTest` 中验证全部 29 个已注册目的地的 `kotlinx.serialization` 双向编解码（另有 `ReaderParent` 作为导航参数类型，故 `RavenRoute` 共 30 个类型）：
+所有路由定义于 `:core:model` 的 `@Serializable sealed interface RavenRoute`，由 `RavenNavHost.kt` 统一注册。`AppDiGraphTest` 验证路由的 `kotlinx.serialization` 双向编解码。另有 `ReaderParent` 作为导航参数类型，故 `RavenRoute` 共 31 个类型。
 
 | 组别 | # | 路由类型 (`RavenRoute.*`) | 参数签名 | 目标 Screen（所属模块） | 显示主导航壳 |
 |---|---:|---|---|---|---|
@@ -376,7 +376,7 @@ flowchart LR
 | | 18 | `GlobalInbox` | `data object` | `GlobalInboxScreen` (`:feature:library`) | 否 |
 | | 19 | `LocalLibrary` | `data object` | `LocalLibraryScreen` (`:feature:library`) | 否 |
 | | 20 | `Stats` | `data object` | `StatsScreen` (`:feature:library`) | 否 |
-| **9 设置子页** | 21 | `Settings` | `data object` | `SettingsScreen` (`:feature:settings`) | 否 |
+| **10 设置子页** | 21 | `Settings` | `data object` | `SettingsScreen` (`:feature:settings`) | 否 |
 | | 22 | `SiteAccount` | `siteId: String` | `SiteAccountScreen` (`:feature:settings`) | 否 |
 | | 23 | `BlockedTerms` | `siteId: String` | `BlockedTermsScreen` (`:feature:settings`) | 否 |
 | | 24 | `TagDictionary` | `data object` | `TagDictionaryScreen` (`:feature:settings`) | 否 |
@@ -385,6 +385,7 @@ flowchart LR
 | | 27 | `Feedback` | `data object` | `FeedbackScreen` (`:feature:settings`) | 否 |
 | | 28 | `StorageMigration` | `data object` | `StorageMigrationScreen` (`:feature:settings`) | 否 |
 | | 29 | `DuplicateScanner` | `data object` | `DuplicateScannerScreen` (`:feature:settings`) | 否 |
+| | 30 | `StorageHealth` | `data object` | `StorageHealthScreen` (`:feature:settings`) | 否 |
 
 > **主导航壳自适应与状态保留（`RavenNavHost.kt`）**：
 > - `RavenAdaptiveScaffold` 根据 `currentWindowAdaptiveInfo().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)`（即 **`600dp`**）在底部导航栏与左侧持久 `NavigationRail` 之间自动切换。

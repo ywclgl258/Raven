@@ -51,6 +51,7 @@ class RavenRouteTest {
             RavenRoute.BackupRestore,
             RavenRoute.LanSync,
             RavenRoute.StorageMigration,
+            RavenRoute.StorageHealth,
             RavenRoute.DuplicateScanner,
         )
 

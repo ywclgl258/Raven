@@ -50,6 +50,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.security.PrivacyLockStore
 import java.io.File
+import java.text.NumberFormat
 
 /** 设置页 Sheet 层：网络诊断、隐私 PIN 设置、更新可用与应用许可/免责声明。从 `SettingsScreen.kt` 拆出，包名与 `testTag` 契约不变。 */
 
@@ -64,7 +65,6 @@ internal fun NetworkDiagnosticsSheet(
     onResetMirrorLease: (SiteId) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     val selectedId = state.selectedSiteId ?: fallbackSiteId
     val selectedDescriptor = sites.firstOrNull { it.id == selectedId }
     val report = state.report
@@ -108,12 +108,14 @@ internal fun NetworkDiagnosticsSheet(
                 ) {
                     val statusTone = when {
                         state.isProbing -> RavenStatusTone.NEUTRAL
+                        report.errorMessage != null -> RavenStatusTone.ERROR
                         report.httpStatus == null -> if (report.isConnected) RavenStatusTone.NEUTRAL else RavenStatusTone.WARNING
                         report.reachable -> RavenStatusTone.SUCCESS
                         else -> RavenStatusTone.ERROR
                     }
                     val statusLabel = when {
                         state.isProbing -> "正在探针实测…"
+                        report.errorMessage != null -> "连接异常"
                         report.httpStatus == null -> if (report.isConnected) "待实测" else "网络离线"
                         report.reachable -> "连通正常 · HTTP ${report.httpStatus} · ${report.latencyMs} ms"
                         else -> "连接异常${report.httpStatus?.let { " · HTTP $it" }.orEmpty()}"
@@ -128,7 +130,7 @@ internal fun NetworkDiagnosticsSheet(
                 RavenGroupedSection(title = "连接与路由快照") {
                     RavenGroupedRow(
                         title = "目标站点",
-                        subtitle = report.targetUrl,
+                        subtitle = report.targetHost,
                         value = report.siteName,
                     )
                     RavenGroupedDivider()
@@ -157,23 +159,15 @@ internal fun NetworkDiagnosticsSheet(
                     )
                 }
 
-                if (report.rateLimitEvents.isNotEmpty()) {
-                    RavenGroupedSection(title = "近期限流日志") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            report.rateLimitEvents.forEach { event ->
-                                Text(
-                                    text = event,
-                                    style = MaterialTheme.typography.bodySmall.tabular(),
-                                    color = colors.inkSecondary,
-                                )
-                            }
-                        }
-                    }
+                RavenGroupedSection(title = "本次运行网络统计") {
+                    RavenGroupedRow(title = "限速等待次数", value = report.pacingWaitCount.toString())
+                    RavenGroupedDivider()
+                    val lookups = report.mediaRedirectLookups
+                    RavenGroupedRow(
+                        title = "媒体重定向缓存命中率",
+                        subtitle = "${lookups.hits} 次命中 · ${lookups.misses} 次未命中",
+                        value = lookups.hitRate?.let { NumberFormat.getPercentInstance().format(it) } ?: "暂无请求",
+                    )
                 }
             }
 
@@ -201,6 +195,21 @@ internal fun NetworkDiagnosticsSheet(
                             },
                             value = "${hostDiag.coolingDownHosts.size} 个",
                         )
+                    }
+                }
+                if (hostDiag.candidateHosts.size > 1 || hostDiag.recentMirrorSwitches.isNotEmpty()) {
+                    RavenGroupedSection(title = "本次运行镜像切换历史") {
+                        if (hostDiag.recentMirrorSwitches.isEmpty()) {
+                            RavenGroupedRow(title = "暂无镜像切换")
+                        }
+                        hostDiag.recentMirrorSwitches.forEachIndexed { index, switch ->
+                            if (index > 0) RavenGroupedDivider()
+                            RavenGroupedRow(
+                                title = switch.fromHost,
+                                subtitle = "切换到 ${switch.toHost}",
+                                value = "${switch.count} 次",
+                            )
+                        }
                     }
                 }
             }

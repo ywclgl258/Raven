@@ -16,6 +16,7 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.flow.Flow
@@ -61,7 +62,10 @@ interface ReaderPageLoader {
         forceReload: Boolean,
         offlineOnly: Boolean,
         sourceRoot: String,
+        preparedPage: GalleryPage? = null,
     ): LoadedReaderPage
+
+    suspend fun resolvePageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage?
 
     suspend fun loadOriginalBytes(
         detail: GalleryDetail,
@@ -79,10 +83,24 @@ interface ReaderPageLoader {
         offlineOnly: Boolean,
         sourceRoot: String,
     ): Bitmap?
+
+    /**
+     * Disk-only thumbnail variant used by the scrubber preview capsule: returns `null` instead of
+     * resolving the page online when it is not downloaded, reading-cached, or local.
+     */
+    suspend fun loadCachedThumbnailBitmap(
+        detail: GalleryDetail,
+        pageIndex: Int,
+        targetSizePx: Int,
+        preferOriginal: Boolean,
+        offlineOnly: Boolean,
+        sourceRoot: String,
+    ): Bitmap?
 }
 
 /** Loads a serial comic's chapters in the source's official first-to-latest order. */
 fun interface SerialChapterLoader {
+
     suspend fun loadChapters(siteId: SiteId, detail: GalleryDetail): List<MediaItem>
 }
 
@@ -90,7 +108,7 @@ internal class SiteRegistrySerialChapterLoader(
     private val siteRegistry: SiteRegistry,
 ) : SerialChapterLoader {
     override suspend fun loadChapters(siteId: SiteId, detail: GalleryDetail): List<MediaItem> {
-        if (detail.chaptersUrl.isNullOrBlank()) return emptyList()
+        if (detail.item.kind != MediaKind.SERIAL_COMIC && detail.chaptersUrl.isNullOrBlank()) return emptyList()
         val feed = siteRegistry.get(siteId)?.feedSource ?: return emptyList()
         val comicId = detail.item.extra["comicId"]?.takeIf { it.isNotBlank() }
             ?: detail.item.id.substringBefore(':')
@@ -126,6 +144,7 @@ class RepositoryReaderPageLoader(
         forceReload: Boolean,
         offlineOnly: Boolean,
         sourceRoot: String,
+        preparedPage: GalleryPage?,
     ): LoadedReaderPage {
         val rendered = repository.loadRenderedPage(
             detail = detail,
@@ -134,6 +153,7 @@ class RepositoryReaderPageLoader(
             forceReload = forceReload,
             offlineOnly = offlineOnly,
             sourceRoot = sourceRoot,
+            preparedPage = preparedPage,
         )
         val bmp = rendered.bitmap
         val bytes = maxOf(bmp.allocationByteCount.toLong(), bmp.byteCount.toLong())
@@ -146,6 +166,9 @@ class RepositoryReaderPageLoader(
             fromCache = rendered.fromCache,
         )
     }
+
+    override suspend fun resolvePageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage =
+        repository.resolveReaderPageLink(detail, pageIndex, preferOriginal)
 
     override suspend fun loadOriginalBytes(
         detail: GalleryDetail,
@@ -177,6 +200,22 @@ class RepositoryReaderPageLoader(
         offlineOnly = offlineOnly,
         sourceRoot = sourceRoot,
     ).bitmap
+
+    override suspend fun loadCachedThumbnailBitmap(
+        detail: GalleryDetail,
+        pageIndex: Int,
+        targetSizePx: Int,
+        preferOriginal: Boolean,
+        offlineOnly: Boolean,
+        sourceRoot: String,
+    ): Bitmap? = repository.loadCachedThumbnail(
+        detail = detail,
+        pageIndex = pageIndex,
+        targetSizePx = targetSizePx,
+        preferOriginal = preferOriginal,
+        offlineOnly = offlineOnly,
+        sourceRoot = sourceRoot,
+    )?.bitmap
 }
 
 /**

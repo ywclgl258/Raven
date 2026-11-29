@@ -3,10 +3,14 @@ package com.raven.app.core.network
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
-import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
-import kotlinx.coroutines.CancellationException
+import com.raven.app.core.sitespi.SiteRegistry
 import java.net.URI
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
+import kotlinx.coroutines.CancellationException
 
 /**
  * Structured live network & proxy diagnostic snapshot surfaced in Settings.
@@ -14,7 +18,7 @@ import java.net.URI
 data class NetworkDiagnosticReport(
     val siteId: SiteId?,
     val siteName: String,
-    val targetUrl: String,
+    val targetHost: String?,
     val reachable: Boolean,
     val httpStatus: Int?,
     val latencyMs: Long,
@@ -23,7 +27,8 @@ data class NetworkDiagnosticReport(
     val routeEpoch: Long,
     val isMetered: Boolean,
     val isConnected: Boolean,
-    val rateLimitEvents: List<String>,
+    val pacingWaitCount: Long,
+    val mediaRedirectLookups: MediaRedirectCache.LookupStats,
     val errorMessage: String? = null,
 ) {
     fun toDisplayText(): String = buildString {
@@ -34,28 +39,26 @@ data class NetworkDiagnosticReport(
             if (httpStatus != null) append(" · HTTP $httpStatus")
             if (!errorMessage.isNullOrBlank()) append("：$errorMessage")
         }
-        append("\n目标站点：$siteName ($targetUrl)")
+        append("\n目标站点：$siteName")
+        targetHost?.let { append(" ($it)") }
         append("\n代理路由：$proxyDescription")
         append("\n最近节点：$lastPeer")
         append("\n网络状态：${if (isConnected) "已连接" else "未连接"} · ${if (isMetered) "计费网络" else "非计费网络"} · 路由纪元 #$routeEpoch")
-        if (rateLimitEvents.isNotEmpty()) {
-            append("\n近期限流事件（最新在下）：")
-            for (event in rateLimitEvents) {
-                append("\n").append(event)
-            }
-        }
+        append("\n限速等待：$pacingWaitCount 次")
+        append("\n媒体重定向缓存：${mediaRedirectLookups.hits} 次命中，${mediaRedirectLookups.misses} 次未命中")
     }
 }
 
 /**
- * Runs live connectivity, proxy, peer, and rate-limit diagnostics for Settings.
+ * Runs live connectivity and proxy diagnostics and reads aggregate network counters for Settings.
  */
 class NetworkDiagnostics(
     private val httpClient: SiteHttpClient,
     private val networkMonitor: NetworkMonitor,
     private val proxySelector: SystemProxySelector,
     private val peerTracker: PeerTracker,
-    private val rateLimitLog: RateLimitLog,
+    private val hostPacer: HostPacer,
+    private val mediaRedirectCache: MediaRedirectCache,
     private val siteRegistryProvider: () -> SiteRegistry,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
@@ -64,7 +67,8 @@ class NetworkDiagnostics(
         networkMonitor: NetworkMonitor,
         proxySelector: SystemProxySelector,
         peerTracker: PeerTracker,
-        rateLimitLog: RateLimitLog,
+        hostPacer: HostPacer,
+        mediaRedirectCache: MediaRedirectCache,
         siteRegistry: SiteRegistry,
         clockMs: () -> Long = System::currentTimeMillis,
     ) : this(
@@ -72,14 +76,14 @@ class NetworkDiagnostics(
         networkMonitor = networkMonitor,
         proxySelector = proxySelector,
         peerTracker = peerTracker,
-        rateLimitLog = rateLimitLog,
+        hostPacer = hostPacer,
+        mediaRedirectCache = mediaRedirectCache,
         siteRegistryProvider = { siteRegistry },
         clockMs = clockMs,
     )
 
     /**
-     * Synchronous snapshot of current proxy, peer, metered status, route epoch, and rate-limit log
-     * without issuing any network traffic.
+     * Synchronous snapshot of the current connection and counters without issuing network traffic.
      */
     fun snapshot(siteId: SiteId? = null, targetUrl: String? = null): NetworkDiagnosticReport {
         val registry = siteRegistryProvider()
@@ -87,24 +91,7 @@ class NetworkDiagnostics(
         val resolvedUrl = targetUrl?.takeIf { it.isNotBlank() }
             ?: plugin?.descriptor?.baseUrl?.takeIf { it.isNotBlank() }
             ?: "https://example.com"
-        val resolvedName = plugin?.descriptor?.displayName ?: siteId?.value ?: "默认网络"
-        val proxyDesc = runCatching { proxySelector.describe(URI(resolvedUrl)) }
-            .getOrDefault("系统代理设置不可用")
-
-        return NetworkDiagnosticReport(
-            siteId = plugin?.id ?: siteId,
-            siteName = resolvedName,
-            targetUrl = resolvedUrl,
-            reachable = networkMonitor.isConnected.value,
-            httpStatus = null,
-            latencyMs = 0L,
-            proxyDescription = proxyDesc,
-            lastPeer = peerTracker.lastPeer,
-            routeEpoch = networkMonitor.routeEpoch.value,
-            isMetered = networkMonitor.isMetered.value,
-            isConnected = networkMonitor.isConnected.value,
-            rateLimitEvents = rateLimitLog.entries(),
-        )
+        return report(plugin, siteId, resolvedUrl, reachable = networkMonitor.isConnected.value)
     }
 
     /**
@@ -124,9 +111,6 @@ class NetworkDiagnostics(
                 errorMessage = "未找到可供诊断的目标站点地址",
             )
         val resolvedSiteId = plugin?.id ?: siteId
-        val resolvedName = plugin?.descriptor?.displayName ?: resolvedSiteId?.value ?: resolvedUrl
-        val proxyDesc = runCatching { proxySelector.describe(URI(resolvedUrl)) }
-            .getOrDefault("系统代理设置不可用")
 
         val startMs = clockMs()
         return try {
@@ -142,43 +126,65 @@ class NetworkDiagnostics(
                     allowRetry = false,
                 ),
             )
-            val latency = (clockMs() - startMs).coerceAtLeast(0L)
-            val isReachable = response.code in 200..399
-            val errMsg = if (isReachable) null else SiteHttpErrorMapper.fromResponse(response, resolvedSiteId)?.message
-            NetworkDiagnosticReport(
-                siteId = resolvedSiteId,
-                siteName = resolvedName,
-                targetUrl = resolvedUrl,
-                reachable = isReachable,
+            report(
+                plugin = plugin,
+                siteId = siteId,
+                url = resolvedUrl,
+                reachable = response.code in 200..399,
                 httpStatus = response.code,
-                latencyMs = latency,
-                proxyDescription = proxyDesc,
-                lastPeer = peerTracker.lastPeer,
-                routeEpoch = networkMonitor.routeEpoch.value,
-                isMetered = networkMonitor.isMetered.value,
-                isConnected = networkMonitor.isConnected.value,
-                rateLimitEvents = rateLimitLog.entries(),
-                errorMessage = errMsg,
+                latencyMs = (clockMs() - startMs).coerceAtLeast(0L),
             )
         } catch (ce: CancellationException) {
             throw ce
         } catch (error: Exception) {
-            val latency = (clockMs() - startMs).coerceAtLeast(0L)
-            NetworkDiagnosticReport(
-                siteId = resolvedSiteId,
-                siteName = resolvedName,
-                targetUrl = resolvedUrl,
+            report(
+                plugin = plugin,
+                siteId = siteId,
+                url = resolvedUrl,
                 reachable = false,
-                httpStatus = null,
-                latencyMs = latency,
-                proxyDescription = proxyDesc,
-                lastPeer = peerTracker.lastPeer,
-                routeEpoch = networkMonitor.routeEpoch.value,
-                isMetered = networkMonitor.isMetered.value,
-                isConnected = networkMonitor.isConnected.value,
-                rateLimitEvents = rateLimitLog.entries(),
-                errorMessage = error.message ?: error::class.simpleName,
+                latencyMs = (clockMs() - startMs).coerceAtLeast(0L),
+                errorMessage = probeErrorLabel(error),
             )
         }
+    }
+
+    private fun report(
+        plugin: SitePlugin?,
+        siteId: SiteId?,
+        url: String,
+        reachable: Boolean,
+        httpStatus: Int? = null,
+        latencyMs: Long = 0L,
+        errorMessage: String? = null,
+    ): NetworkDiagnosticReport {
+        val uri = runCatching { URI(url) }.getOrNull()
+        val resolvedSiteId = plugin?.id ?: siteId
+        return NetworkDiagnosticReport(
+            siteId = resolvedSiteId,
+            siteName = plugin?.descriptor?.displayName ?: resolvedSiteId?.value ?: "默认网络",
+            targetHost = uri?.host,
+            reachable = reachable,
+            httpStatus = httpStatus,
+            latencyMs = latencyMs,
+            proxyDescription = uri?.let(proxySelector::describeOrError) ?: "系统代理设置不可用",
+            lastPeer = peerTracker.lastPeer,
+            routeEpoch = networkMonitor.routeEpoch.value,
+            isMetered = networkMonitor.isMetered.value,
+            isConnected = networkMonitor.isConnected.value,
+            pacingWaitCount = hostPacer.waitCount,
+            mediaRedirectLookups = mediaRedirectCache.lookupStats(),
+            errorMessage = errorMessage,
+        )
+    }
+
+    private fun probeErrorLabel(error: Throwable): String {
+        for (cause in generateSequence(error) { it.cause }.take(8)) {
+            when (cause) {
+                is UnknownHostException -> return "DNS 解析失败"
+                is SSLException -> return "TLS 安全连接失败"
+                is SocketTimeoutException -> return "连接超时"
+            }
+        }
+        return "探针请求失败"
     }
 }

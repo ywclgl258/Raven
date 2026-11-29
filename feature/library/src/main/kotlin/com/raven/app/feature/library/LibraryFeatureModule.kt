@@ -1,6 +1,7 @@
 package com.raven.app.feature.library
 
 import com.raven.app.core.common.TagDictionary
+import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -10,6 +11,9 @@ import org.koin.dsl.module
  * Registers [LibraryDownloadGateway] backed by `DownloadCoordinator` plus all Library ViewModels.
  */
 val libraryFeatureModule: Module = module {
+    single { LibraryTastePreferences(androidContext()) }
+    viewModel { LibrarySearchViewModel(get(), get(), get(), get()) }
+
     single<LibraryDownloadGateway> {
         DownloadCoordinatorGateway(coordinator = get())
     }
@@ -78,6 +82,7 @@ val libraryFeatureModule: Module = module {
             mediaTagCacheRepository = get(),
             preferencesRepository = get(),
             tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
+            tastePreferences = get(),
         )
     }
 

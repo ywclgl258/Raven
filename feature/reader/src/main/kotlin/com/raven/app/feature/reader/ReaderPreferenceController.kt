@@ -5,20 +5,28 @@ import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.reader.ReaderGeometry
 import com.raven.app.core.model.FeatureTutorialIds
+import com.raven.app.core.model.ReaderColorFilter
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.ReaderPreferences
 import com.raven.app.core.model.ReaderStartPosition
 import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Effective reader preference plus whether a per-book override currently owns it. */
 private data class ReaderPreferenceSnapshot(
     val effective: ReaderPreferences,
+    val sourceDefault: ReaderPreferences,
     val isPerBookOverride: Boolean,
 )
 
@@ -45,6 +53,10 @@ internal class ReaderPreferenceController(
     private val notice: (String) -> Unit,
 ) {
     private var latestIncognitoMode = false
+    private val writeLock = Mutex()
+    private var writeGeneration = 0L
+    private val observedGeneration = MutableStateFlow<Long?>(0L)
+    private var latestSourceDefault: ReaderPreferences? = null
 
     suspend fun persistedIncognito(): Boolean = latestIncognitoMode ||
         runCatching { repository.currentSettings().incognitoMode }.getOrDefault(false)
@@ -139,7 +151,12 @@ internal class ReaderPreferenceController(
         observeAppSettings()
         if (isInvalidSiteId) return
         scope.launch(dispatchers.main) {
-            observeSnapshots().collectLatest(::apply)
+            observedGeneration.collectLatest { generation ->
+                if (generation == null) return@collectLatest
+                observeSnapshots().collect { snapshot ->
+                    if (observedGeneration.value == generation) apply(snapshot)
+                }
+            }
         }
     }
 
@@ -150,15 +167,16 @@ internal class ReaderPreferenceController(
         repository.observeSiteReaderPreferences(siteId),
         repository.observeGlobalReaderPreferences(),
     ) { bookOverride, siteOverride, globalDefault ->
+        val source = (siteOverride ?: globalDefault).copy(siteId = siteId, mediaId = mediaId)
         ReaderPreferenceSnapshot(
-            effective = bookOverride
-                ?: siteOverride?.copy(mediaId = mediaId)
-                ?: globalDefault.copy(siteId = siteId, mediaId = mediaId),
+            effective = bookOverride ?: source,
+            sourceDefault = source,
             isPerBookOverride = bookOverride != null,
         )
     }
 
     private fun apply(snapshot: ReaderPreferenceSnapshot) {
+        latestSourceDefault = snapshot.sourceDefault
         val nextPreferOriginal = supportsOriginalImages && snapshot.effective.preferOriginalImages
         val detail = state().detail
 
@@ -184,8 +202,8 @@ internal class ReaderPreferenceController(
 
     fun setPerBookOverride(enabled: Boolean) {
         val current = state().preferences
-        update { it.copy(isPerBookOverride = enabled) }
-        scope.launch(dispatchers.io) {
+        update { it.copy(isPerBookOverride = enabled, preferences = if (enabled) current else latestSourceDefault ?: current) }
+        persistPreferences {
             if (enabled) {
                 repository.saveReaderPreferences(current.copy(siteId = siteId, mediaId = mediaId))
                 notice("已启用本书独立阅读设置")
@@ -197,8 +215,8 @@ internal class ReaderPreferenceController(
     }
 
     fun resetToSiteDefault() {
-        update { it.copy(isPerBookOverride = false) }
-        scope.launch(dispatchers.io) {
+        update { it.copy(isPerBookOverride = false, preferences = latestSourceDefault ?: it.preferences) }
+        persistPreferences {
             repository.resetBookReaderPreferences(siteId, mediaId)
             notice("已恢复来源默认设置")
         }
@@ -229,6 +247,13 @@ internal class ReaderPreferenceController(
 
     fun setCropPercent(cropPercent: Int) =
         updatePreferences { it.copy(cropPercent = ReaderGeometry.clampCropPercent(cropPercent)) }
+
+    fun setColorFilter(filter: ReaderColorFilter) = updatePreferences { it.copy(colorFilter = filter) }
+
+    fun setColorFilterIntensity(percent: Int) =
+        updatePreferences { it.copy(colorFilterIntensity = ReaderColorFilterMath.clampIntensity(percent)) }
+
+    fun setAutoTrimMargins(enabled: Boolean) = updatePreferences { it.copy(autoTrimMargins = enabled) }
 
     fun setCombineCover(combineCover: Boolean) {
         updatePreferences { it.copy(combineCover = combineCover) }
@@ -261,15 +286,35 @@ internal class ReaderPreferenceController(
     private fun updatePreferences(transform: (ReaderPreferences) -> ReaderPreferences) {
         val currentState = state()
         val updated = transform(currentState.preferences)
+        if (updated == currentState.preferences) return
         val scoped = if (currentState.isPerBookOverride) {
             updated.copy(siteId = siteId, mediaId = mediaId)
         } else {
             updated.copy(siteId = siteId, mediaId = null)
         }
+        if (!currentState.isPerBookOverride) latestSourceDefault = updated
         // Optimistic state update keeps sliders/switches instantaneous with zero lag.
         update { it.copy(preferences = updated) }
-        scope.launch(dispatchers.io) {
-            repository.saveReaderPreferences(scoped)
+        persistPreferences { repository.saveReaderPreferences(scoped) }
+    }
+
+    private fun persistPreferences(write: suspend () -> Unit) {
+        // Whole-row writes must stay in input order. Suspend observation while an optimistic
+        // edit is pending so an earlier Room emission cannot move a running slider backwards.
+        val generation = ++writeGeneration
+        observedGeneration.value = null
+        scope.launch(dispatchers.main, start = CoroutineStart.UNDISPATCHED) {
+            writeLock.withLock {
+                try {
+                    withContext(dispatchers.io) { write() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    notice("保存阅读设置失败")
+                } finally {
+                    if (writeGeneration == generation) observedGeneration.value = generation
+                }
+            }
         }
     }
 }

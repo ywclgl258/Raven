@@ -262,10 +262,11 @@ class AppDiGraphTest {
             RavenRoute.LanSync,
             RavenRoute.Feedback,
             RavenRoute.StorageMigration,
+            RavenRoute.StorageHealth,
             RavenRoute.DuplicateScanner,
         )
 
-        assertEquals(29, routes.size)
+        assertEquals(30, routes.size)
         val json = Json { encodeDefaults = true }
 
         routes.forEach { original ->

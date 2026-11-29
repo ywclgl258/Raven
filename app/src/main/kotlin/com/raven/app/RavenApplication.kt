@@ -9,6 +9,7 @@ import coil3.SingletonImageLoader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.BackupDataRepository
+import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.download.DownloadCoordinator
@@ -113,6 +114,14 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
                 runCatching {
                     runStartupUpdateCheck(koin.get<RavenUpdater>(), preferencesRepository)
                 }.onFailure { RavenLog.w(TAG, "Startup update check failed", it) }
+            }
+            launch {
+                firstFrame.await()
+                observeLauncherShortcuts(
+                    context = this@RavenApplication,
+                    historyRepository = koin.get<HistoryRepository>(),
+                    settings = preferencesRepository.settings,
+                )
             }
             launch {
                 firstFrame.await()

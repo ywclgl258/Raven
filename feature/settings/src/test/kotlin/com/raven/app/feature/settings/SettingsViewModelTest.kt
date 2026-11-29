@@ -104,6 +104,8 @@ class SettingsViewModelTest {
             proxySelector = proxySelector,
             connectionPool = connectionPool,
         )
+        val hostPacer = HostPacer()
+        val mediaRedirectCache = MediaRedirectCache(eligible = { false }, rateLimitLog = rateLimitLog)
         val okHttpPool = RavenOkHttpPool(
             cacheDir = null,
             connectionPool = connectionPool,
@@ -111,14 +113,14 @@ class SettingsViewModelTest {
             dns = Ipv4FirstDns(),
             proxySelector = proxySelector,
             cookieJar = SiteCookieJar(sessionStore, registry),
-            mediaRedirectCache = MediaRedirectCache(eligible = { false }, rateLimitLog = rateLimitLog),
+            mediaRedirectCache = mediaRedirectCache,
             peerTracker = peerTracker,
             siteRegistryProvider = { registry },
             sessionStoreProvider = { sessionStore },
         )
         val siteHttpClient = SiteHttpClient(
             okHttpPool = okHttpPool,
-            hostPacer = HostPacer(),
+            hostPacer = hostPacer,
             sessionStore = sessionStore,
             networkMonitor = networkMonitor,
             rateLimitLog = rateLimitLog,
@@ -130,7 +132,8 @@ class SettingsViewModelTest {
             networkMonitor = networkMonitor,
             proxySelector = proxySelector,
             peerTracker = peerTracker,
-            rateLimitLog = rateLimitLog,
+            hostPacer = hostPacer,
+            mediaRedirectCache = mediaRedirectCache,
             siteRegistry = registry,
         )
 
@@ -272,7 +275,7 @@ class SettingsViewModelTest {
             val report = state.diagnostics.report
             assertNotNull(report)
             assertEquals(SiteId.NHENTAI, report!!.siteId)
-            assertEquals("https://nhentai.net", report.targetUrl)
+            assertEquals("nhentai.net", report.targetHost)
             assertEquals(0L, report.routeEpoch)
             cancelAndIgnoreRemainingEvents()
         }

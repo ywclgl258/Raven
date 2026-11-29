@@ -103,6 +103,7 @@ import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.reader.ExportMode
 import com.raven.app.core.model.PageBookmark
+import com.raven.app.core.model.ReaderColorFilter
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
 import kotlin.math.roundToInt
@@ -209,6 +210,9 @@ internal fun ReaderSettingsSheet(
     onSelectMode: (ReaderMode) -> Unit,
     onSelectFit: (ReaderFit) -> Unit,
     onCropChange: (Int) -> Unit,
+    onSelectColorFilter: (ReaderColorFilter) -> Unit,
+    onColorFilterIntensityChange: (Int) -> Unit,
+    onAutoTrimMarginsChange: (Boolean) -> Unit,
     onCombineCoverChange: (Boolean) -> Unit,
     onShowStatusBarChange: (Boolean) -> Unit,
     onTapZonesEnabledChange: (Boolean) -> Unit,
@@ -364,6 +368,14 @@ internal fun ReaderSettingsSheet(
                 )
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedSwitchRow(
+                    title = "自动裁切边距",
+                    subtitle = "检测并收起扫描图中的白色或黑色页边",
+                    icon = Icons.Outlined.Crop,
+                    checked = prefs.autoTrimMargins,
+                    onCheckedChange = onAutoTrimMarginsChange,
+                )
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedSwitchRow(
                     title = "双页合并封面",
                     subtitle = "横屏双页时封面（第 1 页）与第 2 页并排展示",
                     icon = Icons.Outlined.ViewAgenda,
@@ -399,6 +411,32 @@ internal fun ReaderSettingsSheet(
                         icon = Icons.Outlined.HighQuality,
                         checked = prefs.preferOriginalImages,
                         onCheckedChange = onPreferOriginalChange,
+                    )
+                }
+            }
+
+            RavenGroupedSection(title = "色彩滤镜") {
+                FlowRow(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ReaderColorFilter.entries.forEach { filter ->
+                        RavenFilterChip(
+                            label = readerColorFilterLabel(filter),
+                            selected = prefs.colorFilter == filter,
+                            onClick = { onSelectColorFilter(filter) },
+                        )
+                    }
+                }
+                if (prefs.colorFilter != ReaderColorFilter.NONE) {
+                    RavenGroupedDivider()
+                    RavenGroupedSliderRow(
+                        title = "滤镜强度",
+                        value = prefs.colorFilterIntensity.toFloat(),
+                        onValueChange = { onColorFilterIntensityChange(it.roundToInt()) },
+                        valueLabel = "${prefs.colorFilterIntensity}%",
+                        valueRange = 0f..100f,
                     )
                 }
             }

@@ -56,6 +56,7 @@ class SiteHttpClientTest {
         updateHostAlias: String = "api.github.com",
         pacerClockMs: () -> Long = System::currentTimeMillis,
         pacerDelayFn: suspend (Long) -> Unit = {},
+        errorReporter: SiteErrorReporter? = null,
     ): TestNetworkStack {
         val vault = SessionVault(SoftwareAesGcmVaultCipher(), InMemoryVaultStorage())
         val iwaraPlugin = object : SitePlugin {
@@ -131,13 +132,15 @@ class SiteHttpClientTest {
             rateLimitLog = rateLimitLog,
             siteRegistry = registry,
             dispatchers = CustomAppDispatchers(Dispatchers.IO),
+            errorReporter = errorReporter,
         )
         val diagnostics = NetworkDiagnostics(
             httpClient = client,
             networkMonitor = networkMonitor,
             proxySelector = proxySelector,
             peerTracker = peerTracker,
-            rateLimitLog = rateLimitLog,
+            hostPacer = hostPacer,
+            mediaRedirectCache = mediaRedirectCache,
             siteRegistry = registry,
         )
         return TestNetworkStack(vault, registry, pool, client, hostPacer, networkMonitor, rateLimitLog, diagnostics)
@@ -306,7 +309,10 @@ class SiteHttpClientTest {
         val server = MockWebServer()
         server.start()
         try {
-            val stack = buildTestStack()
+            val recorded = mutableListOf<String>()
+            val stack = buildTestStack(errorReporter = { siteId, type, host, status ->
+                recorded += "${siteId.value}|$type|$host|$status"
+            })
             val base = "http://apiq.iwara.tv:${server.port}"
 
             // 429 with Retry-After -> RateLimited + logged in RateLimitLog
@@ -320,6 +326,29 @@ class SiteHttpClientTest {
             assertTrue(rateErr is SiteException.RateLimited)
             assertEquals(30L, (rateErr as SiteException.RateLimited).retryAfterSeconds)
             assertTrue(stack.rateLimitLog.report().contains("HTTP 429"))
+            assertEquals(listOf("iwara|RATE_LIMITED|apiq.iwara.tv|429"), recorded)
+
+            server.enqueue(MockResponse().setResponseCode(404).setBody("private-title"))
+            val missing = stack.client.execute(
+                SiteHttpRequest(url = "$base/private-title?q=private-query", siteId = SiteId.IWARA, kind = SiteRequestKind.API),
+            )
+            assertEquals(404, missing.code)
+            assertEquals(
+                listOf("iwara|RATE_LIMITED|apiq.iwara.tv|429", "iwara|NOT_FOUND|apiq.iwara.tv|404"),
+                recorded,
+            )
+
+            val plugin = stack.registry.require(SiteId.IWARA)
+            val reporter = SiteErrorReporter { siteId, type, host, status ->
+                recorded += "${siteId.value}|$type|$host|$status"
+            }
+            reporter.recordSiteFailure(
+                plugin,
+                SiteException.ParseError("private-title + private-query"),
+                requestHost = "private-cdn.example",
+                responseHost = "private-edge.example",
+            )
+            assertEquals("iwara|PARSE_ERROR|null|null", recorded.last())
 
             // The next request to the same host must respect Retry-After instead of immediately retrying.
             var pacedNowMs = 10_000L
@@ -591,10 +620,14 @@ class SiteHttpClientTest {
             server.enqueue(MockResponse().setResponseCode(200).setBody("ok"))
             val report = stack.diagnostics.diagnose(
                 siteId = SiteId.IWARA,
-                probeUrl = "http://www.iwara.tv:${server.port}/",
+                probeUrl = "http://www.iwara.tv:${server.port}/private-title?search=private-query",
             )
             assertTrue(report.reachable)
             assertEquals(200, report.httpStatus)
+            assertEquals("www.iwara.tv", report.targetHost)
+            assertFalse(report.toDisplayText().contains("private-"))
+            assertEquals(0L, report.pacingWaitCount)
+            assertEquals(MediaRedirectCache.LookupStats(0, 0), report.mediaRedirectLookups)
             assertTrue(report.toDisplayText().contains("实时连接正常"))
         } finally {
             server.shutdown()

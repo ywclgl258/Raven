@@ -120,13 +120,13 @@ $findings = @(foreach ($file in $files) {
     }
 })
 
-$oversized = @($files | Where-Object { $_.LineCount -gt $lineLimit } | Sort-Object Path)
+$oversized = @($files | Where-Object { $_.LineCount -ge $lineLimit } | Sort-Object Path)
 if ($UpdateBaseline) {
     ConvertTo-Json -InputObject @($oversized.Path) | Set-Content -LiteralPath $baselinePath -Encoding utf8
 }
 $baseline = @(Get-Content -Raw -LiteralPath $baselinePath | ConvertFrom-Json)
 foreach ($file in $oversized) {
-    $message = "oversized-file: $($file.Path) has $($file.LineCount) lines (soft limit $lineLimit)"
+    $message = "oversized-file: $($file.Path) has $($file.LineCount) lines (must be under $lineLimit)"
     if ($file.Path -cin $baseline) { Write-Warning $message } else { $findings += $message }
 }
 if ($findings.Count -gt 0) {

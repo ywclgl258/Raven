@@ -100,6 +100,7 @@ val coreMediaModule: Module = module {
             downloadCaches = get(),
             linkSpeedEstimator = get(),
             transportFactory = get(),
+            seekPreviewHttp = get(),
             dispatchers = get(),
         )
     }
@@ -117,6 +118,7 @@ val coreMediaModule: Module = module {
             unscrambler = get(),
             dispatchers = get(),
             hostPacer = get<HostPacer>(),
+            errorReporter = getOrNull(),
         )
     }
 

@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Owns chapter transitions, series identity and the continuous STRIP viewport. */
 internal class ReaderSerialChapterController(
@@ -26,6 +27,7 @@ internal class ReaderSerialChapterController(
     pageLoader: ReaderPageLoader,
     private val appendedChapters: ReaderAppendedChapterCache,
     private val progressStore: ReaderProgressStore,
+    private val handoff: ReaderChapterHandoff,
     private val supportsOriginalImages: () -> Boolean,
     private val onVisiblePagesChanged: (anchorPage: Int, visiblePages: Set<Int>, scrollOffsetPx: Int) -> Unit,
     private val retryPage: (Int) -> Unit,
@@ -51,6 +53,7 @@ internal class ReaderSerialChapterController(
 
     private var chapterAdvanceJob: Job? = null
     private var chapterTransitionEmitted: Boolean = false
+    private var handedOffChapter: PreparedReaderChapter? = null
     @Volatile
     private var activeSeriesMetadata: RavenRoute.ReaderParent? = null
 
@@ -61,6 +64,10 @@ internal class ReaderSerialChapterController(
         prefetcher.reset()
         chapterAdvanceJob?.cancel()
         chapterTransitionEmitted = false
+        handedOffChapter?.let(handoff::discard)
+        handedOffChapter = null
+        progressStore.resumeAfterStripHandoff()
+        appendedChapters.closeAll()
         activeSeriesMetadata = null
         update {
             it.copy(
@@ -71,6 +78,15 @@ internal class ReaderSerialChapterController(
                 isChapterListLoading = false,
                 chapterListError = null,
                 isChapterTransitionLoading = false,
+                appendedChapters = emptyList(),
+                activeStripChapterId = null,
+                activeStripChapterTitle = null,
+                activeStripChapterPage = null,
+                activeStripChapterOffsetPx = 0,
+                activeStripChapterTotalPages = null,
+                isAppendingNextChapter = false,
+                appendNextChapterError = null,
+                hasReachedFinalSerialChapter = false,
             )
         }
     }
@@ -84,16 +100,56 @@ internal class ReaderSerialChapterController(
     fun seriesFor(detail: GalleryDetail): RavenRoute.ReaderParent? =
         activeSeriesMetadata ?: resolveSeriesMetadata(detail).also { activeSeriesMetadata = it }
 
-    fun prepare(detail: GalleryDetail) = prefetcher.prepare(detail)
+    fun prepare(detail: GalleryDetail, catalog: List<MediaItem>? = null) = prefetcher.prepare(detail, catalog)
 
     fun refreshChapters() {
         val detail = uiState().detail ?: return
-        if (offlineOnly || detail.chaptersUrl.isNullOrBlank() || isInvalidSiteId) return
+        if (!uiState().isSerialComic || isInvalidSiteId) return
         prefetcher.refresh(detail)
     }
 
     fun preloadNextSerialChapterIfNeeded(forceRetry: Boolean = false) =
         prefetcher.preloadNextSerialChapterIfNeeded(forceRetry)
+
+    fun warmNextChapter(forceRetry: Boolean = false) {
+        val state = uiState()
+        if (!state.isLoading && state.isSerialComic && !isInvalidSiteId && !chapterTransitionEmitted) {
+            prefetcher.warmNextChapter(forceRetry)
+        }
+    }
+
+    fun onStripChapterPullReleased() {
+        val state = uiState()
+        if (!state.isSerialComic || state.preferences.mode != ReaderMode.STRIP || state.isLoading ||
+            state.isAppendingNextChapter || chapterTransitionEmitted || chapterAdvanceJob?.isActive == true
+        ) return
+        val target = state.nextStripChapter ?: return
+        val warming = prefetcher.warmNextChapter(forceRetry = true) ?: return
+
+        update { it.copy(isChapterTransitionLoading = true) }
+        chapterAdvanceJob = scope.launch(dispatchers.main) {
+            try {
+                val prepared = warming.await() ?: return@launch
+                val current = uiState()
+                if (current.nextStripChapter != target || current.preferences.mode != ReaderMode.STRIP) return@launch
+                withContext(dispatchers.io) { progressStore.completeStripChapter(current) }
+                handedOffChapter = prepared
+                handoff.offer(prepared)
+                chapterTransitionEmitted = true
+                emitEvent(ReaderEvent.OpenChapter(target, seriesFor(requireNotNull(current.detail))))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                handedOffChapter?.let(handoff::discard)
+                handedOffChapter = null
+                chapterTransitionEmitted = false
+                notice(error.message?.takeIf(String::isNotBlank) ?: "下一话加载失败，请重试")
+            } finally {
+                if (!chapterTransitionEmitted) progressStore.resumeAfterStripHandoff()
+                update { it.copy(isChapterTransitionLoading = false) }
+            }
+        }
+    }
 
     // ---- Chapter navigation ----
 
@@ -147,7 +203,7 @@ internal class ReaderSerialChapterController(
         requestedChapter: MediaItem? = null,
     ): Boolean {
         val detail = uiState().detail ?: return false
-        if (offlineOnly || detail.chaptersUrl.isNullOrBlank() || isInvalidSiteId) return false
+        if (!uiState().isSerialComic || isInvalidSiteId) return false
         if (chapterTransitionEmitted || chapterAdvanceJob?.isActive == true) return true
 
         chapterAdvanceJob = scope.launch(dispatchers.io) {
@@ -192,6 +248,9 @@ internal class ReaderSerialChapterController(
 
     fun onChapterNavigationFailed() {
         chapterTransitionEmitted = false
+        handedOffChapter?.let(handoff::discard)
+        handedOffChapter = null
+        progressStore.resumeAfterStripHandoff()
         update { it.copy(isChapterTransitionLoading = false) }
         notice("无法打开所选章节，请重试")
     }
@@ -199,6 +258,7 @@ internal class ReaderSerialChapterController(
     fun onScreenStarted() {
         if (chapterAdvanceJob?.isActive != true) {
             chapterTransitionEmitted = false
+            progressStore.resumeAfterStripHandoff()
         }
     }
 
@@ -218,6 +278,7 @@ internal class ReaderSerialChapterController(
         remainingItemsToBottom: Int,
     ) {
         val state = uiState()
+        if (chapterTransitionEmitted) return
         if (anchorChapterId == mediaId) {
             progressStore.clearPending()
             if (state.activeStripChapterId != null) {
@@ -280,10 +341,7 @@ internal class ReaderSerialChapterController(
             orderedChapterIds = state.appendedChapters.map { it.mediaId },
         )
 
-        // Auto-preload the next chapter smoothly when within 4 items of the bottom of the strip.
-        if (state.isSerialComic && remainingItemsToBottom <= 4) {
-            prefetcher.preloadNextSerialChapterIfNeeded()
-        }
+        if (remainingItemsToBottom <= 2) warmNextChapter()
     }
 
     fun retryAppendedChapterPage(chapterMediaId: String, pageNumber: Int) {

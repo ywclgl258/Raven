@@ -164,7 +164,7 @@ private enum class ActiveDragMode {
  * - Single tap: toggle controls (or briefly reveal unlock pill when locked)
  * - Double tap: left 40% rewind / center 20% fullscreen / right 40% forward
  * - Long press: temporary playback speed while held, restoring cleanly on release or cancel
- * - Horizontal drag: scrubbed timeline seek + optional [LocalSeekPreviewDecoder] frame preview
+ * - Horizontal drag: scrubbed timeline seek with an optional thumbnail preview
  * - Vertical drag: left half brightness / right half media volume
  */
 @Composable
@@ -473,7 +473,7 @@ internal fun PlayerGestureLayer(
 
 /**
  * Centered visual gesture HUD built on [RavenVisualHud] plus an optional `160x90` seek-frame
- * thumbnail decoded via `LocalSeekPreviewDecoder` for local and complete offline MP4 files.
+ * thumbnail from the current video's seek preview source.
  */
 @Composable
 internal fun PlayerGestureHudOverlay(
@@ -649,20 +649,24 @@ internal fun SeekPreviewThumbnailCard(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 5.dp)
-                .clip(RavenShapes.BadgeShape)
-                .background(colors.badgeBackdrop)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        ) {
-            Text(
-                text = timestampLabel,
-                style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.inkPrimary,
-                maxLines = 1,
-            )
-        }
+        SeekPreviewTimestampCapsule(
+            timestampLabel = timestampLabel,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp),
+        )
     }
+}
+
+@Composable
+internal fun SeekPreviewTimestampCapsule(timestampLabel: String, modifier: Modifier = Modifier) {
+    val colors = LocalRavenColors.current
+    Text(
+        text = timestampLabel,
+        style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
+        color = colors.inkPrimary,
+        maxLines = 1,
+        modifier = modifier
+            .clip(RavenShapes.BadgeShape)
+            .background(colors.badgeBackdrop)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }

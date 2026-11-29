@@ -17,6 +17,7 @@ import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.SavedSearchDao
+import com.raven.app.core.database.dao.SeriesFollowDao
 import com.raven.app.core.database.dao.ShelfDao
 import com.raven.app.core.database.dao.ShelfItemDao
 import com.raven.app.core.database.dao.SmartShelfDao
@@ -36,6 +37,7 @@ import com.raven.app.core.database.entity.PlaybackPreferencesEntity
 import com.raven.app.core.database.entity.ReaderPreferencesEntity
 import com.raven.app.core.database.entity.ReadingProgressEntity
 import com.raven.app.core.database.entity.SavedSearchEntity
+import com.raven.app.core.database.entity.SeriesFollowEntity
 import com.raven.app.core.database.entity.ShelfEntity
 import com.raven.app.core.database.entity.ShelfItemEntity
 import com.raven.app.core.database.entity.SmartShelfEntity
@@ -155,6 +157,7 @@ internal class ReaderTestHarness(
     val tagSubscriptionDao = InMemoryTagSubscriptionDao()
     val savedSearchDao = InMemorySavedSearchDao()
     val updateInboxDao = InMemoryUpdateInboxDao()
+    val seriesFollowDao = InMemorySeriesFollowDao()
 
     val settingsDataStore = SettingsDataStore(InMemoryPreferencesDataStore())
     val preferencesRepository = PreferencesRepository(settingsDataStore, playbackPrefsDao, readerPrefsDao)
@@ -186,6 +189,7 @@ internal class ReaderTestHarness(
         updateInboxDao = updateInboxDao,
         transactionRunner = transactionRunner,
         clock = clock,
+        seriesFollowDao = seriesFollowDao,
     )
 
     val localLibraryImporter = LocalLibraryImporter(
@@ -332,9 +336,13 @@ internal class FakeReaderPageLoader(
     private val originalBytesHandler: suspend (pageIndex: Int) -> ByteArray = { idx ->
         validTestPngBytes("p-$idx")
     },
+    private val cachedThumbnailHandler: suspend (Int) -> Bitmap? = { null },
+    private val thumbnailHandler: suspend (Int) -> Bitmap? = { null },
+    private val pageLinkHandler: suspend (GalleryDetail, Int) -> GalleryPage? = { _, _ -> null },
 ) : ReaderPageLoader {
 
     val loadedRequests = mutableListOf<Pair<Int, Boolean>>()
+    val preparedRenderRequests = mutableListOf<GalleryPage>()
 
     override suspend fun loadDetail(
         siteId: SiteId,
@@ -350,10 +358,15 @@ internal class FakeReaderPageLoader(
         forceReload: Boolean,
         offlineOnly: Boolean,
         sourceRoot: String,
+        preparedPage: GalleryPage?,
     ): LoadedReaderPage {
         loadedRequests += pageIndex to preferOriginal
+        preparedPage?.let(preparedRenderRequests::add)
         return pageHandler(detail, pageIndex, preferOriginal, forceReload)
     }
+
+    override suspend fun resolvePageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage? =
+        pageLinkHandler(detail, pageIndex)
 
     override suspend fun loadOriginalBytes(
         detail: GalleryDetail,
@@ -370,7 +383,57 @@ internal class FakeReaderPageLoader(
         preferOriginal: Boolean,
         offlineOnly: Boolean,
         sourceRoot: String,
-    ): Bitmap? = null
+    ): Bitmap? = thumbnailHandler(pageIndex)
+
+    override suspend fun loadCachedThumbnailBitmap(
+        detail: GalleryDetail,
+        pageIndex: Int,
+        targetSizePx: Int,
+        preferOriginal: Boolean,
+        offlineOnly: Boolean,
+        sourceRoot: String,
+    ): Bitmap? = cachedThumbnailHandler(pageIndex)
+}
+
+internal class InMemorySeriesFollowDao : SeriesFollowDao {
+    private val rows = MutableStateFlow<Map<Pair<String, String>, SeriesFollowEntity>>(emptyMap())
+
+    override fun observeAll(): Flow<List<SeriesFollowEntity>> = rows.map { it.values.toList() }
+
+    override fun observeBySite(siteId: String): Flow<List<SeriesFollowEntity>> =
+        rows.map { entries -> entries.values.filter { it.siteId == siteId } }
+
+    override suspend fun getOne(siteId: String, seriesId: String): SeriesFollowEntity? = rows.value[siteId to seriesId]
+
+    override suspend fun getAll(): List<SeriesFollowEntity> = rows.value.values.toList()
+
+    override suspend fun upsert(entity: SeriesFollowEntity) = upsertAll(listOf(entity))
+
+    override suspend fun upsertAll(entities: List<SeriesFollowEntity>) {
+        rows.update { it + entities.associateBy { entity -> entity.siteId to entity.seriesId } }
+    }
+
+    override suspend fun updateSeen(siteId: String, seriesId: String, seenChapterIds: List<String>) {
+        val entity = getOne(siteId, seriesId) ?: return
+        upsert(entity.copy(seenChapterIds = seenChapterIds))
+    }
+
+    override suspend fun updateLastChecked(siteId: String, seriesId: String, lastCheckedAt: Long) {
+        val entity = getOne(siteId, seriesId) ?: return
+        upsert(entity.copy(lastCheckedAt = lastCheckedAt))
+    }
+
+    override suspend fun delete(siteId: String, seriesId: String) {
+        rows.update { it - (siteId to seriesId) }
+    }
+
+    override suspend fun deleteBySite(siteId: String) {
+        rows.update { it.filterKeys { key -> key.first != siteId } }
+    }
+
+    override suspend fun deleteAll() {
+        rows.value = emptyMap()
+    }
 }
 
 internal fun sampleSiteDescriptor(

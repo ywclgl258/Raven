@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -90,6 +91,8 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenListDetailItem
+import com.raven.app.core.designsystem.component.RavenListDetailLayout
 import com.raven.app.core.designsystem.component.RavenMorphIconButton
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenStatusPill
@@ -174,6 +177,8 @@ fun LibraryHubScreen(
         onRetryImport = viewModel::retryImport,
         onCompleteTutorial = viewModel::completeLibraryTutorial,
         onSkipAllTutorials = viewModel::skipAllTutorials,
+        librarySearch = { LibrarySearchEntry(navigator) },
+        tasteProfile = { LibraryTasteProfile(uiState.likedTagWeights, viewModel::adjustRecommendationTag) },
         modifier = modifier,
     )
 }
@@ -211,9 +216,12 @@ fun LibraryHubScreenContent(
     onRetryImport: () -> Unit = {},
     onCompleteTutorial: () -> Unit = {},
     onSkipAllTutorials: () -> Unit = {},
+    librarySearch: (@Composable () -> Unit)? = null,
+    tasteProfile: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
-    val listState = rememberLazyListState()
+    val compactListState = rememberLazyListState()
+    val detailListState = rememberLazyListState()
     var showCreateShelfSheet by rememberSaveable { mutableStateOf(false) }
     var editingShelf by remember { mutableStateOf<Shelf?>(null) }
     var deletingShelf by remember { mutableStateOf<Shelf?>(null) }
@@ -245,20 +253,18 @@ fun LibraryHubScreenContent(
             },
         )
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val localGridColumns = computeLibraryGridColumns(maxWidth.value.toInt())
-            val localBookRows = remember(uiState.localBooks, localGridColumns) {
-                uiState.localBooks.chunked(localGridColumns)
+        val tabLabel: (LibraryHubTab) -> String = { tab ->
+            val count = when (tab) {
+                LibraryHubTab.WATCH_LATER -> uiState.watchLaterItems.size
+                LibraryHubTab.SMART_RECOMMENDATIONS -> uiState.smartRecommendations.size
+                LibraryHubTab.LOCAL -> uiState.localBooks.size
             }
-            val recommendationRows = remember(uiState.smartRecommendations, localGridColumns) {
-                uiState.smartRecommendations.chunked(localGridColumns)
-            }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
+            "${tab.label} ($count)"
+        }
+        val searchItem: LazyListScope.() -> Unit = {
+            if (librarySearch != null) item(key = "hub_library_search") { librarySearch() }
+        }
+        val overviewItems: LazyListScope.() -> Unit = {
             if (!uiState.message.isNullOrBlank()) {
                 item(key = "hub_feedback") {
                     LibraryFeedbackBanner(
@@ -311,24 +317,62 @@ fun LibraryHubScreenContent(
                     )
                 }
             }
+        }
 
-            // 3 Primary Tabs: 稍后观看 / 智能推荐 / 本地内容
-            item(key = "hub_tabs") {
-                RavenSegmentedTabs(
-                    items = LibraryHubTab.entries,
-                    selectedItem = uiState.selectedTab,
-                    labelProvider = { tab ->
-                        when (tab) {
-                            LibraryHubTab.WATCH_LATER -> "${tab.label} (${uiState.watchLaterItems.size})"
-                            LibraryHubTab.SMART_RECOMMENDATIONS -> "${tab.label} (${uiState.smartRecommendations.size})"
-                            LibraryHubTab.LOCAL -> "${tab.label} (${uiState.localBooks.size})"
-                        }
-                    },
-                    onItemSelected = onSelectTab,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .testTag("library_hub_tabs"),
-                )
+        RavenListDetailLayout(
+            listPane = {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().testTag("library_hub_section_list"),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    searchItem()
+                    items(LibraryHubTab.entries, key = { it.name }) { tab ->
+                        RavenListDetailItem(
+                            label = tabLabel(tab),
+                            selected = uiState.selectedTab == tab,
+                            onClick = {
+                                if (uiState.selectedTab != tab) {
+                                    onSelectTab(tab)
+                                    detailListState.requestScrollToItem(0)
+                                }
+                            },
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                    overviewItems()
+                }
+            },
+        ) { expanded ->
+        val listState = if (expanded) detailListState else compactListState
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val localGridColumns = computeLibraryGridColumns(maxWidth.value.toInt())
+            val localBookRows = remember(uiState.localBooks, localGridColumns) {
+                uiState.localBooks.chunked(localGridColumns)
+            }
+            val recommendationRows = remember(uiState.smartRecommendations, localGridColumns) {
+                uiState.smartRecommendations.chunked(localGridColumns)
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+            if (!expanded) {
+                overviewItems()
+                searchItem()
+                item(key = "hub_tabs") {
+                    RavenSegmentedTabs(
+                        items = LibraryHubTab.entries,
+                        selectedItem = uiState.selectedTab,
+                        labelProvider = tabLabel,
+                        onItemSelected = onSelectTab,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .testTag("library_hub_tabs"),
+                    )
+                }
             }
 
             when (uiState.selectedTab) {
@@ -437,7 +481,9 @@ fun LibraryHubScreenContent(
                         )
                     }
 
-                    if (uiState.likedTagWeights.isNotEmpty()) {
+                    if (tasteProfile != null && uiState.likedTagWeights.isNotEmpty()) {
+                        item(key = "smart_rec_taste_profile") { tasteProfile() }
+                    } else if (uiState.likedTagWeights.isNotEmpty()) {
                         item(key = "smart_rec_tag_weights") {
                             Column(
                                 modifier = Modifier
@@ -733,6 +779,7 @@ fun LibraryHubScreenContent(
                     .align(Alignment.BottomEnd)
                     .padding(end = 18.dp, bottom = 22.dp),
             )
+        }
         }
     }
 

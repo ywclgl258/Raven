@@ -225,6 +225,7 @@ class SiteHttpClient(
     private val rateLimitLog: RateLimitLog,
     private val siteRegistryProvider: () -> SiteRegistry,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
+    private val errorReporter: SiteErrorReporter? = null,
 ) : HttpClientAdapter {
 
     constructor(
@@ -235,6 +236,7 @@ class SiteHttpClient(
         rateLimitLog: RateLimitLog,
         siteRegistry: SiteRegistry,
         dispatchers: AppDispatchers = DefaultAppDispatchers(),
+        errorReporter: SiteErrorReporter? = null,
     ) : this(
         okHttpPool = okHttpPool,
         hostPacer = hostPacer,
@@ -243,11 +245,14 @@ class SiteHttpClient(
         rateLimitLog = rateLimitLog,
         siteRegistryProvider = { siteRegistry },
         dispatchers = dispatchers,
+        errorReporter = errorReporter,
     )
 
     override fun currentRouteKey(urls: List<String>): String = networkMonitor.currentRouteKey(urls)
 
-    override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+    override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse = execute(request, checkChallenge = null)
+
+    private suspend fun execute(request: SiteHttpRequest, checkChallenge: Boolean?): SiteHttpResponse {
         val logging = Log.isLoggable(NET_LOG_TAG, Log.DEBUG)
         val startedAt = SystemClock.elapsedRealtime()
         if (logging) {
@@ -283,13 +288,16 @@ class SiteHttpClient(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (se: SiteException) {
+                if (plugin != null) errorReporter?.recordSiteFailure(plugin, se, httpUrl.host)
                 throw se
             } catch (e: Exception) {
                 if (logging) {
                     Log.w(NET_LOG_TAG, "✗ ${SystemClock.elapsedRealtime() - startedAt}ms ${request.url} :: ${e.javaClass.simpleName}: ${e.message}")
                 }
                 RavenLog.w(NET_LOG_TAG, "✗ ${request.kind} ${request.method} ${request.url} :: ${e.javaClass.simpleName}", e)
-                throw SiteHttpErrorMapper.fromThrowable(e, effectiveSiteId)
+                val error = SiteHttpErrorMapper.fromThrowable(e, effectiveSiteId)
+                if (plugin != null) errorReporter?.recordSiteFailure(plugin, error, httpUrl.host)
+                throw error
             }
         }
         if (logging) {
@@ -308,6 +316,18 @@ class SiteHttpClient(
                 Log.w(NET_LOG_TAG, "Host ${httpUrl.host} cooling down for ${cooldownMs}ms after HTTP 429")
             }
             RavenLog.w(NET_LOG_TAG, "HTTP 429 host=${httpUrl.host} cooldown=${cooldownMs}ms Retry-After=$retryLabel")
+        }
+
+        if (checkChallenge != null || (response.code >= 400 && plugin != null && errorReporter != null)) {
+            val error = SiteHttpErrorMapper.fromResponse(response, request.siteId, checkChallenge == true)
+            if (error != null) {
+                if (plugin != null && errorReporter != null) {
+                    errorReporter.recordSiteFailure(
+                        plugin, error, httpUrl.host, response.finalUrl.toHttpUrlOrNull()?.host, response.code,
+                    )
+                }
+                if (checkChallenge != null) throw error
+            }
         }
 
         return response
@@ -330,16 +350,7 @@ class SiteHttpClient(
     suspend fun executeChecked(
         request: SiteHttpRequest,
         checkChallenge: Boolean = false,
-    ): SiteHttpResponse {
-        val response = execute(request)
-        val error = SiteHttpErrorMapper.fromResponse(
-            response = response,
-            siteId = request.siteId,
-            checkChallenge = checkChallenge,
-        )
-        if (error != null) throw error
-        return response
-    }
+    ): SiteHttpResponse = execute(request, checkChallenge)
 
     private fun verifyAuthEpoch(expectedEpoch: Long?, siteId: SiteId?) {
         if (expectedEpoch == null || siteId == null) return
