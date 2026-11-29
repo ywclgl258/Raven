@@ -33,8 +33,8 @@ class RavenScreenshotsPlugin : Plugin<Project> {
             outputDir.set(target.layout.projectDirectory.dir("src/test/snapshots"))
             compare.outputDir.set(target.layout.buildDirectory.dir("outputs/roborazzi"))
             separateOutputDirs.set(true)
-            comparisonThreshold = 0.02
         }
+        target.tasks.withType<Test>().configureEach {
             systemProperty("roborazzi.record.filePathStrategy", "relativePathFromRoborazziContextOutputDirectory")
         }
     }
