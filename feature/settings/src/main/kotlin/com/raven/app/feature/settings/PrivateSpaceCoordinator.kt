@@ -92,7 +92,7 @@ class PrivateSpaceCoordinator(
 
     fun canAuthenticateBiometric(activity: Activity): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
-        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.P) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return activity.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
         }
         val manager = activity.getSystemService(BiometricManager::class.java) ?: return false

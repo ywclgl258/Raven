@@ -273,12 +273,14 @@ private fun PrivateSpaceAuthentication(
             text = if (!hasPin && canUseDeviceCredential) "使用生物识别或系统锁屏解锁" else "使用生物识别解锁",
             enabled = !busy,
             onClick = {
-                biometricSignal?.cancel()
-                biometricSignal = coordinator.unlockWithBiometric(
-                    activity = requireNotNull(activity),
-                    allowDeviceCredential = !hasPin,
-                    onError = onMessage,
-                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    biometricSignal?.cancel()
+                    biometricSignal = coordinator.unlockWithBiometric(
+                        activity = requireNotNull(activity),
+                        allowDeviceCredential = !hasPin,
+                        onError = onMessage,
+                    )
+                }
             },
         )
     } else if (!hasPin) {

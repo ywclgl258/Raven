@@ -71,9 +71,10 @@ $navDestinations = ([regex]::Matches($navHostSource, 'composable<RavenRoute\.'))
 # 6. 装配与站点
 $mainFiles = $allKt | Where-Object { $_.FullName -match '[\\/]src[\\/]main[\\/]' }
 $koinModules = Get-MatchCount $mainFiles 'val \w+Module\s*:\s*Module\s*=\s*module\s*\{'
-$plugins = @($mainFiles | Where-Object {
-        $_.FullName -match '[\\/]sites[\\/]' -and $_.Name -like '*SitePlugin.kt'
-    }).Count
+$siteModuleFiles = @($mainFiles | Where-Object {
+        $_.FullName -match '[\\/]sites[\\/]' -and $_.Name -like '*SitesModule.kt'
+    })
+$plugins = Get-MatchCount $siteModuleFiles '(?m)^\s*single\s*\{[^}]*\}\s*bind\s+SitePlugin::class'
 $siteModel = Get-Content -Raw -LiteralPath "core/model/src/main/kotlin/com/raven/app/core/model/SiteModels.kt"
 $siteGroups = [regex]::Match($siteModel, '(?m)^\s*val ALL_LIVE:\s*List<SiteId>\s*=\s*([^\r\n]+)').Groups[1].Value
 $liveSites = 0
