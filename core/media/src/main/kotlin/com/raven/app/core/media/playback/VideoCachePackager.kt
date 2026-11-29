@@ -1,5 +1,8 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.raven.app.core.media.playback
 
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
@@ -53,7 +56,7 @@ data class ImportedVideo(
  * `downloadId|hls|<uri>` part keys. Both are exported as a self-describing header plus the raw
  * span bytes and re-imported through `Cache.startFile` / `commitFile`.
  */
-@Suppress("UNSTABLE_API")
+@OptIn(UnstableApi::class)
 class VideoCachePackager(
     private val caches: DownloadCaches,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
@@ -128,7 +131,7 @@ class VideoCachePackager(
         return manifest
     }
 
-    @Suppress("UNSTABLE_API")
+    @OptIn(UnstableApi::class)
     private suspend fun copySpansOut(cache: SimpleCache, manifest: VideoCacheManifest, out: OutputStream) {
         val source = CacheDataSource.Factory()
             .setCache(cache)
