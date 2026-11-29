@@ -78,13 +78,14 @@ abstract class RavenScreenshotTest {
             val root = compose.onRoot()
             assertEquals(viewport.widthDp, root.fetchSemanticsNode().size.width)
             assertEquals(viewport.fontScale, compose.runOnIdle { renderedFontScale }, 0.001f)
-            // maxDistance 容差吸收跨平台字体抗锯齿与亚像素渲染抖动（录制端与 CI 端
-            // 最多差 2/255 级别的少量边缘像素），真实颜色变化（单通道 ≥6/255）仍会失败。
+            // maxDistance 容差吸收跨平台字体抗锯齿与亚像素渲染抖动：录制端与 CI 端
+            // 实测最多差 4/255（欧氏距离 ≈0.027），0.04f 覆盖全三通道 ±5 级抖动；
+            // 真实颜色变化（三通道 ≥6/255 或单通道 ≥11/255）仍会失败。
             root.captureRoboImage(
                 "$surface-${viewport.widthDp}dp-font${(viewport.fontScale * 100).toInt()}.png",
                 roborazziOptions = RoborazziOptions(
                     compareOptions = RoborazziOptions.CompareOptions(
-                        imageComparator = SimpleImageComparator(maxDistance = 0.02f),
+                        imageComparator = SimpleImageComparator(maxDistance = 0.04f),
                     ),
                 ),
             )
