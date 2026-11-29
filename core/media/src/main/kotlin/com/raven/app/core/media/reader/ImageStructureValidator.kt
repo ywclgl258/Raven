@@ -1,9 +1,12 @@
 package com.raven.app.core.media.reader
 
 import android.graphics.BitmapFactory
+import com.raven.app.core.network.AvifBitmapDecoder
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.Locale
+import okio.buffer
+import okio.source
 
 /**
  * Container-level completeness validator and decoder math for gallery/comic images.
@@ -134,6 +137,11 @@ object ImageStructureValidator {
         requireAndroidDecoder: Boolean = true,
     ): Boolean {
         if (bytes.isEmpty() || bytes.size.toLong() > maxBytes) return false
+        val heifMime = detectHeifContainerMime(bytes)
+        if (heifMime == "image/avif") {
+            return isCompleteImageBytes(bytes, maxBytes) &&
+                (!requireAndroidDecoder || AvifBitmapDecoder.hasValidHeader(bytes))
+        }
         var decoderMime: String? = null
         if (requireAndroidDecoder) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -144,7 +152,7 @@ object ImageStructureValidator {
         return isCompleteImageBytes(
             bytes = bytes,
             maxBytes = maxBytes,
-            declaredMime = detectHeifContainerMime(bytes) ?: decoderMime,
+            declaredMime = heifMime ?: decoderMime,
         )
     }
 
@@ -156,6 +164,12 @@ object ImageStructureValidator {
         if (!file.isFile || file.length() !in 1L..maxBytes) return false
         var decoderMime: String? = null
         if (requireAndroidDecoder) {
+            file.source().buffer().use { source ->
+                if (AvifBitmapDecoder.matches(source)) {
+                    return isCompleteImageFileStructure(file, maxBytes) &&
+                        AvifBitmapDecoder.hasValidHeader(source, maxBytes)
+                }
+            }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false

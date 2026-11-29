@@ -138,7 +138,6 @@ import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.reader.PanOffset
 import com.raven.app.core.media.reader.ReaderGeometry
-import com.raven.app.core.media.reader.SpreadNavigator
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReaderMode
@@ -174,6 +173,11 @@ fun ReaderScreen(
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
+    val smoothEnabled = uiState.smoothStripScroll && uiState.preferences.mode == ReaderMode.STRIP && !motionReduced
+    val scrollTouch = remember(viewModel, smoothEnabled) { if (smoothEnabled) StripScrollTouch() else null }
+    LaunchedEffect(motionReduced, uiState.preferences.mode) {
+        if (motionReduced || uiState.preferences.mode != ReaderMode.STRIP) viewModel.setSmoothStripScroll(false)
+    }
     val feedback = LocalRavenFeedback.current
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -297,7 +301,9 @@ fun ReaderScreen(
     }
 
     BoxWithConstraints(
-        modifier = modifier
+        modifier = (scrollTouch?.observe(modifier, { viewModel.uiState.value.resumeStripScrollAfterTouch }) {
+            viewModel.setSmoothStripScroll(false)
+        } ?: modifier)
             .fillMaxSize()
             .background(colors.canvas)
             .focusRequester(focusRequester)
@@ -334,7 +340,8 @@ fun ReaderScreen(
             uiState.isLoading && uiState.detail == null -> "loading"
             uiState.authRequired -> "auth"
             uiState.detail == null || uiState.pageNumbers.isEmpty() -> "error"
-            else -> "mode_${uiState.preferences.mode.name}"
+            // Keep a single viewport publishing progress during a mode switch.
+            else -> "reading"
         }
         RavenContentCrossfade(targetState = readerStageKey) { stage ->
             when (stage) {
@@ -389,6 +396,7 @@ fun ReaderScreen(
                             StripReaderViewport(
                                 uiState = uiState,
                                 events = viewModel.events,
+                                scrollTouch = scrollTouch,
                                 onStripProgressChanged = viewModel::onStripViewportProgress,
                                 onConsumePendingOffset = viewModel::consumePendingStripRestoreOffset,
                                 onSingleTap = viewModel::toggleChrome,
@@ -429,17 +437,17 @@ fun ReaderScreen(
                             )
                         }
                         ReaderMode.SPREAD -> {
-                            val nav = uiState.spreadNavigator
+                            val nav = remember(
+                                uiState.pageNumbers, uiState.effectiveSpread, uiState.pageAspectRatios,
+                                uiState.preferences.combineCover, uiState.preferences.spreadPageOffset,
+                                uiState.preferences.spreadSoloWidePages,
+                            ) { uiState.spreadNavigator }
                             if (nav != null) {
                                 SpreadReaderViewport(
                                     navigator = nav,
                                     uiState = uiState,
                                     events = viewModel.events,
-                                    onSheetChanged = { sheet ->
-                                        if (sheet.isNotEmpty()) {
-                                            viewModel.onVisiblePagesChanged(sheet.first(), sheet.toSet())
-                                        }
-                                    },
+                                    onSheetChanged = viewModel::onSpreadSheetChanged,
                                     onSingleTap = viewModel::toggleChrome,
                                     onRetryPage = viewModel::retryPage,
                                     onZoomedChanged = viewModel::onInteractionStateChanged,
@@ -690,6 +698,8 @@ fun ReaderScreen(
                             ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE -> {
                                 ReaderQuickBrightnessAutoPagePanel(
                                     brightnessPercent = uiState.preferences.brightnessPercent,
+                                    smoothStripScroll = uiState.smoothStripScroll,
+                                    onSmoothStripScrollChange = viewModel::setSmoothStripScroll.takeIf { uiState.preferences.mode == ReaderMode.STRIP },
                                     autoPageIntervalSeconds = uiState.autoPageIntervalSeconds,
                                     slideshowOrder = uiState.slideshowOrder,
                                     onBrightnessPercentChange = viewModel::setBrightnessPercent,
@@ -714,6 +724,7 @@ fun ReaderScreen(
                     },
                     onOpenThumbnails = { viewModel.openSheet(ReaderSheet.THUMBNAILS) },
                     onOpenBookmarks = { viewModel.openSheet(ReaderSheet.BOOKMARKS) },
+                    onToggleSpreadOffset = viewModel::toggleSpreadPageOffset,
                     onToggleModePanel = { viewModel.toggleQuickPanel(ReaderQuickPanel.MODE) },
                     onToggleBrightnessPanel = { viewModel.toggleQuickPanel(ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE) },
                     onOpenSettings = { viewModel.openSheet(ReaderSheet.SETTINGS) },
@@ -816,6 +827,10 @@ fun ReaderScreen(
                 onColorFilterIntensityChange = viewModel::setColorFilterIntensity,
                 onAutoTrimMarginsChange = viewModel::setAutoTrimMargins,
                 onCombineCoverChange = viewModel::setCombineCover,
+                onSpreadSoloWidePagesChange = viewModel::setSpreadSoloWidePages,
+                onAutoScrollSpeedChange = viewModel::setAutoScrollSpeedDp,
+                onSmoothStripScrollChange = viewModel::setSmoothStripScroll,
+                onResumeStripScrollAfterTouchChange = viewModel::setResumeStripScrollAfterTouch,
                 onShowStatusBarChange = viewModel::setShowStatusBar,
                 onTapZonesEnabledChange = viewModel::setTapZonesEnabled,
                 onAutoSplitWidePagesChange = viewModel::setAutoSplitWidePages,

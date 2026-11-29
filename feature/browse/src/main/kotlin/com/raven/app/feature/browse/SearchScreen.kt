@@ -67,6 +67,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -161,7 +162,7 @@ fun SearchScreen(
     modifier: Modifier = Modifier,
     route: RavenRoute.Search = RavenRoute.Search(),
     viewModel: SearchViewModel = koinViewModel(
-        key = "search_${route.initialQuery.orEmpty()}_${route.crossSite}_${route.sourceSiteId.orEmpty()}",
+        key = "search_${route.initialQuery.orEmpty()}_${route.crossSite}_${route.sourceSiteId.orEmpty()}_${route.initialMediaKind.orEmpty()}",
         parameters = { parametersOf(route) },
     ),
 ) {
@@ -176,6 +177,8 @@ fun SearchScreen(
         uiState = uiState,
         pluginResolver = viewModel::getPlugin,
         navigator = navigator,
+        onResolveLinkText = viewModel::resolveOpenLinkPreview,
+        onOpenResolvedLink = { navigator.openResolvedLink(it) },
         onSetMode = viewModel::setMode,
         onSelectActiveSite = viewModel::selectActiveSite,
         onTogglePinSite = viewModel::togglePinnedSite,
@@ -230,6 +233,8 @@ fun SearchScreenContent(
     uiState: SearchUiState,
     pluginResolver: (SiteId) -> SitePlugin?,
     navigator: BrowseNavigator,
+    onResolveLinkText: (String) -> OpenLinkPreview? = { null },
+    onOpenResolvedLink: (OpenLinkPreview) -> Unit = {},
     onSetMode: (SearchMode) -> Unit,
     onSelectActiveSite: (SiteId) -> Unit,
     onTogglePinSite: (SiteId) -> Unit,
@@ -279,6 +284,7 @@ fun SearchScreenContent(
     val motionReduced = LocalMotionReduced.current
     val feedback = LocalRavenFeedback.current
     var showSiteSwitcher by rememberSaveable { mutableStateOf(false) }
+    var showOpenLinkSheet by rememberSaveable { mutableStateOf(false) }
     var showSortSheet by rememberSaveable { mutableStateOf(false) }
     var showAdvancedSheet by rememberSaveable { mutableStateOf(false) }
     var showDateRangeSheet by rememberSaveable { mutableStateOf(false) }
@@ -389,7 +395,7 @@ fun SearchScreenContent(
                 onDismiss = onDismissActionMessage,
             )
         }
-        // Header: Mode toggle pill + Site switcher / Save search button
+        // Header: Mode toggle pill + Site switcher / 从链接打开 button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -410,6 +416,17 @@ fun SearchScreenContent(
                         onClick = { showSiteSwitcher = true },
                     )
                 }
+            }
+
+            IconButton(
+                onClick = { showOpenLinkSheet = true },
+                modifier = Modifier.testTag("search_open_link_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Link,
+                    contentDescription = "从链接打开",
+                    tint = colors.inkPrimary,
+                )
             }
         }
 
@@ -742,6 +759,17 @@ fun SearchScreenContent(
             onSelectSite = onSelectActiveSite,
             onTogglePinSite = onTogglePinSite,
             onDismissRequest = { showSiteSwitcher = false },
+        )
+    }
+
+    if (showOpenLinkSheet) {
+        OpenFromLinkBottomSheet(
+            onResolveLink = onResolveLinkText,
+            onOpenResolved = { preview ->
+                showOpenLinkSheet = false
+                onOpenResolvedLink(preview)
+            },
+            onDismiss = { showOpenLinkSheet = false },
         )
     }
 

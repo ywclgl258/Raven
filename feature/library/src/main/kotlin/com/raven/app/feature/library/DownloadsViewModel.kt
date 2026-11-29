@@ -647,6 +647,12 @@ class DownloadsViewModel(
         }
     }
 
+    fun togglePinnedKeep(item: DownloadItem) {
+        viewModelScope.launch(dispatchers.io) {
+            downloadGateway.setPinnedKeep(item.id, !item.pinnedKeep)
+        }
+    }
+
     fun setGroup(id: String, groupName: String) {
         viewModelScope.launch(dispatchers.io) {
             runCatching { downloadGateway.setGroup(id, groupName.trim()) }

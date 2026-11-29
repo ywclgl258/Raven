@@ -79,7 +79,6 @@ internal fun LocalImportPanel(
     onImportArchive: () -> Unit,
     onImportFolder: () -> Unit,
     onImportVideo: () -> Unit,
-    onOpenFromLink: () -> Unit,
     onDismissStatus: () -> Unit,
     onCancelImport: () -> Unit = {},
     onRetryImport: () -> Unit = {},
@@ -138,7 +137,7 @@ internal fun LocalImportPanel(
                 enabled = !importState.isImporting,
                 showChevron = true,
                 onClick = onImportArchive,
-                modifier = Modifier.testTag("import_cbz_row"),
+                modifier = Modifier.testTag("local_import_cbz_button"),
             )
             RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
@@ -148,7 +147,7 @@ internal fun LocalImportPanel(
                 enabled = !importState.isImporting,
                 showChevron = true,
                 onClick = onImportFolder,
-                modifier = Modifier.testTag("import_folder_row"),
+                modifier = Modifier.testTag("local_import_folder_button"),
             )
             RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
@@ -158,16 +157,7 @@ internal fun LocalImportPanel(
                 enabled = !importState.isImporting,
                 showChevron = true,
                 onClick = onImportVideo,
-                modifier = Modifier.testTag("import_video_row"),
-            )
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedRow(
-                title = "从链接打开",
-                subtitle = "自动识别所有已注册站点链接",
-                icon = Icons.Outlined.Link,
-                showChevron = true,
-                onClick = onOpenFromLink,
-                modifier = Modifier.testTag("local_tab_open_link_row"),
+                modifier = Modifier.testTag("local_import_video_button"),
             )
         }
     }

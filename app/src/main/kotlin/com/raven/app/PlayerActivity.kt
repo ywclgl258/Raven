@@ -21,6 +21,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,12 +33,15 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
 import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
@@ -48,6 +52,7 @@ import com.raven.app.feature.player.PlayerNavigator
 import com.raven.app.feature.player.PlayerViewModel
 import com.raven.app.feature.player.VideoPlayerScreen
 import com.raven.app.feature.settings.AppLockSessionCoordinator
+import com.raven.app.feature.settings.PrivateSpaceCoordinator
 import com.raven.app.feature.settings.RavenPrivacyGate
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -71,9 +76,13 @@ class PlayerActivity : ComponentActivity() {
     private val siteRegistry: SiteRegistry by inject()
     private val preferencesRepository: PreferencesRepository by inject()
     private val appLockCoordinator: AppLockSessionCoordinator by inject()
+    private val privateLibrary: PrivateLibraryAccess by inject()
+    private val privateSpace: PrivateSpaceCoordinator by inject()
     private val playbackController: PlayerSessionController by inject()
+    private val audioPlaybackController: AudioPlaybackController by inject()
 
-    private var initialLaunchArgs: PlayerLaunchArgs? = null
+    private var initialLaunchArgs by mutableStateOf<PlayerLaunchArgs?>(null)
+    private var activeLaunchArgs by mutableStateOf<PlayerLaunchArgs?>(null)
     private val playerDelegate = viewModel<PlayerViewModel> {
         parametersOf(initialLaunchArgs)
     }
@@ -85,6 +94,7 @@ class PlayerActivity : ComponentActivity() {
     private var hasInteractiveOverlay by mutableStateOf(true)
     private var isFullscreen by mutableStateOf(false)
     private var suppressAutoPipOnce: Boolean = false
+    private var documentPickerOpen: Boolean = false
     private var latestVideoBounds: android.graphics.Rect? = null
     private var latestAppSettings: AppSettings = AppSettings()
     private var pipLockTimerJob: Job? = null
@@ -97,6 +107,17 @@ class PlayerActivity : ComponentActivity() {
 
         override fun openAuthorFeed(siteId: SiteId, author: AuthorRef) {
             navigateBackToMain(MainActivityIntentContract.resolveAuthorFeedRoute(siteRegistry, siteId, author))
+        }
+
+        override fun openCrossSiteWorkSearch(siteId: SiteId, query: String) {
+            navigateBackToMain(
+                RavenRoute.Search(
+                    initialQuery = query,
+                    crossSite = true,
+                    sourceSiteId = siteId.value,
+                    initialMediaKind = MediaKind.VIDEO.name,
+                ),
+            )
         }
 
         override fun openExternalUrl(url: String) {
@@ -150,6 +171,11 @@ class PlayerActivity : ComponentActivity() {
             enterPipMode(aspectRatio)
         }
 
+        override fun setDocumentPickerOpen(open: Boolean) {
+            documentPickerOpen = open
+            updatePipParams()
+        }
+
         override fun requestFullscreen(landscape: Boolean) {
             isFullscreen = true
             requestedOrientation = if (landscape) {
@@ -177,6 +203,9 @@ class PlayerActivity : ComponentActivity() {
         }
 
         override fun onActiveMediaChanged(args: PlayerLaunchArgs) {
+            activeLaunchArgs = args
+            if (!canExposePlayback()) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            updatePipParams()
             args.writeToIntent(intent)
         }
 
@@ -212,6 +241,8 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         initialLaunchArgs = launchArgs
+        // 视频起播即打断后台音声（保留会话，视频关闭后可从迷你栏续播）。
+        runCatching { audioPlaybackController.stopForVideo() }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             isInPipMode = isInPictureInPictureMode
@@ -224,6 +255,16 @@ class PlayerActivity : ComponentActivity() {
             val appSettings = loadedSettings ?: AppSettings()
             latestAppSettings = appSettings
             val lockState by appLockCoordinator.state.collectAsStateWithLifecycle()
+            val visibility by remember { privateLibrary.observe() }.collectAsState(initial = null)
+            val privateSession by privateLibrary.session.collectAsState()
+            val target = deferredLaunchArgs ?: activeLaunchArgs ?: initialLaunchArgs
+            val canShowPlayback = target != null && visibility?.allowsMedia(target.siteId, target.mediaId) == true
+            LaunchedEffect(visibility, canShowPlayback) {
+                if (visibility != null && !canShowPlayback) {
+                    if (playerDelegate.isInitialized()) playerViewModel.pause()
+                    finish()
+                }
+            }
             LaunchedEffect(lockState.isLocked) {
                 if (lockState.isLocked && playerDelegate.isInitialized()) {
                     playerViewModel.pause()
@@ -237,8 +278,8 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(loadedSettings?.privacyScreenSecure) {
-                if (loadedSettings?.privacyScreenSecure != false) {
+            LaunchedEffect(loadedSettings?.privacyScreenSecure, privateSession.unlocked) {
+                if (loadedSettings?.privacyScreenSecure != false || privateSession.unlocked) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -253,9 +294,12 @@ class PlayerActivity : ComponentActivity() {
                     LocalRavenImageRequestDecorator provides ::ravenImageRequestDecorator,
                 ) {
                     RavenPrivacyGate(coordinator = appLockCoordinator) {
+                        if (!canShowPlayback) return@RavenPrivacyGate
                         val uiState by playerViewModel.structuralUiState.collectAsStateWithLifecycle()
                         LaunchedEffect(deferredLaunchArgs) {
                             deferredLaunchArgs?.let { args ->
+                                if (!privateLibrary.current().allowsMedia(args.siteId, args.mediaId)) return@LaunchedEffect
+                                activeLaunchArgs = args
                                 deferredLaunchArgs = null
                                 playerViewModel.open(args)
                             }
@@ -273,6 +317,7 @@ class PlayerActivity : ComponentActivity() {
                             uiState.videoWidth,
                             uiState.videoHeight,
                             appSettings.backgroundAudioPlayback,
+                            visibility,
                         ) {
                             updatePipParams()
                         }
@@ -306,7 +351,9 @@ class PlayerActivity : ComponentActivity() {
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val lock = appLockCoordinator.state.value
-        if (lock.lockInitialized && !lock.isLocked && playerKeyboardHandler?.invoke(event) == true) return true
+        if (lock.lockInitialized && !lock.isLocked && canAccessPlayback() &&
+            playerKeyboardHandler?.invoke(event) == true
+        ) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -315,6 +362,7 @@ class PlayerActivity : ComponentActivity() {
         if (intent.action == ACTION_SHOW_ACTIVE_PLAYBACK) return
         setIntent(intent)
         val nextArgs = PlayerLaunchArgs.fromIntent(intent) ?: return
+        runCatching { audioPlaybackController.stopForVideo() }
         if (playerDelegate.isInitialized()) deferredLaunchArgs = nextArgs else initialLaunchArgs = nextArgs
     }
 
@@ -354,6 +402,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun startBackgroundPlayback(): Boolean {
+        if (!canExposePlayback()) return false
         val state = playerViewModel.uiState.value
         val activityIntent = Intent(this, PlayerActivity::class.java)
             .setAction(ACTION_SHOW_ACTIVE_PLAYBACK)
@@ -365,6 +414,10 @@ class PlayerActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         suppressAutoPipOnce = false
+        if (documentPickerOpen) {
+            documentPickerOpen = false
+            updatePipParams()
+        }
         updatePlayerRefreshRate()
     }
 
@@ -384,7 +437,9 @@ class PlayerActivity : ComponentActivity() {
             suppressAutoPipOnce = false
             return
         }
-        if (!playerDelegate.isInitialized() || appLockCoordinator.state.value.isLocked || latestAppSettings.backgroundAudioPlayback) return
+        if (documentPickerOpen || !playerDelegate.isInitialized() || appLockCoordinator.state.value.isLocked ||
+            !canExposePlayback() || latestAppSettings.backgroundAudioPlayback
+        ) return
         if (initialLaunchArgs != null &&
             Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S &&
             !isInPictureInPictureMode
@@ -408,19 +463,22 @@ class PlayerActivity : ComponentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipMode = isInPictureInPictureMode
-        if (isInPictureInPictureMode && appLockCoordinator.state.value.isLocked) {
+        if (isInPictureInPictureMode && (appLockCoordinator.state.value.isLocked || !canExposePlayback())) {
             finish()
             return
         }
         if (isInPictureInPictureMode) {
+            privateSpace.lock()
             playbackController.setPlaybackHostVisible(true)
             // PiP activities stay started, so the process-wide lifecycle callback never sees a
             // background transition. Arm the lock timeout explicitly while the video is floating.
+            privateSpace.onForegroundChanged(false)
             appLockCoordinator.onAppBackgrounded()
             armPipLockTimer()
         } else {
             pipLockTimerJob?.cancel()
             pipLockTimerJob = null
+            privateSpace.onForegroundChanged(true)
             appLockCoordinator.onAppForegrounded()
         }
         updatePlayerRefreshRate()
@@ -444,7 +502,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun updatePipParams(sourceRectHint: android.graphics.Rect? = latestVideoBounds) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) || !playerDelegate.isInitialized()) return
         val state = playerViewModel.uiState.value
         val ratio = if (state.videoWidth > 0 && state.videoHeight > 0) {
             state.videoWidth to state.videoHeight
@@ -457,7 +515,10 @@ class PlayerActivity : ComponentActivity() {
             builder.setSourceRectHint(sourceRectHint)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(state.isPlaying && !appLockCoordinator.state.value.isLocked && !latestAppSettings.backgroundAudioPlayback)
+            builder.setAutoEnterEnabled(
+                state.isPlaying && !documentPickerOpen && !appLockCoordinator.state.value.isLocked &&
+                    canExposePlayback() && !latestAppSettings.backgroundAudioPlayback,
+            )
         }
         runCatching {
             setPictureInPictureParams(builder.build())
@@ -465,7 +526,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun enterPipMode(aspectRatio: Pair<Int, Int>?) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !canExposePlayback()) return
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
 
         val builder = PictureInPictureParams.Builder()
@@ -477,6 +538,18 @@ class PlayerActivity : ComponentActivity() {
         runCatching {
             if (enterPictureInPictureMode(builder.build())) isInPipMode = true
         }
+    }
+
+    private fun canAccessPlayback(): Boolean = playbackAllowed(includeUnlocked = true)
+
+    private fun canExposePlayback(): Boolean = playbackAllowed(includeUnlocked = false)
+
+    private fun playbackAllowed(includeUnlocked: Boolean): Boolean {
+        val policy = privateLibrary.snapshot(includeUnlocked) ?: return false
+        val args = deferredLaunchArgs ?: activeLaunchArgs ?: initialLaunchArgs ?: return false
+        if (!policy.allowsMedia(args.siteId, args.mediaId)) return false
+        val state = if (playerDelegate.isInitialized()) playerViewModel.uiState.value else return true
+        return state.siteId?.let { policy.allowsMedia(it, state.mediaId) } != false
     }
 
     private fun navigateBackToMain(route: RavenRoute) {

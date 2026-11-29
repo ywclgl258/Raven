@@ -2,6 +2,7 @@ package com.raven.app.core.database.repository
 
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.dao.BackupRestoreJournalDao
 import com.raven.app.core.database.dao.BlockedTermDao
@@ -90,6 +91,7 @@ class BackupDataRepository(
     private val tagTranslationDao: TagTranslationDao? = null,
     private val tagDictionaryRepository: TagDictionaryRepository? = null,
     private val backupRestoreJournalDao: BackupRestoreJournalDao? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     private val backupMutex = Mutex()
 
@@ -102,7 +104,8 @@ class BackupDataRepository(
         val now = clock()
         val appSettings = settingsDataStore.readPersistedSettings()
         val portableSettings = settingsDataStore.exportPortableSettings()
-        transactionRunner {
+        val policy = privateLibrary?.current(includeUnlocked = true)
+        val raw = transactionRunner {
             readLocalSnapshot(
                 appVersion = appVersion,
                 now = now,
@@ -110,6 +113,78 @@ class BackupDataRepository(
                 portableSettings = portableSettings,
             ).toPortableExport()
         }
+        if (policy != null && policy.hasPrivateData && !policy.revealPrivate) {
+            raw.redactForLockedPrivateSpace(policy)
+        } else {
+            raw
+        }
+    }
+
+    private fun RavenBackupPayload.redactForLockedPrivateSpace(
+        policy: com.raven.app.core.database.PrivateLibraryVisibility,
+    ): RavenBackupPayload {
+        fun allowsWork(siteId: SiteId, mediaId: String, seriesId: String? = null): Boolean =
+            policy.allowsMedia(siteId, mediaId) && (seriesId.isNullOrBlank() || policy.allowsMedia(siteId, seriesId))
+
+        fun allowsSmartShelf(shelf: com.raven.app.core.model.SmartShelf): Boolean {
+            val singleSite = shelf.siteIdFilter
+            if (singleSite != null && !policy.allowsSite(singleSite)) return false
+            return shelf.filterSpec.siteIds.none { raw -> !policy.allowsSite(SiteId.of(raw)) }
+        }
+
+        val redactedSettings = buildMap {
+            for ((key, value) in settings) {
+                when (key) {
+                    SettingsDataStore.KEY_HIDDEN_SITE_IDS -> Unit
+                    SettingsDataStore.KEY_ACTIVE_SITE_ID,
+                    SettingsDataStore.KEY_STARTUP_DEFAULT_SITE_ID -> {
+                        if (value.isBlank() || policy.allowsSite(SiteId.of(value))) put(key, value)
+                    }
+                    SettingsDataStore.KEY_PINNED_SITE_IDS,
+                    SettingsDataStore.KEY_CROSS_SEARCH_SITE_IDS -> {
+                        val visible = SettingsDataStore.decodeSiteIdList(value).filter { policy.allowsSite(it) }
+                        put(key, visible.joinToString(",") { it.value })
+                    }
+                    else -> put(key, value)
+                }
+            }
+        }
+        return copy(
+            watchProgress = watchProgress.filter { policy.allowsMedia(it.siteId, it.mediaId) },
+            readingProgress = readingProgress.filter { allowsWork(it.siteId, it.mediaId, it.seriesId) },
+            favorites = favorites.filter { policy.allowsMedia(it.siteId, it.targetId) },
+            shelves = shelves.filter { !it.isHidden && policy.allowsShelf(it.id) },
+            shelfItems = shelfItems.filter { policy.allowsShelf(it.shelfId) && policy.allowsMedia(it.siteId, it.mediaId) },
+            smartShelves = smartShelves.filter(::allowsSmartShelf),
+            pageBookmarks = pageBookmarks.filter { policy.allowsMedia(it.siteId, it.mediaId) },
+            timeBookmarks = timeBookmarks.filter { policy.allowsMedia(it.siteId, it.mediaId) },
+            imageFavorites = imageFavorites.filter { policy.allowsMedia(it.siteId, it.mediaId) },
+            tagSubscriptions = tagSubscriptions.filter { policy.allowsSite(it.siteId) },
+            seriesFollows = seriesFollows.filter { policy.allowsMedia(it.siteId, it.seriesId) },
+            savedSearches = savedSearches.filter { search ->
+                search.siteIds.none { site -> !policy.allowsSite(site) }
+            },
+            updateInbox = updateInbox.filter { entry ->
+                val prefix = "${entry.item.siteId.value}:"
+                val seriesId = if (entry.sourceKind == com.raven.app.core.model.InboxSourceKind.SERIES_FOLLOW) {
+                    entry.sourceId.removePrefix(prefix).takeIf { it.isNotBlank() && it != entry.sourceId }
+                } else null
+                allowsWork(entry.item.siteId, entry.item.id, seriesId)
+            },
+            blockedTerms = blockedTerms.filter { term -> policy.allowsSite(term.siteId) },
+            searchHistory = searchHistory.filter { policy.allowsSite(it.siteId) },
+            playbackPreferences = playbackPreferences.filter { pref ->
+                val site = pref.siteId
+                site == null || policy.allowsSite(site)
+            },
+            readerPreferences = readerPreferences.filter { pref ->
+                val site = pref.siteId
+                val media = pref.mediaId
+                site == null || (policy.allowsSite(site) && (media == null || policy.allowsMedia(site, media)))
+            },
+            siteLanguages = siteLanguages.filterKeys { policy.allowsSite(it) },
+            settings = redactedSettings,
+        )
     }
 
     /**
@@ -139,36 +214,49 @@ class BackupDataRepository(
         return backupMutex.withLock {
             // Finish any restore interrupted on a previous run before merging on top of it.
             recoverPendingSettingsLocked()
-
-            val now = clock()
-            val appSettings = settingsDataStore.readPersistedSettings()
-            val portableSettings = settingsDataStore.exportPortableSettings()
-
-            val (merged, restoreId) = transactionRunner {
-                val local = readLocalSnapshot(
-                    appVersion = appVersion,
-                    now = now,
-                    siteLanguages = appSettings.siteLanguages,
-                    portableSettings = portableSettings,
-                )
-                val combined = BackupMerger.merge(local = local, incoming = incoming, now = now)
-                writePayloadToDatabase(combined)
-                combined to writeRestoreJournal(combined, now)
-            }
-
-            commitJournaledSettings(
-                settingsMap = merged.settings,
-                siteLanguages = merged.siteLanguages,
-                restoreId = restoreId,
-                journalMustSurviveOnFailure = true,
-            )
-
-            // Custom tag entries were replaced inside the Room transaction; the in-memory
-            // TagDictionary still holds the previous custom layer until it is rehydrated.
-            runCatching { tagDictionaryRepository?.hydrateCustomLayer() }
-
-            BackupMerger.summarize(merged)
+            val hiddenSites = SettingsDataStore.decodeSiteIdList(
+                incoming.settings[SettingsDataStore.KEY_HIDDEN_SITE_IDS],
+            ).toSet()
+            val apply = suspend { applyBackupLocked(incoming, appVersion, hiddenSites) }
+            val needsPrivacyBarrier = hiddenSites.isNotEmpty() || incoming.shelves.any { it.isHidden } ||
+                privateLibrary?.current(includeUnlocked = false)?.hasPrivateData == true
+            if (needsPrivacyBarrier && privateLibrary != null) privateLibrary.duringRestore(apply) else apply()
         }
+    }
+
+    private suspend fun applyBackupLocked(
+        incoming: RavenBackupPayload,
+        appVersion: String,
+        hiddenSites: Set<SiteId>,
+    ): BackupSummary {
+        settingsDataStore.applyBackupHiddenSites(hiddenSites)
+        val now = clock()
+        val appSettings = settingsDataStore.readPersistedSettings()
+        val portableSettings = settingsDataStore.exportPortableSettings()
+
+        val (merged, restoreId) = transactionRunner {
+            val local = readLocalSnapshot(
+                appVersion = appVersion,
+                now = now,
+                siteLanguages = appSettings.siteLanguages,
+                portableSettings = portableSettings,
+            )
+            val combined = BackupMerger.merge(local = local, incoming = incoming, now = now)
+            writePayloadToDatabase(combined)
+            combined to writeRestoreJournal(combined, now)
+        }
+
+        commitJournaledSettings(
+            settingsMap = merged.settings,
+            siteLanguages = merged.siteLanguages,
+            restoreId = restoreId,
+            journalMustSurviveOnFailure = true,
+        )
+
+        // Custom tag entries were replaced inside the Room transaction; the in-memory
+        // TagDictionary still holds the previous custom layer until it is rehydrated.
+        runCatching { tagDictionaryRepository?.hydrateCustomLayer() }
+        return BackupMerger.summarize(merged)
     }
 
     /**

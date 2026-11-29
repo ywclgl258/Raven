@@ -9,6 +9,7 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.ReaderPreferences
+import com.raven.app.core.model.ReaderStartPosition
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteCapability
@@ -106,6 +107,16 @@ class ReaderViewModelTest {
         assertEquals(2, viewModel.uiState.value.effectiveSpread)
         assertEquals(listOf(2, 3), viewModel.uiState.value.currentSheetPages)
 
+        // Re-reporting the displayed sheet must keep page 3 (the right-hand page) as the anchor.
+        viewModel.onSpreadSheetChanged(viewModel.uiState.value.currentSheetPages)
+        viewModel.toggleSpreadPageOffset()
+        assertEquals(listOf(3, 4), viewModel.uiState.value.currentSheetPages)
+        viewModel.onSpreadSheetChanged(viewModel.uiState.value.currentSheetPages)
+        assertEquals(3, viewModel.uiState.value.currentPage)
+        viewModel.toggleSpreadPageOffset()
+        viewModel.onSpreadSheetChanged(viewModel.uiState.value.currentSheetPages)
+        assertEquals(3, viewModel.uiState.value.currentPage)
+
         // Toggle combineCover=true -> [1,2], [3,4], [5,6]
         viewModel.setCombineCover(true)
         advanceUntilIdle()
@@ -122,6 +133,35 @@ class ReaderViewModelTest {
         assertEquals(3, viewModel.uiState.value.currentPage)
         assertEquals(240, viewModel.uiState.value.pendingStripRestoreOffsetPx)
         assertEquals(0.9f, viewModel.uiState.value.pageAspectRatios[3]!!, 0.001f)
+
+        viewModel.setStartPosition(ReaderStartPosition.FIRST)
+        viewModel.setReadingMode(ReaderMode.SPREAD)
+        viewModel.onViewportOrientationChanged(isLandscape = true)
+        viewModel.jumpToPage(4)
+        advanceUntilIdle()
+        viewModel.loadGallery(forceRefresh = true)
+        advanceUntilIdle()
+        assertEquals(4, viewModel.uiState.value.currentPage)
+        assertEquals(listOf(3, 4), viewModel.uiState.value.currentSheetPages)
+    }
+
+    @Test
+    fun `sparse offline spreads keep wide pages solo and navigation follows corrected pairs`() {
+        val pages = listOf(2, 4, 5, 7, 9, 12, 14, 15)
+        val state = ReaderUiState(
+            siteId = SiteId.NHENTAI, mediaId = "partial", url = "", offlineOnly = true,
+            pageNumbers = pages, currentPage = 12, pageAspectRatios = mapOf(7 to 1.5f),
+            preferences = ReaderPreferences(mode = ReaderMode.SPREAD, spreadPageOffset = 1),
+            isLandscapeViewport = true,
+        )
+        val layout = requireNotNull(state.spreadNavigator)
+        assertEquals(listOf(listOf(2), listOf(4, 5), listOf(7), listOf(9), listOf(12, 14), listOf(15)), layout.sheets)
+        assertEquals(pages, layout.sheets.flatten())
+        assertEquals(9, layout.adjacentPage(currentPage = 14, forward = false))
+        assertEquals(15, layout.adjacentPage(currentPage = 12, forward = true))
+        val paired = state.copy(preferences = state.preferences.copy(spreadSoloWidePages = false))
+        assertEquals(listOf(7, 9), paired.spreadNavigator?.sheetFor(7))
+        assertEquals(listOf(12), state.copy(isLandscapeViewport = false).currentSheetPages)
     }
 
     @Test
@@ -180,6 +220,9 @@ class ReaderViewModelTest {
         viewModel.setPerBookOverride(true)
         viewModel.setReadingMode(ReaderMode.LTR)
         viewModel.setCropPercent(12)
+        viewModel.setAutoScrollSpeedDp(320)
+        viewModel.toggleSpreadPageOffset()
+        viewModel.setSpreadSoloWidePages(false)
         viewModel.setPreferOriginalImages(true)
         advanceUntilIdle()
 
@@ -187,6 +230,9 @@ class ReaderViewModelTest {
         assertEquals(ReaderMode.LTR, viewModel.uiState.value.preferences.mode)
         assertEquals(12, viewModel.uiState.value.preferences.cropPercent)
         assertTrue(viewModel.uiState.value.preferences.preferOriginalImages)
+        assertEquals(300, viewModel.uiState.value.preferences.autoScrollSpeedDp)
+        assertEquals(1, viewModel.uiState.value.preferences.spreadPageOffset)
+        assertFalse(viewModel.uiState.value.preferences.spreadSoloWidePages)
         // Buffer reloaded with preferOriginal = true
         assertTrue(loader.loadedRequests.any { (_, preferOriginal) -> preferOriginal })
 
@@ -203,16 +249,20 @@ class ReaderViewModelTest {
         assertEquals(ReaderMode.RTL, viewModel.uiState.value.preferences.mode)
         assertEquals(5, viewModel.uiState.value.preferences.cropPercent)
         assertFalse(viewModel.uiState.value.preferences.preferOriginalImages)
+        assertEquals(80, viewModel.uiState.value.preferences.autoScrollSpeedDp)
+        assertEquals(0, viewModel.uiState.value.preferences.spreadPageOffset)
+        assertTrue(viewModel.uiState.value.preferences.spreadSoloWidePages)
         assertNull(harness.readerPrefsDao.get(SiteId.EXHENTAI.value, "ex-book"))
 
         harness.preferencesRepository.saveReaderPreferences(
-            ReaderPreferences(siteId = SiteId.GLOBAL, mode = ReaderMode.SPREAD, cropPercent = 8),
+            ReaderPreferences(siteId = SiteId.GLOBAL, mode = ReaderMode.SPREAD, cropPercent = 8, spreadPageOffset = 1),
         )
         harness.preferencesRepository.resetSiteReaderPreferences(SiteId.EXHENTAI)
         advanceUntilIdle()
         assertFalse(viewModel.uiState.value.isPerBookOverride)
         assertEquals(ReaderMode.SPREAD, viewModel.uiState.value.preferences.mode)
         assertEquals(8, viewModel.uiState.value.preferences.cropPercent)
+        assertEquals(1, viewModel.uiState.value.preferences.spreadPageOffset)
     }
 
     @Test
@@ -436,7 +486,15 @@ class ReaderViewModelTest {
         runCurrent()
         assertEquals(2, viewModel.uiState.value.currentPage)
 
-        // Stop auto-page cleanly
+        // Smooth scrolling takes ownership of movement until a timed interval is selected again.
+        viewModel.setSmoothStripScroll(true)
+        assertEquals(0, viewModel.uiState.value.autoPageIntervalSeconds)
+        assertTrue(viewModel.uiState.value.smoothStripScroll)
+        assertFalse(viewModel.uiState.value.chromeVisible)
+        advanceTimeBy(5_000L)
+        assertEquals(2, viewModel.uiState.value.currentPage)
+        viewModel.setAutoPageInterval(3)
+        assertFalse(viewModel.uiState.value.smoothStripScroll)
         viewModel.setAutoPageInterval(0)
         advanceTimeBy(5_000L)
         runCurrent()

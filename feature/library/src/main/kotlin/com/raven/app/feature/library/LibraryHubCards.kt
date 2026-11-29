@@ -46,75 +46,6 @@ import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.Shelf
 
-/** 我的页卡片层：智能推荐卡、片单摘要卡与智能片单摘要卡。从 `LibraryHubScreen.kt` 拆出，包名与 `testTag` 契约不变。 */
-@Composable
-internal fun SmartRecommendationGridCard(
-    card: SmartRecommendationCard,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRavenColors.current
-    Column(
-        modifier = modifier
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
-            .ravenSpringPress()
-            .clickable(role = Role.Button, onClick = onClick),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(if (card.item.kind.isVideo) 16f / 10f else 0.74f)
-                .background(colors.surface2),
-        ) {
-            RavenImage(
-                url = card.item.coverUrl,
-                siteId = card.item.siteId,
-                contentDescription = card.item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .clip(RavenShapes.PillShape)
-                    .background(colors.canvas.copy(alpha = 0.78f))
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
-            ) {
-                Text(
-                    text = card.siteLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.inkPrimary,
-                    maxLines = 1,
-                )
-            }
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = card.item.title,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = colors.inkPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = card.reason,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.crimson,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
 @Composable
 internal fun ShelfSummaryCard(
     summary: ShelfWithSummary,
@@ -327,12 +258,26 @@ internal fun SmartShelfSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RavenStatusPill(text = smart.rule.displayLabel(), tone = RavenStatusTone.NEUTRAL)
-                smart.mediaKindFilter?.let { kind ->
-                    RavenStatusPill(text = kind.displayLabel(), tone = RavenStatusTone.NEUTRAL)
-                }
-                summary.siteLabel?.let { label ->
-                    RavenStatusPill(text = label, tone = RavenStatusTone.NEUTRAL)
+                if (!smart.filterSpec.isEmpty) {
+                    val spec = smart.filterSpec
+                    RavenStatusPill(text = "组合规则", tone = RavenStatusTone.ACCENT)
+                    if (spec.includeTags.isNotEmpty()) {
+                        RavenStatusPill(text = "${spec.includeTags.size} 标签", tone = RavenStatusTone.NEUTRAL)
+                    }
+                    if (spec.siteIds.isNotEmpty()) {
+                        RavenStatusPill(text = "${spec.siteIds.size} 站点", tone = RavenStatusTone.NEUTRAL)
+                    }
+                    if (spec.offlineOnly) {
+                        RavenStatusPill(text = "仅离线", tone = RavenStatusTone.NEUTRAL)
+                    }
+                } else {
+                    RavenStatusPill(text = smart.rule.displayLabel(), tone = RavenStatusTone.NEUTRAL)
+                    smart.mediaKindFilter?.let { kind ->
+                        RavenStatusPill(text = kind.displayLabel(), tone = RavenStatusTone.NEUTRAL)
+                    }
+                    summary.siteLabel?.let { label ->
+                        RavenStatusPill(text = label, tone = RavenStatusTone.NEUTRAL)
+                    }
                 }
             }
 

@@ -67,6 +67,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
+import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SiteId
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -148,7 +149,7 @@ internal fun ShelfDetailScreenBody(
     onEnqueueMissingDownloads: () -> Unit,
     onCancelBatchDownload: () -> Unit,
     onSaveCustomMetadata: ((name: String, note: String, isPinned: Boolean, coverKey: String?, clearCover: Boolean) -> Unit)?,
-    onSaveSmartMetadata: ((name: String, rule: com.raven.app.core.model.SmartShelfRule, kind: MediaKind?, siteId: SiteId?, isPinned: Boolean) -> Unit)?,
+    onSaveSmartMetadata: ((name: String, rule: com.raven.app.core.model.SmartShelfRule, kind: MediaKind?, siteId: SiteId?, isPinned: Boolean, filterSpec: SmartShelfFilterSpec) -> Unit)?,
     onDeleteShelf: () -> Unit,
     onClearMessage: () -> Unit,
     modifier: Modifier = Modifier,

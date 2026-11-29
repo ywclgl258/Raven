@@ -917,6 +917,8 @@ internal class InMemoryBlockedTermDao : BlockedTermDao {
 }
 
 internal class InMemoryDownloadItemDao : DownloadItemDao {
+        override suspend fun autoCleanupCandidates(cutoff: Long, hiddenSites: List<String>, downloadId: String?): List<DownloadItemEntity> = emptyList()
+
     private val rows = MutableStateFlow<List<DownloadItemEntity>>(emptyList())
     override fun observeAll() = rows
     override fun observeByStatus(status: DownloadStatus) = rows.map { it.filter { e -> e.status == status } }

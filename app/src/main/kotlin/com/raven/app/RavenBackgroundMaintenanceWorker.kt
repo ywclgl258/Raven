@@ -10,8 +10,13 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.database.repository.SubscriptionRepository
+import com.raven.app.core.media.download.DownloadCoordinator
+import com.raven.app.core.media.download.OfflineAutoCleanup
+import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.security.WebDavCredentialStore
 import com.raven.app.feature.library.SeriesFollowSyncRunner
 import com.raven.app.feature.library.SubscriptionSyncRunner
@@ -34,6 +39,11 @@ class RavenBackgroundMaintenanceWorker(
     private val subscriptionSyncRunner: SubscriptionSyncRunner by inject()
     private val updateInboxDao: UpdateInboxDao by inject()
     private val seriesFollowSyncRunner: SeriesFollowSyncRunner by inject()
+    private val subscriptions: SubscriptionRepository by inject()
+    private val downloads: DownloadCoordinator by inject()
+    private val offlineCleanup: OfflineAutoCleanup by inject()
+    private val storage: StorageRootManager by inject()
+    private val privateLibrary: PrivateLibraryAccess by inject()
     private val webDavSyncClient: WebDavSyncClient by inject()
     private val webDavCredentialStore: WebDavCredentialStore by inject()
     private val dispatchers: AppDispatchers by inject()
@@ -41,15 +51,20 @@ class RavenBackgroundMaintenanceWorker(
     override suspend fun doWork(): Result = withContext(dispatchers.io) {
         val settings = runStep("Settings read") { preferencesRepository.currentSettings() }
         val discovered = if (settings?.backgroundSubscriptionSync == true) {
-            val subscriptions = runStep("Subscription sync") { subscriptionSyncRunner.syncAll() }
+            val subscriptionSync = runStep("Subscription sync") { subscriptionSyncRunner.syncAll() }
             val series = runStep("Series follow sync") { seriesFollowSyncRunner.syncAll() }
-            (subscriptions?.newlyDiscoveredCount ?: 0) + (series?.newlyDiscoveredCount ?: 0)
+            runStep("Series auto-cache") {
+                SeriesAutoCache(applicationContext, subscriptions, downloads, storage, privateLibrary)
+                    .enqueueUnread(settings.seriesAutoCacheCount)
+            }
+            (subscriptionSync?.newlyDiscoveredCount ?: 0) + (series?.newlyDiscoveredCount ?: 0)
         } else {
             0
         }
 
         runStep("WebDAV auto-sync") { webDavSyncClient.runAutoSync(webDavCredentialStore) }
         runStep("Update inbox prune") { updateInboxDao.prune(UpdateInboxDao.MAX_INBOX_ITEMS) }
+        runStep("Offline auto-cleanup") { offlineCleanup.run() }
         runStep("Temp cache trim") { pruneAppTempCaches(applicationContext) }
         if (discovered > 0) runStep("Update notification") { notifyAboutUpdates() }
         Result.success()
@@ -58,7 +73,7 @@ class RavenBackgroundMaintenanceWorker(
     private suspend fun notifyAboutUpdates() {
         val settings = preferencesRepository.currentSettings()
         if (!settings.updateNotificationsEnabled) return
-        val unread = updateInboxDao.observeUnreadCount().first()
+        val unread = subscriptions.observeUnreadCount(includeUnlocked = false).first()
         if (unread > 0) {
             RavenUpdateNotifications.post(
                 context = applicationContext,
@@ -88,7 +103,10 @@ class RavenBackgroundMaintenanceWorker(
                 INTERVAL_HOURS,
                 TimeUnit.HOURS,
             ).setConstraints(
-                Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build(),
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(true)
+                    .build(),
             ).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,

@@ -100,7 +100,13 @@ object BackupMerger {
         val mergedPlaybackPrefs = mergePlaybackPreferences(local.playbackPreferences, incoming.playbackPreferences)
         val mergedReaderPrefs = mergeReaderPreferences(local.readerPreferences, incoming.readerPreferences)
         val mergedLanguages = local.siteLanguages + incoming.siteLanguages
-        val mergedSettings = filterPortableSettings(local.settings) + filterPortableSettings(incoming.settings)
+        val mergedSettings = (filterPortableSettings(local.settings) + filterPortableSettings(incoming.settings)).toMutableMap()
+        val hiddenSitesKey = SettingsDataStore.KEY_HIDDEN_SITE_IDS
+        val hiddenSites = (SettingsDataStore.decodeSiteIdList(local.settings[hiddenSitesKey]) +
+            SettingsDataStore.decodeSiteIdList(incoming.settings[hiddenSitesKey])).distinct().sortedBy { it.value }
+        if (hiddenSites.isNotEmpty()) {
+            mergedSettings[hiddenSitesKey] = SettingsDataStore.encodeSiteIdList(hiddenSites)
+        }
         val mergedCustomTags = mergeCustomTagTranslations(
             local = local.customTagTranslations,
             incoming = incoming.customTagTranslations,
@@ -376,6 +382,7 @@ object BackupMerger {
                             winnerAfterSeed.name.ifBlank { RavenDatabase.DEFAULT_WATCH_LATER_NAME }
                         },
                         isSystem = isWatchLater || first.isSystem || second.isSystem,
+                        isHidden = first.isHidden || second.isHidden,
                         createdAt = earliestCreated,
                         modifiedAt = latestModified,
                     )
@@ -703,6 +710,7 @@ object BackupMerger {
                     createdAt = minPositive(existing.createdAt, follow.createdAt),
                     lastCheckedAt = maxOf(existing.lastCheckedAt ?: 0L, follow.lastCheckedAt ?: 0L).takeIf { it > 0L },
                     seenChapterIds = (existing.seenChapterIds + follow.seenChapterIds).distinct(),
+                    autoDownload = existing.autoDownload || follow.autoDownload,
                 )
             }
         }

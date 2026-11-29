@@ -86,6 +86,11 @@ class PreferencesRepository(
     suspend fun setSeekCacheEnabled(enabled: Boolean) =
         settingsDataStore.setSeekCacheEnabled(enabled)
 
+    suspend fun setOfflineCleanup(policy: com.raven.app.core.database.model.OfflineAutoCleanupPolicy) =
+        settingsDataStore.setOfflineCleanup(policy)
+
+    suspend fun setSeriesAutoCacheCount(count: Int) = settingsDataStore.setSeriesAutoCacheCount(count)
+
     suspend fun setDownloadUnmeteredOnly(enabled: Boolean) =
         settingsDataStore.setDownloadUnmeteredOnly(enabled)
 
@@ -170,6 +175,8 @@ class PreferencesRepository(
 
     suspend fun setAppLockTimeoutSeconds(seconds: Int) =
         settingsDataStore.setAppLockTimeoutSeconds(seconds)
+
+    suspend fun setSiteHidden(siteId: SiteId, hidden: Boolean) = settingsDataStore.setSiteHidden(siteId, hidden)
 
     suspend fun setIncognitoMode(enabled: Boolean) =
         settingsDataStore.setIncognitoMode(enabled)

@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -151,7 +153,12 @@ class SubscriptionsViewModel(
         tagDictionary = tagDictionary,
         mediaTagCacheRepository = mediaTagCacheRepository,
     ),
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
+    private val visibilityFlow = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
+    private fun visibleOnlineTagSearchSites(
+        policy: PrivateLibraryVisibility? = privateLibrary?.snapshot(includeUnlocked = true),
+    ): List<SiteFilterOption> = onlineTagSearchSites.filter { policy?.allowsSite(it.siteId) != false }
     private val onlineTagSearchSites: List<SiteFilterOption> = siteRegistry.allPlugins()
         .filter { plugin ->
             plugin.searchSource != null && SearchScope.TAG in plugin.descriptor.searchScopes
@@ -244,12 +251,13 @@ class SubscriptionsViewModel(
             if (activeSiteFilter != null) add(activeSiteFilter)
         }
 
+        val visibleTagSites = visibleOnlineTagSearchSites()
         SubscriptionsUiState(
             selectedTab = ctrl.selectedTab,
             selectedSiteId = activeSiteFilter,
             subscriptionGroups = allGroups,
             visibleSubscriptionGroups = visibleGroups,
-            onlineTagSearchSites = onlineTagSearchSites,
+            onlineTagSearchSites = visibleTagSites,
             savedSearches = savedSearches,
             aggregatedTagFeed = tagFeed,
             inboxItems = filteredInbox,
@@ -450,7 +458,7 @@ class SubscriptionsViewModel(
                 val currentRows = existingGroup?.subscriptions
                     ?: allRows.filter { it.slug == cleanSlug && it.scope == scope }
                 val targetSiteIds = when (coverage) {
-                    SubscriptionCoverage.ALL -> onlineTagSearchSiteIds
+                    SubscriptionCoverage.ALL -> visibleOnlineTagSearchSites().mapTo(linkedSetOf()) { it.siteId }
                     SubscriptionCoverage.SINGLE -> selectedSiteIds.take(1).toSet()
                     SubscriptionCoverage.MULTI -> selectedSiteIds
                 }

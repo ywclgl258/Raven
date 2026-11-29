@@ -283,7 +283,7 @@ internal class ReaderPreferenceController(
     fun setStartPosition(position: ReaderStartPosition) =
         updatePreferences { it.copy(startPosition = position) }
 
-    private fun updatePreferences(transform: (ReaderPreferences) -> ReaderPreferences) {
+    fun updatePreferences(transform: (ReaderPreferences) -> ReaderPreferences) {
         val currentState = state()
         val updated = transform(currentState.preferences)
         if (updated == currentState.preferences) return

@@ -9,6 +9,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.MergingMediaSource
 import com.raven.app.core.common.log.RavenLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -21,8 +22,11 @@ internal class PlayerEngineListener(
     private val clockMs: () -> Long,
     private val syncSnapshot: (Boolean) -> Unit,
     private val fallback: (String) -> Boolean,
+    private val repeatLoopAtEnd: () -> Boolean,
+    private val fallbackFromSubtitleMerge: () -> Boolean,
 ) : Player.Listener {
     override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_ENDED && repeatLoopAtEnd()) return
         updateStallTracker()
         syncSnapshot(playbackState == Player.STATE_READY)
     }
@@ -43,7 +47,11 @@ internal class PlayerEngineListener(
     }
 
     override fun onTracksChanged(tracks: Tracks) {
-        val disabled = player()?.trackSelectionParameters?.disabledTrackTypes ?: emptySet()
+        val exo = player()
+        if (exo != null && state.value.externalSubtitleSelected) {
+            PlayerTrackSelectorBridge.selectExternalSubtitle(exo, tracks)
+        }
+        val disabled = exo?.trackSelectionParameters?.disabledTrackTypes ?: emptySet()
         state.update { PlayerTrackSelectorBridge.updateOptions(it, tracks, C.TRACK_TYPE_TEXT in disabled) }
         if (!PlayerTrackSelectorBridge.hasUnsupportedUnselectedVideoTrack(tracks, C.TRACK_TYPE_VIDEO in disabled)) return
         val snapshot = state.value
@@ -79,6 +87,9 @@ internal class PlayerEngineListener(
     }
 
     override fun onPlayerError(error: PlaybackException) {
+        if (generateSequence(error.cause) { it.cause }.any { it is MergingMediaSource.IllegalMergeException } &&
+            fallbackFromSubtitleMerge()
+        ) return
         RavenLog.e(
             "Player",
             "playback error code=${error.errorCodeName} (${error.errorCode}) " +

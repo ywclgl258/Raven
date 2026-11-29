@@ -13,11 +13,13 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.DownloadViewPreferences
 import com.raven.app.core.database.model.ExploreFilterState
+import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
 import com.raven.app.core.database.model.WebDavAutoSyncState
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.SiteId
@@ -191,6 +193,14 @@ class SettingsDataStore(
         dataStore.edit { prefs -> prefs[Keys.SEEK_CACHE_ENABLED] = enabled }
     }
 
+    suspend fun setOfflineCleanup(policy: OfflineAutoCleanupPolicy) {
+        dataStore.edit { prefs -> prefs[Keys.OFFLINE_CLEANUP_DAYS] = policy.days }
+    }
+
+    suspend fun setSeriesAutoCacheCount(count: Int) {
+        dataStore.edit { prefs -> prefs[Keys.SERIES_AUTO_CACHE_COUNT] = count.coerceIn(1, 5) }
+    }
+
     suspend fun setDownloadUnmeteredOnly(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[Keys.DOWNLOAD_UNMETERED_ONLY] = enabled }
     }
@@ -355,6 +365,24 @@ class SettingsDataStore(
         dataStore.edit { prefs -> prefs[Keys.APP_LOCK_TIMEOUT_SECONDS] = seconds.coerceIn(0, 3600) }
     }
 
+    suspend fun setSiteHidden(siteId: SiteId, hidden: Boolean) {
+        val value = SiteId.of(siteId.value).value
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.HIDDEN_SITE_IDS].orEmpty()
+            prefs[Keys.HIDDEN_SITE_IDS] = if (hidden) current + value else current - value
+        }
+    }
+
+    /** Make imported site markers durable before Room exposes restored media rows. */
+    internal suspend fun applyBackupHiddenSites(hiddenSites: Set<SiteId>) {
+        if (hiddenSites.isEmpty()) return
+        dataStore.edit { prefs -> prefs.mergeHiddenSites(hiddenSites) }
+    }
+
+    private fun MutablePreferences.mergeHiddenSites(hiddenSites: Collection<SiteId>) {
+        this[Keys.HIDDEN_SITE_IDS] = this[Keys.HIDDEN_SITE_IDS].orEmpty() + hiddenSites.map { it.value }
+    }
+
     suspend fun setIncognitoMode(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[Keys.INCOGNITO_MODE] = enabled }
     }
@@ -444,6 +472,9 @@ class SettingsDataStore(
             put(KEY_PINNED_SITE_IDS, encodeSiteIdList(current.pinnedSiteIds))
             put(KEY_DYNAMIC_SITE_SORTING, current.dynamicSiteSorting.toString())
             put(KEY_CROSS_SEARCH_SITE_IDS, encodeSiteIdList(current.crossSearchSiteIds))
+            if (current.hiddenSiteIds.isNotEmpty()) {
+                put(KEY_HIDDEN_SITE_IDS, encodeSiteIdList(current.hiddenSiteIds.sortedBy { it.value }))
+            }
             put(KEY_TRANSLATE_TAGS, current.translateTags.toString())
             put(KEY_AUTO_FULLSCREEN, current.autoFullscreen.toString())
             put(KEY_PREFERRED_QUALITY, current.preferredQuality)
@@ -498,6 +529,9 @@ class SettingsDataStore(
     ) {
         applyPortableEntries(prefs, settingsMap)
         applyLegacyPortableEntries(prefs, settingsMap)
+        settingsMap[KEY_HIDDEN_SITE_IDS]?.let { raw ->
+            prefs.mergeHiddenSites(decodeSiteIdList(raw))
+        }
         siteLanguages.forEach { (siteId, language) ->
             val key = Keys.siteLanguage(siteId)
             if (language == ComicLanguage.ALL) {
@@ -704,6 +738,8 @@ class SettingsDataStore(
             streamCacheEnabled = prefs[Keys.STREAM_CACHE_ENABLED] ?: false,
             seekCacheEnabled = prefs[Keys.SEEK_CACHE_ENABLED] ?: true,
             downloadUnmeteredOnly = prefs[Keys.DOWNLOAD_UNMETERED_ONLY] ?: false,
+            seriesAutoCacheCount = (prefs[Keys.SERIES_AUTO_CACHE_COUNT] ?: 2).coerceIn(1, 5),
+            offlineCleanup = OfflineAutoCleanupPolicy.fromDays(prefs[Keys.OFFLINE_CLEANUP_DAYS]),
             downloadView = decodeDownloadView(prefs[Keys.DOWNLOAD_VIEW]),
             storageLocation = storage,
             pendingStorageLocation = pendingStorage,
@@ -733,6 +769,7 @@ class SettingsDataStore(
             privacyScreenSecure = prefs[Keys.PRIVACY_SCREEN_SECURE] ?: false,
             appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
             appLockTimeoutSeconds = (prefs[Keys.APP_LOCK_TIMEOUT_SECONDS] ?: 0).coerceIn(0, 3600),
+            hiddenSiteIds = prefs[Keys.HIDDEN_SITE_IDS].orEmpty().mapTo(linkedSetOf(), SiteId::of),
             incognitoMode = prefs[Keys.INCOGNITO_MODE] ?: false,
             webDavLastSyncAt = (prefs[Keys.WEBDAV_LAST_SYNC_AT] ?: 0L).coerceAtLeast(0L),
             updateNotificationsEnabled = prefs[Keys.UPDATE_NOTIFICATIONS_ENABLED] ?: false,
@@ -757,6 +794,8 @@ class SettingsDataStore(
         val STREAM_CACHE_ENABLED = booleanPreferencesKey(KEY_STREAM_CACHE_ENABLED)
         val SEEK_CACHE_ENABLED = booleanPreferencesKey(KEY_SEEK_CACHE_ENABLED)
         val DOWNLOAD_UNMETERED_ONLY = booleanPreferencesKey(KEY_DOWNLOAD_UNMETERED_ONLY)
+        val OFFLINE_CLEANUP_DAYS = intPreferencesKey("offline_cleanup_days")
+        val SERIES_AUTO_CACHE_COUNT = intPreferencesKey("series_auto_cache_count")
         val DOWNLOAD_VIEW = stringPreferencesKey(KEY_DOWNLOAD_VIEW)
         val STORAGE_LOCATION = stringPreferencesKey(KEY_STORAGE_LOCATION)
         val PENDING_STORAGE_LOCATION = stringPreferencesKey(KEY_PENDING_STORAGE_LOCATION)
@@ -783,6 +822,7 @@ class SettingsDataStore(
         val PRIVACY_SCREEN_SECURE = booleanPreferencesKey(KEY_PRIVACY_SCREEN_SECURE)
         val APP_LOCK_ENABLED = booleanPreferencesKey(KEY_APP_LOCK_ENABLED)
         val APP_LOCK_TIMEOUT_SECONDS = intPreferencesKey(KEY_APP_LOCK_TIMEOUT_SECONDS)
+        val HIDDEN_SITE_IDS = stringSetPreferencesKey(KEY_HIDDEN_SITE_IDS)
         val INCOGNITO_MODE = booleanPreferencesKey(KEY_INCOGNITO_MODE)
         val WEBDAV_LAST_SYNC_AT = longPreferencesKey(KEY_WEBDAV_LAST_SYNC_AT)
         val UPDATE_NOTIFICATIONS_ENABLED = booleanPreferencesKey(KEY_UPDATE_NOTIFICATIONS_ENABLED)
@@ -842,6 +882,7 @@ class SettingsDataStore(
         const val KEY_PRIVACY_SCREEN_SECURE: String = "privacy_screen_secure"
         const val KEY_APP_LOCK_ENABLED: String = "app_lock_enabled"
         const val KEY_APP_LOCK_TIMEOUT_SECONDS: String = "app_lock_timeout_seconds"
+        const val KEY_HIDDEN_SITE_IDS: String = "hidden_site_ids"
         const val KEY_INCOGNITO_MODE: String = "incognito_mode"
         const val KEY_WEBDAV_LAST_SYNC_AT: String = "webdav_last_sync_at"
         const val KEY_UPDATE_NOTIFICATIONS_ENABLED: String = "update_notifications_enabled"
@@ -855,6 +896,7 @@ class SettingsDataStore(
             KEY_PINNED_SITE_IDS,
             KEY_DYNAMIC_SITE_SORTING,
             KEY_CROSS_SEARCH_SITE_IDS,
+            KEY_HIDDEN_SITE_IDS,
             KEY_TRANSLATE_TAGS,
             KEY_AUTO_FULLSCREEN,
             KEY_PREFERRED_QUALITY,

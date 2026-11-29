@@ -71,6 +71,14 @@ val playerFeatureModule: Module = module {
             preferencesRepository = preferences,
             session = session,
             lanCastManager = getOrNull(),
+            privateLibrary = get(),
+        )
+    }
+    viewModel { params ->
+        AudioWorkViewModel(
+            route = params.get(),
+            siteRegistry = get(),
+            audioController = get(),
         )
     }
 }

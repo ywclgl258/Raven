@@ -24,25 +24,37 @@ data class LibrarySearchHit(
 abstract class LibraryFtsDao {
     /** Searches literal user text. Prefix matches come first, then literal infix matches. */
     @Transaction
-    open suspend fun search(query: String, limit: Int = 50): List<LibrarySearchHit> {
+    open suspend fun search(
+        query: String,
+        limit: Int = 50,
+        hiddenSites: List<String> = emptyList(),
+        revealPrivate: Boolean = false,
+    ): List<LibrarySearchHit> {
         if (limit <= 0) return emptyList()
         val fragment = query.trim().take(256)
         val matchQuery = libraryPrefixQuery(fragment) ?: return emptyList()
         val boundedLimit = limit.coerceAtMost(200)
-        val prefix = searchPrefix(matchQuery, boundedLimit)
+        val prefix = searchPrefix(matchQuery, boundedLimit, hiddenSites, revealPrivate)
         val remaining = boundedLimit - prefix.size
         if (remaining == 0) return prefix
-        return prefix + searchInfix(fragment, prefix.map(LibrarySearchHit::rowId), remaining)
+        return prefix + searchInfix(fragment, prefix.map(LibrarySearchHit::rowId), remaining, hiddenSites, revealPrivate)
     }
 
     @Query(LIBRARY_PREFIX_SQL)
-    protected abstract suspend fun searchPrefix(matchQuery: String, limit: Int): List<LibrarySearchHit>
+    protected abstract suspend fun searchPrefix(
+        matchQuery: String,
+        limit: Int,
+        hiddenSites: List<String>,
+        revealPrivate: Boolean,
+    ): List<LibrarySearchHit>
 
     @Query(LIBRARY_INFIX_SQL)
     protected abstract suspend fun searchInfix(
         fragment: String,
         excluded: List<Long>,
         limit: Int,
+        hiddenSites: List<String>,
+        revealPrivate: Boolean,
     ): List<LibrarySearchHit>
 }
 
@@ -65,9 +77,27 @@ private const val SELECT_LIBRARY_HIT =
         "AND media_id = library_search_fts.media_id), -1) ELSE position_ms END AS position_ms " +
         "FROM library_search_fts "
 
-internal const val LIBRARY_PREFIX_SQL = SELECT_LIBRARY_HIT +
-    "WHERE library_search_fts MATCH :matchQuery ORDER BY rowid DESC LIMIT :limit"
+private const val VISIBLE_LIBRARY_HIT = """
+AND (:revealPrivate OR (
+    CASE
+        WHEN library_search_fts.source = 'smart_shelves'
+            THEN COALESCE((SELECT ss.site_id_filter FROM smart_shelves ss WHERE ss.id = library_search_fts.target_id), '')
+        ELSE library_search_fts.site_id
+    END NOT IN (:hiddenSites)
+    AND NOT EXISTS (
+        SELECT 1 FROM shelves WHERE shelves.is_hidden = 1
+        AND library_search_fts.source = 'shelves' AND shelves.id = library_search_fts.target_id
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM hidden_media WHERE hidden_media.site_id = library_search_fts.site_id
+        AND hidden_media.media_id = library_search_fts.media_id
+    )
+))
+"""
 
-internal const val LIBRARY_INFIX_SQL = SELECT_LIBRARY_HIT +
+internal const val LIBRARY_PREFIX_SQL = HIDDEN_LIBRARY_CTE + SELECT_LIBRARY_HIT +
+    "WHERE library_search_fts MATCH :matchQuery " + VISIBLE_LIBRARY_HIT + "ORDER BY rowid DESC LIMIT :limit"
+
+internal const val LIBRARY_INFIX_SQL = HIDDEN_LIBRARY_CTE + SELECT_LIBRARY_HIT +
     "WHERE rowid NOT IN (:excluded) AND instr(lower(search_text), lower(:fragment)) > 0 " +
-    "ORDER BY rowid DESC LIMIT :limit"
+    VISIBLE_LIBRARY_HIT + "ORDER BY rowid DESC LIMIT :limit"

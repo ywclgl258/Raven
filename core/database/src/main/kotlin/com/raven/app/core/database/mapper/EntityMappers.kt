@@ -7,6 +7,7 @@ import com.raven.app.core.database.entity.BrowsePositionEntity
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.entity.FavoriteEntity
 import com.raven.app.core.database.entity.ImageFavoriteEntity
+import com.raven.app.core.database.entity.LocalMediaMetadataEntity
 import com.raven.app.core.database.entity.MediaLikeEntity
 import com.raven.app.core.database.entity.PageBookmarkEntity
 import com.raven.app.core.database.entity.PlaybackPreferencesEntity
@@ -29,6 +30,7 @@ import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.ImageFavorite
 import com.raven.app.core.model.LikedMedia
+import com.raven.app.core.model.LocalMediaMetadata
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.ReaderColorFilter
@@ -40,6 +42,7 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
+import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.TagTranslationEntry
@@ -163,6 +166,7 @@ fun Shelf.toEntity(): ShelfEntity = ShelfEntity(
     coverCompositeKey = coverCompositeKey?.takeIf(String::isNotBlank),
     createdAt = createdAt,
     modifiedAt = modifiedAt,
+    isHidden = isHidden,
 )
 
 fun ShelfEntity.toDomain(): Shelf = Shelf(
@@ -174,6 +178,7 @@ fun ShelfEntity.toDomain(): Shelf = Shelf(
     coverCompositeKey = coverCompositeKey,
     createdAt = createdAt,
     modifiedAt = modifiedAt,
+    isHidden = isHidden,
 )
 
 fun ShelfItem.toEntity(): ShelfItemEntity = ShelfItemEntity(
@@ -208,6 +213,16 @@ fun ShelfItemEntity.toDomain(): ShelfItem = ShelfItem(
     pageCount = pageCount,
 )
 
+internal fun SmartShelfFilterSpec.sanitized(): SmartShelfFilterSpec = copy(
+    includeTags = includeTags.map(String::trim).filter(String::isNotEmpty).distinct(),
+    excludeTags = excludeTags.map(String::trim).filter(String::isNotEmpty).distinct(),
+    siteIds = siteIds.map { it.trim().lowercase(Locale.ROOT) }.filter(String::isNotEmpty).distinct(),
+    mediaKinds = mediaKinds.map { it.trim().uppercase(Locale.ROOT) }.filter(String::isNotEmpty).distinct(),
+    completedState = completedState.trim().uppercase(Locale.ROOT)
+        .takeIf { it == "ANY" || it == "UNFINISHED" || it == "COMPLETED" }.orEmpty(),
+    updatedWithinDays = updatedWithinDays.coerceAtLeast(0),
+)
+
 fun SmartShelf.toEntity(): SmartShelfEntity = SmartShelfEntity(
     id = id,
     name = name,
@@ -216,6 +231,7 @@ fun SmartShelf.toEntity(): SmartShelfEntity = SmartShelfEntity(
     siteIdFilter = siteIdFilter?.value,
     isPinned = isPinned,
     createdAt = createdAt,
+    filterJson = RavenTypeConverters.encodeSmartShelfFilterSpec(filterSpec.sanitized()),
 )
 
 fun SmartShelfEntity.toDomain(): SmartShelf = SmartShelf(
@@ -226,6 +242,29 @@ fun SmartShelfEntity.toDomain(): SmartShelf = SmartShelf(
     siteIdFilter = siteIdFilter?.takeIf(String::isNotBlank)?.let(::SiteId),
     isPinned = isPinned,
     createdAt = createdAt,
+    filterSpec = RavenTypeConverters.decodeSmartShelfFilterSpec(filterJson).sanitized(),
+)
+
+fun LocalMediaMetadata.toEntity(): LocalMediaMetadataEntity = LocalMediaMetadataEntity(
+    localId = localId,
+    title = title,
+    author = author,
+    series = series,
+    language = language,
+    tags = tags.takeIf(List<String>::isNotEmpty),
+    customCoverPage = customCoverPage,
+    updatedAt = updatedAt,
+)
+
+fun LocalMediaMetadataEntity.toDomain(): LocalMediaMetadata = LocalMediaMetadata(
+    localId = localId,
+    title = title,
+    author = author,
+    series = series,
+    language = language,
+    tags = tags.orEmpty(),
+    customCoverPage = customCoverPage,
+    updatedAt = updatedAt,
 )
 
 fun PageBookmark.toEntity(): PageBookmarkEntity = PageBookmarkEntity(
@@ -268,6 +307,7 @@ fun TimeBookmark.toEntity(): TimeBookmarkEntity = TimeBookmarkEntity(
     label = label,
     groupName = groupName,
     createdAt = createdAt,
+    endPositionMs = endPositionMs?.takeIf { it > positionMs.coerceAtLeast(0L) },
 )
 
 fun TimeBookmarkEntity.toDomain(): TimeBookmark = TimeBookmark(
@@ -282,6 +322,7 @@ fun TimeBookmarkEntity.toDomain(): TimeBookmark = TimeBookmark(
     label = label,
     groupName = groupName,
     createdAt = createdAt,
+    endPositionMs = endPositionMs?.takeIf { it > positionMs.coerceAtLeast(0L) },
 )
 
 fun ImageFavorite.toEntity(): ImageFavoriteEntity = ImageFavoriteEntity(
@@ -335,6 +376,7 @@ fun SeriesFollow.toEntity(): SeriesFollowEntity = SeriesFollowEntity(
     createdAt = createdAt.takeIf { it > 0L } ?: 0L,
     lastCheckedAt = lastCheckedAt,
     seenChapterIds = seenChapterIds,
+    autoDownload = autoDownload,
 )
 
 fun SeriesFollowEntity.toDomain(): SeriesFollow = SeriesFollow(
@@ -346,6 +388,7 @@ fun SeriesFollowEntity.toDomain(): SeriesFollow = SeriesFollow(
     createdAt = createdAt,
     lastCheckedAt = lastCheckedAt,
     seenChapterIds = seenChapterIds,
+    autoDownload = autoDownload,
 )
 
 fun SavedSearch.toEntity(): SavedSearchEntity = SavedSearchEntity(
@@ -449,6 +492,7 @@ fun DownloadItem.toEntity(): DownloadItemEntity = DownloadItemEntity(
     localPath = localPath,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    pinnedKeep = pinnedKeep,
 )
 
 fun DownloadItemEntity.toDomain(): DownloadItem = DownloadItem(
@@ -476,6 +520,7 @@ fun DownloadItemEntity.toDomain(): DownloadItem = DownloadItem(
     localPath = localPath,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    pinnedKeep = pinnedKeep,
 )
 
 fun PlaybackPreferences.sanitized(): PlaybackPreferences = copy(
@@ -517,6 +562,8 @@ fun ReaderPreferences.sanitized(): ReaderPreferences = copy(
     cropPercent = cropPercent.coerceIn(0, 20),
     brightnessPercent = brightnessPercent.coerceIn(-1, 100),
     colorFilterIntensity = colorFilterIntensity.coerceIn(0, 100),
+    autoScrollSpeedDp = autoScrollSpeedDp.coerceIn(20, 300),
+    spreadPageOffset = spreadPageOffset.coerceIn(0, 1),
 )
 
 fun ReaderPreferences.toEntity(): ReaderPreferencesEntity {
@@ -537,6 +584,9 @@ fun ReaderPreferences.toEntity(): ReaderPreferencesEntity {
         colorFilter = clean.colorFilter.name,
         colorFilterIntensity = clean.colorFilterIntensity,
         autoTrimMargins = clean.autoTrimMargins,
+        autoScrollSpeedDp = clean.autoScrollSpeedDp,
+        spreadPageOffset = clean.spreadPageOffset,
+        spreadSoloWidePages = clean.spreadSoloWidePages,
     )
 }
 
@@ -557,6 +607,9 @@ fun ReaderPreferencesEntity.toDomain(): ReaderPreferences = ReaderPreferences(
     colorFilter = ReaderColorFilter.entries.firstOrNull { it.name == colorFilter } ?: ReaderColorFilter.NONE,
     colorFilterIntensity = colorFilterIntensity.coerceIn(0, 100),
     autoTrimMargins = autoTrimMargins,
+    autoScrollSpeedDp = autoScrollSpeedDp.coerceIn(20, 300),
+    spreadPageOffset = spreadPageOffset.coerceIn(0, 1),
+    spreadSoloWidePages = spreadSoloWidePages,
 )
 
 fun BrowsePosition.toEntity(): BrowsePositionEntity = BrowsePositionEntity(

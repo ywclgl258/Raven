@@ -1,50 +1,12 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.ManageAccounts
-import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.outlined.TravelExplore
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -54,18 +16,7 @@ import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
-import com.raven.app.core.designsystem.component.RavenBottomSheet
-import com.raven.app.core.designsystem.component.RavenEmptyState
-import com.raven.app.core.designsystem.component.RavenGroupedDivider
-import com.raven.app.core.designsystem.component.RavenGroupedRow
-import com.raven.app.core.designsystem.component.RavenGroupedSection
-import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
-import com.raven.app.core.designsystem.component.RavenStatusPill
-import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.component.RavenTopBar
-import com.raven.app.core.designsystem.component.displayLabel
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReaderMode
@@ -239,6 +190,14 @@ class SiteFunctionsViewModel(
         }
     }
 
+    /** 供 `SiteQuickPrefsSheet` 使用：将当前站点设为冷启动默认站点。 */
+    fun setStartupDefaultSite() {
+        val id = siteId ?: return
+        viewModelScope.launch {
+            preferencesRepository.setStartupDefaultSiteId(id)
+        }
+    }
+
     fun setComicLanguage(language: ComicLanguage) {
         val id = siteId ?: return
         viewModelScope.launch {
@@ -262,6 +221,11 @@ class SiteFunctionsViewModel(
     }
 }
 
+
+/**
+ * `RavenRoute.SiteFunctions` 的路由兼容宿主：原整页「站点功能」已降级为轻量 [SiteQuickPrefsSheet]，
+ * 旧入口（统计页站点行、外部深链）落到弹窗，关闭即返回上一页。
+ */
 @Composable
 fun SiteFunctionsScreen(
     route: RavenRoute.SiteFunctions,
@@ -273,398 +237,41 @@ fun SiteFunctionsScreen(
     ),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val colors = LocalRavenColors.current
 
-    SiteFunctionsScreenContent(
+    androidx.compose.runtime.LaunchedEffect(uiState.site) {
+        if (uiState.site == null) {
+            navigator.navigateBack()
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+            .testTag("site_functions_screen"),
+    )
+
+    val resolvedSiteId = uiState.site?.id ?: return
+    SiteQuickPrefsSheet(
         uiState = uiState,
-        navigator = navigator,
         onActivateSite = viewModel::activateSite,
         onSelectLanguage = viewModel::setComicLanguage,
         onSelectReaderMode = viewModel::setReaderMode,
         onToggleTranslateTags = viewModel::setTranslateTags,
-        modifier = modifier,
+        onSetStartupDefaultSite = viewModel::setStartupDefaultSite,
+        onOpenSiteAccount = {
+            navigator.navigateBack()
+            navigator.openSiteAccount(resolvedSiteId)
+        },
+        onOpenBlockedTerms = {
+            navigator.navigateBack()
+            navigator.openBlockedTerms(resolvedSiteId)
+        },
+        onOpenDiagnostics = {
+            navigator.navigateBack()
+            navigator.openNetworkDiagnostics(resolvedSiteId)
+        },
+        onDismiss = navigator::navigateBack,
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun SiteFunctionsScreenContent(
-    uiState: SiteFunctionsUiState,
-    navigator: BrowseNavigator,
-    onActivateSite: () -> Unit,
-    onSelectLanguage: (ComicLanguage) -> Unit,
-    onSelectReaderMode: (ReaderMode) -> Unit,
-    onToggleTranslateTags: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRavenColors.current
-    var activeSheet by rememberSaveable { mutableStateOf(SiteFunctionsSheetKind.NONE) }
-    val site = uiState.site
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.canvas)
-            .testTag("browse_site_functions_screen"),
-    ) {
-        RavenTopBar(
-            title = site?.displayName ?: "站点中心",
-            subtitle = "站点功能与分区",
-            navigationIcon = {
-                IconButton(
-                    onClick = navigator::navigateBack,
-                    modifier = Modifier.testTag("site_functions_back_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-        )
-
-        if (site == null) {
-            RavenEmptyState(
-                title = "站点不可用",
-                message = "未找到对应站点配置。",
-            )
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .testTag("site_functions_list"),
-            ) {
-                // Overview card with accessNote
-                item(key = "site_overview_card") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RavenShapes.CardShape)
-                            .background(colors.surface1)
-                            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Public,
-                                contentDescription = null,
-                                tint = colors.crimson,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text(
-                                text = site.displayName,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colors.inkPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (uiState.isActiveSite) {
-                                RavenStatusPill(text = "当前站点", tone = RavenStatusTone.ACCENT)
-                            }
-                        }
-
-                        Text(
-                            text = site.defaultHost,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.inkSecondary,
-                        )
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            site.supportedKinds.forEach { kind ->
-                                RavenStatusPill(text = kind.displayLabel())
-                            }
-                            if (site.mirrorHosts.isNotEmpty()) {
-                                RavenStatusPill(text = "${site.mirrorHosts.size + 1} 镜像节点")
-                            }
-                            if (uiState.supportsAuth) {
-                                RavenStatusPill(
-                                    text = if (uiState.authState.isAuthenticated) {
-                                        uiState.authState.username?.let { "已登录 · $it" } ?: "已登录"
-                                    } else {
-                                        "未登录"
-                                    },
-                                    tone = if (uiState.authState.isAuthenticated) {
-                                        RavenStatusTone.SUCCESS
-                                    } else if (site.networkProfile.requiresAuthGate) {
-                                        RavenStatusTone.WARNING
-                                    } else {
-                                        RavenStatusTone.NEUTRAL
-                                    },
-                                )
-                            }
-                        }
-
-                        val accessNote = site.accessNote
-                        if (!accessNote.isNullOrBlank()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RavenShapes.ControlShape)
-                                    .background(colors.surface2)
-                                    .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Info,
-                                    contentDescription = null,
-                                    tint = colors.warning,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = accessNote,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.inkSecondary,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Quick entries
-                item(key = "quick_entries_section") {
-                    RavenGroupedSection(title = "快捷入口") {
-                        if (!uiState.isActiveSite) {
-                            RavenGroupedRow(
-                                title = "切换为当前浏览站点",
-                                subtitle = "首页与发现页将切换到 ${site.displayName}",
-                                icon = Icons.Outlined.CheckCircle,
-                                iconTint = colors.crimson,
-                                onClick = onActivateSite,
-                            )
-                            RavenGroupedDivider(insetWithIcon = true)
-                        }
-                        if (site.hasCapability(SiteCapability.SEARCH)) {
-                            RavenGroupedRow(
-                                title = "站内搜索",
-                                subtitle = "在 ${site.shortName} 中搜索作品、标签或作者",
-                                icon = Icons.Outlined.Search,
-                                showChevron = true,
-                                onClick = {
-                                    if (!uiState.isActiveSite) onActivateSite()
-                                    navigator.openSearch(crossSite = false)
-                                },
-                            )
-                            RavenGroupedDivider(insetWithIcon = true)
-                        }
-                        RavenGroupedRow(
-                            title = "跨站聚合搜索",
-                            subtitle = "同时检索多个站点",
-                            icon = Icons.Outlined.TravelExplore,
-                            showChevron = true,
-                            onClick = { navigator.openSearch(crossSite = true) },
-                        )
-                    }
-                }
-
-                // Quick site preferences
-                item(key = "site_prefs_section") {
-                    RavenGroupedSection(title = "站点快捷偏好") {
-                        var hasAbove = false
-                        if (uiState.supportsLanguageFilter) {
-                            RavenGroupedRow(
-                                title = "漫画语言筛选",
-                                value = uiState.comicLanguage.displayLabel(),
-                                icon = Icons.Outlined.Translate,
-                                showChevron = true,
-                                onClick = { activeSheet = SiteFunctionsSheetKind.LANGUAGE },
-                            )
-                            hasAbove = true
-                        }
-                        if (uiState.supportsGalleryReader) {
-                            if (hasAbove) RavenGroupedDivider(insetWithIcon = true)
-                            RavenGroupedRow(
-                                title = "默认阅读模式",
-                                value = uiState.readerMode.displayLabel(),
-                                icon = Icons.Outlined.MenuBook,
-                                showChevron = true,
-                                onClick = { activeSheet = SiteFunctionsSheetKind.READER_MODE },
-                            )
-                            hasAbove = true
-                        }
-                        if (hasAbove) RavenGroupedDivider(insetWithIcon = true)
-                        RavenGroupedSwitchRow(
-                            title = "全局标签中文翻译",
-                            subtitle = "与主设置共用同一偏好，对所有站点生效",
-                            icon = Icons.Outlined.Translate,
-                            checked = uiState.translateTags,
-                            onCheckedChange = onToggleTranslateTags,
-                        )
-                    }
-                }
-
-                // Site-scoped library & account hub
-                item(key = "site_scoped_library_section") {
-                    RavenGroupedSection(title = "本站资料与账号") {
-                        RavenGroupedRow(
-                            title = "本站收藏",
-                            value = "${uiState.favoriteCount}",
-                            icon = Icons.Outlined.FavoriteBorder,
-                            showChevron = true,
-                            onClick = { navigator.openFavorites(site.id) },
-                        )
-                        RavenGroupedDivider(insetWithIcon = true)
-                        RavenGroupedRow(
-                            title = "本站下载",
-                            value = "${uiState.downloadCount}",
-                            icon = Icons.Outlined.Download,
-                            showChevron = true,
-                            onClick = { navigator.openDownloads(site.id) },
-                        )
-                        RavenGroupedDivider(insetWithIcon = true)
-                        RavenGroupedRow(
-                            title = "本站订阅",
-                            value = "${uiState.subscriptionCount}",
-                            icon = Icons.Outlined.Notifications,
-                            showChevron = true,
-                            onClick = { navigator.openSubscriptions(site.id) },
-                        )
-                        RavenGroupedDivider(insetWithIcon = true)
-                        RavenGroupedRow(
-                            title = "本站屏蔽词",
-                            value = "${uiState.blockedTermCount}",
-                            icon = Icons.Outlined.Block,
-                            showChevron = true,
-                            onClick = { navigator.openBlockedTerms(site.id) },
-                        )
-                        if (uiState.supportsAuth) {
-                            RavenGroupedDivider(insetWithIcon = true)
-                            RavenGroupedRow(
-                                title = "账号与会话管理",
-                                subtitle = if (uiState.authState.isAuthenticated) {
-                                    uiState.authState.username ?: "已保持加密会话"
-                                } else {
-                                    "登录账号或导入加密 Cookie"
-                                },
-                                value = if (uiState.authState.isAuthenticated) "已登录" else "未登录",
-                                icon = Icons.Outlined.ManageAccounts,
-                                iconTint = if (uiState.authState.isAuthenticated) colors.success else colors.crimson,
-                                showChevron = true,
-                                onClick = { navigator.openSiteAccount(site.id) },
-                            )
-                        }
-                    }
-                }
-
-                // Feed sections
-                if (uiState.feedSections.isNotEmpty()) {
-                    item(key = "site_feed_sections") {
-                        RavenGroupedSection(title = "站点分区") {
-                            uiState.feedSections.forEachIndexed { idx, spec ->
-                                if (idx > 0) RavenGroupedDivider(insetWithIcon = true)
-                                RavenGroupedRow(
-                                    title = spec.title,
-                                    subtitle = spec.subtitle.ifBlank { null },
-                                    icon = Icons.Outlined.BookmarkBorder,
-                                    showChevron = true,
-                                    onClick = {
-                                        navigator.openSiteFeed(
-                                            RavenRoute.SiteFeed(
-                                                siteId = site.id.value,
-                                                section = spec.id,
-                                                category = spec.category.ifBlank { null },
-                                                title = spec.title,
-                                            ),
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Directory sections
-                if (uiState.directorySections.isNotEmpty()) {
-                    item(key = "site_directory_sections") {
-                        RavenGroupedSection(title = "目录索引") {
-                            uiState.directorySections.forEachIndexed { idx, spec ->
-                                if (idx > 0) RavenGroupedDivider(insetWithIcon = true)
-                                RavenGroupedRow(
-                                    title = spec.title,
-                                    subtitle = spec.subtitle.ifBlank { null },
-                                    icon = Icons.Outlined.FolderOpen,
-                                    showChevron = true,
-                                    onClick = { navigator.openSiteDirectory(site.id, spec.id) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    when (activeSheet) {
-        SiteFunctionsSheetKind.LANGUAGE -> {
-            RavenBottomSheet(
-                onDismissRequest = { activeSheet = SiteFunctionsSheetKind.NONE },
-                title = "漫画语言筛选",
-            ) {
-                RavenGroupedSection {
-                    ComicLanguage.entries.forEachIndexed { idx, lang ->
-                        if (idx > 0) RavenGroupedDivider()
-                        RavenGroupedRow(
-                            title = lang.displayLabel(),
-                            trailingContent = if (uiState.comicLanguage == lang) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "已选中",
-                                        tint = colors.crimson,
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                onSelectLanguage(lang)
-                                activeSheet = SiteFunctionsSheetKind.NONE
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        SiteFunctionsSheetKind.READER_MODE -> {
-            RavenBottomSheet(
-                onDismissRequest = { activeSheet = SiteFunctionsSheetKind.NONE },
-                title = "站点默认阅读模式",
-            ) {
-                RavenGroupedSection {
-                    ReaderMode.entries.forEachIndexed { idx, mode ->
-                        if (idx > 0) RavenGroupedDivider()
-                        RavenGroupedRow(
-                            title = mode.displayLabel(),
-                            trailingContent = if (uiState.readerMode == mode) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "已选中",
-                                        tint = colors.crimson,
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                onSelectReaderMode(mode)
-                                activeSheet = SiteFunctionsSheetKind.NONE
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        SiteFunctionsSheetKind.NONE -> Unit
-    }
 }

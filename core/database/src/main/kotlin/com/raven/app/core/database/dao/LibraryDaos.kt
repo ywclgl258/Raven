@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import com.raven.app.core.database.entity.FavoriteEntity
+import com.raven.app.core.database.entity.LocalMediaMetadataEntity
 import com.raven.app.core.database.entity.MediaLikeEntity
 import com.raven.app.core.database.entity.ShelfEntity
 import com.raven.app.core.database.entity.ShelfItemEntity
@@ -27,7 +28,7 @@ interface FavoriteDao {
     @Query("SELECT * FROM favorites WHERE site_id = :siteId AND kind = :kind ORDER BY added_at DESC")
     fun observeBySiteAndKind(siteId: String, kind: FavoriteKind): Flow<List<FavoriteEntity>>
 
-    @Query("SELECT * FROM favorites WHERE kind IN ('VIDEO', 'COMIC', 'PHOTO') ORDER BY added_at DESC")
+    @Query("SELECT * FROM favorites WHERE kind IN ('VIDEO', 'COMIC', 'PHOTO', 'AUDIO') ORDER BY added_at DESC")
     fun observeMediaFavorites(): Flow<List<FavoriteEntity>>
 
     @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE site_id = :siteId AND kind = :kind AND target_id = :targetId)")
@@ -180,6 +181,24 @@ interface SmartShelfDao {
 
     @Query("DELETE FROM smart_shelves")
     suspend fun deleteAll()
+}
+
+@Dao
+interface LocalMediaMetadataDao {
+    @Query("SELECT * FROM local_media_metadata WHERE local_id = :localId")
+    fun observeById(localId: String): Flow<LocalMediaMetadataEntity?>
+
+    @Query("SELECT * FROM local_media_metadata WHERE local_id = :localId")
+    suspend fun getById(localId: String): LocalMediaMetadataEntity?
+
+    @Query("SELECT * FROM local_media_metadata ORDER BY local_id")
+    suspend fun getAll(): List<LocalMediaMetadataEntity>
+
+    @Upsert
+    suspend fun upsert(entity: LocalMediaMetadataEntity)
+
+    @Query("DELETE FROM local_media_metadata WHERE local_id = :localId")
+    suspend fun deleteById(localId: String)
 }
 
 @Dao

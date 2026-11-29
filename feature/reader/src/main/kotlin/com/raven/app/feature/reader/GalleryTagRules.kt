@@ -61,5 +61,6 @@ internal fun tagMatchesBlockedTerm(
 internal fun favoriteKindOf(kind: MediaKind): FavoriteKind = when (kind) {
     MediaKind.PHOTO -> FavoriteKind.PHOTO
     MediaKind.VIDEO -> FavoriteKind.VIDEO
+    MediaKind.AUDIO -> FavoriteKind.AUDIO
     MediaKind.COMIC, MediaKind.SERIAL_COMIC -> FavoriteKind.COMIC
 }

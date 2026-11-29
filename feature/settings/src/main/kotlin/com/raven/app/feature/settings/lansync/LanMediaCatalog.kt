@@ -1,5 +1,6 @@
 package com.raven.app.feature.settings.lansync
 
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.playback.VideoCachePackager
 import com.raven.app.core.media.storage.DiskSidecarRecord
@@ -45,6 +46,7 @@ class LanMediaCatalog(
     private val videos: VideoCachePackager,
     private val tempDir: File,
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : LanMediaSource, LanMediaDestination {
 
     suspend fun listOffers(): List<LanMediaOffer> = withContext(Dispatchers.IO) {
@@ -65,13 +67,18 @@ class LanMediaCatalog(
             val offer = runCatching { offerFor(record) }.getOrNull() ?: return@forEach
             offers.putIfAbsent(offer.offerId, offer)
         }
-        offers.values.sortedByDescending { it.totalBytes }
+        val policy = privateLibrary?.current(includeUnlocked = false)
+        offers.values.filter { policy?.allowsMedia(it.siteId, it.mediaId) != false }
+            .sortedByDescending { it.totalBytes }
     }
 
     override suspend fun offers(): List<LanMediaOffer> = listOffers()
 
     override suspend fun export(offer: LanMediaOffer): LanMediaExport = withContext(Dispatchers.IO) {
         offer.validate()
+        if (privateLibrary?.current(includeUnlocked = false)?.allowsMedia(offer.siteId, offer.mediaId) == false) {
+            throw LanSyncException(LanSyncErrorCode.MEDIA_NOT_FOUND, "选中的下载已不可用")
+        }
         val target = File(exportDir(), "lan-export-${UUID.randomUUID()}.part")
         val exported = when (offer.kind) {
             DownloadKind.VIDEO -> exportVideo(offer, target)

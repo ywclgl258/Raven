@@ -38,6 +38,7 @@ fun MediaKind.displayLabel(): String = when (this) {
     MediaKind.COMIC -> "漫画"
     MediaKind.SERIAL_COMIC -> "连载漫画"
     MediaKind.PHOTO -> "写真"
+    MediaKind.AUDIO -> "音声"
 }
 
 fun ReaderMode.displayLabel(): String = when (this) {

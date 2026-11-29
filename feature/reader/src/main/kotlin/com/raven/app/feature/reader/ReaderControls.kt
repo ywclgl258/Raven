@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Brightness6
 import androidx.compose.material.icons.outlined.List
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -63,6 +64,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenGroupedDivider
+import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
+import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
@@ -93,6 +97,7 @@ internal fun ReaderBottomControlBar(
     onScrubCommit: (Int) -> Unit,
     onOpenThumbnails: () -> Unit,
     onOpenBookmarks: () -> Unit,
+    onToggleSpreadOffset: () -> Unit,
     onToggleModePanel: () -> Unit,
     onToggleBrightnessPanel: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -298,13 +303,16 @@ internal fun ReaderBottomControlBar(
                         onClick = onToggleModePanel,
                         modifier = Modifier.weight(1f),
                     )
-                    ReaderQuickBarButton(
-                        icon = Icons.Outlined.Brightness6,
-                        label = if (uiState.autoPageIntervalSeconds > 0) "自动 ${uiState.autoPageIntervalSeconds}s" else "亮度/翻页",
-                        active = uiState.activeQuickPanel == ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE || uiState.autoPageIntervalSeconds > 0,
-                        onClick = onToggleBrightnessPanel,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (uiState.effectiveSpread == 2) {
+                        ReaderQuickBarButton(
+                            icon = Icons.Outlined.ViewAgenda,
+                            label = "偏移 +1 页",
+                            active = uiState.preferences.spreadPageOffset > 0,
+                            onClick = onToggleSpreadOffset,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    ReaderAutoPageButton(uiState, onToggleBrightnessPanel, Modifier.weight(1f))
                     ReaderQuickBarButton(
                         icon = Icons.Outlined.Tune,
                         label = "更多设置",
@@ -497,4 +505,54 @@ internal fun ReaderAuthGateCard(
             )
         }
     }
+}
+
+@Composable
+private fun ReaderAutoPageButton(uiState: ReaderUiState, onClick: () -> Unit, modifier: Modifier) {
+    ReaderQuickBarButton(
+        icon = Icons.Outlined.Brightness6,
+        label = when {
+            uiState.smoothStripScroll -> "连续滚动"
+            uiState.autoPageIntervalSeconds > 0 -> "自动 ${uiState.autoPageIntervalSeconds}s"
+            else -> "亮度/翻页"
+        },
+        active = uiState.activeQuickPanel == ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE ||
+            uiState.autoPageIntervalSeconds > 0 || uiState.smoothStripScroll,
+        onClick = onClick,
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun StripScrollSettings(
+    uiState: ReaderUiState,
+    onSmoothStripScrollChange: (Boolean) -> Unit,
+    onAutoScrollSpeedChange: (Int) -> Unit,
+    onResumeStripScrollAfterTouchChange: (Boolean) -> Unit,
+) {
+    val speed = uiState.preferences.autoScrollSpeedDp.coerceIn(STRIP_SCROLL_SPEED_RANGE)
+    val reducedMotion = LocalMotionReduced.current
+    RavenGroupedSwitchRow(
+        title = "平滑连续滚动",
+        subtitle = if (reducedMotion) "减少动态效果已开启" else null,
+        checked = uiState.smoothStripScroll,
+        onCheckedChange = onSmoothStripScrollChange,
+        enabled = !reducedMotion,
+    )
+    RavenGroupedDivider()
+    RavenGroupedSliderRow(
+        title = "滚动速度",
+        value = speed.toFloat(),
+        onValueChange = { onAutoScrollSpeedChange(it.roundToInt()) },
+        valueLabel = "$speed dp/s",
+        valueRange = STRIP_SCROLL_SPEED_RANGE.first.toFloat()..STRIP_SCROLL_SPEED_RANGE.last.toFloat(),
+        steps = 13,
+    )
+    RavenGroupedDivider()
+    RavenGroupedSwitchRow(
+        title = "松手 1.5 秒后继续滚动",
+        subtitle = "关闭时，触碰屏幕后需手动重新开启滚动",
+        checked = uiState.resumeStripScrollAfterTouch,
+        onCheckedChange = onResumeStripScrollAfterTouchChange,
+    )
 }

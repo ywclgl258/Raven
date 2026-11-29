@@ -18,6 +18,9 @@ import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.dsl.module
@@ -55,10 +58,14 @@ val coreDatabaseModule: Module = module {
     single { get<RavenDatabase>().backupRestoreJournalDao() }
     single { get<RavenDatabase>().seriesFollowDao() }
     single { get<RavenDatabase>().libraryFtsDao() }
+    single { get<RavenDatabase>().localMediaMetadataDao() }
 
     // Preferences DataStore
     single<DataStore<Preferences>> { SettingsDataStore.createDataStore(androidContext()) }
     single { SettingsDataStore(get()) }
+    single {
+        PrivateLibraryAccess(get(), get<RavenDatabase>().privateLibraryDao(), CoroutineScope(SupervisorJob() + Dispatchers.IO))
+    }
 
     // Domain Repositories
     single {
@@ -66,18 +73,21 @@ val coreDatabaseModule: Module = module {
             watchProgressDao = get(),
             readingProgressDao = get(),
             transactionRunner = get(),
+            privateLibrary = get(),
         )
     }
     single {
         FavoriteRepository(
             favoriteDao = get(),
             transactionRunner = get(),
+            privateLibrary = get(),
         )
     }
     single {
         LikeRepository(
             mediaLikeDao = get(),
             transactionRunner = get(),
+            privateLibrary = get(),
         )
     }
     single {
@@ -91,6 +101,8 @@ val coreDatabaseModule: Module = module {
             downloadItemDao = get(),
             blockedTermDao = get(),
             transactionRunner = get(),
+            mediaTagCacheRepository = get(),
+            privateLibrary = get(),
         )
     }
     single {
@@ -99,6 +111,7 @@ val coreDatabaseModule: Module = module {
             timeBookmarkDao = get(),
             imageFavoriteDao = get(),
             transactionRunner = get(),
+            privateLibrary = get(),
         )
     }
     single {
@@ -109,6 +122,7 @@ val coreDatabaseModule: Module = module {
             transactionRunner = get(),
             seriesFollowDao = get(),
             inboxDismissedDao = get(),
+            privateLibrary = get(),
         )
     }
     single {
@@ -121,6 +135,7 @@ val coreDatabaseModule: Module = module {
         SearchHistoryRepository(
             searchHistoryDao = get(),
             transactionRunner = get(),
+            privateLibrary = get(),
         )
     }
     single {
@@ -180,6 +195,7 @@ val coreDatabaseModule: Module = module {
             tagDictionaryRepository = getOrNull<TagDictionaryRepository>(),
             backupRestoreJournalDao = getOrNull(),
             seriesFollowDao = get(),
+            privateLibrary = get(),
         )
     }
 }

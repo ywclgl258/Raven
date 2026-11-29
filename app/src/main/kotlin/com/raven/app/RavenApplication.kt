@@ -9,7 +9,6 @@ import coil3.SingletonImageLoader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.BackupDataRepository
-import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.download.DownloadCoordinator
@@ -20,6 +19,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.settings.AppLockSessionCoordinator
 import com.raven.app.core.network.SessionCacheInvalidationBinding
 import com.raven.app.feature.settings.EhTagTranslationSyncer
+import com.raven.app.feature.settings.PrivateSpaceCoordinator
 import com.raven.app.feature.settings.RavenAppInfo
 import com.raven.app.feature.settings.RavenUpdater
 import com.raven.app.feature.settings.RemoteMirrorConfigSyncer
@@ -78,7 +78,8 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
 
         val koin = getKoin()
         val lockCoordinator = koin.get<AppLockSessionCoordinator>()
-        lockCoordinator.attach(this)
+        val privateSpace = koin.get<PrivateSpaceCoordinator>()
+        lockCoordinator.attach(this, privateSpace::onForegroundChanged)
         val networkMonitor = koin.get<NetworkMonitor>()
         runCatching { networkMonitor.start() }
             .onFailure { RavenLog.w(TAG, "Failed to start NetworkMonitor", it) }
@@ -119,8 +120,7 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
                 firstFrame.await()
                 observeLauncherShortcuts(
                     context = this@RavenApplication,
-                    historyRepository = koin.get<HistoryRepository>(),
-                    settings = preferencesRepository.settings,
+                    appearance = koin.get(),
                 )
             }
             launch {

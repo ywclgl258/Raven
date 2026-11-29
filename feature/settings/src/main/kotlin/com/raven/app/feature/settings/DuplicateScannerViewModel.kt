@@ -3,6 +3,7 @@ package com.raven.app.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.storage.DuplicateCopy
 import com.raven.app.core.media.storage.DuplicateGroup
@@ -57,6 +58,7 @@ class DuplicateScannerViewModel(
     private val siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
     autoScanOnInit: Boolean = true,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
 
     constructor(
@@ -87,7 +89,15 @@ class DuplicateScannerViewModel(
     private var scanJob: Job? = null
 
     init {
-        if (autoScanOnInit) {
+        if (privateLibrary != null) {
+            viewModelScope.launch {
+                privateLibrary.observe().collect {
+                    scanJob?.cancel()
+                    _uiState.value = DuplicateScannerUiState()
+                    if (!it.restoring) startScan()
+                }
+            }
+        } else if (autoScanOnInit) {
             startScan()
         }
     }
@@ -109,7 +119,8 @@ class DuplicateScannerViewModel(
             }
             try {
                 val report = withContext(dispatchers.io) {
-                    duplicateScanner.scanAll()
+                    val policy = privateLibrary?.current()
+                    duplicateScanner.scanAll { policy?.allowsMedia(it.siteId, it.mediaId) != false }
                 }
                 val defaultExpanded = report.groups.firstOrNull()?.fingerprint?.let(::setOf).orEmpty()
                 _uiState.update { current ->
@@ -171,6 +182,7 @@ class DuplicateScannerViewModel(
         if (_uiState.value.deletingIdentityKey != null) return
 
         viewModelScope.launch {
+            if (privateLibrary?.current()?.allowsMedia(target.siteId, target.mediaId) == false) return@launch
             _uiState.update {
                 it.copy(
                     deletingIdentityKey = target.identityKey,

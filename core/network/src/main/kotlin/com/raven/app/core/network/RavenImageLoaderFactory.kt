@@ -2,10 +2,16 @@ package com.raven.app.core.network
 
 import android.content.Context
 import android.os.Build
+import android.util.Size
 import coil3.Extras
 import coil3.ImageLoader
 import coil3.Uri
+import coil3.asImage
+import coil3.decode.DecodeResult
+import coil3.decode.DecodeUtils
+import coil3.decode.Decoder
 import coil3.disk.DiskCache
+import coil3.fetch.SourceFetchResult
 import coil3.getExtra
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
@@ -18,6 +24,9 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.ImageRequest
 import coil3.request.ImageResult
 import coil3.request.Options
+import coil3.request.maxBitmapSize
+import coil3.util.component1
+import coil3.util.component2
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
@@ -29,6 +38,7 @@ import com.raven.app.core.sitespi.SiteRequestKind
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 import java.io.File
+import java.io.IOException
 
 /**
  * Coil 3 request extras for site-partitioned cover & artwork loading.
@@ -233,6 +243,7 @@ class RavenImageLoaderFactory(
                 add(SitePartitionedUriKeyer(siteRegistryProvider), Uri::class)
                 add(SitePartitionedStringKeyer(siteRegistryProvider), String::class)
                 add(OkHttpNetworkFetcherFactory(callFactory = { imageOkHttpClient }))
+                add(AvifCoilDecoderFactory())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     add(AnimatedImageDecoder.Factory())
                 } else {
@@ -246,5 +257,31 @@ class RavenImageLoaderFactory(
         const val COVER_DISK_CACHE_DIR: String = "coil-covers"
         const val DEFAULT_MEMORY_CACHE_BYTES: Long = 24L * 1024 * 1024
         const val DEFAULT_DISK_CACHE_BYTES: Long = 64L * 1024 * 1024
+    }
+}
+
+@OptIn(coil3.annotation.ExperimentalCoilApi::class)
+private class AvifCoilDecoderFactory : Decoder.Factory {
+    override fun create(result: SourceFetchResult, options: Options, imageLoader: ImageLoader): Decoder? {
+        if (!AvifBitmapDecoder.matches(result.source.source())) return null
+        return Decoder {
+            val decoded = result.source.use { imageSource ->
+                AvifBitmapDecoder.decode(imageSource.source(), MAX_ENCODED_BYTES, MAX_COVER_PIXELS) { width, height ->
+                    val (dstWidth, dstHeight) = DecodeUtils.computeDstSize(
+                        width, height, options.size, options.scale, options.maxBitmapSize,
+                    )
+                    val scale = DecodeUtils.computeSizeMultiplier(
+                        width, height, dstWidth, dstHeight, options.scale, options.maxBitmapSize,
+                    ).coerceIn(0.0, 1.0)
+                    Size((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1))
+                }
+            } ?: throw IOException("AVIF cover is invalid or exceeds the decode limits")
+            DecodeResult(decoded.bitmap.asImage(), decoded.isSampled)
+        }
+    }
+
+    private companion object {
+        const val MAX_ENCODED_BYTES = 24L * 1024 * 1024
+        const val MAX_COVER_PIXELS = 2_000_000L
     }
 }

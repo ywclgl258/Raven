@@ -1,4 +1,4 @@
-package com.raven.app.feature.library
+package com.raven.app.feature.browse
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
@@ -6,21 +6,17 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.raven.app.core.database.domain.LikeRecommendationEngine
+import com.raven.app.core.model.LibraryTagPreference
 import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.TagRef
 import java.io.IOException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
+/** 保留原 `library_taste` 存储名，从鸦巢迁入发现页后用户已保存的标签偏好无损继承。 */
 private val Context.libraryTasteStore by preferencesDataStore("library_taste")
 
-enum class LibraryTagPreference(val multiplier: Double) {
-    DEFAULT(1.0),
-    REDUCED(0.5),
-    BLOCKED(0.0),
-}
-
-class LibraryTastePreferences(context: Context) {
+class ExploreTastePreferences(context: Context) {
     private val store = context.applicationContext.libraryTasteStore
     val adjustments = store.data.catch { error ->
         if (error is IOException) emit(emptyPreferences()) else throw error

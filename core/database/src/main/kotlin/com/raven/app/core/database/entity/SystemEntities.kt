@@ -47,6 +47,7 @@ data class DownloadItemEntity(
     @ColumnInfo(name = "local_path") val localPath: String?,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "pinned_keep", defaultValue = "0") val pinnedKeep: Boolean = false,
 )
 
 @Entity(
@@ -90,6 +91,9 @@ data class ReaderPreferencesEntity(
     @ColumnInfo(name = "color_filter", defaultValue = "'NONE'") val colorFilter: String = "NONE",
     @ColumnInfo(name = "color_filter_intensity", defaultValue = "100") val colorFilterIntensity: Int = 100,
     @ColumnInfo(name = "auto_trim_margins", defaultValue = "0") val autoTrimMargins: Boolean = false,
+    @ColumnInfo(name = "auto_scroll_speed_dp", defaultValue = "80") val autoScrollSpeedDp: Int = 80,
+    @ColumnInfo(name = "spread_page_offset", defaultValue = "0") val spreadPageOffset: Int = 0,
+    @ColumnInfo(name = "spread_solo_wide_pages", defaultValue = "1") val spreadSoloWidePages: Boolean = true,
 ) {
     companion object {
         const val GLOBAL_SITE_ID: String = "*"

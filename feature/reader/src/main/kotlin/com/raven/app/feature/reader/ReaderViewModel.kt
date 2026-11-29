@@ -19,7 +19,6 @@ import com.raven.app.core.media.reader.GalleryExporter
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.PreparedExport
 import com.raven.app.core.media.reader.ReaderBuffer
-import com.raven.app.core.media.reader.SpreadNavigator
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
@@ -348,7 +347,11 @@ class ReaderViewModel internal constructor(
     fun loadGallery(forceRefresh: Boolean = false) {
         scrubPreview.cancel()
         isScrubbing = false
-        galleryLoader.load(forceRefresh)
+        val state = _uiState.value
+        val spreadAnchor = state.currentPage.takeIf {
+            forceRefresh && state.preferences.mode == ReaderMode.SPREAD && state.pageNumbers.isNotEmpty()
+        }
+        galleryLoader.load(forceRefresh, spreadAnchor)
     }
 
     fun onStripViewportProgress(
@@ -547,6 +550,9 @@ class ReaderViewModel internal constructor(
 
     fun onStripEndReached() {
         val state = _uiState.value
+        val atFinalSerialEnd = !state.isSerialComic ||
+            (state.hasReachedFinalSerialChapter && state.nextStripChapter == null && !state.isAppendingNextChapter)
+        if (state.smoothStripScroll && atFinalSerialEnd) setSmoothStripScroll(false)
         if (state.isSerialComic && state.preferences.mode == ReaderMode.STRIP) {
             preloadNextSerialChapterIfNeeded(forceRetry = true)
             return
@@ -587,7 +593,7 @@ class ReaderViewModel internal constructor(
      *
      * - Returns `false` when `volumeKeyPaging` is disabled so Android handles media volume normally.
      * - Supports normal (`down -> next, up -> prev`) and reversed (`up -> next, down -> prev`) direction.
-     * - Supports long-press jump straight to first / last page via [SpreadNavigator.boundaryPage].
+     * - Supports long-press jump straight to first / last page via [ReaderSpreadLayout.boundaryPage].
      */
     fun handleVolumeKey(up: Boolean, isLongPress: Boolean): Boolean {
         val state = _uiState.value
@@ -629,6 +635,36 @@ class ReaderViewModel internal constructor(
 
     fun setAutoTrimMargins(enabled: Boolean) = preferenceController.setAutoTrimMargins(enabled)
 
+    fun toggleSpreadPageOffset() {
+        preferenceController.updatePreferences {
+            it.copy(spreadPageOffset = if (it.spreadPageOffset > 0) 0 else 1)
+        }
+        refreshSpreadWindow()
+    }
+
+    fun setSpreadSoloWidePages(enabled: Boolean) {
+        preferenceController.updatePreferences {
+            it.copy(spreadSoloWidePages = enabled)
+        }
+        refreshSpreadWindow()
+    }
+
+    private fun refreshSpreadWindow() {
+        val state = _uiState.value
+        val visible = state.spreadNavigator?.sheetFor(state.currentPage)?.toSet() ?: setOf(state.currentPage)
+        pageBuffer.current()?.updateWindow(page = state.currentPage, visible = visible)
+    }
+
+    fun setAutoScrollSpeedDp(speed: Int) = preferenceController.updatePreferences {
+        it.copy(autoScrollSpeedDp = speed.coerceIn(STRIP_SCROLL_SPEED_RANGE))
+    }
+
+    internal fun onSpreadSheetChanged(sheet: List<Int>) {
+        if (sheet.isEmpty()) return
+        val current = _uiState.value.currentPage
+        onVisiblePagesChanged(if (current in sheet) current else sheet.first(), sheet.toSet())
+    }
+
     fun setCombineCover(combineCover: Boolean) = preferenceController.setCombineCover(combineCover)
 
     fun setPreferOriginalImages(preferOriginal: Boolean) =
@@ -647,7 +683,31 @@ class ReaderViewModel internal constructor(
 
     // ---- Auto-Page & Slideshow（实现见 ReaderAutoPageLoop）----
 
-    fun setAutoPageInterval(seconds: Int) = autoPageLoop.setInterval(seconds)
+    fun setAutoPageInterval(seconds: Int) {
+        setSmoothStripScroll(false)
+        autoPageLoop.setInterval(seconds)
+    }
+
+    fun setSmoothStripScroll(enabled: Boolean) {
+        if (enabled && _uiState.value.preferences.mode != ReaderMode.STRIP) return
+        if (enabled) autoPageLoop.setInterval(0)
+        _uiState.update {
+            if (enabled) {
+                it.copy(
+                    smoothStripScroll = true,
+                    chromeVisible = false,
+                    activeQuickPanel = ReaderQuickPanel.NONE,
+                    activeSheet = ReaderSheet.NONE,
+                )
+            } else {
+                it.copy(smoothStripScroll = false)
+            }
+        }
+    }
+
+    fun setResumeStripScrollAfterTouch(enabled: Boolean) {
+        _uiState.update { it.copy(resumeStripScrollAfterTouch = enabled) }
+    }
 
     fun setAutoPagePausedByLifecycle(paused: Boolean) = autoPageLoop.setPausedByLifecycle(paused)
 

@@ -39,6 +39,7 @@ import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
@@ -50,6 +51,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
+import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
 
 /** 片单选择/编辑与智能片单编辑 Sheet，含建议名称生成。 */
@@ -283,11 +285,11 @@ internal fun SmartShelfEditorBottomSheet(
         mediaKindFilter: MediaKind?,
         siteIdFilter: SiteId?,
         isPinned: Boolean,
+        filterSpec: SmartShelfFilterSpec,
     ) -> Unit,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
-    val colors = LocalRavenColors.current
     var name by rememberSaveable(editingShelf?.id) { mutableStateOf(editingShelf?.name.orEmpty()) }
     var selectedRule by rememberSaveable(editingShelf?.id) {
         mutableStateOf(editingShelf?.rule ?: SmartShelfRule.UNFINISHED)
@@ -302,15 +304,49 @@ internal fun SmartShelfEditorBottomSheet(
         mutableStateOf(editingShelf?.isPinned ?: false)
     }
 
+    var useCombinedFilters by rememberSaveable(editingShelf?.id) {
+        mutableStateOf(editingShelf == null || !editingShelf.filterSpec.isEmpty)
+    }
+    var filterSpec by rememberSaveable(editingShelf?.id, stateSaver = SmartShelfFilterSpecSaver) {
+        mutableStateOf(editingShelf?.filterSpec ?: SmartShelfFilterSpec())
+    }
+
     val selectedSiteId = selectedSiteIdRaw?.let(SiteId::of)
-    val suggestedName = remember(selectedRule, selectedKind, selectedSiteId, siteOptions) {
-        buildSuggestedSmartShelfName(
-            rule = selectedRule,
-            mediaKind = selectedKind,
-            siteLabel = selectedSiteId?.let { id -> siteOptions.firstOrNull { it.siteId == id }?.label ?: id.value },
-        )
+    val suggestedName = remember(useCombinedFilters, filterSpec, selectedRule, selectedKind, selectedSiteId, siteOptions) {
+        if (useCombinedFilters && !filterSpec.isEmpty) {
+            buildList {
+                if (filterSpec.includeTags.isNotEmpty()) add(filterSpec.includeTags.first())
+                if (filterSpec.siteIds.size == 1) {
+                    val onlyId = SiteId.of(filterSpec.siteIds.first())
+                    add(siteOptions.firstOrNull { it.siteId == onlyId }?.label ?: onlyId.value)
+                }
+                if (filterSpec.offlineOnly) add("离线")
+                when (filterSpec.completedState) {
+                    "COMPLETED" -> add("已完成")
+                    "UNFINISHED" -> add("未完成")
+                }
+            }.joinToString(" · ").ifBlank { "组合智能片单" }
+        } else {
+            buildSuggestedSmartShelfName(
+                rule = selectedRule,
+                mediaKind = selectedKind,
+                siteLabel = selectedSiteId?.let { id -> siteOptions.firstOrNull { it.siteId == id }?.label ?: id.value },
+            )
+        }
     }
     val effectiveName = name.trim().ifBlank { suggestedName }
+
+    val draft = SmartShelf(
+        id = editingShelf?.id.orEmpty(),
+        name = effectiveName,
+        rule = selectedRule,
+        mediaKindFilter = selectedKind.takeUnless { useCombinedFilters },
+        siteIdFilter = selectedSiteId.takeUnless { useCombinedFilters },
+        isPinned = isPinned,
+        filterSpec = if (useCombinedFilters) {
+            filterSpec.copy(completedState = filterSpec.completedState.ifBlank { "ANY" })
+        } else SmartShelfFilterSpec(),
+    )
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -341,73 +377,27 @@ internal fun SmartShelfEditorBottomSheet(
                 )
             }
 
-            RavenGroupedSection(title = "聚合规则") {
-                SmartShelfRule.entries.forEachIndexed { index, rule ->
-                    if (index > 0) RavenGroupedDivider()
-                    val selected = selectedRule == rule
-                    RavenGroupedRow(
-                        title = rule.displayLabel(),
-                        subtitle = rule.description(),
-                        onClick = { selectedRule = rule },
-                        trailingContent = {
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CheckCircle,
-                                    contentDescription = "已选中",
-                                    tint = colors.crimson,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        },
-                    )
-                }
+            RavenGroupedSwitchRow(
+                title = "组合筛选",
+                checked = useCombinedFilters,
+                onCheckedChange = { useCombinedFilters = it },
+            )
+            if (useCombinedFilters) {
+                CombinedSmartShelfFilters(
+                    filter = filterSpec,
+                    sites = siteOptions,
+                    onChange = { filterSpec = it },
+                    shelfKey = editingShelf?.id,
+                )
+            } else {
+                LegacySmartShelfFilters(
+                    selectedRule, selectedKind, selectedSiteId, siteOptions,
+                    onSelectRule = { selectedRule = it },
+                    onSelectKind = { selectedKind = it },
+                    onSelectSite = { selectedSiteIdRaw = it?.value },
+                )
             }
-
-            RavenGroupedSection(title = "内容类型（可选）") {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    LibraryMediaFilter.entries.forEach { option ->
-                        RavenFilterChip(
-                            label = option.label,
-                            selected = selectedKind == option.mediaKind,
-                            onClick = { selectedKind = option.mediaKind },
-                        )
-                    }
-                }
-            }
-
-            RavenGroupedSection(title = "限定站点（可选）") {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    RavenFilterChip(
-                        label = "全部站点",
-                        selected = selectedSiteId == null,
-                        onClick = { selectedSiteIdRaw = null },
-                    )
-                    val filteredSites = remember(siteOptions, selectedKind) {
-                        if (selectedKind == null) {
-                            siteOptions
-                        } else {
-                            siteOptions.filter { it.primaryKind == null || it.primaryKind == selectedKind }
-                        }
-                    }
-                    filteredSites.forEach { site ->
-                        RavenFilterChip(
-                            label = site.label,
-                            selected = selectedSiteId == site.siteId,
-                            onClick = { selectedSiteIdRaw = site.siteId.value },
-                        )
-                    }
-                }
-            }
+            SmartShelfPreview(draft)
 
             if (onDelete != null) {
                 RavenGroupedSection {
@@ -438,9 +428,10 @@ internal fun SmartShelfEditorBottomSheet(
                         onSave(
                             effectiveName,
                             selectedRule,
-                            selectedKind,
-                            selectedSiteId,
+                            draft.mediaKindFilter,
+                            draft.siteIdFilter,
                             isPinned,
+                            draft.filterSpec,
                         )
                         onDismiss()
                     },
@@ -449,6 +440,87 @@ internal fun SmartShelfEditorBottomSheet(
                         .testTag("smart_shelf_editor_save_button"),
                     variant = RavenPrimaryButtonVariant.Cta,
                     maxLines = 2,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LegacySmartShelfFilters(
+    selectedRule: SmartShelfRule,
+    selectedKind: MediaKind?,
+    selectedSiteId: SiteId?,
+    siteOptions: List<SiteFilterOption>,
+    onSelectRule: (SmartShelfRule) -> Unit,
+    onSelectKind: (MediaKind?) -> Unit,
+    onSelectSite: (SiteId?) -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    RavenGroupedSection(title = "聚合规则") {
+        SmartShelfRule.entries.forEachIndexed { index, rule ->
+            if (index > 0) RavenGroupedDivider()
+            val selected = selectedRule == rule
+            RavenGroupedRow(
+                title = rule.displayLabel(),
+                subtitle = rule.description(),
+                onClick = { onSelectRule(rule) },
+                trailingContent = {
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircle,
+                            contentDescription = "已选中",
+                            tint = colors.crimson,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    RavenGroupedSection(title = "内容类型（可选）") {
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LibraryMediaFilter.entries.forEach { option ->
+                RavenFilterChip(
+                    label = option.label,
+                    selected = selectedKind == option.mediaKind,
+                    onClick = { onSelectKind(option.mediaKind) },
+                )
+            }
+        }
+    }
+
+    RavenGroupedSection(title = "限定站点（可选）") {
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RavenFilterChip(
+                label = "全部站点",
+                selected = selectedSiteId == null,
+                onClick = { onSelectSite(null) },
+            )
+            val filteredSites = remember(siteOptions, selectedKind) {
+                if (selectedKind == null) {
+                    siteOptions
+                } else {
+                    siteOptions.filter { it.primaryKind == null || it.primaryKind == selectedKind }
+                }
+            }
+            filteredSites.forEach { site ->
+                RavenFilterChip(
+                    label = site.label,
+                    selected = selectedSiteId == site.siteId,
+                    onClick = { onSelectSite(site.siteId) },
                 )
             }
         }

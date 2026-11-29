@@ -2,16 +2,33 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.RavenRoute
+import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 /**
  * Koin DI module for `:feature:browse` per `ARCHITECTURE.md` §3.1.
- * Registers [HomeViewModel], [ExploreViewModel], [SiteFeedViewModel], [SiteDirectoryViewModel],
- * [SiteFunctionsViewModel], and [SearchViewModel].
+ * Registers [HomeViewModel], [ExploreViewModel], [ExploreRecommendationsViewModel],
+ * [SiteFeedViewModel], [SiteDirectoryViewModel], [SiteFunctionsViewModel], and [SearchViewModel].
  */
 val browseFeatureModule: Module = module {
+    single { ExploreTastePreferences(androidContext()) }
+
+    viewModel {
+        ExploreRecommendationsViewModel(
+            likeRepository = get(),
+            preferencesRepository = get(),
+            blockedTermsRepository = get(),
+            mediaTagCacheRepository = get(),
+            siteRegistry = get(),
+            dispatchers = get(),
+            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
+            tastePreferences = get(),
+            privateLibrary = getOrNull(),
+        )
+    }
+
     viewModel {
         HomeViewModel(
             siteRegistry = get(),
@@ -27,6 +44,7 @@ val browseFeatureModule: Module = module {
             tagDictionaryRepository = get(),
             downloadStateRepository = get(),
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
+            privateLibrary = getOrNull(),
         )
     }
 
@@ -45,6 +63,7 @@ val browseFeatureModule: Module = module {
             favoriteRepository = get(),
             downloadStateRepository = get(),
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
+            privateLibrary = getOrNull(),
         )
     }
 
@@ -108,6 +127,7 @@ val browseFeatureModule: Module = module {
             favoriteRepository = get(),
             downloadStateRepository = get(),
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
+            privateLibrary = getOrNull(),
         )
     }
 }

@@ -31,6 +31,7 @@ include(
     ":sites:video",
     ":sites:comic",
     ":sites:gallery",
+    ":sites:audio",
     ":feature:browse",
     ":feature:library",
     ":feature:player",

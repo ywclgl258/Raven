@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.ThumbUp
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.common.TimestampParser
+import com.raven.app.core.common.crossSiteWorkQuery
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -197,6 +199,7 @@ internal fun PlayerDetailPane(
     modifier: Modifier = Modifier,
     onToggleLike: () -> Unit = {},
     onOpenCast: () -> Unit = {},
+    onCrossSiteWorkSearch: (String) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
@@ -258,6 +261,17 @@ internal fun PlayerDetailPane(
                 )
 
                 VideoMetadataStrip(uiState = uiState)
+
+                val crossSiteQuery = crossSiteWorkQuery(uiState.title.takeUnless { it == uiState.mediaId }.orEmpty())
+                    .ifBlank { uiState.authors.firstOrNull()?.name?.trim().orEmpty() }
+                if (!uiState.isLoadingDetail && crossSiteQuery.isNotBlank()) {
+                    RavenTextButton(
+                        text = "跨站找同作",
+                        onClick = { onCrossSiteWorkSearch(crossSiteQuery) },
+                        leadingIcon = Icons.Rounded.Search,
+                        size = RavenButtonSize.Small,
+                    )
+                }
 
                 if (uiState.authors.isNotEmpty()) {
                     FlowRow(

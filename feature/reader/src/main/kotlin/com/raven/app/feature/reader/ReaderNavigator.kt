@@ -35,6 +35,18 @@ interface ReaderNavigator {
     )
 
     /**
+     * 音声（ASMR）作品跳转。默认 no-op 保持既有宿主 source-compatible；
+     * `:app` 宿主实现为在主 Activity 导航内打开音声播放页。
+     */
+    fun openAudioWork(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        title: String = "",
+        coverUrl: String = "",
+    ) = Unit
+
+    /**
      * Mixed gallery→video queue hand-off. Defaults keep single-item hosts source-compatible; a
      * queue-aware host overrides this to preserve [offlineOnly] and [queueToken] so a video reached
      * from a gallery queue stays offline and can continue along the same queue instead of reloading
@@ -85,6 +97,8 @@ interface ReaderNavigator {
      * Opens unified Search pre-filled with the author's display name (id fallback).
      * Gallery Detail author taps use this instead of the site-locked [openAuthorFeed].
      */
+    fun openWorkSearch(item: MediaItem) = Unit
+
     fun openAuthorSearch(
         author: AuthorRef,
         crossSite: Boolean,
@@ -152,6 +166,14 @@ fun ReaderNavigator.openQueueItem(
             coverUrl = item.coverUrl,
             offlineOnly = offlineOnly,
             queueToken = queueToken,
+        )
+    } else if (item.kind.isAudio) {
+        openAudioWork(
+            siteId = item.siteId,
+            mediaId = item.id,
+            url = item.url,
+            title = item.title,
+            coverUrl = item.coverUrl,
         )
     } else {
         openReader(

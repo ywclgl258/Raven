@@ -16,6 +16,7 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.feature.settings.RavenAppInfo
+import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.gallerySitesModule
 import com.raven.app.sites.video.videoSitesModule
@@ -53,6 +54,7 @@ class AppDiGraphTest {
                 videoSitesModule,
                 comicSitesModule,
                 gallerySitesModule,
+                audioSitesModule,
                 appModule,
             )
         }
@@ -64,8 +66,8 @@ class AppDiGraphTest {
     }
 
     @Test
-    fun allRavenKoinModulesRegistersExact13ModulesWithoutConflicts() {
-        assertEquals(13, allRavenKoinModules.size)
+    fun allRavenKoinModulesRegistersExact14ModulesWithoutConflicts() {
+        assertEquals(14, allRavenKoinModules.size)
         val koinApp = koinApplication {
             modules(allRavenKoinModules)
         }
@@ -83,13 +85,14 @@ class AppDiGraphTest {
     }
 
     @Test
-    fun koinGraphResolvesAll24LiveSitesInExactAllLiveOrderWithZeroDuplicates() {
+    fun koinGraphResolvesAllLiveSitesInExactAllLiveOrderWithZeroDuplicates() {
         val registry = buildSiteKoinRegistry()
         val orderedIds = registry.allPlugins().map { it.id }
 
-        assertEquals(24, registry.size)
+        assertEquals(25, registry.size)
         assertEquals(SiteId.ALL_LIVE, orderedIds)
         assertEquals(SiteId.HANIME1, orderedIds.first())
+        assertEquals(SiteId.ASMR100, orderedIds.last())
         assertEquals(orderedIds.size, orderedIds.toSet().size)
 
         assertEquals(
@@ -103,6 +106,10 @@ class AppDiGraphTest {
         assertEquals(
             SiteId.PHOTO_SITES,
             registry.byPrimaryKind(MediaKind.PHOTO).map { it.id },
+        )
+        assertEquals(
+            SiteId.AUDIO_SITES,
+            registry.byPrimaryKind(MediaKind.AUDIO).map { it.id },
         )
     }
 
@@ -219,7 +226,7 @@ class AppDiGraphTest {
             RavenRoute.Home,
             RavenRoute.Explore,
             RavenRoute.Search(initialQuery = "cyberpunk", crossSite = true),
-            RavenRoute.Library,
+            RavenRoute.Library(),
             RavenRoute.Profile,
             RavenRoute.SiteFeed(
                 siteId = SiteId.R34V.value,
@@ -254,11 +261,11 @@ class AppDiGraphTest {
             RavenRoute.GlobalInbox,
             RavenRoute.LocalLibrary,
             RavenRoute.Stats,
-            RavenRoute.Settings,
+            RavenRoute.Settings(),
             RavenRoute.SiteAccount(siteId = SiteId.EXHENTAI.value),
             RavenRoute.BlockedTerms(siteId = SiteId.R34V.value),
             RavenRoute.TagDictionary,
-            RavenRoute.BackupRestore,
+            RavenRoute.BackupRestore(),
             RavenRoute.LanSync,
             RavenRoute.Feedback,
             RavenRoute.StorageMigration,
@@ -280,7 +287,7 @@ class AppDiGraphTest {
         }
         assertNull(MainActivityIntentContract.decodeRoute("not-valid-json"))
 
-        val route = RavenRoute.Settings
+        val route = RavenRoute.Settings()
         val encodedRoute = MainActivityIntentContract.encodeRoute(route)
         assertNull(MainActivityIntentContract.parseAuthorizedNavigateRoute(encodedRoute, suppliedToken = null))
         assertNull(MainActivityIntentContract.parseAuthorizedNavigateRoute(encodedRoute, suppliedToken = "forged-token"))

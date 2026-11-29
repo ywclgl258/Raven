@@ -40,7 +40,7 @@ class LibraryScreenshotTest : RavenScreenshotTest() {
         )
 
         capture("library", viewport, "library_hub_screen", {
-            compose.onNodeWithTag("library_metric_tiles", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("library_shelves_pane_tabs", useUnmergedTree = true).assertIsDisplayed()
         }) {
             LibraryHubScreenContent(
                 uiState = state,
@@ -50,21 +50,17 @@ class LibraryScreenshotTest : RavenScreenshotTest() {
                 onUpdateShelf = { _, _, _, _ -> },
                 onToggleShelfPinned = {},
                 onDeleteShelf = {},
-                onSaveSmartShelf = { _, _, _, _, _, _ -> },
+                onSaveSmartShelf = { _, _, _, _, _, _, _ -> },
                 onDeleteSmartShelf = {},
-                onResolveLink = { null },
-                onImportArchiveClick = {},
-                onImportFolderClick = {},
-                onImportVideoClick = {},
-                onRemoveLocalBook = {},
                 onDismissMessage = {},
-                onDismissImportStatus = {},
             )
         }
     }
 }
 
 private object ScreenshotLibraryNavigator : LibraryNavigator {
+    override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = Unit
+
     override fun openVideo(
         siteId: SiteId,
         mediaId: String,
@@ -103,5 +99,10 @@ private object ScreenshotLibraryNavigator : LibraryNavigator {
     override fun openGlobalInbox() = Unit
     override fun openLocalLibrary() = Unit
     override fun openSettings() = Unit
+    override fun openBlockedTerms(siteId: SiteId) = Unit
+    override fun openTagDictionary() = Unit
+    override fun openStorageHealth() = Unit
+    override fun openLanSync() = Unit
+    override fun openBackupRestore() = Unit
     override fun navigateBack() = Unit
 }

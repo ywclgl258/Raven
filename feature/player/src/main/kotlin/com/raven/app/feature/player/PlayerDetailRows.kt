@@ -41,18 +41,23 @@ internal fun TimeBookmarkRow(
     onDelete: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val isSegment = bookmark.endPositionMs != null
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .clickable(role = Role.Button, onClick = onJump)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = if (isSegment) "循环播放片段" else "跳转到书签",
+                onClick = onJump,
+            )
             .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         RavenStatusPill(
-            text = RavenFormatters.formatDurationMs(bookmark.positionMs),
+            text = if (isSegment) "A–B" else RavenFormatters.formatDurationMs(bookmark.positionMs),
             tone = RavenStatusTone.ACCENT,
         )
 
@@ -61,15 +66,23 @@ internal fun TimeBookmarkRow(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = bookmark.label.ifBlank { "时间点 ${RavenFormatters.formatDurationMs(bookmark.positionMs)}" },
+                text = bookmark.label.ifBlank {
+                    if (isSegment) "片段循环" else "时间点 ${RavenFormatters.formatDurationMs(bookmark.positionMs)}"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (bookmark.groupName.isNotBlank()) {
+            val detail = if (isSegment) {
+                listOf(formatBookmarkPosition(bookmark.positionMs, bookmark.endPositionMs), bookmark.groupName)
+                    .filter(String::isNotBlank).joinToString(" · ")
+            } else {
+                bookmark.groupName
+            }
+            if (detail.isNotBlank()) {
                 Text(
-                    text = bookmark.groupName,
+                    text = detail,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.inkSecondary,
                     maxLines = 1,
@@ -95,6 +108,11 @@ internal fun TimeBookmarkRow(
             )
         }
     }
+}
+
+internal fun formatBookmarkPosition(positionMs: Long, endPositionMs: Long?): String {
+    val start = RavenFormatters.formatDurationMs(positionMs)
+    return endPositionMs?.let { "$start → ${RavenFormatters.formatDurationMs(it)}" } ?: start
 }
 
 @Composable

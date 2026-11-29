@@ -43,6 +43,7 @@ data class ShelfEntity(
     @ColumnInfo(name = "cover_composite_key") val coverCompositeKey: String?,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "modified_at") val modifiedAt: Long,
+    @ColumnInfo(name = "is_hidden", defaultValue = "0") val isHidden: Boolean = false,
 )
 
 @Entity(
@@ -92,6 +93,19 @@ data class SmartShelfEntity(
     @ColumnInfo(name = "site_id_filter") val siteIdFilter: String?,
     @ColumnInfo(name = "is_pinned") val isPinned: Boolean,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "filter_json", defaultValue = "''") val filterJson: String = "",
+)
+
+@Entity(tableName = "local_media_metadata")
+data class LocalMediaMetadataEntity(
+    @PrimaryKey @ColumnInfo(name = "local_id") val localId: String,
+    val title: String? = null,
+    val author: String? = null,
+    val series: String? = null,
+    val language: String? = null,
+    @ColumnInfo(name = "tags_json") val tags: List<String>? = null,
+    @ColumnInfo(name = "custom_cover_page") val customCoverPage: Int? = null,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long? = null,
 )
 
 @Entity(

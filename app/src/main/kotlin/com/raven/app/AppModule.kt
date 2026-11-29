@@ -17,6 +17,7 @@ import com.raven.app.feature.settings.AppLockSessionCoordinator
 import com.raven.app.feature.settings.FeedbackDiagnosticSource
 import com.raven.app.feature.settings.RavenAppInfo
 import com.raven.app.feature.settings.settingsFeatureModule
+import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.gallerySitesModule
 import com.raven.app.sites.video.videoSitesModule
@@ -26,7 +27,8 @@ import org.koin.dsl.module
 
 /**
  * Builds an immutable [SiteRegistry] sorting all multi-bound [SitePlugin]s strictly by
- * [SiteId.ALL_LIVE] order and verifying all 24 live sites are registered without duplicates.
+ * [SiteId.ALL_LIVE] order and verifying all live sites (including the audio site) are
+ * registered without duplicates.
  */
 fun createOrderedSiteRegistry(plugins: Collection<SitePlugin>): SiteRegistry {
     val order = SiteId.ALL_LIVE.withIndex().associate { (index, id) -> id to index }
@@ -91,6 +93,7 @@ val allRavenKoinModules: List<Module> = listOf(
     videoSitesModule,
     comicSitesModule,
     gallerySitesModule,
+    audioSitesModule,
     browseFeatureModule,
     libraryFeatureModule,
     playerFeatureModule,

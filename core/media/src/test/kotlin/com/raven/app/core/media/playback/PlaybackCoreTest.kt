@@ -4,6 +4,8 @@ package com.raven.app.core.media.playback
 
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.text.Cue
+import androidx.media3.extractor.text.CuesWithTiming
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
@@ -231,6 +233,26 @@ class PlaybackCoreTest {
         assertEquals(4_500, estimator.estimateKbps())
         now += LinkSpeedEstimator.ESTIMATE_TTL_MS + 1L
         assertEquals(0, estimator.estimateKbps())
+    }
+
+    @Test
+    fun `local subtitle timeline applies both offset directions and preserves overlaps`() {
+        val first = Cue.Builder().setText("first").build()
+        val second = Cue.Builder().setText("second").build()
+        val timeline = PlayerExternalSubtitle(
+            label = "captions.srt",
+            samples = listOf(
+                CuesWithTiming(listOf(second), 1_500_000L, 1_000_000L),
+                CuesWithTiming(listOf(first), 1_000_000L, 1_000_000L),
+            ),
+        )
+
+        assertTrue(timeline.cuesAt(positionMs = 1_199L, offsetMs = 200).isEmpty())
+        assertEquals(listOf(first), timeline.cuesAt(positionMs = 1_200L, offsetMs = 200))
+        assertEquals(listOf(first, second), timeline.cuesAt(positionMs = 1_300L, offsetMs = -200))
+        assertEquals(listOf(second), timeline.cuesAt(positionMs = 1_800L, offsetMs = -200))
+        assertEquals(500L, timeline.timeToNextCueChangeMs(positionMs = 1_800L, offsetMs = -200))
+        assertNull(timeline.timeToNextCueChangeMs(positionMs = 2_700L, offsetMs = 200))
     }
 
     // ---- VideoLoopRange & PiP Aspect Ratio ----

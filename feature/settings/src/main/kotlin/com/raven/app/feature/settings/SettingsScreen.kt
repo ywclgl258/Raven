@@ -44,9 +44,6 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.FileCopy
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ManageAccounts
@@ -54,9 +51,7 @@ import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -107,9 +102,10 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
+import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.security.PrivacyLockStore
 import java.io.File
 import org.koin.androidx.compose.koinViewModel
@@ -124,13 +120,14 @@ private enum class SettingsSheetKind {
 }
 
 private enum class SettingsGroup(val key: String, val label: String) {
-    APPEARANCE("section_appearance_reading", "外观与阅读"),
-    PLAYBACK("section_playback_cache", "播放与缓存"),
-    STORAGE("section_downloads_storage", "下载与存储"),
-    SITES("section_sites_security", "站点与安全"),
-    PRIVACY("section_privacy_app_lock", "隐私与应用锁"),
-    BACKUP("section_data_backup", "数据与备份"),
-    ABOUT("section_about_raven", "关于渡鸦 Raven"),
+    GENERAL("section_general_appearance", "通用与外观"),
+    PLAYBACK("section_video_playback", "视频播放"),
+    READING("section_comic_photo_reading", "漫画与写真阅读"),
+    STORAGE("section_download_storage_cache", "下载、存储与缓存"),
+    SYNC("section_notification_background_sync", "通知与后台同步"),
+    SITES("section_sites_filter_network", "站点、过滤与网络"),
+    PRIVACY("section_privacy_security", "隐私与安全"),
+    ABOUT("section_data_about", "数据与关于"),
 }
 
 private fun LazyListScope.settingsGroup(
@@ -146,6 +143,7 @@ fun SettingsScreen(
     navigator: SettingsNavigator,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = koinViewModel(),
+    route: RavenRoute.Settings = RavenRoute.Settings(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -165,6 +163,7 @@ fun SettingsScreen(
     SettingsScreenContent(
         uiState = uiState,
         navigator = navigator,
+        route = route,
         onToggleReduceTransparency = viewModel::setReduceTransparency,
         onToggleUiSoundEffects = viewModel::setUiSoundEffectsEnabled,
         onToggleTranslateTags = viewModel::setTranslateTags,
@@ -179,7 +178,9 @@ fun SettingsScreen(
         onClearImageCache = viewModel::clearImageCache,
         onClearAllCaches = viewModel::clearAllCaches,
         onToggleDownloadUnmeteredOnly = viewModel::setDownloadUnmeteredOnly,
+        onSelectOfflineCleanup = viewModel::setOfflineCleanup,
         onToggleBackgroundSync = viewModel::setBackgroundSubscriptionSync,
+        onSeriesCacheCount = viewModel::setSeriesAutoCacheCount,
         onToggleUpdateNotifications = { enabled ->
             viewModel.setUpdateNotificationsEnabled(enabled)
             if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -213,6 +214,10 @@ fun SettingsScreen(
         onSelectAppLockTimeout = viewModel::setAppLockTimeoutSeconds,
         onConfigureAppPin = { pin, onResult -> viewModel.configureAppPin(pin, onResult) },
         onClearAppPin = viewModel::clearAppPin,
+        privacyExtras = {
+            LauncherAppearanceSettings()
+            PrivateSpaceSettings()
+        },
         onOpenDiagnostics = viewModel::prepareDiagnosticsSnapshot,
         onRunLiveDiagnostics = viewModel::runLiveNetworkDiagnostics,
         onResetMirrorLease = viewModel::resetMirrorLease,
@@ -232,6 +237,7 @@ fun SettingsScreen(
 fun SettingsScreenContent(
     uiState: SettingsUiState,
     navigator: SettingsNavigator,
+    route: RavenRoute.Settings = RavenRoute.Settings(),
     modifier: Modifier = Modifier,
     onToggleReduceTransparency: (Boolean) -> Unit,
     onToggleTranslateTags: (Boolean) -> Unit,
@@ -243,6 +249,7 @@ fun SettingsScreenContent(
     onToggleSeekCache: (Boolean) -> Unit,
     onClearReadingCache: () -> Unit,
     onToggleDownloadUnmeteredOnly: (Boolean) -> Unit,
+    onSelectOfflineCleanup: (OfflineAutoCleanupPolicy) -> Unit = {},
     onOpenDiagnostics: (SiteId?) -> Unit,
     onRunLiveDiagnostics: (SiteId?) -> Unit,
     onToggleAutoUpdateCheck: (Boolean) -> Unit,
@@ -255,6 +262,7 @@ fun SettingsScreenContent(
     onClearImageCache: () -> Unit = {},
     onClearAllCaches: () -> Unit = {},
     onToggleBackgroundSync: (Boolean) -> Unit = {},
+    onSeriesCacheCount: (Int) -> Unit = {},
     onToggleUpdateNotifications: (Boolean) -> Unit = {},
     onOpenNotificationSettings: (() -> Unit)? = null,
     onToggleBlockTagsGlobally: (Boolean) -> Unit = {},
@@ -275,28 +283,35 @@ fun SettingsScreenContent(
     onToggleUiSoundEffects: (Boolean) -> Unit = {},
     onChangeImageLoadConcurrency: (Int) -> Unit = {},
     onResetFeatureTutorials: () -> Unit = {},
+    privacyExtras: @Composable () -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val compactListState = rememberLazyListState()
     val detailListState = rememberLazyListState()
-    var selectedGroup by rememberSaveable { mutableStateOf(SettingsGroup.APPEARANCE) }
+    val showAccounts = route.section == "accounts"
+    val showPrivacy = route.section == "privacy"
+    val requestedDiagnostics = route.diagnosticsSiteId?.takeIf(String::isNotBlank)?.let(SiteId::of)
+    var selectedGroup by rememberSaveable(route.section, route.diagnosticsSiteId) {
+        mutableStateOf(when {
+            showPrivacy -> SettingsGroup.PRIVACY
+            showAccounts || requestedDiagnostics != null -> SettingsGroup.SITES
+            else -> SettingsGroup.GENERAL
+        })
+    }
     var activeSheet by rememberSaveable { mutableStateOf(SettingsSheetKind.NONE) }
-    var accountsExpanded by rememberSaveable { mutableStateOf(false) }
+    var accountsExpanded by rememberSaveable(route.section) { mutableStateOf(showAccounts) }
+    LaunchedEffect(route) {
+        if (showAccounts) compactListState.scrollToItem(SettingsGroup.SITES.ordinal)
+        if (showPrivacy) compactListState.scrollToItem(SettingsGroup.PRIVACY.ordinal)
+        if (requestedDiagnostics != null) {
+            onOpenDiagnostics(requestedDiagnostics)
+            activeSheet = SettingsSheetKind.DIAGNOSTICS
+        }
+    }
 
     val activeSite = uiState.activeSite
     val activeSiteId = activeSite?.id ?: uiState.settings.activeSiteId
-    val startupDefaultSiteLabel = uiState.settings.startupDefaultSiteId?.let { id ->
-        uiState.allSites.firstOrNull { it.id == id }?.displayName ?: id.value
-    } ?: "记住上次使用"
     val signedInCount = uiState.authSites.count { it.authState.isAuthenticated }
-    val storageStatus = uiState.storageStatus
-
-    val storageSummary = when {
-        storageStatus == null -> if (uiState.settings.storageLocation == StorageLocation.SHARED) "公共目录" else "应用内存储"
-        storageStatus.pendingLocation != null -> "重启后切换"
-        storageStatus.activeLocation == StorageLocation.SHARED -> "公共目录"
-        else -> "应用内存储"
-    }
 
     Column(
         modifier = modifier
@@ -366,18 +381,40 @@ fun SettingsScreenContent(
                     .fillMaxSize()
                     .testTag("settings_list"),
             ) {
-            // 1. 外观与阅读
-            settingsGroup(SettingsGroup.APPEARANCE, groupFilter) {
-                SettingsAppearanceGroup(
-                    title = SettingsGroup.APPEARANCE.label,
+            // 1. 通用与外观
+            settingsGroup(SettingsGroup.GENERAL, groupFilter) {
+                SettingsGeneralGroup(
+                    title = SettingsGroup.GENERAL.label,
                     uiState = uiState,
+                    onOpenStartupDefaultSitePicker = { activeSheet = SettingsSheetKind.STARTUP_DEFAULT_SITE },
                     onToggleReduceTransparency = onToggleReduceTransparency,
                     onToggleUiSoundEffects = onToggleUiSoundEffects,
                     onToggleTranslateTags = onToggleTranslateTags,
                     onOpenTagDictionary = navigator::openTagDictionary,
-                    onToggleAutoFullscreen = onToggleAutoFullscreen,
+                    onResetFeatureTutorials = onResetFeatureTutorials,
+                )
+            }
+
+            // 2. 视频播放
+            settingsGroup(SettingsGroup.PLAYBACK, groupFilter) {
+                SettingsVideoPlaybackGroup(
+                    title = SettingsGroup.PLAYBACK.label,
+                    uiState = uiState,
+                    onOpenQualityPicker = { activeSheet = SettingsSheetKind.QUALITY },
+                    onChangeDefaultSpeed = onChangeDefaultSpeed,
                     onToggleAutoplayVideo = onToggleAutoplayVideo,
+                    onToggleAutoFullscreen = onToggleAutoFullscreen,
                     onToggleBackgroundAudio = onToggleBackgroundAudio,
+                    onToggleStreamCache = onToggleStreamCache,
+                    onToggleSeekCache = onToggleSeekCache,
+                )
+            }
+
+            // 3. 漫画与写真阅读
+            settingsGroup(SettingsGroup.READING, groupFilter) {
+                SettingsReadingGroup(
+                    title = SettingsGroup.READING.label,
+                    uiState = uiState,
                     onToggleReaderTapZones = onToggleReaderTapZones,
                     onToggleReaderShowStatusBar = onToggleReaderShowStatusBar,
                     onToggleReaderAutoSplit = onToggleReaderAutoSplit,
@@ -387,15 +424,16 @@ fun SettingsScreenContent(
                 )
             }
 
-            // 2. 播放与缓存
-            settingsGroup(SettingsGroup.PLAYBACK, groupFilter) {
-                SettingsPlaybackGroup(
-                    title = SettingsGroup.PLAYBACK.label,
+            // 4. 下载、存储与缓存
+            settingsGroup(SettingsGroup.STORAGE, groupFilter) {
+                SettingsStorageCacheGroup(
+                    title = SettingsGroup.STORAGE.label,
                     uiState = uiState,
-                    onOpenQualityPicker = { activeSheet = SettingsSheetKind.QUALITY },
-                    onChangeDefaultSpeed = onChangeDefaultSpeed,
-                    onToggleStreamCache = onToggleStreamCache,
-                    onToggleSeekCache = onToggleSeekCache,
+                    onToggleDownloadUnmeteredOnly = onToggleDownloadUnmeteredOnly,
+                    onSelectOfflineCleanup = onSelectOfflineCleanup,
+                    onOpenStorageMigration = navigator::openStorageMigration,
+                    onOpenStorageHealth = navigator::openStorageHealth,
+                    onOpenDuplicateScanner = navigator::openDuplicateScanner,
                     onClearReadingCache = onClearReadingCache,
                     onClearStreamingAndSeekCaches = onClearStreamingAndSeekCaches,
                     onClearImageCache = onClearImageCache,
@@ -403,54 +441,12 @@ fun SettingsScreenContent(
                 )
             }
 
-            // 3. 下载与存储
-            settingsGroup(SettingsGroup.STORAGE, groupFilter) {
+            // 5. 通知与后台同步
+            settingsGroup(SettingsGroup.SYNC, groupFilter) {
                 RavenGroupedSection(
-                    title = SettingsGroup.STORAGE.label,
-                    footer = if (uiState.isMeteredNetwork && uiState.settings.downloadUnmeteredOnly) {
-                        "当前处于计费网络，下载任务将自动等待非计费网络恢复。"
-                    } else {
-                        "切换到公共存储目录时采用 SHA-256 逐文件校验并保留原文件回退。"
-                    },
+                    title = SettingsGroup.SYNC.label,
+                    footer = "后台同步仅在联网时执行；通知摘要遵循隐私红线，开启应用锁或无痕模式时自动脱敏。",
                 ) {
-                    RavenGroupedSwitchRow(
-                        title = "仅非计费网络下载",
-                        subtitle = "使用移动数据等计费网络时自动暂停后台下载",
-                        icon = Icons.Outlined.Wifi,
-                        checked = uiState.settings.downloadUnmeteredOnly,
-                        onCheckedChange = onToggleDownloadUnmeteredOnly,
-                        modifier = Modifier.testTag("settings_download_unmetered"),
-                    )
-                    RavenGroupedDivider(insetWithIcon = true)
-                    RavenGroupedRow(
-                        title = "存储位置管理",
-                        subtitle = storageStatus?.note?.ifBlank { storageStatus.activePath }
-                            ?: "查看应用内与公共目录路径并执行校验迁移",
-                        value = storageSummary,
-                        icon = Icons.Outlined.Folder,
-                        showChevron = true,
-                        onClick = navigator::openStorageMigration,
-                        modifier = Modifier.testTag("settings_storage_migration_row"),
-                    )
-                    RavenGroupedDivider(insetWithIcon = true)
-                    RavenGroupedRow(
-                        title = "存储空间体检",
-                        subtitle = "查看下载、本地导入、缓存和日志的磁盘占用",
-                        icon = Icons.Outlined.Folder,
-                        showChevron = true,
-                        onClick = navigator::openStorageHealth,
-                        modifier = Modifier.testTag("settings_storage_health_row"),
-                    )
-                    RavenGroupedDivider(insetWithIcon = true)
-                    RavenGroupedRow(
-                        title = "重复漫画检查",
-                        subtitle = "按页数与逐页 SHA-256 精确识别已下载和本地导入的重复整本",
-                        icon = Icons.Outlined.FileCopy,
-                        showChevron = true,
-                        onClick = navigator::openDuplicateScanner,
-                        modifier = Modifier.testTag("settings_duplicate_scanner_row"),
-                    )
-                    RavenGroupedDivider(insetWithIcon = true)
                     RavenGroupedSwitchRow(
                         title = "后台检查订阅更新",
                         subtitle = "联网时约每 12 小时检查标签、保存的搜索和追更作品",
@@ -459,6 +455,8 @@ fun SettingsScreenContent(
                         onCheckedChange = onToggleBackgroundSync,
                         modifier = Modifier.testTag("settings_background_sync_switch"),
                     )
+                    RavenGroupedDivider(insetWithIcon = true)
+                    SeriesAutoCacheSettings(uiState.settings.seriesAutoCacheCount, onSeriesCacheCount)
                     RavenGroupedDivider(insetWithIcon = true)
                     RavenGroupedSwitchRow(
                         title = "收件箱更新通知",
@@ -477,55 +475,23 @@ fun SettingsScreenContent(
                             onClick = onOpenNotificationSettings,
                         )
                     }
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedRow(
+                        title = "WebDAV 云同步",
+                        subtitle = if (uiState.settings.webDavAutoSync.hasConflict) "发现远端更新，需要确认合并" else "配置或查看加密同步状态",
+                        icon = Icons.Outlined.Sync,
+                        showChevron = true,
+                        onClick = navigator::openWebDav,
+                    )
                 }
             }
 
-            // 4. 站点与安全
+            // 6. 站点、过滤与网络
             settingsGroup(SettingsGroup.SITES, groupFilter) {
                 RavenGroupedSection(
                     title = SettingsGroup.SITES.label,
                     footer = "所有站点 Cookie 与 Bearer 令牌统一经 AndroidKeyStore AES-256-GCM 加密隔离，绝不发往媒体 CDN 或更新服务器。",
                 ) {
-                    RavenGroupedRow(
-                        title = "启动默认站点",
-                        subtitle = startupDefaultSiteLabel,
-                        icon = Icons.Outlined.Home,
-                        showChevron = true,
-                        onClick = { activeSheet = SettingsSheetKind.STARTUP_DEFAULT_SITE },
-                        modifier = Modifier.testTag("settings_startup_default_site_row"),
-                    )
-                    RavenGroupedDivider(insetWithIcon = true)
-                    RavenGroupedRow(
-                        title = "当前站点快捷偏好",
-                        subtitle = activeSite?.let { "管理 ${it.displayName} 的语言、阅读模式与本站内容" }
-                            ?: "管理当前站点语言、阅读模式与本站内容",
-                        value = activeSite?.shortName,
-                        icon = Icons.Outlined.Tune,
-                        showChevron = true,
-                        onClick = { navigator.openSiteFunctions(activeSiteId) },
-                        modifier = Modifier.testTag("settings_site_preferences_row"),
-                    )
-                    RavenGroupedDivider(insetWithIcon = true)
-
-                    if (uiState.activeSiteSupportsAuth && activeSite != null) {
-                        val activeAuth = uiState.authSites.firstOrNull { it.descriptor.id == activeSite.id }
-                        RavenGroupedRow(
-                            title = "当前站点账号（${activeSite.shortName}）",
-                            subtitle = if (activeAuth?.authState?.isAuthenticated == true) {
-                                activeAuth.authState.username ?: "已保持加密会话"
-                            } else {
-                                "点击登录或管理此站点加密会话"
-                            },
-                            value = if (activeAuth?.authState?.isAuthenticated == true) "已登录" else "未登录",
-                            icon = Icons.Outlined.ManageAccounts,
-                            iconTint = if (activeAuth?.authState?.isAuthenticated == true) colors.success else colors.crimson,
-                            showChevron = true,
-                            onClick = { navigator.openSiteAccount(activeSite.id) },
-                            modifier = Modifier.testTag("settings_active_site_account_row"),
-                        )
-                        RavenGroupedDivider(insetWithIcon = true)
-                    }
-
                     RavenExpandableSection(
                         expanded = accountsExpanded,
                         onExpandedChange = { accountsExpanded = it },
@@ -535,10 +501,11 @@ fun SettingsScreenContent(
                         icon = Icons.Outlined.Security,
                         modifier = Modifier.testTag("settings_manage_accounts_toggle"),
                     ) {
-                        uiState.authSites.forEach { entry ->
+                        uiState.authSites.sortedByDescending { it.descriptor.id == activeSiteId }.forEach { entry ->
                             RavenGroupedDivider(insetWithIcon = true)
                             RavenGroupedRow(
                                 title = entry.descriptor.displayName,
+                                iconTint = if (entry.descriptor.id == activeSiteId) colors.crimson else colors.inkPrimary,
                                 subtitle = if (entry.authState.isAuthenticated) {
                                     entry.authState.username ?: "已加密登录"
                                 } else {
@@ -597,7 +564,7 @@ fun SettingsScreenContent(
                 }
             }
 
-            // 4.5 隐私与应用锁
+            // 7. 隐私与安全
             settingsGroup(SettingsGroup.PRIVACY, groupFilter) {
                 RavenGroupedSection(
                     title = SettingsGroup.PRIVACY.label,
@@ -684,13 +651,14 @@ fun SettingsScreenContent(
                             }
                         }
                     }
+                    privacyExtras()
                 }
             }
 
-            // 5. 数据与备份
-            settingsGroup(SettingsGroup.BACKUP, groupFilter) {
+            // 8. 数据与关于
+            settingsGroup(SettingsGroup.ABOUT, groupFilter) {
                 RavenGroupedSection(
-                    title = SettingsGroup.BACKUP.label,
+                    title = SettingsGroup.ABOUT.label,
                     footer = "备份仅包含收藏、历史、片单、书签、订阅、屏蔽词及可迁移设置，绝不包含账号凭据或媒体文件。",
                 ) {
                     RavenGroupedRow(
@@ -720,16 +688,11 @@ fun SettingsScreenContent(
                         modifier = Modifier.testTag("settings_feedback_row"),
                     )
                 }
-            }
-
-            // 6. 关于渡鸦 Raven
-            settingsGroup(SettingsGroup.ABOUT, groupFilter) {
                 SettingsAboutGroup(
-                    title = SettingsGroup.ABOUT.label,
+                    title = "版本与更新",
                     uiState = uiState,
                     onToggleAutoUpdateCheck = onToggleAutoUpdateCheck,
                     onManualCheckUpdate = onManualCheckUpdate,
-                    onResetFeatureTutorials = onResetFeatureTutorials,
                     onOpenLicenses = { activeSheet = SettingsSheetKind.LICENSES },
                 )
             }

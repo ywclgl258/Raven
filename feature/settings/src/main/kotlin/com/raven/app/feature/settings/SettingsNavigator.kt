@@ -22,6 +22,8 @@ interface SettingsNavigator {
 
     fun openBackupRestore()
 
+    fun openWebDav() = openBackupRestore()
+
     fun openLanSync()
 
     fun openFeedback()

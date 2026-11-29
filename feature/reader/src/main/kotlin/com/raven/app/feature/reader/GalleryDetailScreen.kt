@@ -369,6 +369,7 @@ fun GalleryDetailScreen(
                                 navigator.openAuthorSearch(author, crossSite = true, sourceSiteId = activeDetail.item.siteId)
                             },
                             onLongPressAuthor = viewModel::openAuthorActions,
+                            onFindSameWork = { navigator.openWorkSearch(activeDetail.item) },
                             onOpenTag = { tag ->
                                 navigator.openTagFeed(activeDetail.item.siteId, tag)
                             },
@@ -381,16 +382,22 @@ fun GalleryDetailScreen(
                             onExportCbz = { viewModel.exportCbz() },
                             onDeleteBookmark = viewModel::deleteBookmark,
                             onOpenRelated = { item ->
-                                if (item.kind.isVideo) {
-                                    navigator.openVideo(
+                                when {
+                                    item.kind.isVideo -> navigator.openVideo(
                                         siteId = item.siteId,
                                         mediaId = item.id,
                                         url = item.url,
                                         title = item.title,
                                         coverUrl = item.coverUrl,
                                     )
-                                } else {
-                                    navigator.openGallery(
+                                    item.kind.isAudio -> navigator.openAudioWork(
+                                        siteId = item.siteId,
+                                        mediaId = item.id,
+                                        url = item.url,
+                                        title = item.title,
+                                        coverUrl = item.coverUrl,
+                                    )
+                                    else -> navigator.openGallery(
                                         siteId = item.siteId,
                                         mediaId = item.id,
                                         url = item.url,
@@ -558,6 +565,7 @@ private fun GalleryDetailContent(
     onOpenResumeTarget: (GalleryResumeTarget) -> Unit,
     onOpenVideo: (com.raven.app.core.model.MediaItem) -> Unit,
     onOpenAuthor: (AuthorRef) -> Unit,
+    onFindSameWork: () -> Unit = {},
     onLongPressAuthor: (AuthorRef) -> Unit,
     onOpenTag: (TagRef) -> Unit,
     onLongPressTag: (TagRef) -> Unit,
@@ -614,6 +622,19 @@ private fun GalleryDetailContent(
                     onOpenDownloadSheet = onOpenDownloadSheet,
                     onExportCbz = onExportCbz,
                 )
+            }
+
+            val hasCrossSiteCandidate = detail.item.title.isNotBlank() ||
+                detail.item.author?.name?.isNotBlank() == true ||
+                detail.authors.any { it.name.isNotBlank() }
+            if (hasCrossSiteCandidate) {
+                item(key = "find_same_work") {
+                    RavenSecondaryButton(
+                        text = "跨站找同作",
+                        onClick = onFindSameWork,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
             }
 
             // 2. Description (if present)

@@ -25,6 +25,15 @@ interface BrowseNavigator {
         coverUrl: String = "",
     )
 
+    /** 音声（ASMR）作品详情/播放页；宿主在主 Activity 导航内打开，支持后台播放。 */
+    fun openAudioWork(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        title: String = "",
+        coverUrl: String = "",
+    )
+
     fun openGallery(
         siteId: SiteId,
         mediaId: String,
@@ -66,6 +75,8 @@ interface BrowseNavigator {
 
     fun openSettings()
 
+    fun openNetworkDiagnostics(siteId: SiteId) = openSettings()
+
     fun navigateBack()
 
     /**
@@ -76,6 +87,15 @@ interface BrowseNavigator {
     fun openMedia(item: MediaItem) {
         if (item.kind.isVideo) {
             openVideo(
+                siteId = item.siteId,
+                mediaId = item.id,
+                url = item.url,
+                title = item.title,
+                coverUrl = item.coverUrl,
+            )
+        } else if (item.kind.isAudio) {
+            // 音声自动分流：进入主 Activity 内的音声播放页，而非视频播放器。
+            openAudioWork(
                 siteId = item.siteId,
                 mediaId = item.id,
                 url = item.url,
@@ -129,6 +149,12 @@ fun BrowseNavigator.openResolvedLink(
     when (link) {
         is ResolvedLink.Feed -> openSiteFeed(link.request.toSiteFeedRoute(title = fallbackTitle))
         is ResolvedLink.Video -> openVideo(
+            siteId = link.siteId,
+            mediaId = link.id,
+            url = link.canonicalUrl,
+            title = fallbackTitle.orEmpty(),
+        )
+        is ResolvedLink.Audio -> openAudioWork(
             siteId = link.siteId,
             mediaId = link.id,
             url = link.canonicalUrl,

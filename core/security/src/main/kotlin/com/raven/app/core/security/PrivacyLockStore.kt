@@ -29,10 +29,13 @@ class PrivacyLockStore(
     constructor(
         context: Context,
         prefsName: String = DEFAULT_PREFS_NAME,
+        keyAlias: String = AndroidKeyStoreVaultCipher.DEFAULT_KEY_ALIAS,
+        commitWrites: Boolean = false,
     ) : this(
-        cipher = AndroidKeyStoreVaultCipher(),
+        cipher = AndroidKeyStoreVaultCipher(keyAlias),
         storage = SharedPreferencesVaultStorage(
             context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE),
+            commitWrites = commitWrites,
         ),
     )
 
@@ -186,6 +189,7 @@ class PrivacyLockStore(
 
     companion object {
         const val DEFAULT_PREFS_NAME: String = "raven_privacy_lock_v1"
+        const val PRIVATE_SPACE_PREFS_NAME: String = "raven_private_space_pin_v1"
         private const val KEY_PIN_RECORD: String = "privacy_pin:v1"
         private val AAD_BYTES: ByteArray = "raven-privacy-lock:v1".toByteArray(Charsets.UTF_8)
         private const val KEY_ATTEMPT_RECORD: String = "privacy_attempts:v1"

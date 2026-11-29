@@ -225,6 +225,7 @@ class DownloadCoordinator(
         applicationScope.launch(dispatchers.io) {
             // Imports killed mid-copy leave `incoming-*` staging folders that never become books.
             runCatching { localLibraryImporter.reclaimOrphanedImportStaging() }
+            runCatching { localLibraryImporter.hydrateMetadata() }
             runCatching { localLibraryImporter.refreshBooksSnapshot() }
             runCatching { syncFromDisk() }
             // The controller's initial snapshot is conservative and can predate the persisted
@@ -269,11 +270,13 @@ class DownloadCoordinator(
         selectedPages: Collection<Int>? = null,
         groupName: String = "",
         recheckSavedPages: Boolean = false,
+        keepQueuedOnFailure: Boolean = false,
     ): DownloadItem = galleryDownloadEngine.enqueue(
         item = item,
         selectedPages = selectedPages,
         groupName = groupName,
         recheckSavedPages = recheckSavedPages,
+        keepQueuedOnFailure = keepQueuedOnFailure,
     )
 
     fun enqueueBatch(
@@ -415,6 +418,8 @@ class DownloadCoordinator(
             galleryDownloadEngine.prioritize(id)
         }
     }
+
+    suspend fun setPinnedKeep(id: String, pinned: Boolean) = downloadStateRepository.setPinnedKeep(id, pinned)
 
     suspend fun setGroup(id: String, groupName: String) = withContext(dispatchers.io) {
         downloadStateRepository.updateGroupName(id, groupName.trim())

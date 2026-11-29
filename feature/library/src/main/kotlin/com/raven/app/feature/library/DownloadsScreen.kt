@@ -318,6 +318,7 @@ fun DownloadsScreen(
                 null
             },
             onDelete = { deleteConfirmTarget = item },
+            onTogglePinnedKeep = { viewModel.togglePinnedKeep(item) },
             onDismiss = { activeMenuTarget = null },
         )
     }

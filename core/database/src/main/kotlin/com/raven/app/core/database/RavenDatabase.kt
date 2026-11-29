@@ -15,10 +15,12 @@ import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.dao.ImageFavoriteDao
 import com.raven.app.core.database.dao.InboxDismissedDao
 import com.raven.app.core.database.dao.LibraryFtsDao
+import com.raven.app.core.database.dao.LocalMediaMetadataDao
 import com.raven.app.core.database.dao.MediaLikeDao
 import com.raven.app.core.database.dao.MediaTagCacheDao
 import com.raven.app.core.database.dao.PageBookmarkDao
 import com.raven.app.core.database.dao.PlaybackPreferencesDao
+import com.raven.app.core.database.dao.PrivateLibraryDao
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.SavedSearchDao
@@ -40,6 +42,7 @@ import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.entity.FavoriteEntity
 import com.raven.app.core.database.entity.ImageFavoriteEntity
 import com.raven.app.core.database.entity.LibrarySearchEntity
+import com.raven.app.core.database.entity.LocalMediaMetadataEntity
 import com.raven.app.core.database.entity.MediaLikeEntity
 import com.raven.app.core.database.entity.MediaTagCacheEntity
 import com.raven.app.core.database.entity.PageBookmarkEntity
@@ -87,6 +90,7 @@ import com.raven.app.core.model.Shelf
         BackupRestoreJournalEntity::class,
         SeriesFollowEntity::class,
         LibrarySearchEntity::class,
+        LocalMediaMetadataEntity::class,
     ],
     version = RavenDatabase.SCHEMA_VERSION,
     exportSchema = true,
@@ -118,10 +122,12 @@ abstract class RavenDatabase : RoomDatabase() {
     abstract fun backupRestoreJournalDao(): BackupRestoreJournalDao
     abstract fun seriesFollowDao(): SeriesFollowDao
     abstract fun libraryFtsDao(): LibraryFtsDao
+    abstract fun privateLibraryDao(): PrivateLibraryDao
+    abstract fun localMediaMetadataDao(): LocalMediaMetadataDao
 
     companion object {
         const val DATABASE_NAME: String = "raven.db"
-        const val SCHEMA_VERSION: Int = 9
+        const val SCHEMA_VERSION: Int = 10
         const val DEFAULT_WATCH_LATER_NAME: String = "稍后看"
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -290,6 +296,35 @@ abstract class RavenDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `smart_shelves` ADD COLUMN `filter_json` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `time_bookmarks` ADD COLUMN `end_position_ms` INTEGER")
+                db.execSQL("ALTER TABLE `reader_preferences` ADD COLUMN `auto_scroll_speed_dp` INTEGER NOT NULL DEFAULT 80")
+                db.execSQL("ALTER TABLE `reader_preferences` ADD COLUMN `spread_page_offset` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `reader_preferences` ADD COLUMN `spread_solo_wide_pages` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `shelves` ADD COLUMN `is_hidden` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `series_follows` ADD COLUMN `auto_download` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `download_items` ADD COLUMN `pinned_keep` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `local_media_metadata` (
+                        `local_id` TEXT NOT NULL,
+                        `title` TEXT,
+                        `author` TEXT,
+                        `series` TEXT,
+                        `language` TEXT,
+                        `tags_json` TEXT,
+                        `custom_cover_page` INTEGER,
+                        `updated_at` INTEGER,
+                        PRIMARY KEY(`local_id`)
+                    )
+                    """.trimIndent(),
+                )
+                LibrarySearchIndex.migrateFrom9(db)
+            }
+        }
+
         private val watchLaterSeedCallback = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
@@ -323,6 +358,7 @@ abstract class RavenDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
+                    MIGRATION_9_10,
                 )
                 .addCallback(watchLaterSeedCallback)
                 .build()

@@ -1,0 +1,353 @@
+package com.raven.app.sites.audio
+
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.ResolvedLink
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class Asmr100SitePluginTest {
+
+    // ---- fixtures ----
+
+    private fun workNode(
+        numericId: Int,
+        title: String = "夜の耳かき",
+        sourceId: String = "RJ$numericId",
+        vas: List<String> = listOf("綾瀬ゆう"),
+        tags: List<String> = listOf("耳かき", "ささやき"),
+    ): JsonObject = buildJsonObject {
+        put("id", numericId)
+        put("title", title)
+        put("name", "サークル名")
+        put("source_id", sourceId)
+        put("release", "2026-05-01")
+        put("dl_count", 12345L)
+        put("rate_average_2dp", 4.5)
+        put("duration", 3600L)
+        put("has_subtitle", true)
+        put(
+            "mainCoverUrl",
+            "${Asmr100SitePlugin.API_BASE}/api/cover/$numericId.jpg?type=main",
+        )
+        put(
+            "thumbnailCoverUrl",
+            "${Asmr100SitePlugin.API_BASE}/api/cover/$numericId.jpg?type=thumbnail",
+        )
+        put("vas", buildJsonArray {
+            vas.forEach { name -> add(buildJsonObject { put("name", name) }) }
+        })
+        put("tags", buildJsonArray {
+            tags.forEach { name -> add(buildJsonObject { put("name", name) }) }
+        })
+        put("circle", buildJsonObject { put("name", "サークル名") })
+    }
+
+    private fun worksPayload(vararg nodes: JsonObject): String =
+        buildJsonObject {
+            put("works", JsonArray(nodes.toList()))
+            putJsonObject("pagination") {
+                put("currentPage", 1)
+                put("pageSize", Asmr100SitePlugin.PAGE_SIZE)
+                put("totalCount", 50)
+            }
+        }.toString()
+
+    private fun trackNode(
+        title: String,
+        url: String,
+        durationSeconds: Double = 300.0,
+    ): JsonObject = buildJsonObject {
+        put("type", "audio")
+        put("title", title)
+        put("mediaStreamUrl", url)
+        put("mediaDownloadUrl", url)
+        put("duration", durationSeconds)
+        put("size", 1024L)
+    }
+
+    private fun folderNode(title: String, children: List<JsonObject>): JsonObject = buildJsonObject {
+        put("type", "folder")
+        put("title", title)
+        put("children", JsonArray(children))
+    }
+
+    private fun searchPayload(vararg nodes: JsonObject): String = worksPayload(*nodes)
+
+    private fun pluginFor(http: FakeHttpClientAdapter): Asmr100SitePlugin =
+        Asmr100SitePlugin(http = http, rateLimitBackoffMs = 0L)
+
+    // ---- feed & search ----
+
+    @Test
+    fun `parses works list into audio media items`() = runBlocking {
+        val http = FakeHttpClientAdapter()
+        http.onGet(
+            url = "${Asmr100SitePlugin.API_BASE}/api/works?order=release&sort=desc&page=1&pageSize=24",
+            body = worksPayload(workNode(10001), workNode(10002, title = "朝のささやき")),
+        )
+        val plugin = pluginFor(http)
+        val page = plugin.feedSource.loadFeed(
+            FeedRequest(siteId = SiteId.ASMR100, sort = FeedSort.NEWEST),
+        )
+        assertEquals(2, page.items.size)
+        val first = page.items.first()
+        assertEquals(MediaKind.AUDIO, first.kind)
+        assertEquals("RJ10001", first.id)
+        assertEquals("https://www.asmr-100.com/work/RJ10001", first.url)
+        assertEquals("10001", first.extra[Asmr100SitePlugin.EXTRA_API_ID])
+        assertEquals("耳かき", first.tags.first().label)
+        assertEquals(4.5f, first.rating)
+        assertEquals("サークル名", first.author?.name)
+        assertTrue(page.hasMore)
+        assertEquals(3, page.totalPages)
+    }
+
+    @Test
+    fun `search posts keyword payload and parses results`() = runBlocking {
+        val http = FakeHttpClientAdapter()
+        http.onMatching(
+            predicate = { request ->
+                request.url == "${Asmr100SitePlugin.API_BASE}/api/search/" &&
+                    request.method == com.raven.app.core.sitespi.SiteHttpMethod.POST &&
+                    request.body?.toString(Charsets.UTF_8).orEmpty().contains("\"keyword\":\"耳かき\"")
+            },
+            responder = { request ->
+                com.raven.app.core.sitespi.SiteHttpResponse(
+                    code = 200,
+                    finalUrl = request.url,
+                    body = searchPayload(workNode(20001, title = "耳かきラジオ")).toByteArray(),
+                )
+            },
+        )
+        val plugin = pluginFor(http)
+        val page = plugin.searchSource.search(
+            FeedRequest(siteId = SiteId.ASMR100, query = "耳かき", sort = FeedSort.NEWEST),
+        )
+        assertEquals(1, page.items.size)
+        assertEquals("耳かきラジオ", page.items.first().title)
+    }
+
+    @Test
+    fun `raises ParseError when works payload lacks array`() = runBlocking {
+        val http = FakeHttpClientAdapter()
+        http.onGet(
+            url = "${Asmr100SitePlugin.API_BASE}/api/works?order=release&sort=desc&page=1&pageSize=24",
+            body = "{}",
+        )
+        val plugin = pluginFor(http)
+        try {
+            plugin.feedSource.loadFeed(FeedRequest(siteId = SiteId.ASMR100))
+            fail("Expected SiteException.ParseError")
+        } catch (expected: SiteException.ParseError) {
+            assertEquals(SiteId.ASMR100, expected.siteId)
+        }
+    }
+
+    // ---- detail & tracks ----
+
+    @Test
+    fun `resolves rj id and flattens tracks preferring mp3`() = runBlocking {
+        val http = FakeHttpClientAdapter()
+        http.onMatching(
+            predicate = { it.url == "${Asmr100SitePlugin.API_BASE}/api/search/" },
+            responder = { request ->
+                com.raven.app.core.sitespi.SiteHttpResponse(
+                    code = 200,
+                    finalUrl = request.url,
+                    body = searchPayload(workNode(30001)).toByteArray(),
+                )
+            },
+        )
+        http.onGet(
+            url = "${Asmr100SitePlugin.API_BASE}/api/work/30001",
+            body = workNode(30001).toString(),
+        )
+        http.onGet(
+            url = "${Asmr100SitePlugin.API_BASE}/api/tracks/30001?v=2",
+            body = buildJsonObject {
+                put("type", "folder")
+                put("title", "root")
+                put(
+                    "children",
+                    JsonArray(
+                        listOf(
+                            folderNode(
+                                "本編",
+                                listOf(
+                                    folderNode(
+                                        "MP3",
+                                        listOf(
+                                            trackNode("1. 嫉妬.mp3", "https://raw.example.one/media/1.mp3"),
+                                            trackNode("2. 耳かき.mp3", "https://raw.example.one/media/2.mp3"),
+                                        ),
+                                    ),
+                                    folderNode(
+                                        "WAV",
+                                        listOf(
+                                            trackNode("1. 嫉妬.wav", "https://raw.example.one/media/1.wav"),
+                                            trackNode("2. 耳かき.wav", "https://raw.example.one/media/2.wav"),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+            }.toString(),
+        )
+        val plugin = pluginFor(http)
+        val detail = plugin.videoSource.loadVideoDetail("https://www.asmr-100.com/work/RJ30001?ref=share")
+        assertEquals(MediaKind.AUDIO, detail.item.kind)
+        assertEquals("RJ30001", detail.item.id)
+        assertEquals("30001", detail.item.extra[Asmr100SitePlugin.EXTRA_API_ID])
+        assertEquals(2, detail.streams.size)
+        assertEquals("MP3", detail.streams.first().quality)
+        assertEquals("audio/mpeg", detail.streams.first().mimeTypeHint)
+        assertTrue(detail.streams.first().label.contains("本編"))
+        assertEquals("綾瀬ゆう", detail.authors.first().name)
+    }
+
+    @Test
+    fun `tracks payload with array root and image nodes still yields audio streams`() = runBlocking {
+        val http = FakeHttpClientAdapter()
+        http.onMatching(
+            predicate = { it.url == "${Asmr100SitePlugin.API_BASE}/api/search/" },
+            responder = { request ->
+                com.raven.app.core.sitespi.SiteHttpResponse(
+                    code = 200,
+                    finalUrl = request.url,
+                    body = searchPayload(workNode(40001)).toByteArray(),
+                )
+            },
+        )
+        http.onGet(
+            url = "${Asmr100SitePlugin.API_BASE}/api/work/40001",
+            body = workNode(40001).toString(),
+        )
+        // 2026-11 实测：部分作品音轨根是数组，且含 bonus 图片节点。
+        http.onGet(
+            url = "${Asmr100SitePlugin.API_BASE}/api/tracks/40001?v=2",
+            body = JsonArray(
+                listOf(
+                    buildJsonObject {
+                        put("type", "image")
+                        put("title", "超高画質全裸差分イラスト.png")
+                        put("mediaStreamUrl", "https://raw.example.one/media/illust.png")
+                    },
+                    folderNode(
+                        "音声",
+                        listOf(trackNode("01 本編.mp3", "https://raw.example.one/media/01.mp3")),
+                    ),
+                ),
+            ).toString(),
+        )
+        val plugin = pluginFor(http)
+        val detail = plugin.videoSource.loadVideoDetail("https://www.asmr-100.com/work/RJ40001")
+        assertEquals(1, detail.streams.size)
+        assertEquals("https://raw.example.one/media/01.mp3", detail.streams.first().url)
+        assertEquals("audio/mpeg", detail.streams.first().mimeTypeHint)
+    }
+
+    @Test
+    fun `flattenAudioTracks keeps same-named tracks across distinct content folders`() {
+        val root = listOf(
+            folderNode(
+                "SE有",
+                listOf(trackNode("01.mp3", "https://raw.example.one/se-on/01.mp3")),
+            ),
+            folderNode(
+                "SE無",
+                listOf(trackNode("01.mp3", "https://raw.example.one/se-off/01.mp3")),
+            ),
+        )
+        val tracks = Asmr100SitePlugin.flattenAudioTracks(root)
+        assertEquals(2, tracks.size)
+        assertTrue(tracks[0].label.contains("SE有"))
+        assertTrue(tracks[1].label.contains("SE無"))
+    }
+
+    @Test
+    fun `detail raises ParseError for unknown rj id`() = runBlocking {
+        val http = FakeHttpClientAdapter()
+        http.onMatching(
+            predicate = { it.url == "${Asmr100SitePlugin.API_BASE}/api/search/" },
+            responder = { request ->
+                com.raven.app.core.sitespi.SiteHttpResponse(
+                    code = 200,
+                    finalUrl = request.url,
+                    body = buildJsonObject {
+                        put("works", JsonArray(emptyList()))
+                        putJsonObject("pagination") {
+                            put("totalCount", 0)
+                        }
+                    }.toString().toByteArray(),
+                )
+            },
+        )
+        val plugin = pluginFor(http)
+        try {
+            plugin.videoSource.loadVideoDetail("https://www.asmr-100.com/work/RJ99999")
+            fail("Expected SiteException.ParseError")
+        } catch (expected: SiteException.ParseError) {
+            assertTrue(expected.message.orEmpty().contains("RJ99999"))
+        }
+    }
+
+    // ---- link resolution ----
+
+    @Test
+    fun `resolves share links to audio and feed routes`() {
+        val plugin = pluginFor(FakeHttpClientAdapter())
+        val workLink = plugin.linkResolver.resolve("https://www.asmr-100.com/work/RJ398605?utm=x")
+        assertTrue(workLink is ResolvedLink.Audio)
+        assertEquals("RJ398605", (workLink as ResolvedLink.Audio).id)
+
+        val listLink = plugin.linkResolver.resolve(
+            "https://www.asmr-100.com/works?keyword=%E8%80%B3%E3%81%8B%E3%81%8D",
+        )
+        assertTrue(listLink is ResolvedLink.Feed)
+        assertEquals("耳かき", (listLink as ResolvedLink.Feed).request.query)
+
+        assertNull(plugin.linkResolver.resolve("https://unrelated.example.com/work/RJ1"))
+        assertTrue(plugin.linkResolver.canHandle("https://asmr-100.com/work/RJ398605"))
+        assertEquals(
+            "https://www.asmr-100.com/work/RJ398605",
+            plugin.linkResolver.canonicalize("https://asmr-100.com/work/RJ398605"),
+        )
+    }
+
+    // ---- pure helpers ----
+
+    @Test
+    fun `order mapping and work id extraction stay stable`() {
+        assertEquals(
+            "dl_count" to "desc",
+            Asmr100SitePlugin.orderSortFor(FeedSort.POPULAR),
+        )
+        assertEquals(
+            "rate_average_2dp" to "desc",
+            Asmr100SitePlugin.orderSortFor(FeedSort.RATING),
+        )
+        assertEquals(
+            "release" to "asc",
+            Asmr100SitePlugin.orderSortFor(FeedSort.OLDEST),
+        )
+        assertEquals("RJ01714306", Asmr100SitePlugin.extractWorkId("/work/RJ01714306"))
+        assertEquals(null, Asmr100SitePlugin.extractWorkId("https://www.asmr-100.com/works"))
+        assertEquals("audio/wav", Asmr100SitePlugin.audioMimeHint("WAV"))
+    }
+}

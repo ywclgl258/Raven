@@ -38,7 +38,7 @@ internal class ReaderGalleryLoader(
     private val descriptor = plugin?.descriptor
     private var loadJob: Job? = null
 
-    fun load(forceRefresh: Boolean) {
+    fun load(forceRefresh: Boolean, spreadAnchor: Int? = null) {
         if (!forceRefresh && loadJob?.isActive == true) return
         loadJob?.cancel()
         chapters.resetForReload()
@@ -108,12 +108,16 @@ internal class ReaderGalleryLoader(
                     }
                 }
 
-                val initialPage = if (prepared != null) pageNumbers.first() else resolveInitialPage(
-                    requestedStartPage = route.startPage,
-                    pageNumbers = pageNumbers,
-                    startPosition = effectivePrefs.startPosition,
-                    savedProgress = savedProgress,
-                )
+                val initialPage = when {
+                    spreadAnchor != null -> nearestPageIn(pageNumbers, spreadAnchor)
+                    prepared != null -> pageNumbers.first()
+                    else -> resolveInitialPage(
+                        requestedStartPage = route.startPage,
+                        pageNumbers = pageNumbers,
+                        startPosition = effectivePrefs.startPosition,
+                        savedProgress = savedProgress,
+                    )
+                }
                 val initialOffset = if (
                     prepared == null &&
                     savedProgress != null &&

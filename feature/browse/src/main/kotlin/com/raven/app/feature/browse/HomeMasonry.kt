@@ -26,7 +26,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -97,6 +98,7 @@ internal fun GalleryMasonryHome(
     val coroutineScope = rememberCoroutineScope()
     val pullState = rememberPullToRefreshState()
     val restoredHost = snackbarHostState
+    var showQuickPrefsSheet by rememberSaveable { mutableStateOf(false) }
     var isRestoringPosition by remember(activeSite.id) { mutableStateOf(false) }
     val aspectRatioCache = remember(activeSite.id) { mutableStateMapOf<String, Float>() }
 
@@ -187,13 +189,13 @@ internal fun GalleryMasonryHome(
                 IconButton(
                     onClick = {
                         feedback.perform(RavenFeedbackEffect.TAP)
-                        navigator.openSiteFunctions(activeSite.id)
+                        showQuickPrefsSheet = true
                     },
                     modifier = Modifier.testTag("home_site_functions_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.GridView,
-                        contentDescription = "站点功能",
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "站点快捷偏好",
                         tint = colors.inkPrimary,
                         modifier = Modifier.size(22.dp),
                     )
@@ -495,5 +497,13 @@ internal fun GalleryMasonryHome(
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
+    }
+
+    if (showQuickPrefsSheet) {
+        SiteQuickPrefsSheetHost(
+            siteId = activeSite.id,
+            navigator = navigator,
+            onDismiss = { showQuickPrefsSheet = false },
+        )
     }
 }

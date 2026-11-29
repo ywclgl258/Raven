@@ -328,13 +328,14 @@ class SettingsDataStoreTest {
                 defaultHost = "mangacopy.com",
             ),
         )
-        // SERIAL_COMIC sum = 3 + 1 = 4, COMIC sum = 2, VIDEO = 0, PHOTO = 0
+        // SERIAL_COMIC sum = 3 + 1 = 4, COMIC sum = 2, VIDEO = 0, PHOTO = 0；AUDIO 无站点，按默认序垫底
         assertEquals(
             listOf(
                 com.raven.app.core.model.MediaKind.SERIAL_COMIC,
                 com.raven.app.core.model.MediaKind.COMIC,
                 com.raven.app.core.model.MediaKind.VIDEO,
                 com.raven.app.core.model.MediaKind.PHOTO,
+                com.raven.app.core.model.MediaKind.AUDIO,
             ),
             snap.sortMediaKindsByUsage(descriptors),
         )

@@ -128,7 +128,7 @@ flowchart LR
 | `DualLanguageMerger` | `DualLanguageMerger.kt` | 无原生 `OR` 语种语法时的双流归并分页器；通过 `DualCursor(pageA, indexA, pageB, indexB)` 编码为 `"pA,iA,pB,iB"` 字符串游标，支持 `DualMergeStrategy.DESCENDING_NUMERIC_ID`（按数字 ID 降序合并最新流）和 `INTERLEAVED`（热门流交替归并），自动跨流去重 | `NhentaiSitePlugin`、`HitomiSitePlugin`、`WnacgSitePlugin` |
 | `MirrorLeaseRouter` | `MirrorLeaseRouter.kt` | 实现 `HostRouter` 的路由键控镜像租约路由器；默认租约 10 分钟（`DEFAULT_LEASE_DURATION_MS = 600_000L`）、故障冷却 2 分钟（`DEFAULT_FAILURE_COOLDOWN_MS = 120_000L`）；当网络切换/代理变化导致 `routeKey` 变更或当前节点失败时，通过 `Mutex` 串行探活并自动切至健康镜像；支持 `invalidate()` | `MissavSitePlugin`、`JmcomicSitePlugin` |
 | `LruCache` | `LruCache.kt` | 线程安全（`synchronized`）有界 LRU 缓存，支持可选全局/单条 TTL 过期、懒淘汰与主动 `evictExpired()`；API：`get`、`put`、`getOrPut`、`getOrPutSuspend`、`remove`、`clear`、`size` | `IwaraSitePlugin`、`EhSharedEngine`、`NhentaiSitePlugin`、`HitomiSitePlugin`、`WnacgSitePlugin`、`JmcomicSitePlugin`、`WordPressPhotoEngine` |
-| `HtmlUrlCleaner` | `HtmlUrlCleaner.kt` | 纯 Kotlin HTML 文本清理与 URL 编解码；API：`cleanText`（清零宽字符/BOM/NBSP/合并空白）、`decodeBasicHtmlEntities`、`encodePathSegment`（空格编码为 `%20`）、`encodeQueryParam`、`decodeUrlComponent`、`deduplicateImageExtension`（修复 `1.webp.webp`）、`stripFragment`（移除 `#fragment` 保持 Referer 洁净） | 全部 24 站 |
+| `HtmlUrlCleaner` | `HtmlUrlCleaner.kt` | 纯 Kotlin HTML 文本清理与 URL 编解码；API：`cleanText`（清零宽字符/BOM/NBSP/合并空白）、`decodeBasicHtmlEntities`、`encodePathSegment`（空格编码为 `%20`）、`encodeQueryParam`、`decodeUrlComponent`、`deduplicateImageExtension`（修复 `1.webp.webp`）、`stripFragment`（移除 `#fragment` 保持 Referer 洁净） | 全部 25 站 |
 | `ManwaImageAesProtocol` | `ManwaImageAesProtocol.kt` | 漫蛙2 图片 AES-256-CBC（16B IV + PKCS#5）及 legacy 2022 解密与 `MediaTransportHook`；按魔数幂等判断明文图片并提取 `base.js` `AES_KEY` | `Manwa2SitePlugin`、`:core:network`（`SiteImageTransportUnwrapInterceptor`）、`:core:media`（`GalleryPageRepository` 兜底） |
 | `RouPngProtocol` | `RouPngProtocol.kt` | `rou.video` 专用协议栈：`unwrap(body)` / `wrap(payload, deflate)` 解析/封装 PNG 自定义 `roUd`（`0x726f5564`）块 + 标准 zlib（`Inflater(nowrap = false)`，上限 `MAX_UNWRAPPED_BYTES = 64 MiB`）；`detectContentType` 嗅探 `#EXTM3U` / MPEG-TS `0x47`；`extractEvFromHtml` / `decodeEv` 解码 `ev` Base64+偏移载荷；内置即用 `transportHook: MediaTransportHook` | `RouvideoSitePlugin`、`:core:media`（经 `MediaTransportDataSourceFactory` 透明调用） |
 | `CossoraAesProtocol` | `CossoraAesProtocol.kt` | `cosplaytele` 内嵌 `cossora.stream` 视频的 AES-256-CBC 解密器；载荷为 `Base64(iv[16] \|\| ciphertext)`，密钥为 HTML 中 32 字符 hex 口令的 UTF-8 原始字节（32 字节）；强制校验解密后 URL 为 `https://*.cossora.stream/...m3u8`；API：`extractEmbeds`、`parseEmbedHtml`、`decrypt`、`encrypt` | `CosplayteleSitePlugin` |
@@ -137,11 +137,11 @@ flowchart LR
 > **站点模块内共享基础设施**：除 `SiteKit` 外，三个站点模块还各自封装了内部复用引擎，均位于各自模块包内：
 > - `:sites:video`：`VideoSiteSupport`（统一 429 重试与 `Retry-After` 退避、镜像重试 `fetchHtmlWithMirror`、CF/DDoS-Guard 挑战检测、时长/播放量/星级解析、本地筛选与首页 `HomeFeed` 组装）。
 > - `:sites:comic`：`EhSharedEngine`（共享给 E-Hentai 与 ExHentai）、`CopyHotApiSupport`（拷贝与热辣漫画共享官方 3.1.1 签名头生成、设备身份派生、响应体/章节乱序重组解析）、`ComicUrl`（无 OkHttp 依赖的 RFC 感知 URL 构建/解析器，自动转义非 ASCII 与引号）；连载漫画（6 站）复用同一 `ComicUrl` 做主机校验与路径解析。
-> - `:sites:gallery`：`WordPressPhotoEngine`、`PhotoSiteConfig`、`PhotoPageAddress`、`GalleryUrlUtils`（一套声明式配置驱动全部 5 个写真站）。
+> - `:sites:gallery`：`WordPressPhotoEngine`、`PhotoSiteConfig`、`PhotoPageAddress`、`GalleryUrlUtils`（一套声明式配置驱动写真与音声站点）。
 
 ---
 
-## 3. 全部 24 个在线站点维护总表
+## 3. 全部 25 个在线站点维护总表
 
 ### 3.1 视频站点（`:sites:video`，7 站）
 

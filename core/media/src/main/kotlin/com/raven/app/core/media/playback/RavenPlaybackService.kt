@@ -116,11 +116,12 @@ class RavenPlaybackService : MediaSessionService() {
         request?.onRevoked = null
         request?.engine?.removeListener(playbackListener)
         request = null
-        session?.let {
-            removeSession(it)
-            onUpdateNotificationAsync(it, /* startInForeground = */ false)
-        }
+        val current = session
         session = null
+        if (current != null && sessions.contains(current)) {
+            removeSession(current)
+            onUpdateNotificationAsync(current, /* startInForeground = */ false)
+        }
     }
 
     companion object {

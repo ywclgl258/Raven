@@ -5,7 +5,6 @@ import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.reader.NormalizedCropRect
 import com.raven.app.core.media.reader.PreparedExport
 import com.raven.app.core.media.reader.ReaderBufferState
-import com.raven.app.core.media.reader.SpreadNavigator
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
@@ -80,6 +79,8 @@ data class ReaderUiState(
     val activeSheet: ReaderSheet = ReaderSheet.NONE,
     val activeQuickPanel: ReaderQuickPanel = ReaderQuickPanel.NONE,
     val autoPageIntervalSeconds: Int = 0,
+    val smoothStripScroll: Boolean = false,
+    val resumeStripScrollAfterTouch: Boolean = false,
     val slideshowOrder: SlideshowOrder = SlideshowOrder.SEQUENTIAL,
     val pageBookmarks: List<PageBookmark> = emptyList(),
     val imageFavoritePages: Set<Int> = emptySet(),
@@ -153,16 +154,8 @@ data class ReaderUiState(
     val effectiveSpread: Int
         get() = if (preferences.mode == ReaderMode.SPREAD && isLandscapeViewport) 2 else 1
 
-    val spreadNavigator: SpreadNavigator?
-        get() = if (pageNumbers.isEmpty()) {
-            null
-        } else {
-            SpreadNavigator(
-                pages = pageNumbers,
-                spread = effectiveSpread,
-                combineCover = preferences.combineCover,
-            )
-        }
+    internal val spreadNavigator: ReaderSpreadLayout?
+        get() = buildSpreadLayout()
 
     val currentSheetPages: List<Int>
         get() = spreadNavigator?.sheetFor(currentPage) ?: listOf(currentPage)

@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
 internal class FakeDownloadItemDao : DownloadItemDao {
+        override suspend fun autoCleanupCandidates(cutoff: Long, hiddenSites: List<String>, downloadId: String?): List<DownloadItemEntity> = emptyList()
+
     val rows = MutableStateFlow<Map<String, DownloadItemEntity>>(emptyMap())
 
     private fun sort(values: Collection<DownloadItemEntity>): List<DownloadItemEntity> =

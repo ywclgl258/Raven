@@ -5,12 +5,14 @@ package com.raven.app.core.media
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.cast.LanCastManager
 import com.raven.app.core.media.download.DownloadCoordinator
+import com.raven.app.core.media.download.OfflineAutoCleanup
 import com.raven.app.core.media.download.DownloadNotificationPrivacy
 import com.raven.app.core.media.download.DownloadPolicyController
 import com.raven.app.core.media.download.GalleryDownloadEngine
 import com.raven.app.core.media.download.GalleryRetryWakeupWorker
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.download.VideoDownloadEngine
+import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.DownloadCaches
 import com.raven.app.core.media.playback.LinkSpeedEstimator
 import com.raven.app.core.media.playback.MediaBandwidthProber
@@ -51,6 +53,7 @@ val coreMediaModule: Module = module {
         LocalLibraryImporter(
             context = androidContext(),
             dispatchers = get(),
+            metadataDao = get(),
         )
     }
 
@@ -89,6 +92,7 @@ val coreMediaModule: Module = module {
 
     single {
         DownloadNotificationPrivacy(
+            privateLibrary = get(),
             settingsDataStore = get(),
             scope = get(NetworkQualifiers.APPLICATION_SCOPE),
         )
@@ -102,6 +106,17 @@ val coreMediaModule: Module = module {
             transportFactory = get(),
             seekPreviewHttp = get(),
             dispatchers = get(),
+        )
+    }
+
+    single {
+        AudioPlaybackController(
+            context = androidContext(),
+            transportFactory = get(),
+            settingsDataStore = get(),
+            dispatchers = get(),
+            privateLibrary = get(),
+            onStartingPlayback = { get<PlayerSessionController>().stopForAudio() },
         )
     }
 
@@ -187,6 +202,26 @@ val coreMediaModule: Module = module {
                 val engine = get<GalleryDownloadEngine>()
                 engine.waitForNetwork()
                 if (allowed) engine.resumePending()
+            },
+        )
+    }
+
+    single {
+        OfflineAutoCleanup(
+            dao = get(),
+            preferences = get(),
+            downloads = get(),
+            activeMediaKeys = {
+                buildSet {
+                    val video = get<PlayerSessionController>().state.value
+                    if (video.isInitialized && video.siteId != null && !video.mediaId.isNullOrBlank()) {
+                        add("${video.siteId.value}:${video.mediaId}")
+                    }
+                    val audio = get<AudioPlaybackController>().state.value
+                    if (audio != null) {
+                        add("${audio.siteId.value}:${audio.mediaId}")
+                    }
+                }
             },
         )
     }

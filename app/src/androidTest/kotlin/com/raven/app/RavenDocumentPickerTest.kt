@@ -38,7 +38,7 @@ class RavenDocumentPickerTest {
     fun backupCompletesWhenHostIsRecreatedWithSystemSaveDialogOpen() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         dismissBlockingSystemDialog(InstrumentationRegistry.getInstrumentation().uiAutomation)
-        val intent = MainActivityIntentContract.createNavigateIntent(context, RavenRoute.BackupRestore)
+        val intent = MainActivityIntentContract.createNavigateIntent(context, RavenRoute.BackupRestore())
         ActivityScenario.launch<MainActivity>(intent).use { scenario ->
             compose.waitUntil(15_000) { compose.onAllNodesWithTag("backup_restore_screen").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("backup_export_password_field").performScrollTo().performTextInput("test-backup-123")

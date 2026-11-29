@@ -4,6 +4,7 @@ import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.playback.PlayerEngineState
+import com.raven.app.core.model.MediaItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -29,6 +30,7 @@ internal class PlayerQueueController(
     private val persistProgress: suspend (PlayerLaunchArgs, Boolean) -> Unit,
     private val emitSideEffect: (PlayerSideEffect) -> Unit,
     private val notice: (String) -> Unit,
+    private val canOpenItem: (MediaItem) -> Boolean = { true },
 ) {
     /** Set to the composite key being switched to; null means a queue switch may start. */
     var switchInFlightKey: String? = null
@@ -85,6 +87,11 @@ internal class PlayerQueueController(
     ): Boolean {
         val item = selected.currentItem ?: run {
             store.restore(previous, selected)
+            return false
+        }
+        if (!canOpenItem(item)) {
+            store.restore(previous, selected)
+            notice("请先解锁私密空间")
             return false
         }
         switchInFlightKey = target.compositeKey

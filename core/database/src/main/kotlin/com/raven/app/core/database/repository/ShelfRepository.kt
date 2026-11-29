@@ -1,7 +1,10 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.RavenDatabase
+import com.raven.app.core.database.filterLibraryMedia
+import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.database.dao.BlockedTermDao
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.FavoriteDao
@@ -12,6 +15,7 @@ import com.raven.app.core.database.dao.SmartShelfDao
 import com.raven.app.core.database.dao.WatchProgressDao
 import com.raven.app.core.database.domain.SmartShelfEvaluator
 import com.raven.app.core.database.entity.ShelfEntity
+import com.raven.app.core.database.mapper.sanitized
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.database.model.ShelfWithSummary
@@ -24,6 +28,7 @@ import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -44,6 +49,8 @@ class ShelfRepository(
     private val blockedTermDao: BlockedTermDao,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val mediaTagCacheRepository: MediaTagCacheRepository? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     // ---- Built-in Watch Later guarantee ----
 
@@ -71,12 +78,20 @@ class ShelfRepository(
     fun observeShelves(): Flow<List<Shelf>> =
         shelfDao.observeAll()
             .onStart { ensureWatchLaterShelf() }
-            .map { rows -> rows.map { it.toDomain() } }
+            .withLibraryVisibility(privateLibrary) { rows, policy ->
+                rows.filter {
+                    policy?.allowsShelf(it.id) != false && (!it.isHidden || policy?.revealPrivate != false)
+                }.map { it.toDomain() }
+            }
 
     fun observeShelvesWithSummary(): Flow<List<ShelfWithSummary>> =
         combine(
             observeShelves(),
-            shelfItemDao.observeAll().map { rows -> rows.map { it.toDomain() } },
+            shelfItemDao.observeAll().withLibraryVisibility(privateLibrary) { rows, policy ->
+                rows.map { it.toDomain() }.filter {
+                    policy?.allowsShelf(it.shelfId) != false && policy?.allowsMedia(it.siteId, it.mediaId) != false
+                }
+            },
         ) { shelves, allItems ->
             val itemsByShelf = allItems.groupBy { it.shelfId }
             shelves.map { shelf ->
@@ -103,16 +118,39 @@ class ShelfRepository(
             .onStart {
                 if (shelfId == Shelf.WATCH_LATER_ID) ensureWatchLaterShelf()
             }
-            .map { it?.toDomain() }
+            .withLibraryVisibility(privateLibrary) { row, policy ->
+                row?.takeIf {
+                    policy?.allowsShelf(shelfId) != false && (!it.isHidden || policy?.revealPrivate != false)
+                }?.toDomain()
+            }
 
     fun observeShelfItems(shelfId: String): Flow<List<ShelfItem>> =
-        shelfItemDao.observeByShelf(shelfId).map { rows -> rows.map { it.toDomain() } }
+        shelfItemDao.observeByShelf(shelfId).withLibraryVisibility(privateLibrary) { rows, policy ->
+            if (policy?.allowsShelf(shelfId) == false) emptyList() else {
+                rows.map { it.toDomain() }.filter { policy?.allowsMedia(it.siteId, it.mediaId) != false }
+            }
+        }
 
     fun observeShelfItemKeys(shelfId: String): Flow<Set<String>> =
         observeShelfItems(shelfId).map { items -> items.mapTo(linkedSetOf()) { it.compositeKey } }
 
     fun observeContainingShelfIds(siteId: SiteId, mediaId: String): Flow<List<String>> =
-        shelfItemDao.observeContainingShelfIds(siteId.value, mediaId)
+        shelfItemDao.observeContainingShelfIds(siteId.value, mediaId).withLibraryVisibility(privateLibrary) { ids, policy ->
+            if (policy?.allowsMedia(siteId, mediaId) == false) emptyList() else {
+                ids.filter { policy?.allowsShelf(it) != false }
+            }
+        }
+
+    suspend fun setShelfHidden(shelfId: String, hidden: Boolean) {
+        check(privateLibrary?.session?.value?.unlocked == true)
+        transactionRunner {
+            val shelf = requireNotNull(shelfDao.getById(shelfId))
+            require(!shelf.isSystem) { "内置片单不支持隐藏" }
+            if (shelf.isHidden != hidden) {
+                shelfDao.upsert(shelf.copy(isHidden = hidden, modifiedAt = nextModifiedAt(shelf.modifiedAt)))
+            }
+        }
+    }
 
     suspend fun createShelf(
         name: String,
@@ -356,10 +394,26 @@ class ShelfRepository(
     // ---- Smart Shelves CRUD & Live Evaluator ----
 
     fun observeSmartShelves(): Flow<List<SmartShelf>> =
-        smartShelfDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+        smartShelfDao.observeAll().withLibraryVisibility(privateLibrary) { rows, policy ->
+            rows.mapNotNull { row ->
+                row.toDomain().takeIf { shelf -> isSmartShelfVisible(shelf, policy) }
+            }
+        }
 
     fun observeSmartShelf(id: String): Flow<SmartShelf?> =
-        smartShelfDao.observeById(id).map { it?.toDomain() }
+        smartShelfDao.observeById(id).withLibraryVisibility(privateLibrary) { row, policy ->
+            row?.toDomain()?.takeIf { shelf -> isSmartShelfVisible(shelf, policy) }
+        }
+
+    private fun isSmartShelfVisible(
+        shelf: SmartShelf,
+        policy: com.raven.app.core.database.PrivateLibraryVisibility?,
+    ): Boolean {
+        if (policy == null) return true
+        val singleSite = shelf.siteIdFilter
+        if (singleSite != null && !policy.allowsSite(singleSite)) return false
+        return shelf.filterSpec.siteIds.none { raw -> !policy.allowsSite(SiteId.of(raw)) }
+    }
 
     suspend fun saveSmartShelf(smartShelf: SmartShelf): SmartShelf {
         val cleanName = smartShelf.name.trim()
@@ -370,6 +424,7 @@ class ShelfRepository(
             id = smartShelf.id.trim().ifBlank { UUID.randomUUID().toString() },
             name = cleanName,
             createdAt = smartShelf.createdAt.takeIf { it > 0L } ?: clock(),
+            filterSpec = smartShelf.filterSpec.sanitized(),
         )
         smartShelfDao.upsert(prepared.toEntity())
         return prepared
@@ -392,7 +447,8 @@ class ShelfRepository(
             blockedTermDao.observeAll().map { rows -> rows.map { it.toDomain() } },
         ) { shelfItems, downloads, blocked -> Triple(shelfItems, downloads, blocked) }
 
-        return combine(progressAndFavs, shelvesDownloadsBlocked) { left, right ->
+        val cachedTags = mediaTagCacheRepository?.observeAllTags() ?: flowOf(emptyMap())
+        return combine(progressAndFavs, shelvesDownloadsBlocked, cachedTags) { left, right, tags ->
             SmartShelfEvaluator.buildCatalog(
                 watchProgress = left.first,
                 readingProgress = left.second,
@@ -400,8 +456,9 @@ class ShelfRepository(
                 shelfItems = right.first,
                 downloads = right.second,
                 blockedTerms = right.third,
+                cachedTags = tags,
             )
-        }
+        }.filterLibraryMedia(privateLibrary, SmartShelfEntry::siteId, SmartShelfEntry::mediaId)
     }
 
     fun observeSmartShelfEntries(
@@ -411,6 +468,11 @@ class ShelfRepository(
         observeCatalog().map { catalog ->
             SmartShelfEvaluator.evaluate(smartShelf, catalog, now = nowProvider())
         }
+
+    fun observeSmartShelfMatchCount(smartShelf: SmartShelf): Flow<Int> =
+        observeCatalog().map { catalog ->
+            SmartShelfEvaluator.countMatches(smartShelf, catalog, now = clock())
+        }.distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeSmartShelfEntries(

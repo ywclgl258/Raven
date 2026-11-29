@@ -207,9 +207,9 @@ class RavenDesignTokensTest {
         assertTrue(RavenTopDestination.HOME.matchesRoute(RavenRoute.Home))
         assertTrue(RavenTopDestination.EXPLORE.matchesRoute(RavenRoute.Explore))
         assertTrue(RavenTopDestination.SEARCH.matchesRoute(RavenRoute.Search(initialQuery = "tag", crossSite = true)))
-        assertTrue(RavenTopDestination.LIBRARY.matchesRoute(RavenRoute.Library))
+        assertTrue(RavenTopDestination.LIBRARY.matchesRoute(RavenRoute.Library()))
         assertTrue(RavenTopDestination.PROFILE.matchesRoute(RavenRoute.Profile))
-        assertFalse(RavenTopDestination.HOME.matchesRoute(RavenRoute.Settings))
+        assertFalse(RavenTopDestination.HOME.matchesRoute(RavenRoute.Settings()))
 
         assertEquals(600, RAVEN_RAIL_BREAKPOINT_DP)
         assertFalse(isRavenRailWidth(360))

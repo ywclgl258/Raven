@@ -3,4 +3,5 @@
     <exclude
         domain="root"
         path="." />
+    <exclude domain="sharedpref" path="raven_private_space_pin_v1.xml" />
 </full-backup-content>

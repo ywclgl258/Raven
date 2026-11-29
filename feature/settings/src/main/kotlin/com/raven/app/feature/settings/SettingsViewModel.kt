@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import coil3.ImageLoader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.TagDictionaryStats
 import com.raven.app.core.database.repository.BlockedTermsRepository
@@ -157,6 +159,7 @@ class SettingsViewModel(
     private val downloadCaches: DownloadCaches? = null,
     private val imageLoader: ImageLoader? = null,
     private val privacyLockStore: PrivacyLockStore? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
 
     private val auxState = MutableStateFlow(
@@ -195,24 +198,36 @@ class SettingsViewModel(
         )
     }
 
-    val uiState: StateFlow<SettingsUiState> = combine(
+    private val visibilityFlow = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
+
+    private val settingsAndVisibilityFlow = combine(
         preferencesRepository.settings,
+        visibilityFlow,
+    ) { settings, policy -> settings to policy }
+
+    val uiState: StateFlow<SettingsUiState> = combine(
+        settingsAndVisibilityFlow,
         activeBlockedCountFlow,
         tagDictionaryStatsFlow,
         networkSummaryFlow,
         auxState,
-    ) { settings, blockedCount, dictStats, net, aux ->
-        val activePlugin = siteRegistry.get(settings.activeSiteId)
+    ) { (settings, policy), blockedCount, dictStats, net, aux ->
+        val visiblePlugins = siteRegistry.allPlugins().filter { policy?.allowsSite(it.id) != false }
+        val activePlugin = visiblePlugins.firstOrNull { it.id == settings.activeSiteId }
+            ?: visiblePlugins.firstOrNull()
+            ?: siteRegistry.get(settings.activeSiteId)
             ?: siteRegistry.allPlugins().firstOrNull()
         val activeSupportsAuth = activePlugin != null && activePlugin.authProvider.mode != AuthMode.None
+        val visibleAuthSites = aux.authSites.filter { policy?.allowsSite(it.descriptor.id) != false }
+        val visibleDescriptors = visiblePlugins.map { it.descriptor }
         SettingsUiState(
             settings = settings,
             activeSite = activePlugin?.descriptor,
             activeSiteSupportsAuth = activeSupportsAuth,
             activeSiteBlockedTermsCount = blockedCount,
             tagDictionaryStats = dictStats,
-            authSites = aux.authSites,
-            allSites = settings.sortSitesByUsage(siteRegistry.allDescriptors()) { it.id },
+            authSites = visibleAuthSites,
+            allSites = settings.sortSitesByUsage(visibleDescriptors) { it.id },
             readingCache = aux.readingCache,
             mediaCache = aux.mediaCache,
             hasAppPin = aux.hasAppPin,
@@ -356,6 +371,14 @@ class SettingsViewModel(
         viewModelScope.launch {
             preferencesRepository.setImageLoadConcurrency(threads)
         }
+    }
+
+    fun setOfflineCleanup(policy: com.raven.app.core.database.model.OfflineAutoCleanupPolicy) {
+        viewModelScope.launch { preferencesRepository.setOfflineCleanup(policy) }
+    }
+
+    fun setSeriesAutoCacheCount(count: Int) {
+        viewModelScope.launch { preferencesRepository.setSeriesAutoCacheCount(count) }
     }
 
     fun setBackgroundSubscriptionSync(enabled: Boolean) {

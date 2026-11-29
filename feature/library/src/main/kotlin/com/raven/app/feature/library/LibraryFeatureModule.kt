@@ -11,11 +11,11 @@ import org.koin.dsl.module
  * Registers [LibraryDownloadGateway] backed by `DownloadCoordinator` plus all Library ViewModels.
  */
 val libraryFeatureModule: Module = module {
-    single { LibraryTastePreferences(androidContext()) }
-    viewModel { LibrarySearchViewModel(get(), get(), get(), get()) }
+    viewModel { LibrarySearchViewModel(get(), get(), get(), get(), get(), getOrNull()) }
+    viewModel { SeriesFollowWorkbenchViewModel(get(), get(), get(), get(), get()) }
 
     single<LibraryDownloadGateway> {
-        DownloadCoordinatorGateway(coordinator = get())
+        DownloadCoordinatorGateway(coordinator = get(), privateLibrary = get())
     }
 
     single {
@@ -41,6 +41,7 @@ val libraryFeatureModule: Module = module {
 
     viewModel {
         ProfileViewModel(
+            privateLibrary = get(),
             historyRepository = get(),
             shelfRepository = get(),
             subscriptionRepository = get(),
@@ -68,6 +69,7 @@ val libraryFeatureModule: Module = module {
 
     viewModel {
         LibraryHubViewModel(
+            privateLibrary = get(),
             shelfRepository = get(),
             historyRepository = get(),
             favoriteRepository = get(),
@@ -77,12 +79,7 @@ val libraryFeatureModule: Module = module {
             localLibraryImporter = get(),
             siteRegistry = get(),
             dispatchers = get(),
-            likeRepository = get(),
-            blockedTermsRepository = get(),
-            mediaTagCacheRepository = get(),
             preferencesRepository = get(),
-            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
-            tastePreferences = get(),
         )
     }
 
@@ -95,6 +92,7 @@ val libraryFeatureModule: Module = module {
             playbackQueueStore = get(),
             siteRegistry = get(),
             dispatchers = get(),
+            privateLibrary = getOrNull(),
         )
     }
 
@@ -123,11 +121,13 @@ val libraryFeatureModule: Module = module {
             bookmarkRepository = get(),
             siteRegistry = get(),
             dispatchers = get(),
+            mediaTagCacheRepository = get(),
         )
     }
 
     viewModel {
         LocalLibraryViewModel(
+            privateLibrary = get(),
             localLibraryImporter = get(),
             shelfRepository = get(),
             historyRepository = get(),
@@ -160,6 +160,7 @@ val libraryFeatureModule: Module = module {
             tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
             mediaTagCacheRepository = get(),
             syncRunner = get(),
+            privateLibrary = getOrNull(),
         )
     }
 }

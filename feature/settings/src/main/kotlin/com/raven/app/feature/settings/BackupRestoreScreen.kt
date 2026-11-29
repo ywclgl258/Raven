@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,6 +63,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.security.BackupCodec
 import com.raven.app.core.security.BackupFormat
+import com.raven.app.core.model.RavenRoute
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -69,8 +71,12 @@ fun BackupRestoreScreen(
     navigator: SettingsNavigator,
     modifier: Modifier = Modifier,
     viewModel: BackupRestoreViewModel = koinViewModel(),
+    route: RavenRoute.BackupRestore = RavenRoute.BackupRestore(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(route.showWebDav) {
+        if (route.showWebDav) viewModel.selectTab(BackupRestoreTab.WEBDAV)
+    }
 
     // Only the destination survives process death. The user re-enters the encryption password.
     var pendingExportUri by rememberSaveable { mutableStateOf<Uri?>(null) }

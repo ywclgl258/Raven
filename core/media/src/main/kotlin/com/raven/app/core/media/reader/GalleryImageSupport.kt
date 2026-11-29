@@ -2,9 +2,11 @@ package com.raven.app.core.media.reader
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Size
+import androidx.core.graphics.scale
+import com.raven.app.core.network.AvifBitmapDecoder
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.resume
-import androidx.core.graphics.scale
 import java.io.IOException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
@@ -46,31 +48,44 @@ internal fun galleryDecodePixelBudget(isLowRamDevice: Boolean, densityDpi: Int, 
 }
 
 internal fun decodeSampledBitmap(bytes: ByteArray, maxPixels: Long): Bitmap {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        check(bounds.outWidth > 0 && bounds.outHeight > 0) { "图源未返回可识别的图片，请重试此页" }
-        val sample = ImageStructureValidator.computeInSampleSize(bounds.outWidth, bounds.outHeight, maxPixels)
-        return BitmapFactory.decodeByteArray(
-            bytes,
-            0,
-            bytes.size,
-            BitmapFactory.Options().apply { inSampleSize = sample },
-        ) ?: error("图片解码失败，请重试此页")
+    if (ImageStructureValidator.detectHeifContainerMime(bytes) == "image/avif") {
+        return AvifBitmapDecoder.decode(bytes, maxPixels)?.bitmap
+            ?: error("AVIF 图片无效或超过解码上限")
     }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    check(bounds.outWidth > 0 && bounds.outHeight > 0) { "图源未返回可识别的图片，请重试此页" }
+    val sample = ImageStructureValidator.computeInSampleSize(bounds.outWidth, bounds.outHeight, maxPixels)
+    return BitmapFactory.decodeByteArray(
+        bytes,
+        0,
+        bytes.size,
+        BitmapFactory.Options().apply { inSampleSize = sample },
+    ) ?: error("图片解码失败，请重试此页")
+}
 
-internal fun decodeThumbnailBitmap(bytes: ByteArray, targetSizePx: Int): Bitmap? {
-        if (targetSizePx <= 0) return null
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        val width = opts.outWidth
-        val height = opts.outHeight
-        if (width <= 0 || height <= 0) return null
-        val longEdge = maxOf(width, height)
-        opts.inJustDecodeBounds = false
-        opts.inSampleSize = ImageStructureValidator.computeThumbnailSampleSize(longEdge, targetSizePx)
-        val sampled = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
-        val dstW = ImageStructureValidator.computeThumbnailEdge(width, longEdge, targetSizePx)
-        val dstH = ImageStructureValidator.computeThumbnailEdge(height, longEdge, targetSizePx)
-        if (sampled.width == dstW && sampled.height == dstH) return sampled
-        return sampled.scale(dstW, dstH, true)
+internal fun decodeThumbnailBitmap(bytes: ByteArray, targetSizePx: Int, maxPixels: Long): Bitmap? {
+    if (targetSizePx <= 0) return null
+    if (ImageStructureValidator.detectHeifContainerMime(bytes) == "image/avif") {
+        return AvifBitmapDecoder.decode(bytes, maxPixels) { width, height ->
+            val longEdge = maxOf(width, height)
+            Size(
+                ImageStructureValidator.computeThumbnailEdge(width, longEdge, targetSizePx),
+                ImageStructureValidator.computeThumbnailEdge(height, longEdge, targetSizePx),
+            )
+        }?.bitmap
     }
+    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    val width = opts.outWidth
+    val height = opts.outHeight
+    if (width <= 0 || height <= 0) return null
+    val longEdge = maxOf(width, height)
+    opts.inJustDecodeBounds = false
+    opts.inSampleSize = ImageStructureValidator.computeThumbnailSampleSize(longEdge, targetSizePx)
+    val sampled = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+    val dstW = ImageStructureValidator.computeThumbnailEdge(width, longEdge, targetSizePx)
+    val dstH = ImageStructureValidator.computeThumbnailEdge(height, longEdge, targetSizePx)
+    if (sampled.width == dstW && sampled.height == dstH) return sampled
+    return sampled.scale(dstW, dstH, true)
+}

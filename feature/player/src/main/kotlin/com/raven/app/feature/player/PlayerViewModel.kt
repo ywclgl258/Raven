@@ -1,15 +1,19 @@
 package com.raven.app.feature.player
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.media.cast.LanCastDevice
 import com.raven.app.core.media.cast.LanCastManager
 import com.raven.app.core.media.download.PlaybackQueueStore
+import com.raven.app.core.media.playback.ExternalSubtitleLoadResult
 import com.raven.app.core.media.playback.PlayerSessionController
+import com.raven.app.core.media.playback.VideoLoopRange
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.SiteId
@@ -21,10 +25,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -35,6 +41,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Reactive ViewModel orchestrating video playback. Media resolution, personal-library state and
@@ -53,6 +60,7 @@ class PlayerViewModel internal constructor(
     private val preferencesRepository: PreferencesRepository,
     private val session: PlayerSessionState,
     private val lanCastManager: LanCastManager? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
 
     private val activeTarget = session.activeTarget
@@ -102,6 +110,7 @@ class PlayerViewModel internal constructor(
         engine = { playback.state.value },
         elapsedRealtime = session.elapsedRealtimeMs,
         openArgs = { args, forceReload -> open(args, forceReload = forceReload) },
+        canOpenItem = { item -> canOpenMedia(item.siteId, item.id) },
         persistProgress = progressPolicy::persist,
         emitSideEffect = { effect -> session.sideEffects.tryEmit(effect) },
         notice = session::postNotice,
@@ -111,6 +120,10 @@ class PlayerViewModel internal constructor(
     val seekPreviewFrame: StateFlow<Bitmap?> get() = mediaLoader.seekPreviewFrame
 
     private var loadJob: Job? = null
+    private var subtitleJob: Job? = null
+    val externalSubtitle get() = playback.externalSubtitle
+    private val _subtitleOffsetMs = MutableStateFlow(0)
+    val subtitleOffsetMs = _subtitleOffsetMs.asStateFlow()
 
     val uiState = combine(
         activeTarget,
@@ -182,12 +195,20 @@ class PlayerViewModel internal constructor(
 
     fun pipAspectRatioPair(): Pair<Int, Int>? = playback.pipAspectRatioPair()
 
+    private fun canOpenMedia(siteId: SiteId, mediaId: String): Boolean =
+        privateLibrary == null || privateLibrary.snapshot()?.allowsMedia(siteId, mediaId) == true
+
     /**
      * Opens or switches to [args] in-place (zero unbounded Activity stacking).
      * Flushes watch progress for the previous video, resets per-video transient state, and preserves
      * any session-level [PlayerUiState.sessionUserSpeed] override.
      */
     fun open(args: PlayerLaunchArgs, forceReload: Boolean = false) {
+        if (!canOpenMedia(args.siteId, args.mediaId)) {
+            queueController.switchInFlightKey = null
+            session.postNotice("请先解锁私密空间")
+            return
+        }
         val current = activeTarget.value
         if (!forceReload && current != null && current == args && localState.value.loadError == null) {
             return
@@ -199,9 +220,12 @@ class PlayerViewModel internal constructor(
         // leaves the old video audible behind an error card for a different title.
         if (previousTarget != null && previousTarget.compositeKey != args.compositeKey) {
             playback.pause()
+            playback.clearLoop()
+            _subtitleOffsetMs.value = 0
             castController.stop(showMessage = false)
         }
         loadJob?.cancel()
+        subtitleJob?.cancel()
         mediaLoader.cancelPendingWork()
 
         val pendingQueueSwitch = queueController.switchInFlightKey
@@ -220,6 +244,11 @@ class PlayerViewModel internal constructor(
             progressPolicy.reset()
 
             val normalizedArgs = mediaLoader.normalizeArgs(args)
+            if (!canOpenMedia(normalizedArgs.siteId, normalizedArgs.mediaId)) {
+                queueController.switchInFlightKey = null
+                session.postNotice("请先解锁私密空间")
+                return@launch
+            }
             val siteDisplay = mediaLoader.siteDisplayName(normalizedArgs.siteId)
             if (previousTarget?.siteId != normalizedArgs.siteId) {
                 effectivePlaybackPrefs.value = PlaybackPreferences(siteId = normalizedArgs.siteId)
@@ -246,6 +275,9 @@ class PlayerViewModel internal constructor(
             }
             try {
                 mediaLoader.load(normalizedArgs)
+                if (!latestAppSettings.value.incognitoMode && localState.value.loadError == null) {
+                    activeTarget.value?.let { loadExternalSubtitle(it, null) }
+                }
             } finally {
                 if (queueController.switchInFlightKey == pendingQueueSwitch) {
                     queueController.switchInFlightKey = null
@@ -476,6 +508,48 @@ class PlayerViewModel internal constructor(
         session.postNotice("已关闭字幕")
     }
 
+    fun selectExternalSubtitle() = playback.selectExternalSubtitle()
+
+    fun setSubtitleOffsetSeconds(seconds: Float) {
+        val steps = (seconds * 5f).roundToInt().coerceIn(-50, 50)
+        _subtitleOffsetMs.value = steps * 200
+    }
+
+    fun loadPickedSubtitle(targetKey: String, uri: Uri) {
+        val target = activeTarget.value?.takeIf { it.compositeKey == targetKey } ?: return
+        loadExternalSubtitle(target, uri)
+    }
+
+    fun removeExternalSubtitle() {
+        val target = activeTarget.value ?: return
+        subtitleJob?.cancel()
+        subtitleJob = viewModelScope.launch {
+            playback.removeExternalSubtitle(target.siteId, target.mediaId, forget = !latestAppSettings.value.incognitoMode)
+            _subtitleOffsetMs.value = 0
+        }
+    }
+
+    private fun loadExternalSubtitle(target: PlayerLaunchArgs, uri: Uri?) {
+        subtitleJob?.cancel()
+        subtitleJob = viewModelScope.launch {
+            val result = playback.loadExternalSubtitle(
+                target.siteId,
+                target.mediaId,
+                uri,
+                remember = !latestAppSettings.value.incognitoMode,
+            )
+            if (activeTarget.value?.compositeKey != target.compositeKey) return@launch
+            val message = when (result) {
+                ExternalSubtitleLoadResult.LOADED -> if (uri == null) null else "已加载本地字幕"
+                ExternalSubtitleLoadResult.SESSION_ONLY -> "已加载本地字幕，文件授权仅在本次播放有效"
+                ExternalSubtitleLoadResult.UNSUPPORTED -> "无法读取字幕内容，请选择有效的 SRT、VTT、ASS 或 SSA 文件"
+                ExternalSubtitleLoadResult.UNAVAILABLE -> "字幕文件无法访问，请重新选择"
+                ExternalSubtitleLoadResult.IGNORE -> null
+            }
+            if (message != null) session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage(message))
+        }
+    }
+
     // ---- A-B Loop ----
 
     fun setLoopA(positionMs: Long = currentPlaybackPositionMs()) {
@@ -575,12 +649,22 @@ class PlayerViewModel internal constructor(
         label: String,
         groupName: String = "",
         positionMs: Long = currentPlaybackPositionMs(),
+        endPositionMs: Long? = null,
     ) {
+        val durationMs = progressPolicy.currentEffectiveDurationMs()
+        if (endPositionMs != null) {
+            val range = VideoLoopRange(positionMs, endPositionMs)
+            if (!range.isActive || (durationMs > 0L && !range.isValidFor(durationMs))) {
+                session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage("无法保存：A-B 区间超出有效播放范围"))
+                return
+            }
+        }
         library.addTimeBookmark(
             label = label,
             groupName = groupName,
             positionMs = positionMs,
-            durationMs = progressPolicy.currentEffectiveDurationMs(),
+            durationMs = durationMs,
+            endPositionMs = endPositionMs,
         )
     }
 
@@ -593,7 +677,21 @@ class PlayerViewModel internal constructor(
     fun deleteTimeBookmark(bookmarkId: String) = library.deleteTimeBookmark(bookmarkId)
 
     fun jumpToTimeBookmark(bookmark: TimeBookmark) {
-        seekTo(bookmark.positionMs)
+        val endMs = bookmark.endPositionMs
+        if (endMs == null) {
+            seekTo(bookmark.positionMs)
+            return
+        }
+        val engine = playback.state.value
+        if (engine.siteId != bookmark.siteId || engine.mediaId != bookmark.mediaId) return
+        queueController.clearCountdown()
+        val range = VideoLoopRange(bookmark.positionMs, endMs)
+        if (playback.playLoop(range)) {
+            session.postNotice("A-B 循环 · ${formatBookmarkPosition(range.startMs, range.endMs)}")
+        } else {
+            seekTo(bookmark.positionMs)
+            session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage("此片段超出有效播放范围，已跳到起点"))
+        }
     }
 
     // ---- Local Like & Tag Subscription / Block ----
@@ -759,6 +857,7 @@ class PlayerViewModel internal constructor(
             progressPolicy.persistFinal(target)
         }
         loadJob?.cancel()
+        subtitleJob?.cancel()
         mediaLoader.dispose()
         playback.release()
         super.onCleared()

@@ -23,7 +23,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -31,13 +33,16 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
 import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.media.download.VideoDownloadService
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.ravenImageRequestDecorator
@@ -49,6 +54,7 @@ import com.raven.app.feature.settings.RavenUpdateInstaller
 import com.raven.app.feature.settings.auth.SiteAuthActivity
 import java.io.File
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 
 /**
@@ -63,6 +69,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     private val preferencesRepository: PreferencesRepository by inject()
     private val subscriptionRepository: SubscriptionRepository by inject()
     private val appLockCoordinator: AppLockSessionCoordinator by inject()
+    private val privateLibrary: PrivateLibraryAccess by inject()
 
     private var pendingNavigationRoute by mutableStateOf<RavenRoute?>(null)
     private var pendingSharedLink by mutableStateOf<SharedLinkPrompt?>(null)
@@ -98,7 +105,10 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
-        super.onCreate(savedInstanceState)
+        val restoredState = savedInstanceState?.takeUnless {
+            it.getBoolean(STATE_PRIVATE_SESSION) && !privateLibrary.session.value.unlocked
+        }
+        super.onCreate(restoredState)
         (application as RavenApplication).observeFirstFrame(window.decorView)
         pendingInstallApk = savedInstanceState?.getString(STATE_INSTALL_APK)?.let(::File)
         pendingLauncherShortcut = savedInstanceState?.getString(STATE_LAUNCHER_SHORTCUT)?.let(LauncherShortcut::valueOf)
@@ -133,8 +143,9 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
                 ).show()
             }
 
-            LaunchedEffect(loadedSettings?.privacyScreenSecure) {
-                if (loadedSettings?.privacyScreenSecure != false) {
+            val privateSession by privateLibrary.session.collectAsState()
+            LaunchedEffect(loadedSettings?.privacyScreenSecure, privateSession.unlocked) {
+                if (loadedSettings?.privacyScreenSecure != false || privateSession.unlocked) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -148,7 +159,6 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
                 CompositionLocalProvider(
                     LocalRavenImageRequestDecorator provides ::ravenImageRequestDecorator,
                 ) {
-                    val navController = rememberNavController()
                     RavenPrivacyGate(
                         coordinator = appLockCoordinator,
                         onBiometricClick = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && canOfferBiometricUnlock()) {
@@ -161,17 +171,20 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
                             openLauncherShortcut(shortcut)
                             pendingLauncherShortcut = null
                         }
-                        RavenAppShell(
-                            siteRegistry = siteRegistry,
-                            hostActions = this@MainActivity,
-                            unreadInboxCount = unreadCount,
-                            isIncognito = appSettings.incognitoMode,
-                            navController = navController,
-                            pendingNavigationRoute = pendingNavigationRoute,
-                            onConsumeNavigationRoute = { pendingNavigationRoute = null },
-                            pendingSharedLink = pendingSharedLink,
-                            onDismissSharedLink = { pendingSharedLink = null },
-                        )
+                        key(privateSession.revision) {
+                            RavenAppShell(
+                                siteRegistry = siteRegistry,
+                                hostActions = this@MainActivity,
+                                unreadInboxCount = unreadCount,
+                                isIncognito = appSettings.incognitoMode,
+                                navController = rememberNavController(),
+                                pendingNavigationRoute = pendingNavigationRoute,
+                                onConsumeNavigationRoute = { pendingNavigationRoute = null },
+                                pendingSharedLink = pendingSharedLink,
+                                onDismissSharedLink = { pendingSharedLink = null },
+                                privateLibrary = privateLibrary,
+                            )
+                        }
                     }
                 }
             }
@@ -179,6 +192,8 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        val privateSession = privateLibrary.session.value
+        outState.putBoolean(STATE_PRIVATE_SESSION, privateSession.unlocked || privateSession.revision > 0)
         outState.putString(STATE_INSTALL_APK, pendingInstallApk?.absolutePath)
         outState.putString(STATE_LAUNCHER_SHORTCUT, pendingLauncherShortcut?.name)
         outState.putBoolean(STATE_OPEN_UPDATE_INBOX, pendingNavigationRoute == RavenRoute.GlobalInbox)
@@ -249,6 +264,11 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
             pendingLauncherShortcut = shortcut
             return
         }
+        if (intent.getBooleanExtra(VideoDownloadService.EXTRA_OPEN_DOWNLOADS, false)) {
+            intent.removeExtra(VideoDownloadService.EXTRA_OPEN_DOWNLOADS)
+            pendingNavigationRoute = RavenRoute.Downloads()
+            return
+        }
         if (intent.action == RavenUpdateNotifications.ACTION_OPEN_INBOX) {
             intent.action = null
             pendingNavigationRoute = RavenRoute.GlobalInbox
@@ -278,6 +298,16 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     // ---- MainActivityHostActions ----
 
     override fun launchPlayer(args: PlayerLaunchArgs) {
+        lifecycleScope.launch {
+            if (privateLibrary.current().allowsMedia(args.siteId, args.mediaId)) {
+                startPlayer(args)
+            } else {
+                pendingNavigationRoute = RavenRoute.Settings(section = "privacy")
+            }
+        }
+    }
+
+    private fun startPlayer(args: PlayerLaunchArgs) {
         val playerIntent = args.toIntent(this, PlayerActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
@@ -502,6 +532,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     }
 
     private companion object {
+        const val STATE_PRIVATE_SESSION = "private_session_open"
         const val STATE_INSTALL_APK = "pending_install_apk"
         const val STATE_OPEN_UPDATE_INBOX = "pending_open_update_inbox"
         const val STATE_LAUNCHER_SHORTCUT = "pending_launcher_shortcut"

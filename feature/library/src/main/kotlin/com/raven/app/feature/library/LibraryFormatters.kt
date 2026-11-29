@@ -32,6 +32,7 @@ data class SiteFilterOption(
 
 fun MediaKind.displayLabel(): String = when (this) {
     MediaKind.VIDEO -> "视频"
+    MediaKind.AUDIO -> "音声"
     MediaKind.COMIC -> "漫画"
     MediaKind.SERIAL_COMIC -> "连载漫画"
     MediaKind.PHOTO -> "写真"
@@ -39,6 +40,7 @@ fun MediaKind.displayLabel(): String = when (this) {
 
 fun FavoriteKind.displayLabel(): String = when (this) {
     FavoriteKind.VIDEO -> "视频"
+    FavoriteKind.AUDIO -> "音声"
     FavoriteKind.COMIC -> "漫画"
     FavoriteKind.PHOTO -> "写真"
     FavoriteKind.TAG -> "标签"
@@ -48,6 +50,7 @@ fun FavoriteKind.displayLabel(): String = when (this) {
 
 fun FavoriteKind.toMediaKindOrNull(): MediaKind? = when (this) {
     FavoriteKind.VIDEO -> MediaKind.VIDEO
+    FavoriteKind.AUDIO -> MediaKind.AUDIO
     FavoriteKind.COMIC -> MediaKind.COMIC
     FavoriteKind.PHOTO -> MediaKind.PHOTO
     FavoriteKind.TAG, FavoriteKind.AUTHOR, FavoriteKind.CHARACTER -> null

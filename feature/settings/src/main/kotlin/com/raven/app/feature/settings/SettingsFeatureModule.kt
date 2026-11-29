@@ -9,6 +9,7 @@ import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.deleteLocalBookCompletely
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.network.RavenOkHttpPool
+import com.raven.app.core.security.PrivacyLockStore
 import com.raven.app.feature.settings.lansync.AndroidLanSyncDiscoveryBridge
 import com.raven.app.feature.settings.lansync.LanSyncClient
 import com.raven.app.feature.settings.lansync.LanSyncDiscoveryBridge
@@ -19,6 +20,7 @@ import android.os.Build
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 /**
@@ -28,6 +30,9 @@ import org.koin.dsl.module
  * and Settings ViewModels for preferences, site accounts, terms, backup, storage and duplicate scanning.
  */
 val settingsFeatureModule: Module = module {
+    single { LauncherAppearance(androidContext()) }
+    single { PrivateSpaceCoordinator(get(named(PrivacyLockStore.PRIVATE_SPACE_PREFS_NAME)), get(), get()) }
+
     single {
         val assets = androidContext().assets
         RemoteMirrorConfigSyncer(
@@ -110,6 +115,7 @@ val settingsFeatureModule: Module = module {
             preferencesRepository = get(),
             appInfo = info,
             dispatchers = get(),
+            privateLibrary = getOrNull(),
         )
     }
 
@@ -172,6 +178,7 @@ val settingsFeatureModule: Module = module {
             downloadCaches = getOrNull(),
             imageLoader = getOrNull(),
             privacyLockStore = getOrNull(),
+            privateLibrary = getOrNull(),
         )
     }
 
@@ -243,12 +250,14 @@ val settingsFeatureModule: Module = module {
                 diagnostics = get(),
                 clearDiagnosticLogs = params.get<() -> Unit>(),
                 dispatchers = get(),
+                privateLibrary = getOrNull(),
             ),
         )
     }
 
     viewModel {
         DuplicateScannerViewModel(
+            privateLibrary = get(),
             duplicateScanner = get(),
             copyDeleter = get(),
             siteRegistry = get(),
@@ -259,6 +268,7 @@ val settingsFeatureModule: Module = module {
     single { com.raven.app.core.media.playback.VideoCachePackager(get()) }
     single {
         com.raven.app.feature.settings.lansync.LanMediaCatalog(
+            privateLibrary = get(),
             downloads = get(),
             storageRootManager = get(),
             videos = get(),

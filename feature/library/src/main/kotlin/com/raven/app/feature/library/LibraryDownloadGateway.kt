@@ -1,16 +1,20 @@
 package com.raven.app.feature.library
 
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.media.download.BatchEnqueueProgress
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.DownloadNetworkPolicy
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.reader.GalleryAudit
 import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 
 /**
  * Feature-level facade over [DownloadCoordinator] enabling pure-JVM ViewModel unit testing
@@ -33,6 +37,7 @@ interface LibraryDownloadGateway {
     suspend fun delete(id: String, sourceRoot: String = "")
     suspend fun movePriority(id: String, delta: Int)
     suspend fun prioritize(id: String)
+    suspend fun setPinnedKeep(id: String, pinned: Boolean) = Unit
     suspend fun setGroup(id: String, groupName: String)
     suspend fun setGroupForItems(ids: Collection<String>, groupName: String)
     suspend fun inspectIntegrity(id: String): GalleryAudit?
@@ -48,9 +53,11 @@ interface LibraryDownloadGateway {
  */
 class DownloadCoordinatorGateway(
     private val coordinator: DownloadCoordinator,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : LibraryDownloadGateway {
-    override val downloads: Flow<List<DownloadItem>> get() = coordinator.downloads
-    override val completedCount: Flow<Int> get() = coordinator.completedCount
+    override val downloads: Flow<List<DownloadItem>> =
+        coordinator.downloads.filterLibraryMedia(privateLibrary, DownloadItem::siteId, DownloadItem::mediaId)
+    override val completedCount: Flow<Int> = downloads.map { items -> items.count { it.status == DownloadStatus.COMPLETED } }
     override val networkPolicy: StateFlow<DownloadNetworkPolicy> get() = coordinator.networkPolicy
     override val batchProgress: StateFlow<BatchEnqueueProgress> get() = coordinator.batchProgress
 
@@ -77,6 +84,8 @@ class DownloadCoordinatorGateway(
 
     override suspend fun prioritize(id: String) = coordinator.prioritize(id)
 
+    override suspend fun setPinnedKeep(id: String, pinned: Boolean) = coordinator.setPinnedKeep(id, pinned)
+
     override suspend fun setGroup(id: String, groupName: String) = coordinator.setGroup(id, groupName)
 
     override suspend fun setGroupForItems(ids: Collection<String>, groupName: String) =
@@ -86,7 +95,11 @@ class DownloadCoordinatorGateway(
 
     override suspend fun repair(id: String): DownloadItem? = coordinator.repair(id)
 
-    override suspend fun syncFromDisk(): List<DownloadItem> = coordinator.syncFromDisk()
+    override suspend fun syncFromDisk(): List<DownloadItem> {
+        val items = coordinator.syncFromDisk()
+        val policy = privateLibrary?.current() ?: return items
+        return items.filter { policy.allowsMedia(it.siteId, it.mediaId) }
+    }
 
     override suspend fun isOfflineReady(siteId: SiteId, mediaId: String, kind: MediaKind): Boolean =
         coordinator.isOfflineReady(siteId, mediaId, kind)

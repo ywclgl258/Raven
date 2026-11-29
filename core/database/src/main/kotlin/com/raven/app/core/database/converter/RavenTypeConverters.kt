@@ -15,6 +15,7 @@ import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.ReaderStartPosition
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
 import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.TagRef
@@ -203,6 +204,14 @@ class RavenTypeConverters {
         internal fun decodeTagRefList(raw: String): List<TagRef> =
             if (raw.isBlank() || raw == "[]") emptyList()
             else runCatching { json.decodeFromString(tagRefListSerializer, raw) }.getOrDefault(emptyList())
+
+        internal fun encodeSmartShelfFilterSpec(spec: SmartShelfFilterSpec): String =
+            if (spec.isEmpty) "" else json.encodeToString(SmartShelfFilterSpec.serializer(), spec)
+
+        internal fun decodeSmartShelfFilterSpec(raw: String): SmartShelfFilterSpec =
+            if (raw.isBlank()) SmartShelfFilterSpec()
+            else runCatching { json.decodeFromString(SmartShelfFilterSpec.serializer(), raw) }
+                .getOrElse { SmartShelfFilterSpec() }
 
         private val CORRUPT_MEDIA_ITEM: MediaItem = MediaItem(
             siteId = com.raven.app.core.model.SiteId.LOCAL,

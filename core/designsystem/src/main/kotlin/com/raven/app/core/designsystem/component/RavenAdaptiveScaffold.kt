@@ -124,7 +124,7 @@ enum class RavenTopDestination(
     ),
     LIBRARY(
         label = "鸦巢",
-        route = RavenRoute.Library,
+        route = RavenRoute.Library(),
         selectedIcon = Icons.Filled.VideoLibrary,
         unselectedIcon = Icons.Outlined.VideoLibrary,
         testTag = "nav_library",
@@ -175,6 +175,8 @@ fun RavenAdaptiveScaffold(
     showNavigation: Boolean = true,
     badges: Map<RavenTopDestination, Int> = emptyMap(),
     isIncognito: Boolean = false,
+    /** 常驻内容区底部的悬浮条（如音声迷你控制栏）；参数指示当前下方无系统底栏、需自行避让导航手势区。 */
+    bottomOverlay: (@Composable (applyNavigationBarsPadding: Boolean) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -354,6 +356,11 @@ fun RavenAdaptiveScaffold(
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     content()
+                    if (bottomOverlay != null) {
+                        Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                            bottomOverlay(layoutType != NavigationSuiteType.NavigationBar)
+                        }
+                    }
                 }
             }
             when (layoutType) {
@@ -438,6 +445,7 @@ fun RavenTopBar(
     subtitle: String? = null,
     frosted: Boolean = false,
     showBottomHairline: Boolean = true,
+    applyStatusBarsPadding: Boolean = true,
     navigationIcon: (@Composable () -> Unit)? = null,
     titleContent: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
@@ -450,7 +458,7 @@ fun RavenTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
+                    .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
                     .heightIn(min = 56.dp)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -567,12 +575,14 @@ fun RavenSiteSwitcherPill(
         MediaKind.VIDEO -> RavenMorphIcons.Movie
         MediaKind.COMIC, MediaKind.SERIAL_COMIC -> RavenMorphIcons.Book
         MediaKind.PHOTO -> RavenMorphIcons.Photo
+        MediaKind.AUDIO -> RavenMorphIcons.VolumeOn
     }
     val kindDotColor by animateColorAsState(
         targetValue = when (mediaKind) {
             MediaKind.VIDEO -> colors.crimson
             MediaKind.COMIC, MediaKind.SERIAL_COMIC -> colors.inkPrimary
             MediaKind.PHOTO -> colors.inkSecondary
+            MediaKind.AUDIO -> colors.crimson
         },
         animationSpec = if (motionReduced) {
             snap()
@@ -589,6 +599,7 @@ fun RavenSiteSwitcherPill(
         MediaKind.COMIC -> "漫画站点"
         MediaKind.SERIAL_COMIC -> "连载漫画站点"
         MediaKind.PHOTO -> "写真站点"
+        MediaKind.AUDIO -> "音声站点"
     }
 
     Box(

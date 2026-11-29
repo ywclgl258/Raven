@@ -35,6 +35,25 @@ internal object PlayerTrackSelectorBridge {
             .build()
     }
 
+    fun clearSubtitleSelection(player: Player) {
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .build()
+    }
+
+    fun selectExternalSubtitle(player: Player, tracks: Tracks) {
+        tracks.groups.forEachIndexed { groupIndex, group ->
+            if (group.type != C.TRACK_TYPE_TEXT) return@forEachIndexed
+            val trackIndex = (0 until group.length).firstOrNull {
+                group.getTrackFormat(it).id == EXTERNAL_SUBTITLE_TRACK_ID && group.isTrackSupported(it)
+            } ?: return@forEachIndexed
+            if (!group.isTrackSelected(trackIndex)) select(player, C.TRACK_TYPE_TEXT, groupIndex, trackIndex)
+            return
+        }
+    }
+
     fun disableSubtitles(player: Player) {
         player.trackSelectionParameters = player.trackSelectionParameters
             .buildUpon()
@@ -55,7 +74,8 @@ internal object PlayerTrackSelectorBridge {
         return state.copy(
             audioTracks = audio,
             subtitleTracks = subtitles,
-            subtitlesEnabled = !textTrackDisabled && subtitles.any(MediaTrackOption::selected),
+            subtitlesEnabled = state.externalSubtitleSelected ||
+                (!textTrackDisabled && subtitles.any(MediaTrackOption::selected)),
         )
     }
 
@@ -69,6 +89,7 @@ internal object PlayerTrackSelectorBridge {
         for (trackIndex in 0 until group.length) {
             if (!group.isTrackSupported(trackIndex)) continue
             val format = group.getTrackFormat(trackIndex)
+            if (group.type == C.TRACK_TYPE_TEXT && format.id == EXTERNAL_SUBTITLE_TRACK_ID) continue
             destination += MediaTrackOption(
                 groupIndex = groupIndex,
                 trackIndex = trackIndex,

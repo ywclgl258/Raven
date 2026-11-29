@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -34,7 +35,7 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -42,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.raven.app.core.designsystem.component.RavenSegmentedTabs
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -83,10 +85,12 @@ import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.LibraryTagPreference
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.TagRef
 import kotlinx.coroutines.flow.filter
 import org.koin.androidx.compose.koinViewModel
 
@@ -100,6 +104,12 @@ private enum class ExploreSheetKind {
     DIRECTORY,
 }
 
+/** 发现页顶部双分栏：站点发现（筛选浏览）与猜你喜欢（端侧口味画像推荐）。 */
+private enum class ExplorePane(val label: String) {
+    DISCOVERY("站点发现"),
+    FOR_YOU("猜你喜欢"),
+}
+
 /**
  * Explore destination featuring a single-row compact filter bar (Category / Sort / Language /
  * Directory / Refresh), persisted per-site filters with one-tap clear, and adaptive video or
@@ -110,6 +120,7 @@ fun ExploreScreen(
     navigator: BrowseNavigator,
     modifier: Modifier = Modifier,
     viewModel: ExploreViewModel = koinViewModel(),
+    recommendationsViewModel: ExploreRecommendationsViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val shelves by viewModel.shelfPickerShelves.collectAsStateWithLifecycle()
@@ -117,10 +128,16 @@ fun ExploreScreen(
     val favoriteKeys by viewModel.favoriteKeys.collectAsStateWithLifecycle()
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
+    val recommendations by recommendationsViewModel.uiState.collectAsStateWithLifecycle()
 
     ExploreScreenContent(
         uiState = uiState,
         navigator = navigator,
+        recommendations = recommendations,
+        onRefreshRecommendations = recommendationsViewModel::refreshRecommendations,
+        onAdjustRecommendationTag = recommendationsViewModel::adjustRecommendationTag,
+        onRecommendationPaneVisibility = recommendationsViewModel::setTabVisible,
+        onOpenRecommendation = { navigator.openMedia(it) },
         onSelectSite = viewModel::selectSite,
         onTogglePinSite = viewModel::togglePinnedSite,
         onReorderPinnedSites = viewModel::reorderPinnedSites,
@@ -157,6 +174,11 @@ fun ExploreScreen(
 fun ExploreScreenContent(
     uiState: ExploreUiState,
     navigator: BrowseNavigator,
+    recommendations: ExploreRecommendationsUiState = ExploreRecommendationsUiState(),
+    onRefreshRecommendations: () -> Unit = {},
+    onAdjustRecommendationTag: (TagRef, LibraryTagPreference) -> Unit = { _, _ -> },
+    onRecommendationPaneVisibility: (Boolean) -> Unit = {},
+    onOpenRecommendation: (MediaItem) -> Unit = {},
     onSelectSite: (SiteId) -> Unit,
     onTogglePinSite: (SiteId) -> Unit,
     onSelectSection: (SiteSectionSpec?) -> Unit,
@@ -191,6 +213,12 @@ fun ExploreScreenContent(
     var showSiteSwitcher by rememberSaveable { mutableStateOf(false) }
     var activeSheet by rememberSaveable { mutableStateOf(ExploreSheetKind.NONE) }
     var actionTargetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var explorePane by rememberSaveable { mutableStateOf(ExplorePane.DISCOVERY) }
+
+    androidx.compose.runtime.DisposableEffect(explorePane) {
+        onRecommendationPaneVisibility(explorePane == ExplorePane.FOR_YOU)
+        onDispose { onRecommendationPaneVisibility(false) }
+    }
 
     val advancedFilters = uiState.filter.advancedFilters
     val advancedFilterCount = advancedFilters.activeFilterCount(uiState.filter.language)
@@ -222,6 +250,7 @@ fun ExploreScreenContent(
         RavenTopBar(
             frosted = false,
             showBottomHairline = false,
+            applyStatusBarsPadding = false,
             titleContent = {
                 if (activeSite != null) {
                     Box(modifier = Modifier.testTag("site_switcher_pill")) {
@@ -233,18 +262,27 @@ fun ExploreScreenContent(
                 }
             },
             actions = {
-                if (activeSite != null) {
-                    IconButton(
-                        onClick = { navigator.openSiteFunctions(activeSite.id) },
-                        modifier = Modifier.testTag("explore_site_functions_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GridView,
-                            contentDescription = "站点功能",
-                            tint = colors.inkPrimary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier.testTag("explore_refresh_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "刷新",
+                        tint = colors.inkPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onClearFilters,
+                    modifier = Modifier.testTag("explore_reset_filters_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = "重置筛选",
+                        tint = colors.inkPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
             },
         )
@@ -343,16 +381,6 @@ fun ExploreScreenContent(
                             modifier = Modifier.testTag("explore_directory_chip"),
                         )
                     }
-                }
-
-                item(key = "filter_refresh") {
-                    RavenFilterChip(
-                        label = "刷新",
-                        selected = false,
-                        leadingIcon = Icons.Rounded.Refresh,
-                        onClick = onRefresh,
-                        modifier = Modifier.testTag("explore_refresh_chip"),
-                    )
                 }
             }
 
@@ -525,7 +553,10 @@ fun ExploreScreenContent(
                 (pinnedSites + uiState.allSites).distinctBy { it.id }
             }
             LazyColumn(
-                modifier = Modifier.fillMaxSize().testTag("explore_site_list"),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .testTag("explore_site_list"),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -540,7 +571,29 @@ fun ExploreScreenContent(
             }
         },
     ) {
-        feedContent()
+        Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+            RavenSegmentedTabs(
+                items = ExplorePane.entries,
+                selectedItem = explorePane,
+                labelProvider = ExplorePane::label,
+                onItemSelected = { explorePane = it },
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("explore_pane_tabs"),
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                when (explorePane) {
+                    ExplorePane.DISCOVERY -> feedContent()
+                    ExplorePane.FOR_YOU -> ExploreRecommendationSection(
+                        uiState = recommendations,
+                        onOpenMedia = onOpenRecommendation,
+                        onRefresh = onRefreshRecommendations,
+                        onAdjustTag = onAdjustRecommendationTag,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
     }
 
     if (showSiteSwitcher && activeSite != null) {

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.NaturalSortComparator
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.model.SmartShelfEntry
 import com.raven.app.core.database.repository.HistoryRepository
@@ -19,6 +20,7 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
+import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.workId
@@ -184,6 +186,7 @@ class ShelfDetailViewModel(
     private val playbackQueueStore: PlaybackQueueStore,
     private val siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
+    private val privateLibrary: PrivateLibraryAccess? = null,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
@@ -363,6 +366,7 @@ class ShelfDetailViewModel(
         mediaKindFilter: MediaKind?,
         siteIdFilter: SiteId?,
         isPinned: Boolean,
+        filterSpec: SmartShelfFilterSpec = SmartShelfFilterSpec(),
     ) {
         val smartTarget = target as? ShelfDetailTarget.Smart ?: return
         val existingCreatedAt = uiState.value.smartShelf?.createdAt ?: clockMs()
@@ -376,6 +380,7 @@ class ShelfDetailViewModel(
                         mediaKindFilter = mediaKindFilter,
                         siteIdFilter = siteIdFilter,
                         isPinned = isPinned,
+                        filterSpec = filterSpec,
                         createdAt = existingCreatedAt,
                     ),
                 )
@@ -645,6 +650,8 @@ class ShelfDetailViewModel(
             is ShelfDetailTarget.Smart -> source.smartShelf == null
         }
 
+        val policy = privateLibrary?.snapshot(includeUnlocked = true)
+        val visibleAllSites = allSiteOptions.filter { policy?.allowsSite(it.siteId) != false }
         return ShelfDetailUiState(
             isSmartShelf = target is ShelfDetailTarget.Smart,
             shelf = source.shelf,
@@ -658,7 +665,7 @@ class ShelfDetailViewModel(
             visibleEntries = sorted,
             filterState = filters,
             siteOptions = siteOptions,
-            allSiteOptions = allSiteOptions,
+            allSiteOptions = visibleAllSites,
             offlinePrep = offlinePrep,
             batchProgress = aux.batchProgress,
             pendingLaunch = ephemeral.pendingLaunch,

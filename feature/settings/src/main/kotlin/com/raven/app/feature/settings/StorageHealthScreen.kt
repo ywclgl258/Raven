@@ -50,6 +50,7 @@ fun StorageHealthScreen(
     val viewModel = koinViewModel<StorageHealthViewModel>(parameters = { parametersOf(clearDiagnosticLogs) })
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
+    var showOfflineCleanup by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf<StorageClearConfirmation?>(null) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
@@ -107,6 +108,15 @@ fun StorageHealthScreen(
                     }
                 }
             }
+            item(key = "storage_health_offline_cleanup") {
+                RavenGroupedSection {
+                    RavenGroupedRow(
+                        title = "预览离线下载自动清理",
+                        showChevron = true,
+                        onClick = { showOfflineCleanup = true },
+                    )
+                }
+            }
             item(key = "storage_health_finished") {
                 RavenDangerButton(
                     text = "清理已完成超过 30 天的内容缓存",
@@ -129,6 +139,8 @@ fun StorageHealthScreen(
             }
         }
     }
+
+    if (showOfflineCleanup) OfflineCleanupPreview { showOfflineCleanup = false }
 
     confirmation?.let { request ->
         RavenConfirmDialog(

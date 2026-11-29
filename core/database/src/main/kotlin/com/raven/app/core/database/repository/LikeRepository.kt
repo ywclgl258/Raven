@@ -1,6 +1,9 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.filterLibraryMedia
+import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.database.dao.MediaLikeDao
 import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.database.mapper.toDomain
@@ -19,15 +22,20 @@ class LikeRepository(
     private val mediaLikeDao: MediaLikeDao,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     fun observeAll(): Flow<List<LikedMedia>> =
         mediaLikeDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, LikedMedia::siteId, LikedMedia::mediaId)
 
     fun observeBySite(siteId: SiteId): Flow<List<LikedMedia>> =
         mediaLikeDao.observeBySite(siteId.value).map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, LikedMedia::siteId, LikedMedia::mediaId)
 
     fun observeIsLiked(siteId: SiteId, mediaId: String): Flow<Boolean> =
-        mediaLikeDao.observeExists(siteId.value, mediaId)
+        mediaLikeDao.observeExists(siteId.value, mediaId).withLibraryVisibility(privateLibrary) { exists, policy ->
+            exists && policy?.allowsMedia(siteId, mediaId) != false
+        }
 
     fun observeTagWeights(limit: Int = 40): Flow<List<LikedTagWeight>> =
         observeAll().map { likes ->
@@ -39,10 +47,12 @@ class LikeRepository(
         }
 
     suspend fun isLiked(siteId: SiteId, mediaId: String): Boolean =
-        mediaLikeDao.exists(siteId.value, mediaId)
+        privateLibrary?.current()?.allowsMedia(siteId, mediaId) != false && mediaLikeDao.exists(siteId.value, mediaId)
 
     suspend fun getAll(): List<LikedMedia> =
-        mediaLikeDao.getAll().map { it.toDomain() }
+        privateLibrary?.current().let { policy ->
+            mediaLikeDao.getAll().map { it.toDomain() }.filter { policy?.allowsMedia(it.siteId, it.mediaId) != false }
+        }
 
     /**
      * Atomically toggles like state for [item]. Returns `true` if now liked, `false` if unliked.

@@ -68,6 +68,9 @@ value class SiteId(val value: String) {
         val GALLERYEPIC = SiteId("galleryepic")
         val COSPLAYTELE = SiteId("cosplaytele")
 
+        // Audio (音声/ASMR) sites (1)
+        val ASMR100 = SiteId("asmr100")
+
         // Local non-network library source
         val LOCAL = SiteId("local")
 
@@ -99,8 +102,12 @@ value class SiteId(val value: String) {
             FOURKHD, EVERIA, FOURKUP, GALLERYEPIC, COSPLAYTELE,
         )
 
-        /** All 24 live network sites in switcher display order. */
-        val ALL_LIVE: List<SiteId> = VIDEO_SITES + COMIC_SITES + SERIAL_COMIC_SITES + PHOTO_SITES
+        val AUDIO_SITES: List<SiteId> = listOf(
+            ASMR100,
+        )
+
+        /** All live network sites in switcher display order. */
+        val ALL_LIVE: List<SiteId> = VIDEO_SITES + COMIC_SITES + SERIAL_COMIC_SITES + PHOTO_SITES + AUDIO_SITES
 
         private val LIVE_SET: Set<SiteId> = ALL_LIVE.toSet()
 
@@ -126,11 +133,13 @@ enum class MediaKind {
     VIDEO,
     COMIC,
     SERIAL_COMIC,
-    PHOTO;
+    PHOTO,
+    AUDIO;
 
     val isVideo: Boolean get() = this == VIDEO
     val isGallery: Boolean get() = this == COMIC || this == SERIAL_COMIC || this == PHOTO
     val isSerialComic: Boolean get() = this == SERIAL_COMIC
+    val isAudio: Boolean get() = this == AUDIO
 }
 
 @Serializable

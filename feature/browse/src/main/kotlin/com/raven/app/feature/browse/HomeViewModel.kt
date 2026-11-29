@@ -6,6 +6,8 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.BlockedTermExcludeInjection
 import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.database.model.ShelfWithSummary
@@ -148,9 +150,14 @@ class HomeViewModel(
     private val tagDictionaryRepository: TagDictionaryRepository? = null,
     downloadStateRepository: DownloadStateRepository? = null,
     downloadEnqueuer: BrowseDownloadEnqueuer? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
 
     private val allDescriptors: List<SiteDescriptor> = siteRegistry.allDescriptors()
+    private val visibilityFlow = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
+    private fun visibleDescriptors(policy: PrivateLibraryVisibility? = privateLibrary?.snapshot(includeUnlocked = true)): List<SiteDescriptor> =
+        if (policy == null) allDescriptors
+        else allDescriptors.filter { policy.allowsSite(it.id) }.ifEmpty { allDescriptors }
     private val feedState = MutableStateFlow(HomeFeedLoadState())
     private val showSiteSwitchTutorial = MutableStateFlow(false)
     private val dismissedRestoreKey = MutableStateFlow<String?>(null)
@@ -211,15 +218,16 @@ class HomeViewModel(
 
     private val dictRevisionFlow = tagDictionaryRepository?.observeRevision() ?: flowOf(0L)
 
-    private val resolvedSiteKeyFlow = preferencesRepository.settings
-        .map { settings ->
-            val siteId = resolveActiveSiteId(settings.activeSiteId)
-            val descriptor = siteRegistry.get(siteId)?.descriptor
-            val supportsLang = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
-            val language = if (supportsLang) settings.languageFor(siteId) else ComicLanguage.ALL
-            siteId to language
-        }
-        .distinctUntilChanged()
+    private val resolvedSiteKeyFlow = combine(
+        preferencesRepository.settings,
+        visibilityFlow,
+    ) { settings, policy ->
+        val siteId = resolveActiveSiteId(settings.activeSiteId, policy)
+        val descriptor = siteRegistry.get(siteId)?.descriptor
+        val supportsLang = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
+        val language = if (supportsLang) settings.languageFor(siteId) else ComicLanguage.ALL
+        siteId to language
+    }.distinctUntilChanged()
 
     private val siteLocalContextFlow = resolvedSiteKeyFlow.flatMapLatest { (siteId, language) ->
         val cachedTagsFlow = mediaTagCacheRepository?.observeTagsBySite(siteId) ?: flowOf(emptyMap())
@@ -366,9 +374,10 @@ class HomeViewModel(
             it.throughPage > 1 && dismissedKey != posKey
         }
 
+        val visibleSites = visibleDescriptors()
         HomeUiState(
             activeSite = descriptor,
-            allSites = settings.sortSitesByUsage(allDescriptors) { it.id },
+            allSites = settings.sortSitesByUsage(visibleSites) { it.id },
             pinnedSiteIds = settings.pinnedSiteIds,
             dynamicSiteSorting = settings.dynamicSiteSorting,
             siteOpenCounts = settings.siteOpenCounts,
@@ -778,12 +787,17 @@ class HomeViewModel(
         }
     }
 
-    private fun resolveActiveSiteId(preferred: SiteId): SiteId =
-        if (siteRegistry.get(preferred) != null) {
+    private fun resolveActiveSiteId(
+        preferred: SiteId,
+        policy: PrivateLibraryVisibility? = privateLibrary?.snapshot(includeUnlocked = true),
+    ): SiteId {
+        val visible = visibleDescriptors(policy)
+        return if (siteRegistry.get(preferred) != null && policy?.allowsSite(preferred) != false) {
             preferred
         } else {
-            allDescriptors.firstOrNull()?.id ?: preferred
+            visible.firstOrNull()?.id ?: preferred
         }
+    }
 
     companion object {
         const val CONTINUE_READING_LIMIT: Int = 12

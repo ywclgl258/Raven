@@ -110,6 +110,7 @@ class WebDavSyncClient(
     private val appInfo: RavenAppInfo,
     private val dispatchers: AppDispatchers,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val privateLibrary: com.raven.app.core.database.PrivateLibraryAccess? = null,
 ) {
     /**
      * Built exactly once (never per request) from Koin's shared API client. Cookies are disabled
@@ -137,6 +138,10 @@ class WebDavSyncClient(
         val now = clockMs()
         var state = settings.webDavAutoSync
         if (now < state.retryAfter) return@withSyncLock
+        val privacyPolicy = privateLibrary?.current(includeUnlocked = true)
+        if (privacyPolicy != null && privacyPolicy.hasPrivateData && !privacyPolicy.revealPrivate) {
+            return@withSyncLock
+        }
 
         try {
             val config = store.load()?.takeIf { it.autoSyncEnabled }?.let(::assertNormalized)

@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">渡鸦</string>
+    <string name="launcher_notes">笔记</string>
+    <string name="launcher_calculator">计算器</string>
+    <string name="launcher_reader">阅读</string>
     <string name="update_notifications_channel">收件箱更新</string>
     <string name="update_notification_title">有新内容</string>
     <string name="update_notification_unread">收件箱有 %1$d 条未读更新</string>

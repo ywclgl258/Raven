@@ -1,0 +1,477 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.raven.app.core.media.playback
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
+import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.VideoStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+
+/** 一次音声播放请求：作品元信息 + 全部音轨（多文件作品按顺序连播）。 */
+data class AudioWorkPlayback(
+    val siteId: SiteId,
+    val mediaId: String,
+    val workUrl: String,
+    val title: String,
+    val coverUrl: String,
+    val streams: List<VideoStream>,
+    /** 音轨显示名（与 [streams] 一一对应；空串回退为「音轨 N」）。 */
+    val trackLabels: List<String> = emptyList(),
+    val startTrackIndex: Int = 0,
+    val startPositionMs: Long = 0L,
+)
+
+/** 音声播放状态快照，驱动详情页与底部迷你控制栏。`null` 表示当前没有会话。 */
+data class AudioPlaybackState(
+    val siteId: SiteId,
+    val mediaId: String,
+    val workUrl: String,
+    val title: String,
+    val coverUrl: String,
+    val trackLabels: List<String>,
+    val currentTrackIndex: Int,
+    val isPlaying: Boolean,
+    val isBuffering: Boolean,
+    val positionMs: Long,
+    val durationMs: Long,
+    val speed: Float,
+    val errorMessage: String? = null,
+) {
+    val compositeKey: String get() = "${siteId.value}:$mediaId"
+    val currentTrackLabel: String
+        get() = trackLabels.getOrNull(currentTrackIndex)?.takeIf { it.isNotBlank() }
+            ?: if (trackLabels.size > 1) "音轨 ${currentTrackIndex + 1}" else title
+}
+
+/**
+ * 独立于视频主控（[PlayerSessionController]）的音声播放内核：
+ * 持有自己的 ExoPlayer（纯音频）+ MediaSession，交给 [AudioPlaybackService] 提供系统通知与
+ * 锁屏/蓝牙控制。用户离开音声页浏览漫画/写真时继续播放；开视频时由宿主调用 [stopForVideo] 打断。
+ */
+class AudioPlaybackController(
+    context: Context,
+    private val transportFactory: MediaTransportDataSourceFactory,
+    private val settingsDataStore: SettingsDataStore,
+    private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
+    private val privateLibrary: PrivateLibraryAccess? = null,
+    private val onStartingPlayback: () -> Unit = {},
+) {
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + dispatchers.main)
+    private var player: ExoPlayer? = null
+    private var sessionPlayer: BackgroundSessionPlayer? = null
+    private var mediaSession: MediaSession? = null
+    private var tickerJob: Job? = null
+    private var settingsJob: Job? = null
+    private var currentWork: AudioWorkPlayback? = null
+    private var serviceStartPending: Boolean = false
+    private var privacyModeOn: Boolean = true
+    private var lastErrorMessage: String? = null
+
+    private val _state = MutableStateFlow<AudioPlaybackState?>(null)
+    val state: StateFlow<AudioPlaybackState?> = _state.asStateFlow()
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+                lastErrorMessage = null
+                player?.setWakeMode(C.WAKE_MODE_NETWORK)
+            } else {
+                player?.setWakeMode(C.WAKE_MODE_NONE)
+            }
+            syncFromPlayer()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) lastErrorMessage = null
+            syncFromPlayer()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = syncFromPlayer()
+
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
+                player?.pause()
+            }
+            syncFromPlayer()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            updateSessionPresentation()
+            syncFromPlayer()
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = syncFromPlayer()
+
+        override fun onPlayerError(error: PlaybackException) {
+            RavenLog.w("AudioPlayback", "playback error ${error.errorCodeName}", error)
+            lastErrorMessage = "播放失败（${error.errorCodeName}），请换轨或重试"
+            _state.update { it?.copy(errorMessage = lastErrorMessage) }
+        }
+    }
+
+    /** 供 [AudioPlaybackService] 认领的会话；无会话时返回 `null`。 */
+    fun currentSession(): MediaSession? = mediaSession
+
+    /** 当前是否已有音声会话（含暂停态）。 */
+    fun hasSession(): Boolean = _state.value != null
+
+    /**
+     * 开始/切换播放。多轨作品一次性装入播放列表，播完自动接下一轨。
+     * 必须在主线程调用。
+     */
+    fun play(request: AudioWorkPlayback) {
+        if (request.streams.isEmpty() || !allowsPlayback(request)) return
+        onStartingPlayback()
+        val exo = ensurePlayer()
+        currentWork = request
+        lastErrorMessage = null
+        _state.update { previous ->
+            if (previous?.compositeKey == "${request.siteId.value}:${request.mediaId}") {
+                previous.copy(errorMessage = null)
+            } else {
+                null
+            }
+        }
+
+        val mediaSources = request.streams.mapIndexed { index, stream ->
+            buildMediaSource(request, index, stream)
+        }
+        val startIndex = request.startTrackIndex.coerceIn(0, request.streams.lastIndex)
+        exo.setMediaSources(mediaSources, startIndex, request.startPositionMs.coerceAtLeast(0L))
+        exo.setWakeMode(C.WAKE_MODE_NETWORK)
+        exo.playWhenReady = true
+        exo.prepare()
+        updateSessionPresentation(startIndex)
+        syncFromPlayer()
+        startAudioService()
+    }
+
+    fun resume() {
+        val exo = player ?: return
+        val work = currentWork ?: return
+        if (!allowsPlayback(work)) return
+        onStartingPlayback()
+        lastErrorMessage = null
+        if (exo.playbackState == Player.STATE_IDLE && exo.mediaItemCount > 0) {
+            exo.prepare()
+        }
+        exo.setWakeMode(C.WAKE_MODE_NETWORK)
+        exo.play()
+        syncFromPlayer()
+        startAudioService()
+    }
+
+    fun pause() {
+        player?.pause()
+        player?.setWakeMode(C.WAKE_MODE_NONE)
+        syncFromPlayer()
+    }
+
+    fun togglePlayPause() {
+        val exo = player ?: return
+        if (exo.isPlaying) {
+            pause()
+        } else {
+            resume()
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val exo = player ?: return
+        val duration = exo.duration.takeIf { it > 0L }
+        exo.seekTo(positionMs.coerceIn(0L, duration ?: positionMs))
+        syncFromPlayer()
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val exo = player ?: return
+        seekTo(exo.currentPosition + deltaMs)
+    }
+
+    fun seekToTrack(index: Int) {
+        val exo = player ?: return
+        if (exo.mediaItemCount <= 0) return
+        val target = index.coerceIn(0, exo.mediaItemCount - 1)
+        lastErrorMessage = null
+        exo.seekTo(target, 0L)
+        if (exo.playbackState == Player.STATE_IDLE) {
+            exo.prepare()
+        }
+        if (exo.playWhenReady) {
+            onStartingPlayback()
+            exo.setWakeMode(C.WAKE_MODE_NETWORK)
+            startAudioService()
+        }
+        updateSessionPresentation(target)
+        syncFromPlayer()
+    }
+
+    fun setSpeed(speed: Float) {
+        val exo = player ?: return
+        exo.setPlaybackSpeed(speed.coerceIn(MIN_SPEED, MAX_SPEED))
+        syncFromPlayer()
+    }
+
+    fun clearError() {
+        lastErrorMessage = null
+        _state.update { it?.copy(errorMessage = null) }
+    }
+
+    /**
+     * 重试当前轨（例如 URL 过期后由上层重新解析出新的流再调用 [play]）。
+     */
+    fun retryWithStreams(streams: List<VideoStream>, trackLabels: List<String> = emptyList()) {
+        val work = currentWork ?: return
+        if (streams.isEmpty()) return
+        val positionMs = player?.currentPosition ?: _state.value?.positionMs ?: 0L
+        play(
+            work.copy(
+                streams = streams,
+                trackLabels = trackLabels.ifEmpty { work.trackLabels },
+                startTrackIndex = player?.currentMediaItemIndex ?: work.startTrackIndex,
+                startPositionMs = positionMs,
+            ),
+        )
+    }
+
+    /** 完全停止并销毁会话（关闭迷你栏、停掉通知）。 */
+    fun stop() {
+        currentWork = null
+        lastErrorMessage = null
+        tickerJob?.cancel()
+        tickerJob = null
+        player?.stop()
+        player?.clearMediaItems()
+        player?.setWakeMode(C.WAKE_MODE_NONE)
+        _state.value = null
+        releaseSession()
+        appContext.stopService(Intent(appContext, AudioPlaybackService::class.java))
+    }
+
+    /**
+     * 视频起播前调用：立即暂停音声（「看视频会中断」），保留会话状态，
+     * 视频关闭后仍可从迷你栏一键续播。
+     */
+    fun stopForVideo() {
+        val exo = player ?: return
+        if (exo.isPlaying || exo.playWhenReady) {
+            exo.pause()
+            syncFromPlayer()
+        }
+    }
+
+    private fun buildMediaSource(
+        request: AudioWorkPlayback,
+        index: Int,
+        stream: VideoStream,
+    ): MediaSource {
+        val mimeHint = transportFactory.resolveMimeTypeHint(request.siteId, stream.url, stream.mimeTypeHint)
+        val label = request.trackLabels.getOrNull(index)?.takeIf { it.isNotBlank() }
+            ?: if (request.streams.size > 1) "音轨 ${index + 1}" else request.title
+        val item = MediaItem.Builder()
+            .setUri(stream.url.toUri())
+            .setMediaId("${request.mediaId}:$index")
+            .setMimeType(mimeHint)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(label)
+                    .setArtist(request.title)
+                    .setArtworkUri(playbackArtworkUri(request.coverUrl))
+                    .build(),
+            )
+            .build()
+        val factory = transportFactory.createFactory(request.siteId, stream.headers)
+        val isHls = stream.isHls || mimeHint == MimeTypes.APPLICATION_M3U8
+        return if (isHls) {
+            HlsMediaSource.Factory(factory)
+                .setAllowChunklessPreparation(true)
+                .createMediaSource(item)
+        } else {
+            DefaultMediaSourceFactory(factory).createMediaSource(item)
+        }
+    }
+
+    private fun ensurePlayer(): ExoPlayer {
+        player?.let { return it }
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+            .build()
+        val created = ExoPlayer.Builder(appContext)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true)
+            .setSeekBackIncrementMs(SEEK_BACK_MS)
+            .setSeekForwardIncrementMs(SEEK_FORWARD_MS)
+            .build()
+            .apply { addListener(playerListener) }
+        player = created
+        attachSession(created)
+        return created
+    }
+
+    private fun attachSession(exo: ExoPlayer) {
+        val bridge = BackgroundSessionPlayer(exo, appContext.getString(com.raven.app.core.media.R.string.raven_private_media_title))
+        sessionPlayer = bridge
+        val session = MediaSession.Builder(appContext, bridge)
+            .setId("raven_audio_${System.identityHashCode(this)}")
+            .setSessionActivity(sessionActivity())
+            .build()
+        mediaSession = session
+        settingsJob?.cancel()
+        settingsJob = scope.launch {
+            val settingsFlow = privateLibrary?.let { access ->
+                combine(settingsDataStore.settings, access.observe()) { settings, _ -> settings }
+            } ?: settingsDataStore.settings
+            settingsFlow.collect { settings ->
+                privacyModeOn = settings.appLockEnabled || settings.incognitoMode
+                val work = currentWork ?: return@collect
+                if (!allowsPlayback(work)) {
+                    stop()
+                    return@collect
+                }
+                updateSessionPresentation()
+            }
+        }
+    }
+
+    private fun updateSessionPresentation(explicitIndex: Int? = null) {
+        val work = currentWork ?: return
+        val index = (explicitIndex ?: player?.currentMediaItemIndex ?: 0)
+            .coerceIn(0, (work.streams.size - 1).coerceAtLeast(0))
+        val trackTitle = work.trackLabels.getOrNull(index)?.takeIf { it.isNotBlank() } ?: work.title
+        val artist = if (trackTitle == work.title) work.siteId.value else work.title
+        sessionPlayer?.setPresentation(
+            MediaMetadata.Builder()
+                .setTitle(trackTitle)
+                .setArtist(artist)
+                .setArtworkUri(playbackArtworkUri(work.coverUrl))
+                .build(),
+            privateMetadata = redactPresentation(work),
+        )
+    }
+
+    private fun allowsPlayback(work: AudioWorkPlayback): Boolean = privateLibrary == null ||
+        privateLibrary.snapshot()?.allowsMedia(work.siteId, work.mediaId) == true
+
+    private fun redactPresentation(work: AudioWorkPlayback): Boolean = privacyModeOn ||
+        (privateLibrary != null && privateLibrary.snapshot(includeUnlocked = false)?.allowsMedia(work.siteId, work.mediaId) != true)
+
+    private fun sessionActivity(): PendingIntent {
+        val launch = Intent(Intent.ACTION_MAIN)
+            .setClassName(appContext.packageName, "com.raven.app.MainActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(
+            appContext,
+            AUDIO_SESSION_ACTIVITY_REQUEST_CODE,
+            launch,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun startAudioService() {
+        if (serviceStartPending) return
+        serviceStartPending = true
+        try {
+            appContext.startService(
+                Intent(appContext, AudioPlaybackService::class.java)
+                    .setAction(AudioPlaybackService.ACTION_START_AUDIO),
+            )
+        } catch (error: IllegalStateException) {
+            RavenLog.w("AudioPlayback", "Could not start audio service", error)
+        } catch (error: SecurityException) {
+            RavenLog.w("AudioPlayback", "Could not start audio service", error)
+        } finally {
+            serviceStartPending = false
+        }
+    }
+
+    private fun releaseSession() {
+        settingsJob?.cancel()
+        settingsJob = null
+        sessionPlayer = null
+        mediaSession?.release()
+        mediaSession = null
+        player?.removeListener(playerListener)
+        player?.release()
+        player = null
+    }
+
+    private fun syncFromPlayer() {
+        val exo = player ?: return
+        val work = currentWork ?: return
+        val index = exo.currentMediaItemIndex.coerceIn(0, (work.streams.size - 1).coerceAtLeast(0))
+        val duration = exo.duration.takeIf { it > 0L } ?: 0L
+        _state.value = AudioPlaybackState(
+            siteId = work.siteId,
+            mediaId = work.mediaId,
+            workUrl = work.workUrl,
+            title = work.title,
+            coverUrl = work.coverUrl,
+            trackLabels = work.trackLabels,
+            currentTrackIndex = index,
+            isPlaying = exo.isPlaying,
+            isBuffering = exo.playbackState == Player.STATE_BUFFERING && exo.playWhenReady,
+            positionMs = exo.currentPosition.coerceAtLeast(0L),
+            durationMs = duration,
+            speed = exo.playbackParameters.speed,
+            errorMessage = lastErrorMessage,
+        )
+        restartTickerIfNeeded(exo)
+    }
+
+    private fun restartTickerIfNeeded(exo: ExoPlayer) {
+        val needsTicker = exo.isPlaying || (exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING)
+        if (needsTicker && tickerJob?.isActive != true) {
+            tickerJob = scope.launch {
+                while (isActive && (exo.isPlaying || (exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING))) {
+                    _state.update { snapshot ->
+                        snapshot?.copy(positionMs = exo.currentPosition.coerceAtLeast(0L))
+                    }
+                    delay(POSITION_POLL_MS)
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val MIN_SPEED: Float = 0.5f
+        const val MAX_SPEED: Float = 3.0f
+        const val SEEK_BACK_MS: Long = 10_000L
+        const val SEEK_FORWARD_MS: Long = 30_000L
+        private const val POSITION_POLL_MS: Long = 500L
+        private const val AUDIO_SESSION_ACTIVITY_REQUEST_CODE: Int = 1001
+    }
+}

@@ -106,6 +106,7 @@ class GalleryDownloadEngine(
         selectedPages: Collection<Int>? = null,
         groupName: String = "",
         recheckSavedPages: Boolean = false,
+        keepQueuedOnFailure: Boolean = false,
     ): DownloadItem = withContext(dispatchers.io) {
         galleryPageRepository.checkDownloadsAllowed()
         require(item.kind.isGallery && item.id.isNotBlank()) { "仅支持图集或写真作品下载" }
@@ -170,7 +171,7 @@ class GalleryDownloadEngine(
         }
 
         if (queuedItem.status != DownloadStatus.COMPLETED && canRun) {
-            startForegroundWorker()
+            startForegroundWorker(keepQueuedOnFailure = keepQueuedOnFailure)
         }
         queuedItem
     }
@@ -903,6 +904,7 @@ class GalleryDownloadService : Service() {
     private fun buildNotification(task: DownloadItem?, activeCount: Int): Notification {
         val privacySensitive = engine.isNotificationPrivacySensitive()
         val statusText = when {
+            privacySensitive -> "正在处理离线下载"
             task == null -> "正在准备图集下载任务"
             else -> DownloadNotifications.formatGalleryProgressText(
                 title = if (privacySensitive) "" else task.title,
@@ -916,7 +918,7 @@ class GalleryDownloadService : Service() {
                 },
             )
         }
-        val titleText = if (activeCount > 1) {
+        val titleText = if (!privacySensitive && activeCount > 1) {
             "${getString(R.string.raven_gallery_download_channel)}（$activeCount 个任务）"
         } else {
             getString(R.string.raven_gallery_download_channel)
@@ -936,7 +938,11 @@ class GalleryDownloadService : Service() {
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setSilent(true)
-            .setProgress(task?.totalUnits ?: 0, task?.completedUnits ?: 0, indeterminate)
+            .setProgress(
+                if (privacySensitive) 0 else task?.totalUnits ?: 0,
+                if (privacySensitive) 0 else task?.completedUnits ?: 0,
+                privacySensitive || indeterminate,
+            )
         if (privacySensitive) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
         return builder.build()
     }

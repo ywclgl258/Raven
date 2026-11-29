@@ -12,16 +12,19 @@ class SiteModelsTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test
-    fun `site id collections contain exact 24 live plus local and 7 retired`() {
+    fun `site id collections contain exact 25 live plus local and 7 retired`() {
         assertEquals(7, SiteId.VIDEO_SITES.size)
         assertEquals(SiteId.HANIME1, SiteId.VIDEO_SITES.first())
         assertEquals(6, SiteId.COMIC_SITES.size)
         assertEquals(6, SiteId.SERIAL_COMIC_SITES.size)
         assertEquals(5, SiteId.PHOTO_SITES.size)
-        assertEquals(24, SiteId.ALL_LIVE.size)
+        assertEquals(1, SiteId.AUDIO_SITES.size)
+        assertEquals(SiteId.ASMR100, SiteId.AUDIO_SITES.first())
+        assertEquals(25, SiteId.ALL_LIVE.size)
         assertEquals(SiteId.HANIME1, SiteId.ALL_LIVE.first())
-        assertEquals(24, SiteId.ALL_LIVE.toSet().size)
-        assertEquals(25, SiteId.LIBRARY_SOURCES.size)
+        assertEquals(SiteId.ASMR100, SiteId.ALL_LIVE.last())
+        assertEquals(25, SiteId.ALL_LIVE.toSet().size)
+        assertEquals(26, SiteId.LIBRARY_SOURCES.size)
         assertTrue(SiteId.LOCAL.isLocal)
         assertFalse(SiteId.LOCAL.isLive)
         assertTrue(SiteId.GLOBAL.isGlobal)

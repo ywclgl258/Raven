@@ -3,6 +3,8 @@ package com.raven.app.feature.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.FavoriteRepository
@@ -89,6 +91,7 @@ data class ProfileUiState(
     val selectedFilter: LibraryMediaFilter = LibraryMediaFilter.ALL,
     val activeSite: SiteDescriptor? = null,
     val activeSiteSupportsAccount: Boolean = false,
+    val isIncognito: Boolean = false,
     val heroItem: ProfileHeroItem? = null,
     val continueItems: List<ProfileContinueItem> = emptyList(),
     val watchLaterItems: List<ShelfItem> = emptyList(),
@@ -163,6 +166,7 @@ class ProfileViewModel(
     private val preferencesRepository: PreferencesRepository,
     private val siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
 
     private val selectedFilter = MutableStateFlow(LibraryMediaFilter.ALL)
@@ -200,7 +204,7 @@ class ProfileViewModel(
     private val contentFlow = combine(
         subscriptionRepository.observeAllSubscriptions(),
         bookmarkRepository.observeImageFavorites(),
-        localLibraryImporter.books,
+        localLibraryImporter.books.filterLibraryMedia(privateLibrary, { SiteId.LOCAL }, { it.id }),
         shelfRepository.observeSmartShelves(),
     ) { subscriptions, imageFavorites, localBooks, smartShelves ->
         ProfileContentSnapshot(
@@ -229,6 +233,7 @@ class ProfileViewModel(
             stats = stats,
             content = content,
             activeSiteId = settings.activeSiteId,
+            isIncognito = settings.incognitoMode,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -258,6 +263,7 @@ class ProfileViewModel(
         stats: ProfileStatsSnapshot,
         content: ProfileContentSnapshot,
         activeSiteId: SiteId,
+        isIncognito: Boolean,
     ): ProfileUiState {
         val kindFilter = filter.mediaKind
 
@@ -334,6 +340,7 @@ class ProfileViewModel(
             selectedFilter = filter,
             activeSite = activePlugin?.descriptor,
             activeSiteSupportsAccount = activeSiteSupportsAccount,
+            isIncognito = isIncognito,
             heroItem = heroItem,
             continueItems = allContinue,
             watchLaterItems = filteredWatchLater,

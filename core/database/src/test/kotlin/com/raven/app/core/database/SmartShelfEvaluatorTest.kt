@@ -1,6 +1,7 @@
 package com.raven.app.core.database
 
 import com.raven.app.core.database.domain.SmartShelfEvaluator
+import com.raven.app.core.database.model.SmartShelfEntry
 import com.raven.app.core.model.BlockedTerm
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
@@ -13,7 +14,9 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
+import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WatchProgress
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -188,5 +191,61 @@ class SmartShelfEvaluatorTest {
             blockedTerms = listOf(BlockedTerm(SiteId.GLOBAL, "ongoing", now)),
         )
         assertEquals(listOf("c-unfinished"), globalFilteredCatalog.map { it.mediaId })
+    }
+
+    @Test
+    fun `combination filters match all included tags and reject any excluded tag`() {
+        val site = SiteId.EHENTAI
+        val favorite = FavoriteItem(site, "work", FavoriteKind.COMIC, "Work", "", addedAt = now)
+        val catalog = SmartShelfEvaluator.buildCatalog(
+            watchProgress = emptyList(),
+            readingProgress = emptyList(),
+            favorites = listOf(favorite),
+            shelfItems = emptyList(),
+            downloads = emptyList(),
+            blockedTerms = emptyList(),
+            cachedTags = mapOf(
+                "${site.value}:work" to listOf(TagRef("space_opera", namespace = "genre"), TagRef("full-color")),
+            ),
+        )
+        val entry = catalog.single().copy(isOffline = true, completed = true)
+        val spec = SmartShelfFilterSpec(
+            includeTags = listOf("Genre: Space Opera", "full color"),
+            excludeTags = listOf("monochrome"),
+            siteIds = listOf("ehentai"),
+            mediaKinds = listOf("COMIC"),
+            offlineOnly = true,
+            completedState = "COMPLETED",
+            updatedWithinDays = 2,
+        )
+        val shelf = SmartShelf("combined", "Combined", SmartShelfRule.UNFINISHED, filterSpec = spec)
+        val alternatives = listOf(
+            entry.copy(mediaId = "wrong-site", siteId = SiteId.NHENTAI),
+            entry.copy(mediaId = "wrong-kind", kind = MediaKind.PHOTO),
+            entry.copy(mediaId = "online", isOffline = false),
+            entry.copy(mediaId = "unfinished", completed = false),
+            entry.copy(mediaId = "stale", lastActivityAt = now - 3 * dayMs),
+            entry.copy(mediaId = "missing-tag", tags = entry.tags.take(1)),
+            entry.copy(mediaId = "excluded-tag", tags = entry.tags + TagRef("MONOCHROME")),
+        )
+
+        assertEquals(listOf(entry), SmartShelfEvaluator.evaluate(shelf, alternatives + entry, now))
+    }
+
+    @Test
+    fun `explicit unrestricted filter previews the full count beyond the detail limit`() {
+        val catalog = List(SmartShelfEvaluator.MAX_RESULTS + 1) { index ->
+            SmartShelfEntry(SiteId.EHENTAI, "work-$index", "", "Work", kind = MediaKind.COMIC)
+        }
+        val unrestricted = SmartShelf(
+            id = "all",
+            name = "All",
+            rule = SmartShelfRule.UNFINISHED,
+            filterSpec = SmartShelfFilterSpec(completedState = "ANY"),
+        )
+
+        assertEquals(catalog.size, SmartShelfEvaluator.countMatches(unrestricted, catalog, now))
+        assertEquals(SmartShelfEvaluator.MAX_RESULTS, SmartShelfEvaluator.evaluate(unrestricted, catalog, now).size)
+        assertEquals(0, SmartShelfEvaluator.countMatches(unrestricted.copy(filterSpec = SmartShelfFilterSpec()), catalog, now))
     }
 }

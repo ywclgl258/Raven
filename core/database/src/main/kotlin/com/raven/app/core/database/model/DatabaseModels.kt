@@ -9,6 +9,7 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
+import com.raven.app.core.model.TagRef
 import kotlinx.serialization.Serializable
 
 /**
@@ -82,6 +83,8 @@ data class AppSettings(
     val streamCacheEnabled: Boolean = false,
     val seekCacheEnabled: Boolean = true,
     val downloadUnmeteredOnly: Boolean = false,
+    val seriesAutoCacheCount: Int = 2,
+    val offlineCleanup: OfflineAutoCleanupPolicy = OfflineAutoCleanupPolicy.OFF,
     val downloadView: DownloadViewPreferences = DownloadViewPreferences(),
     val storageLocation: StorageLocation = StorageLocation.PRIVATE,
     val pendingStorageLocation: StorageLocation? = null,
@@ -115,6 +118,7 @@ data class AppSettings(
     val webDavLastSyncAt: Long = 0L,
     val updateNotificationsEnabled: Boolean = false,
     val webDavAutoSync: WebDavAutoSyncState = WebDavAutoSyncState(),
+    val hiddenSiteIds: Set<SiteId> = emptySet(),
 ) {
     fun languageFor(siteId: SiteId): ComicLanguage = siteLanguages[siteId] ?: ComicLanguage.ALL
 
@@ -166,6 +170,7 @@ data class AppSettings(
             MediaKind.COMIC,
             MediaKind.SERIAL_COMIC,
             MediaKind.PHOTO,
+            MediaKind.AUDIO,
         )
         const val DEFAULT_PREFERRED_QUALITY: String = "auto"
         const val DEFAULT_DYNAMIC_SITE_SORTING: Boolean = true
@@ -224,6 +229,7 @@ data class SmartShelfEntry(
     val completed: Boolean = false,
     val isOffline: Boolean = false,
     val downloadStatus: DownloadStatus? = null,
+    val tags: List<TagRef> = emptyList(),
 ) {
     val compositeKey: String get() = "${siteId.value}:$mediaId"
 }
@@ -265,4 +271,13 @@ data class TagDictionaryStats(
     val customCount: Int,
 ) {
     val totalCount: Int get() = builtInCount + communityCount + customCount
+}
+
+
+enum class OfflineAutoCleanupPolicy(val days: Int) {
+    OFF(0), WEEK(7), TWO_WEEKS(14), MONTH(30);
+
+    companion object {
+        fun fromDays(days: Int?) = entries.firstOrNull { it.days == days } ?: OFF
+    }
 }

@@ -35,19 +35,20 @@ internal object LibrarySearchIndex {
         val url: String = REMOTE_URL,
         val page: String = "0",
         val position: String = "-1",
+        val searchText: String = "$title || ' ' || $subtitle",
     ) {
         // The indexed key uses the source's actual primary key, so VACUUM cannot invalidate it.
         val syncKey = (listOf("hex('$table')") + key.map { "hex(src.$it)" }).joinToString(" || 'x' || ")
         val projection = listOf(
             "'$table'", site, target, media, kind, title, subtitle, url, page, position,
-            "$title || ' ' || $subtitle", syncKey,
+            searchText, syncKey,
         ).joinToString(", ")
 
         val updateCondition = sourceColumn.findAll(projection).map { it.groupValues[1] }.distinct()
             .joinToString(" OR ") { "OLD.$it IS NOT NEW.$it" }
     }
 
-    private val sources = listOf(
+    private val legacySources = listOf(
         Source(
             "favorites", listOf("site_id", "kind", "target_id"),
             target = "src.target_id", media = "src.target_id", kind = "src.kind",
@@ -73,21 +74,39 @@ internal object LibrarySearchIndex {
         Source("series_follows", listOf("site_id", "series_id"), target = "src.series_id", media = "src.series_id", kind = "'SERIAL_COMIC'"),
     )
 
+    private val localMetadataSource = Source(
+        table = "local_media_metadata",
+        key = listOf("local_id"),
+        target = "src.local_id",
+        site = "'local'",
+        media = "src.local_id",
+        kind = "'COMIC'",
+        title = "COALESCE(src.title, '')",
+        subtitle = "COALESCE(src.author, '')",
+        url = "''",
+        // The tokenizer skips JSON punctuation. This keeps tags searchable on SQLite builds without JSON1.
+        searchText = "COALESCE(src.title, '') || ' ' || COALESCE(src.author, '') || ' ' || " +
+            "COALESCE(src.series, '') || ' ' || COALESCE(src.language, '') || ' ' || COALESCE(src.tags_json, '')",
+    )
+
     fun migrateFrom8(db: SupportSQLiteDatabase) {
         db.execSQL(CREATE_TABLE)
-        installTriggers(db)
-        backfillStatements().forEach { db.execSQL(it) }
+        for (source in legacySources) {
+            installSource(db, source)
+            db.execSQL("$INSERT SELECT ${source.projection} FROM `${source.table}` AS src")
+        }
+    }
+
+    fun migrateFrom9(db: SupportSQLiteDatabase) {
+        installSource(db, localMetadataSource)
     }
 
     fun installTriggers(db: SupportSQLiteDatabase) {
-        triggerStatements().forEach { db.execSQL(it) }
+        legacySources.forEach { installSource(db, it) }
+        installSource(db, localMetadataSource)
     }
 
-    private fun backfillStatements(): Sequence<String> = sources.asSequence().map { source ->
-        "$INSERT SELECT ${source.projection} FROM `${source.table}` AS src"
-    }
-
-    private fun triggerStatements(): Sequence<String> = sources.asSequence().flatMap { source ->
+    private fun installSource(db: SupportSQLiteDatabase, source: Source) {
         val trigger = "library_search_sync_${source.table}"
         val table = "`${source.table}`"
         val insert = "$INSERT VALUES (${source.projection.replace("src.", "NEW.")});"
@@ -96,12 +115,16 @@ internal object LibrarySearchIndex {
             return "DELETE FROM library_search_fts WHERE rowid IN (" +
                 "SELECT rowid FROM library_search_fts WHERE library_search_fts MATCH 'sync_key:' || $key);"
         }
-        sequenceOf(
-            // An INSERT OR REPLACE may skip the source's DELETE trigger with recursive triggers off.
+        // An INSERT OR REPLACE may skip the source's DELETE trigger with recursive triggers off.
+        db.execSQL(
             "CREATE TRIGGER IF NOT EXISTS ${trigger}_insert AFTER INSERT ON $table " +
                 "BEGIN ${delete("NEW")} $insert END",
+        )
+        db.execSQL(
             "CREATE TRIGGER IF NOT EXISTS ${trigger}_update AFTER UPDATE ON $table WHEN ${source.updateCondition} " +
                 "BEGIN ${delete("OLD")} $insert END",
+        )
+        db.execSQL(
             "CREATE TRIGGER IF NOT EXISTS ${trigger}_delete AFTER DELETE ON $table " +
                 "BEGIN ${delete("OLD")} END",
         )

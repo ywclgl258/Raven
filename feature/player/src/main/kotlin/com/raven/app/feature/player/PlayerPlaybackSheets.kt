@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -54,8 +55,6 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
-import com.raven.app.core.designsystem.component.RavenStatusPill
-import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -218,6 +217,7 @@ internal fun PlayerAbLoopSheet(
     onSetLoopA: () -> Unit,
     onSetLoopB: () -> Unit,
     onJumpToLoopA: () -> Unit,
+    onSaveSegment: () -> Unit,
     onClearLoop: () -> Unit,
 ) {
     val loop = uiState.loopRange
@@ -241,7 +241,10 @@ internal fun PlayerAbLoopSheet(
         },
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_AB_LOOP_SHEET),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             RavenGroupedSection {
                 RavenGroupedRow(
                     title = "设当前位置为 A 点",
@@ -267,6 +270,13 @@ internal fun PlayerAbLoopSheet(
                         onJumpToLoopA()
                         onDismiss()
                     },
+                )
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedRow(
+                    title = "保存为片段书签",
+                    icon = Icons.Rounded.BookmarkAdd,
+                    enabled = loop.isActive,
+                    onClick = onSaveSegment,
                 )
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
@@ -378,6 +388,7 @@ internal fun PlayerSleepTimerSheet(
 internal fun PlayerBookmarkEditorSheet(
     editing: TimeBookmark?,
     positionMs: Long,
+    endPositionMs: Long?,
     existingGroups: List<String>,
     onDismiss: () -> Unit,
     onSave: (label: String, groupName: String) -> Unit,
@@ -398,13 +409,12 @@ internal fun PlayerBookmarkEditorSheet(
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
-        title = if (editing == null) "添加时间书签" else "编辑时间书签",
-        trailingAction = {
-            RavenStatusPill(
-                text = RavenFormatters.formatDurationMs(positionMs),
-                tone = RavenStatusTone.ACCENT,
-            )
+        title = if (endPositionMs == null) {
+            if (editing == null) "添加时间书签" else "编辑时间书签"
+        } else {
+            if (editing == null) "添加片段书签" else "编辑片段书签"
         },
+        subtitle = formatBookmarkPosition(positionMs, endPositionMs),
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_BOOKMARK_SHEET),
     ) {
         Column(

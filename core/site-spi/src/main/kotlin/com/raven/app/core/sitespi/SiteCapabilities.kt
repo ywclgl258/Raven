@@ -140,6 +140,7 @@ interface AuthProvider {
 sealed interface ResolvedLink {
     data class Feed(val request: FeedRequest) : ResolvedLink
     data class Video(val siteId: SiteId, val id: String, val canonicalUrl: String) : ResolvedLink
+    data class Audio(val siteId: SiteId, val id: String, val canonicalUrl: String) : ResolvedLink
     data class Gallery(
         val siteId: SiteId,
         val id: String,

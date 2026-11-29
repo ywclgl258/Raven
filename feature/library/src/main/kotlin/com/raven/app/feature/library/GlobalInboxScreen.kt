@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.MoreVert
@@ -61,7 +60,6 @@ import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -97,76 +95,62 @@ fun GlobalInboxScreen(
             .background(colors.canvas)
             .testTag("global_inbox_screen"),
     ) {
-        RavenTopBar(
-            title = "订阅更新",
-            subtitle = if (uiState.unreadCount > 0) {
-                "${uiState.unreadCount} 条未读 · 共 ${uiState.totalInboxCount} 条"
-            } else {
-                "全部已读 · 共 ${uiState.totalInboxCount} 条"
-            },
-            navigationIcon = {
-                IconButton(onClick = navigator::navigateBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-            actions = {
-                LibraryCollectionLayoutButton(
-                    layout = layout,
-                    onToggle = {
-                        layout = if (layout == LibraryCollectionLayout.WATERFALL) {
-                            LibraryCollectionLayout.LIST
-                        } else {
-                            LibraryCollectionLayout.WATERFALL
-                        }
-                    },
-                )
-                IconButton(
-                    onClick = { viewModel.refreshAllUpdates() },
-                    enabled = !uiState.refreshProgress.isRefreshing,
-                    modifier = Modifier.testTag("inbox_refresh_all_button"),
-                ) {
-                    if (uiState.refreshProgress.isRefreshing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.crimson,
-                        )
+        // 合并进「订阅与更新」双分栏时的紧凑工具行（无独立顶栏）。
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            LibraryCollectionLayoutButton(
+                layout = layout,
+                onToggle = {
+                    layout = if (layout == LibraryCollectionLayout.WATERFALL) {
+                        LibraryCollectionLayout.LIST
                     } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "检查订阅更新",
-                            tint = colors.inkPrimary,
-                        )
+                        LibraryCollectionLayout.WATERFALL
                     }
-                }
-                if (uiState.inboxItems.any { !it.isRead }) {
-                    IconButton(
-                        onClick = viewModel::markAllRead,
-                        modifier = Modifier.testTag("inbox_mark_all_read_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DoneAll,
-                            contentDescription = "全部标为已读",
-                            tint = colors.inkPrimary,
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = { navigator.openSubscriptions() },
-                    modifier = Modifier.testTag("inbox_manage_subscriptions_button"),
-                ) {
+                },
+            )
+            Text(
+                text = if (uiState.unreadCount > 0) "${uiState.unreadCount} 条未读" else "全部已读",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (uiState.unreadCount > 0) colors.crimson else colors.inkTertiary,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = { viewModel.refreshAllUpdates() },
+                enabled = !uiState.refreshProgress.isRefreshing,
+                modifier = Modifier.testTag("inbox_refresh_all_button"),
+            ) {
+                if (uiState.refreshProgress.isRefreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.crimson,
+                    )
+                } else {
                     Icon(
-                        imageVector = Icons.Outlined.Subscriptions,
-                        contentDescription = "管理订阅",
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = "检查订阅更新",
                         tint = colors.inkPrimary,
                     )
                 }
-            },
-        )
+            }
+            if (uiState.inboxItems.any { !it.isRead }) {
+                IconButton(
+                    onClick = viewModel::markAllRead,
+                    modifier = Modifier.testTag("inbox_mark_all_read_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DoneAll,
+                        contentDescription = "全部标为已读",
+                        tint = colors.inkPrimary,
+                    )
+                }
+            }
+        }
 
         if (layout == LibraryCollectionLayout.WATERFALL) {
             SubscriptionUpdatesWaterfall(

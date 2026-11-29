@@ -113,20 +113,34 @@ internal fun PagedReaderCanvas(
 
     val isWideSplit = autoSplitWidePages &&
         loadedPage != null &&
-        loadedPage.pixelWidth > loadedPage.pixelHeight * 1.25f
+        loadedPage.pixelWidth > loadedPage.pixelHeight * WIDE_PAGE_ASPECT_RATIO
     val source = remember(loadedPage, autoTrim, isWideSplit, isRtl, wideHalfIndex) {
         loadedPage?.let { loaded ->
             val bounds = autoTrim.toSourceBounds(loaded.pixelWidth, loaded.pixelHeight)
             if (!isWideSplit) {
                 bounds
             } else {
-                val halfWidth = loaded.pixelWidth / 2
+                val halfWidth = (loaded.pixelWidth / 2).coerceAtLeast(1)
                 val rightHalf = (isRtl && wideHalfIndex == 0) || (!isRtl && wideHalfIndex == 1)
                 if (rightHalf) {
                     val startX = loaded.pixelWidth - halfWidth
-                    bounds.copy(offsetX = startX, width = bounds.offsetX + bounds.width - startX)
+                    val trimmedStart = maxOf(bounds.offsetX, startX)
+                    val trimmedEnd = minOf(bounds.offsetX + bounds.width, loaded.pixelWidth)
+                    val trimmedWidth = trimmedEnd - trimmedStart
+                    if (trimmedWidth > 0) {
+                        bounds.copy(offsetX = trimmedStart, width = trimmedWidth)
+                    } else {
+                        bounds.copy(offsetX = startX, width = halfWidth)
+                    }
                 } else {
-                    bounds.copy(width = halfWidth - bounds.offsetX)
+                    val trimmedStart = bounds.offsetX
+                    val trimmedEnd = minOf(bounds.offsetX + bounds.width, halfWidth)
+                    val trimmedWidth = trimmedEnd - trimmedStart
+                    if (trimmedWidth > 0) {
+                        bounds.copy(offsetX = trimmedStart, width = trimmedWidth)
+                    } else {
+                        bounds.copy(offsetX = 0, width = halfWidth)
+                    }
                 }
             }
         }
@@ -196,7 +210,7 @@ internal fun PagedReaderCanvas(
                         val loaded = currentLoaded
                         val activeWideSplit = currentAutoSplit &&
                             loaded != null &&
-                            loaded.pixelWidth > loaded.pixelHeight * 1.25f
+                            loaded.pixelWidth > loaded.pixelHeight * WIDE_PAGE_ASPECT_RATIO
                         if (!currentTapZonesEnabled || vw <= 0) {
                             currentOnSingleTap()
                             return@detectTapGestures

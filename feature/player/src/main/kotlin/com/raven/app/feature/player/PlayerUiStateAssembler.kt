@@ -5,6 +5,7 @@ import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.playback.PlayerEngineState
 import com.raven.app.core.media.playback.PlayerSessionController
+import com.raven.app.core.media.playback.VideoLoopRange
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.TagRef
@@ -106,6 +107,8 @@ internal fun buildPlayerUiState(
     )
 
     val combinedNotice = engine.lastNotice ?: local.localNotice
+    val currentEngine = engine.isInitialized && target != null &&
+        engine.siteId == target.siteId && engine.mediaId == target.mediaId
 
     return PlayerUiState(
         launchArgs = target,
@@ -151,13 +154,16 @@ internal fun buildPlayerUiState(
         backgroundAudioPlayback = appSettings.backgroundAudioPlayback,
         audioTracks = engine.audioTracks,
         subtitleTracks = engine.subtitleTracks,
+        canLoadExternalSubtitle = currentEngine,
+        externalSubtitleLabel = engine.externalSubtitleLabel.takeIf { currentEngine },
+        externalSubtitleSelected = currentEngine && engine.externalSubtitleSelected,
         subtitlesEnabled = engine.subtitlesEnabled,
         shelves = personal.shelves,
         containingShelfIds = personal.containingShelfIds,
         castDevices = local.castDevices,
         isScanningCast = local.isScanningCast,
         activeCastDevice = local.activeCastDevice,
-        loopRange = engine.loopRange,
+        loopRange = if (currentEngine) engine.loopRange else VideoLoopRange.NONE,
         sleepTimer = PlayerSleepTimerState(
             isActive = local.sleepTimerDeadlineElapsedMs != null,
             durationMinutes = local.sleepTimerDurationMinutes ?: 0,

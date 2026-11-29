@@ -46,13 +46,16 @@ class AppLockSessionCoordinator(
     private var startedActivityCount: Int = 0
     private var lifecycleAttached: Boolean = false
 
-    fun attach(application: Application) {
+    fun attach(application: Application, onForegroundChanged: (Boolean) -> Unit = {}) {
         if (lifecycleAttached) return
         lifecycleAttached = true
         application.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-                override fun onActivityResumed(activity: Activity) = Unit
+                override fun onActivityResumed(activity: Activity) {
+                    if (!activity.isInPictureInPictureMode) onForegroundChanged(true)
+                }
+
                 override fun onActivityPaused(activity: Activity) = Unit
                 override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
                 override fun onActivityDestroyed(activity: Activity) = Unit
@@ -62,12 +65,14 @@ class AppLockSessionCoordinator(
                     startedActivityCount += 1
                     if (wasBackgrounded && !activity.isChangingConfigurations) {
                         onAppForegrounded(elapsedRealtimeMs())
+                        onForegroundChanged(true)
                     }
                 }
 
                 override fun onActivityStopped(activity: Activity) {
                     startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
                     if (startedActivityCount == 0 && !activity.isChangingConfigurations) {
+                        onForegroundChanged(false)
                         onAppBackgrounded(elapsedRealtimeMs())
                     }
                 }

@@ -26,10 +26,11 @@ sealed interface RavenRoute {
          * Without this, a detail page for site B opened while site A is active would search A.
          */
         val sourceSiteId: String? = null,
+        val initialMediaKind: String? = null,
     ) : RavenRoute
 
     @Serializable
-    data object Library : RavenRoute
+    data class Library(val initialTab: String? = null, val siteId: String? = null) : RavenRoute
 
     @Serializable
     data object Profile : RavenRoute
@@ -92,6 +93,16 @@ sealed interface RavenRoute {
         val parent: ReaderParent? = null,
     ) : RavenRoute
 
+    /** 音声（ASMR）作品播放页：宿主在主 Activity 导航内，离开页面后可继续后台播放。 */
+    @Serializable
+    data class AudioWork(
+        val siteId: String,
+        val mediaId: String,
+        val url: String,
+        val title: String = "",
+        val coverUrl: String = "",
+    ) : RavenRoute
+
     // Library Sub-Routes
     @Serializable
     data class Downloads(
@@ -137,7 +148,7 @@ sealed interface RavenRoute {
 
     // Settings & Workflow Sub-Routes (zero chained AlertDialogs)
     @Serializable
-    data object Settings : RavenRoute
+    data class Settings(val section: String? = null, val diagnosticsSiteId: String? = null) : RavenRoute
 
     @Serializable
     data class SiteAccount(
@@ -153,7 +164,7 @@ sealed interface RavenRoute {
     data object TagDictionary : RavenRoute
 
     @Serializable
-    data object BackupRestore : RavenRoute
+    data class BackupRestore(val showWebDav: Boolean = false) : RavenRoute
 
     @Serializable
     data object LanSync : RavenRoute

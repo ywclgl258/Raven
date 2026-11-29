@@ -14,6 +14,8 @@ import org.junit.Test
 class ReaderQueueItemNavigationTest {
 
     private class RecordingNavigator : ReaderNavigator {
+    override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = Unit
+
         var lastQueueVideo: QueueVideoCall? = null
         var lastVideo: VideoCall? = null
         var lastReader: ReaderCall? = null

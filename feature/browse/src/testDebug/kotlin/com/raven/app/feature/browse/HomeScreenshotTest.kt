@@ -62,6 +62,8 @@ class HomeScreenshotTest : RavenScreenshotTest() {
 }
 
 private object ScreenshotBrowseNavigator : BrowseNavigator {
+    override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = Unit
+
     override fun openVideo(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = Unit
     override fun openGallery(siteId: SiteId, mediaId: String, url: String) = Unit
     override fun openReader(siteId: SiteId, mediaId: String, url: String, startPage: Int, offlineOnly: Boolean) = Unit

@@ -13,7 +13,7 @@ internal fun resolveStartupDefaultSite(
     settings: AppSettings,
     registeredSiteIds: Collection<SiteId>,
 ): SiteId? = settings.startupDefaultSiteId
-    ?.takeIf { it != settings.activeSiteId && it in registeredSiteIds }
+    ?.takeIf { it != settings.activeSiteId && it in registeredSiteIds && it !in settings.hiddenSiteIds }
 
 /** Called only by [RavenApplication.onCreate], never by navigation or preference collectors. */
 internal suspend fun applyStartupDefaultSiteOnColdStart(
@@ -21,19 +21,20 @@ internal suspend fun applyStartupDefaultSiteOnColdStart(
     siteRegistry: SiteRegistry,
 ) {
     val settings = preferencesRepository.currentSettings()
-    val registeredIds = siteRegistry.allPlugins().map { it.id }
+    val allIds = siteRegistry.allPlugins().map { it.id }
+    val visibleIds = allIds.filterNot { it in settings.hiddenSiteIds }.ifEmpty { allIds }
     val target = resolveStartupDefaultSite(
         settings = settings,
-        registeredSiteIds = registeredIds,
+        registeredSiteIds = visibleIds,
     )
     if (target != null) {
         preferencesRepository.selectActiveSiteAndRecordOpen(target)
         return
     }
-    if (settings.activeSiteId in registeredIds) {
+    if (settings.activeSiteId in visibleIds) {
         preferencesRepository.recordSiteOpen(settings.activeSiteId)
         return
     }
-    val fallback = registeredIds.firstOrNull() ?: return
+    val fallback = visibleIds.firstOrNull() ?: return
     preferencesRepository.selectActiveSiteAndRecordOpen(fallback)
 }

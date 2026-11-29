@@ -1,5 +1,6 @@
 package com.raven.app.core.database
 
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.raven.app.core.database.dao.LIBRARY_INFIX_SQL
 import com.raven.app.core.database.dao.LIBRARY_PREFIX_SQL
@@ -30,7 +31,7 @@ class LibraryFtsMigrationTest {
                   ('ehentai', 'book', 'LTR', 'WIDTH', 'RESUME', 8, 0, 0, 0, 0, 1, -1)
                 """.trimIndent(),
             )
-            db.execute("INSERT INTO shelves VALUES ('s1', '星之海岸', '', 0, 0, NULL, 1, 1)")
+            db.insertShelf("s1", "星之海岸")
             db.execute("INSERT INTO media_likes VALUES ('ehentai', 'book', 'COMIC', 'Star Fable', '', '', 'Oracle', '[]', 1)")
             db.execute(
                 "INSERT INTO tag_translations (source, namespace, raw_slug, chinese_name, intro, updated_at) " +
@@ -62,6 +63,7 @@ class LibraryFtsMigrationTest {
                 }
             }
 
+            db.migrate(RavenDatabase.MIGRATION_9_10)
             val search = JdbcLibraryFtsDao(db)
             assertEquals("s1", search.search("之海").single().targetId)
             assertEquals("book", search.search("fab ora").single().mediaId)
@@ -83,10 +85,11 @@ class LibraryFtsMigrationTest {
     fun `search prioritizes prefixes and reflects inserts updates replacements deletes and rollback`() = runTest {
         v8Database().use { db ->
             db.migrateTo9()
-            db.execute("INSERT INTO shelves VALUES ('s1', 'Orbital', '', 0, 0, NULL, 1, 1)")
-            db.execute("INSERT INTO shelves VALUES ('s2', 'Suborbital', '', 0, 0, NULL, 1, 1)")
-            db.execute("INSERT INTO shelves VALUES ('s3', 'Rock and Roll', '', 0, 0, NULL, 1, 1)")
+            db.insertShelf("s1", "Orbital")
+            db.insertShelf("s2", "Suborbital")
+            db.insertShelf("s3", "Rock and Roll")
             db.execute("INSERT INTO shelf_items VALUES ('s3', 'local', 'work', '', 'COMIC', 'Saturn', '', 0, 1, 0, NULL, NULL, NULL)")
+            db.migrate(RavenDatabase.MIGRATION_9_10)
             val search = JdbcLibraryFtsDao(db)
             assertEquals(listOf("s1", "s2"), search.search("Orbi").map { it.targetId })
             assertEquals(listOf("s1"), search.search("orbi", limit = 1).map { it.targetId })
@@ -94,7 +97,7 @@ class LibraryFtsMigrationTest {
             assertTrue(search.search("*?:").isEmpty())
 
             db.execute("UPDATE shelves SET name = 'Lunar' WHERE id = 's1'")
-            db.execute("INSERT OR REPLACE INTO shelves VALUES ('s2', 'Solar', '', 0, 0, NULL, 1, 1)")
+            db.insertShelf("s2", "Solar")
             assertTrue(search.search("orbi").isEmpty())
             assertEquals("s1", search.search("Lun").single().targetId)
             assertEquals("s2", search.search("Sol").single().targetId)
@@ -105,6 +108,11 @@ class LibraryFtsMigrationTest {
             db.rollback()
             db.autoCommit = true
             assertEquals("work", search.search("Sat").single().targetId)
+            assertTrue(search.search("Atur", hiddenSites = listOf("local")).isEmpty())
+            db.execute("UPDATE shelves SET is_hidden = 1 WHERE id = 's3'")
+            assertTrue(search.search("rock").isEmpty())
+            assertTrue(search.search("atur").isEmpty())
+            assertEquals("work", search.search("sat", revealPrivate = true).single().targetId)
             db.execute("DELETE FROM shelves WHERE id = 's3'")
             assertTrue(search.search("Sat").isEmpty())
         }
@@ -133,26 +141,54 @@ class LibraryFtsMigrationTest {
         createStatement().use { it.execute(sql) }
     }
 
-    private fun Connection.migrateTo9() {
+    private fun Connection.insertShelf(id: String, name: String) {
+        prepareStatement(
+            "INSERT OR REPLACE INTO shelves (id, name, note, is_pinned, is_system, cover_composite_key, created_at, modified_at) " +
+                "VALUES (?, ?, '', 0, 0, NULL, 1, 1)",
+        ).use {
+            it.setString(1, id)
+            it.setString(2, name)
+            it.executeUpdate()
+        }
+    }
+
+    private fun Connection.migrateTo9() = migrate(RavenDatabase.MIGRATION_8_9)
+
+    private fun Connection.migrate(migration: Migration) {
         val databaseType = SupportSQLiteDatabase::class.java
         val migrationDatabase = Proxy.newProxyInstance(databaseType.classLoader, arrayOf(databaseType)) { _, method, args ->
             check(method.name == "execSQL" && args.size == 1) { "Unexpected migration call ${method.name}" }
             execute(args[0] as String)
             null
         } as SupportSQLiteDatabase
-        RavenDatabase.MIGRATION_8_9.migrate(migrationDatabase)
+        migration.migrate(migrationDatabase)
     }
 
     private class JdbcLibraryFtsDao(private val db: Connection) : LibraryFtsDao() {
-        override suspend fun searchPrefix(matchQuery: String, limit: Int): List<LibrarySearchHit> =
-            query(LIBRARY_PREFIX_SQL.replace(":matchQuery", "?").replace(":limit", "?"), listOf(matchQuery, limit))
+        override suspend fun searchPrefix(
+            matchQuery: String,
+            limit: Int,
+            hiddenSites: List<String>,
+            revealPrivate: Boolean,
+        ): List<LibrarySearchHit> = query(
+            LIBRARY_PREFIX_SQL.replace(":matchQuery", "?").bindVisibility(hiddenSites).replace(":limit", "?"),
+            listOf(matchQuery, revealPrivate) + hiddenSites + listOf(limit),
+        )
 
-        override suspend fun searchInfix(fragment: String, excluded: List<Long>, limit: Int): List<LibrarySearchHit> =
-            query(
-                LIBRARY_INFIX_SQL.replace(":excluded", excluded.joinToString(",") { "?" })
-                    .replace(":fragment", "?").replace(":limit", "?"),
-                excluded + listOf(fragment, limit),
-            )
+        override suspend fun searchInfix(
+            fragment: String,
+            excluded: List<Long>,
+            limit: Int,
+            hiddenSites: List<String>,
+            revealPrivate: Boolean,
+        ): List<LibrarySearchHit> = query(
+            LIBRARY_INFIX_SQL.replace(":excluded", excluded.joinToString(",") { "?" })
+                .replace(":fragment", "?").bindVisibility(hiddenSites).replace(":limit", "?"),
+            excluded + listOf(fragment, revealPrivate) + hiddenSites + listOf(limit),
+        )
+
+        private fun String.bindVisibility(hiddenSites: List<String>): String =
+            replace(":revealPrivate", "?").replace(":hiddenSites", hiddenSites.joinToString(",") { "?" })
 
         private fun query(sql: String, values: List<Any>): List<LibrarySearchHit> =
             db.prepareStatement(sql).use { statement ->

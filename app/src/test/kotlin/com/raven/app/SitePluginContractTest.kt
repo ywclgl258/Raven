@@ -10,6 +10,7 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.gallerySitesModule
 import com.raven.app.sites.video.videoSitesModule
@@ -24,7 +25,7 @@ import org.koin.dsl.module
 
 /**
  * Contract test verifying structural, SPI, capability, auth, and host-isolation invariants
- * across all 24 registered [com.raven.app.core.sitespi.SitePlugin] implementations.
+ * across all registered [com.raven.app.core.sitespi.SitePlugin] implementations.
  */
 class SitePluginContractTest {
 
@@ -43,6 +44,7 @@ class SitePluginContractTest {
                 videoSitesModule,
                 comicSitesModule,
                 gallerySitesModule,
+                audioSitesModule,
                 appModule,
             )
         }
@@ -54,7 +56,7 @@ class SitePluginContractTest {
     }
 
     @Test
-    fun `all 24 registered site plugins satisfy SPI metadata, capability, auth and host contracts`() {
+    fun `all registered site plugins satisfy SPI metadata, capability, auth and host contracts`() {
         val registry = buildRegistry()
         val plugins = registry.allPlugins()
         assertEquals(SiteId.ALL_LIVE.size, plugins.size)
@@ -74,6 +76,8 @@ class SitePluginContractTest {
                 MediaKind.SERIAL_COMIC,
                 MediaKind.PHOTO,
                 -> assertNotNull("Missing gallerySource for ${plugin.id}", plugin.gallerySource)
+                // 音声站复用 VideoSource 承载音频流解析（流的 URL 即音频文件）。
+                MediaKind.AUDIO -> assertNotNull("Missing videoSource for ${plugin.id}", plugin.videoSource)
             }
 
             if (desc.hasCapability(SiteCapability.FEED)) {

@@ -1,6 +1,7 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.media.reader.ReaderBufferState
+import com.raven.app.core.media.reader.ReaderGeometry
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.ReaderStartPosition
@@ -59,6 +60,48 @@ internal fun resolveActivePageContext(
             )
         }
     }
+
+internal const val WIDE_PAGE_ASPECT_RATIO = 1.25f
+
+/** The viewport and every navigation input use the same ordered sheets, including sparse offline pages. */
+internal class ReaderSpreadLayout(val sheets: List<List<Int>>) {
+    fun sheetIndex(page: Int): Int = sheets.indexOfFirst { page in it }.coerceAtLeast(0)
+    fun sheetFor(page: Int): List<Int> = sheets[sheetIndex(page)]
+    fun adjacentPage(currentPage: Int, forward: Boolean): Int? =
+        sheets.getOrNull(sheetIndex(currentPage) + if (forward) 1 else -1)?.first()
+    fun boundaryPage(forward: Boolean): Int = if (forward) sheets.last().last() else sheets.first().first()
+}
+
+internal fun ReaderUiState.buildSpreadLayout(): ReaderSpreadLayout? {
+    if (pageNumbers.isEmpty()) return null
+    val widePages = if (effectiveSpread == 2 && preferences.spreadSoloWidePages) {
+        pageAspectRatios.filterValues { it > WIDE_PAGE_ASPECT_RATIO }.keys
+    } else {
+        emptySet()
+    }
+    val offset = preferences.spreadPageOffset.coerceIn(0, 1)
+    if (effectiveSpread == 1 || (offset == 0 && widePages.isEmpty())) {
+        return ReaderSpreadLayout(ReaderGeometry.computeSpreadPairs(pageNumbers, effectiveSpread, preferences.combineCover))
+    }
+    val sheets = buildList {
+        var index = 0
+        var shiftRun = offset == 1
+        while (index < pageNumbers.size) {
+            val page = pageNumbers[index++]
+            val solo = page in widePages || (page == 1 && !preferences.combineCover)
+            val next = pageNumbers.getOrNull(index)
+            if (solo || shiftRun || next == null || next in widePages) {
+                add(listOf(page))
+            } else {
+                add(listOf(page, next))
+                index++
+            }
+            // Each solo cover or wide scan starts a new run of facing pages.
+            shiftRun = solo && offset == 1
+        }
+    }
+    return ReaderSpreadLayout(sheets)
+}
 
 internal fun nearestPageIn(pages: List<Int>, target: Int): Int {
         if (pages.isEmpty()) return 1

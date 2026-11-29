@@ -45,6 +45,7 @@ data class TimeBookmarkEntity(
     @ColumnInfo(name = "label") val label: String,
     @ColumnInfo(name = "group_name") val groupName: String,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "end_position_ms") val endPositionMs: Long? = null,
 )
 
 @Entity(

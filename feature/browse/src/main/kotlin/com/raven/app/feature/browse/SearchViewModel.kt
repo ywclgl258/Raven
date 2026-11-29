@@ -6,6 +6,8 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.BlockedTermExcludeInjection
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.common.TagSuggestion
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.repository.BlockedTermsRepository
@@ -80,9 +82,17 @@ class SearchViewModel(
     favoriteRepository: FavoriteRepository? = null,
     downloadStateRepository: DownloadStateRepository? = null,
     downloadEnqueuer: BrowseDownloadEnqueuer? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
 
     private val allDescriptors: List<SiteDescriptor> = siteRegistry.allDescriptors()
+    private val visibilityFlow = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
+    private fun visibleDescriptors(policy: PrivateLibraryVisibility? = privateLibrary?.snapshot(includeUnlocked = true)): List<SiteDescriptor> =
+        if (policy == null) allDescriptors
+        else allDescriptors.filter { policy.allowsSite(it.id) }.ifEmpty { allDescriptors }
+    private fun visibleSearchableDescriptors(policy: PrivateLibraryVisibility? = privateLibrary?.snapshot(includeUnlocked = true)): List<SiteDescriptor> =
+        if (policy == null) searchableDescriptors
+        else searchableDescriptors.filter { policy.allowsSite(it.id) }
 
     /** Optional so existing JVM tests without download fakes keep constructing successfully. */
     private val mediaActions: BrowseMediaActions? =
@@ -123,6 +133,11 @@ class SearchViewModel(
     private val searchableIdSet: Set<SiteId> = searchableDescriptors.mapTo(HashSet()) { it.id }
 
     private val crossSitesMutex = Mutex()
+    private val initialCrossSiteIds = MutableStateFlow(
+        MediaKind.entries.firstOrNull { it.name == initialRoute.initialMediaKind }
+            ?.let { kind -> searchableDescriptors.filter { kind in it.supportedKinds }.map { it.id } }
+            ?.takeIf { it.isNotEmpty() },
+    )
 
     /**
      * Site supplied by the originating screen (e.g. gallery detail opened from a library shelf).
@@ -137,9 +152,18 @@ class SearchViewModel(
     /** Set when the user explicitly picks a site in Search, which must win over [sourceSiteId]. */
     private val manualSiteOverride = MutableStateFlow<SiteId?>(null)
 
-    private fun resolveSearchSiteId(settings: AppSettings, selectedSiteId: SiteId? = manualSiteOverride.value): SiteId {
+    private fun resolveSearchSiteId(
+        settings: AppSettings,
+        selectedSiteId: SiteId? = manualSiteOverride.value,
+        policy: PrivateLibraryVisibility? = privateLibrary?.snapshot(includeUnlocked = true),
+    ): SiteId {
         val preferred = selectedSiteId ?: sourceSiteId ?: settings.activeSiteId
-        return resolveActiveSiteId(preferred)
+        val visible = visibleDescriptors(policy)
+        return if (siteRegistry.get(preferred) != null && policy?.allowsSite(preferred) != false) {
+            preferred
+        } else {
+            visible.firstOrNull()?.id ?: resolveActiveSiteId(preferred)
+        }
     }
 
     private val inputState = MutableStateFlow(
@@ -258,15 +282,21 @@ class SearchViewModel(
     }
 
     val uiState: StateFlow<SearchUiState> = combine(
-        preferencesRepository.settings,
+        combine(preferencesRepository.settings, initialCrossSiteIds, visibilityFlow) { settings, routeSites, policy ->
+            val effective = if (routeSites == null) settings else settings.copy(crossSearchSiteIds = routeSites)
+            effective to policy
+        },
         combine(inputState, discoveryFlow) { input, discovery -> input to discovery },
         singleSiteRunner.state,
         crossSiteRunner.state,
         dbContextFlow,
-    ) { settings, inputAndDiscovery, single, cross, db ->
+    ) { (settings, policy), inputAndDiscovery, single, cross, db ->
         val (input, discovery) = inputAndDiscovery
+        val currentDescriptors = visibleDescriptors(policy)
+        val currentSearchable = visibleSearchableDescriptors(policy)
+        val currentSearchableIds = currentSearchable.mapTo(HashSet()) { it.id }
         // A search launched from a gallery's site targets that site, not the ambient active one.
-        val activeSiteId = resolveSearchSiteId(settings)
+        val activeSiteId = resolveSearchSiteId(settings, policy = policy)
         buildSearchUiState(
             settings = settings,
             input = input,
@@ -276,9 +306,9 @@ class SearchViewModel(
             db = db,
             activeSiteId = activeSiteId,
             activePlugin = siteRegistry.get(activeSiteId),
-            allDescriptors = allDescriptors,
-            searchableDescriptors = searchableDescriptors,
-            searchableIdSet = searchableIdSet,
+            allDescriptors = currentDescriptors,
+            searchableDescriptors = currentSearchable,
+            searchableIdSet = currentSearchableIds,
             tagDictionary = tagDictionary,
         )
     }.flowOn(dispatchers.default).stateIn(
@@ -290,7 +320,7 @@ class SearchViewModel(
             allSites = allDescriptors,
             searchableSites = searchableDescriptors,
             query = initialRoute.initialQuery?.trim().orEmpty(),
-            selectedCrossSiteIds = searchableDescriptors.map { it.id },
+            selectedCrossSiteIds = initialCrossSiteIds.value ?: searchableDescriptors.map { it.id },
         ),
     )
 
@@ -472,16 +502,20 @@ class SearchViewModel(
         viewModelScope.launch {
             crossSitesMutex.withLock {
                 val settings = preferencesRepository.currentSettings()
-                val currentSelection = settings.crossSearchSiteIds
-                    .filter { it in searchableIdSet }
-                    .ifEmpty { searchableDescriptors.map { it.id } }
+                val allowed = visibleSearchableDescriptors()
+                val allowedIds = allowed.mapTo(HashSet()) { it.id }
+                if (siteId !in allowedIds) return@withLock
+                val currentSelection = (initialCrossSiteIds.value ?: settings.crossSearchSiteIds)
+                    .filter { it in allowedIds }
+                    .ifEmpty { allowed.map { it.id } }
                 val next = if (siteId in currentSelection) {
                     if (currentSelection.size <= 1) currentSelection else currentSelection - siteId
                 } else {
                     currentSelection + siteId
                 }
-                val persisted = if (next.size == searchableDescriptors.size) emptyList() else next
+                val persisted = if (next.size == allowed.size) emptyList() else next
                 preferencesRepository.setCrossSearchSiteIds(persisted)
+                initialCrossSiteIds.value = null
             }
         }
     }
@@ -490,6 +524,7 @@ class SearchViewModel(
         viewModelScope.launch {
             crossSitesMutex.withLock {
                 preferencesRepository.setCrossSearchSiteIds(emptyList())
+                initialCrossSiteIds.value = null
             }
         }
     }
@@ -506,7 +541,7 @@ class SearchViewModel(
         viewModelScope.launch {
             crossSitesMutex.withLock {
                 val settings = preferencesRepository.currentSettings()
-                val current = settings.crossSearchSiteIds
+                val current = (initialCrossSiteIds.value ?: settings.crossSearchSiteIds)
                     .filter { it in searchableIdSet }
                     .ifEmpty { searchableDescriptors.map { it.id } }
                 val kindSet = kindIds.toSet()
@@ -517,6 +552,7 @@ class SearchViewModel(
                     (current + kindIds).distinct()
                 }
                 preferencesRepository.setCrossSearchSiteIds(normalizeCrossSiteSelection(next))
+                initialCrossSiteIds.value = null
             }
         }
     }
@@ -528,6 +564,7 @@ class SearchViewModel(
         viewModelScope.launch {
             crossSitesMutex.withLock {
                 preferencesRepository.setCrossSearchSiteIds(normalizeCrossSiteSelection(cleaned))
+                initialCrossSiteIds.value = null
             }
         }
     }
@@ -599,9 +636,11 @@ class SearchViewModel(
             val settings = preferencesRepository.currentSettings()
             val activeSiteId = resolveSearchSiteId(settings)
             val activeSite = siteRegistry.get(activeSiteId)?.descriptor
-            val selectedCross = settings.crossSearchSiteIds
-                .filter { it in searchableIdSet }
-                .ifEmpty { searchableDescriptors.map { it.id } }
+            val allowed = visibleSearchableDescriptors()
+            val allowedIds = allowed.mapTo(HashSet()) { it.id }
+            val selectedCross = (initialCrossSiteIds.value ?: settings.crossSearchSiteIds)
+                .filter { it in allowedIds }
+                .ifEmpty { allowed.map { it.id } }
             val targetSiteIds = when (input.mode) {
                 SearchMode.SINGLE_SITE -> listOfNotNull(activeSite?.id)
                 SearchMode.CROSS_SITE -> selectedCross
@@ -738,9 +777,11 @@ class SearchViewModel(
             // A newer submit or a clear happened while we were reading settings: abandon silently.
             if (generation != searchGeneration) return@launch
             val activeSiteId = overrideSingleSiteId ?: resolveSearchSiteId(settings)
-            val selectedCross = overrideCrossSiteIds ?: settings.crossSearchSiteIds
-                .filter { it in searchableIdSet }
-                .ifEmpty { searchableDescriptors.map { it.id } }
+            val allowed = visibleSearchableDescriptors()
+            val allowedIds = allowed.mapTo(HashSet()) { it.id }
+            val selectedCross = (overrideCrossSiteIds ?: initialCrossSiteIds.value ?: settings.crossSearchSiteIds)
+                .filter { it in allowedIds }
+                .ifEmpty { allowed.map { it.id } }
 
             val historySiteId = if (mode == SearchMode.CROSS_SITE) SiteId.GLOBAL else activeSiteId
             if (trimmedQuery.isNotEmpty() && !settings.incognitoMode) {
@@ -922,5 +963,13 @@ class SearchViewModel(
             }
             return fallbacks.firstOrNull { it in nativeSorts } ?: nativeSorts.first()
         }
+    }
+
+    /** 「从链接打开」：公开解析站点链接，绝不附带任何账号凭据；私密空间锁定时隐藏私密站点识别结果。 */
+    fun resolveOpenLinkPreview(rawText: String): OpenLinkPreview? {
+        val preview = siteRegistry.resolveOpenLinkPreview(rawText) ?: return null
+        val policy = privateLibrary?.snapshot(includeUnlocked = true)
+        if (policy != null && !policy.allowsSite(preview.siteId)) return null
+        return preview
     }
 }

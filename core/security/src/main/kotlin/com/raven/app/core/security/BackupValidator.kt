@@ -225,6 +225,18 @@ class BackupValidator(
             checkRule(smartShelfIds.add(smart.id)) { "备份包含重复智能片单 ID：${smart.id}" }
             checkRule(smart.name.length in 1..MAX_NAME_LENGTH) { "智能片单名称无效" }
             smart.siteIdFilter?.let(::validateSite)
+            val spec = smart.filterSpec
+            checkRule(spec.includeTags.size <= MAX_SMART_SHELF_TAGS && spec.excludeTags.size <= MAX_SMART_SHELF_TAGS) {
+                "智能片单标签筛选超出上限"
+            }
+            checkRule(spec.includeTags.all { it.length <= MAX_NAME_LENGTH } && spec.excludeTags.all { it.length <= MAX_NAME_LENGTH }) {
+                "智能片单标签筛选长度无效"
+            }
+            checkRule(spec.siteIds.size <= MAX_SMART_SHELF_SITES) { "智能片单站点筛选超出上限" }
+            spec.siteIds.forEach { rawSite -> validateSite(SiteId.of(rawSite)) }
+            checkRule(spec.updatedWithinDays in 0..3650) {
+                "智能片单时间范围无效"
+            }
         }
 
         // 6. Page bookmarks
@@ -252,6 +264,8 @@ class BackupValidator(
             checkRule(timeBookmarkIds.add(mark.id)) { "备份包含重复时间书签 ID：${mark.id}" }
             checkRule(mark.mediaId.isNotBlank() && mark.mediaId.length <= MAX_ID_LENGTH) { "时间书签作品 ID 无效" }
             checkRule(mark.positionMs >= 0L && mark.durationMs >= 0L) { "时间书签位置无效" }
+            val endMs = mark.endPositionMs
+            checkRule(endMs == null || endMs >= mark.positionMs) { "片段书签结束时间早于开始时间" }
             checkRule(mark.label.length <= 500 && mark.groupName.length <= MAX_NAME_LENGTH) { "时间书签标签或分组过长" }
             validateSiteUrl(mark.url, mark.siteId, allowBlank = true, allowRelative = true)
             validateOptionalHttpsOrLocalImageUrl(mark.coverUrl, mark.siteId)
@@ -392,7 +406,7 @@ class BackupValidator(
             if ((key == "active_site_id" || key == "startup_default_site_id") && value.isNotBlank()) {
                 validateSite(parseSiteIdOrThrow(value))
             }
-            if (key == "cross_search_site_ids" || key == "cross_search_sites" || key == "pinned_site_ids") {
+            if (key in SITE_LIST_SETTINGS_KEYS) {
                 parseSiteIdList(value).forEach(::validateSite)
             }
             if (key == "reader_prefetch_pages") {
@@ -528,6 +542,8 @@ class BackupValidator(
         const val MAX_SHELVES: Int = RavenBackupPayload.MAX_SHELVES
         const val MAX_ITEMS_PER_SHELF: Int = RavenBackupPayload.MAX_ITEMS_PER_SHELF
         const val MAX_SMART_SHELVES: Int = RavenBackupPayload.MAX_SMART_SHELVES
+        const val MAX_SMART_SHELF_TAGS: Int = 32
+        const val MAX_SMART_SHELF_SITES: Int = 64
         const val MAX_PAGE_BOOKMARKS: Int = RavenBackupPayload.MAX_PAGE_BOOKMARKS
         const val MAX_TIME_BOOKMARKS: Int = RavenBackupPayload.MAX_TIME_BOOKMARKS
         const val MAX_IMAGE_FAVORITES: Int = RavenBackupPayload.MAX_IMAGE_FAVORITES
@@ -572,12 +588,16 @@ class BackupValidator(
             "background_subscription_sync",
         )
 
-        val STRING_SETTINGS_KEYS: Set<String> = setOf(
-            "active_site_id",
-            "startup_default_site_id",
+        private val SITE_LIST_SETTINGS_KEYS = setOf(
             "pinned_site_ids",
             "cross_search_site_ids",
             "cross_search_sites",
+            "hidden_site_ids",
+        )
+
+        val STRING_SETTINGS_KEYS: Set<String> = SITE_LIST_SETTINGS_KEYS + setOf(
+            "active_site_id",
+            "startup_default_site_id",
             "preferred_quality",
             "quality",
             "default_playback_speed",

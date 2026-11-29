@@ -818,6 +818,8 @@ internal class InMemoryBlockedTermDao : BlockedTermDao {
 }
 
 internal class InMemoryDownloadItemDao : DownloadItemDao {
+        override suspend fun autoCleanupCandidates(cutoff: Long, hiddenSites: List<String>, downloadId: String?): List<DownloadItemEntity> = emptyList()
+
     private val rows = MutableStateFlow<List<DownloadItemEntity>>(emptyList())
     override fun observeAll(): Flow<List<DownloadItemEntity>> =
         rows.map { it.sortedWith(compareBy<DownloadItemEntity> { e -> e.status.ordinal }.thenByDescending { e -> e.priority }.thenByDescending { e -> e.updatedAt }) }

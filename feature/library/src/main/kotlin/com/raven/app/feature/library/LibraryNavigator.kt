@@ -33,6 +33,15 @@ interface LibraryNavigator {
         startPositionMs: Long? = null,
     )
 
+    /** 音声（ASMR）作品详情/播放页；离开页面可后台继续播放。 */
+    fun openAudioWork(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        title: String = "",
+        coverUrl: String = "",
+    )
+
     fun openGallery(
         siteId: SiteId,
         mediaId: String,
@@ -58,6 +67,8 @@ interface LibraryNavigator {
      * Opens the per-site account/authentication surface for the active site.
      */
     fun openSiteAccount(siteId: SiteId)
+
+    fun openBlockedTerms(siteId: SiteId)
 
     fun openSearch(
         initialQuery: String? = null,
@@ -96,6 +107,16 @@ interface LibraryNavigator {
 
     fun openSettings()
 
+    fun openSiteAccounts() = openSettings()
+
+    fun openTagDictionary()
+
+    fun openStorageHealth()
+
+    fun openLanSync()
+
+    fun openBackupRestore()
+
     fun navigateBack()
 
     /**
@@ -117,6 +138,15 @@ interface LibraryNavigator {
                 coverUrl = item.coverUrl,
                 offlineOnly = offlineOnly || item.siteId.isLocal,
                 queueToken = queueToken,
+            )
+        } else if (item.kind.isAudio) {
+            // 音声自动分流：进入主 Activity 内的音声播放页。
+            openAudioWork(
+                siteId = item.siteId,
+                mediaId = item.id,
+                url = item.url,
+                title = item.title,
+                coverUrl = item.coverUrl,
             )
         } else if (offlineOnly || queueToken != null || item.siteId.isLocal || startPage > 1) {
             openReader(
@@ -197,6 +227,7 @@ fun LibraryNavigator.openResolvedLink(
             url = link.canonicalUrl,
             title = fallbackTitle.orEmpty(),
         )
+        is ResolvedLink.Audio -> openAudioWork(link.siteId, link.id, link.canonicalUrl, title = fallbackTitle.orEmpty())
         is ResolvedLink.Gallery -> {
             val page = link.pageIndex
             if (page != null && page > 0) {
@@ -234,6 +265,7 @@ fun LibraryNavigator.openFavorite(
             coverUrl = item.coverUrl,
             offlineOnly = item.siteId.isLocal,
         )
+        FavoriteKind.AUDIO -> openAudioWork(item.siteId, item.targetId, item.url, item.title, item.coverUrl)
         FavoriteKind.COMIC, FavoriteKind.PHOTO -> {
             if (item.siteId.isLocal) {
                 openReader(

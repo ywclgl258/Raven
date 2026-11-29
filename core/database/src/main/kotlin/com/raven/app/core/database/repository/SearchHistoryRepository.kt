@@ -1,6 +1,8 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.dao.SearchHistoryDao
 import com.raven.app.core.database.entity.SearchHistoryEntity
 import com.raven.app.core.database.mapper.toDomain
@@ -18,6 +20,7 @@ class SearchHistoryRepository(
     private val transactionRunner: DatabaseTransactionRunner,
     private val maxEntriesPerSite: Int = SearchHistoryDao.MAX_PER_SITE,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     fun observeBySite(
         siteId: SiteId,
@@ -25,10 +28,15 @@ class SearchHistoryRepository(
     ): Flow<List<SearchHistoryEntry>> =
         searchHistoryDao.observeBySite(siteId.value, limit)
             .map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, SearchHistoryEntry::siteId, { "" })
 
-    fun observeAll(limit: Int = maxEntriesPerSite): Flow<List<SearchHistoryEntry>> =
-        searchHistoryDao.observeAll(limit)
+    fun observeAll(limit: Int = maxEntriesPerSite): Flow<List<SearchHistoryEntry>> {
+        val queryLimit = if (privateLibrary == null) limit else Int.MAX_VALUE
+        return searchHistoryDao.observeAll(queryLimit)
             .map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, SearchHistoryEntry::siteId, { "" })
+            .map { rows -> if (rows.size > limit) rows.take(limit) else rows }
+    }
 
     suspend fun recordSearch(
         siteId: SiteId,

@@ -2,13 +2,16 @@ package com.raven.app.feature.player
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.raven.app.core.media.cast.LanCastSource
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.OfflineMediaHandle
+import com.raven.app.core.media.playback.ExternalSubtitleLoadResult
 import com.raven.app.core.media.playback.PlayerEngineState
+import com.raven.app.core.media.playback.PlayerExternalSubtitle
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.media.playback.SeekPreviewController
 import com.raven.app.core.media.playback.VideoLoopRange
@@ -23,6 +26,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoStream
 import java.io.File
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
@@ -125,6 +129,8 @@ interface PlayerNavigator {
 
     fun openAuthorFeed(siteId: SiteId, author: AuthorRef)
 
+    fun openCrossSiteWorkSearch(siteId: SiteId, query: String) {}
+
     fun openExternalUrl(url: String)
 
     fun openGallery(
@@ -140,6 +146,9 @@ interface PlayerNavigator {
     fun requestFullscreen(landscape: Boolean)
 
     fun exitFullscreen()
+
+    /** Prevent automatic PiP from covering the document picker. */
+    fun setDocumentPickerOpen(open: Boolean) {}
 
     /** Sets Activity window brightness (`0.01f..1.0f`, or `< 0f` for system default). */
     fun setWindowBrightness(value: Float)
@@ -199,7 +208,7 @@ object PlayerTestTags {
  * Abstraction over [PlayerSessionController] enabling pure-JVM unit tests of [PlayerViewModel]
  * while delegating 1-to-1 to Media3 [PlayerSessionController] in production.
  */
-interface PlayerPlaybackPort {
+interface PlayerPlaybackPort : PlayerTrackPlayback {
     val state: StateFlow<PlayerEngineState>
 
     fun currentPlayer(): ExoPlayer?
@@ -263,6 +272,18 @@ interface PlayerPlaybackPort {
 
     fun clearLoop()
 
+    fun playLoop(range: VideoLoopRange): Boolean {
+        val engine = state.value
+        if (!engine.isInitialized || !range.isActive || (engine.durationMs > 0L && !range.isValidFor(engine.durationMs))) {
+            return false
+        }
+        setLoopStart(range.startMs)
+        setLoopEnd(range.endMs)
+        seekTo(range.startMs)
+        play()
+        return true
+    }
+
     fun evaluateLoopTick(): Boolean
 
     fun evaluateStallTick(): VideoStream?
@@ -280,19 +301,13 @@ interface PlayerPlaybackPort {
     /** Drops a stale playback error so a retry can show its own loading state. */
     fun clearPlaybackError()
 
-    fun selectAudioTrack(groupIndex: Int, trackIndex: Int)
-
-    fun selectSubtitleTrack(groupIndex: Int, trackIndex: Int)
-
-    fun disableSubtitles()
-
     fun release()
 }
 
 @OptIn(UnstableApi::class)
 class Media3PlayerPlaybackPort(
     private val controller: PlayerSessionController,
-) : PlayerPlaybackPort {
+) : PlayerPlaybackPort, PlayerTrackPlayback by Media3PlayerTrackPlayback(controller) {
     override val state: StateFlow<PlayerEngineState> get() = controller.state
 
     override fun currentPlayer(): ExoPlayer? = controller.currentPlayer()
@@ -380,6 +395,8 @@ class Media3PlayerPlaybackPort(
 
     override fun clearLoop() = controller.clearLoop()
 
+    override fun playLoop(range: VideoLoopRange): Boolean = controller.playLoop(range)
+
     override fun evaluateLoopTick(): Boolean = controller.evaluateLoopTick()
 
     override fun evaluateStallTick(): VideoStream? = controller.evaluateStallTick()
@@ -399,6 +416,32 @@ class Media3PlayerPlaybackPort(
 
     override fun clearPlaybackError() = controller.clearPlaybackError()
 
+    override fun release() = controller.release()
+}
+
+/** Track and local subtitle controls for the active playback session. */
+interface PlayerTrackPlayback {
+    fun selectAudioTrack(groupIndex: Int, trackIndex: Int)
+
+    fun selectSubtitleTrack(groupIndex: Int, trackIndex: Int)
+
+    fun disableSubtitles()
+
+    val externalSubtitle: StateFlow<PlayerExternalSubtitle?> get() = emptyExternalSubtitle
+
+    suspend fun loadExternalSubtitle(siteId: SiteId, mediaId: String, uri: Uri?, remember: Boolean): ExternalSubtitleLoadResult =
+        ExternalSubtitleLoadResult.IGNORE
+
+    suspend fun removeExternalSubtitle(siteId: SiteId, mediaId: String, forget: Boolean) = Unit
+
+    fun selectExternalSubtitle() = Unit
+}
+
+private val emptyExternalSubtitle: StateFlow<PlayerExternalSubtitle?> = MutableStateFlow(null)
+
+private class Media3PlayerTrackPlayback(
+    private val controller: PlayerSessionController,
+) : PlayerTrackPlayback {
     override fun selectAudioTrack(groupIndex: Int, trackIndex: Int) =
         controller.selectAudioTrack(groupIndex, trackIndex)
 
@@ -407,7 +450,15 @@ class Media3PlayerPlaybackPort(
 
     override fun disableSubtitles() = controller.disableSubtitles()
 
-    override fun release() = controller.release()
+    override val externalSubtitle: StateFlow<PlayerExternalSubtitle?> get() = controller.externalSubtitle
+
+    override suspend fun loadExternalSubtitle(siteId: SiteId, mediaId: String, uri: Uri?, remember: Boolean) =
+        controller.loadExternalSubtitle(siteId, mediaId, uri, remember)
+
+    override suspend fun removeExternalSubtitle(siteId: SiteId, mediaId: String, forget: Boolean) =
+        controller.removeExternalSubtitle(siteId, mediaId, forget)
+
+    override fun selectExternalSubtitle() = controller.selectExternalSubtitle()
 }
 
 /**

@@ -45,11 +45,83 @@ interface DownloadItemDao {
     @Query("SELECT * FROM download_items ORDER BY status ASC, priority DESC, updated_at DESC")
     suspend fun getAll(): List<DownloadItemEntity>
 
+    @Query(
+        """
+        WITH download_works AS (
+            SELECT d.id, d.site_id, d.media_id,
+                COALESCE(
+                    (SELECT COALESCE(NULLIF(r.series_id, ''), CASE
+                        WHEN r.kind = 'SERIAL_COMIC' AND instr(r.media_id, ':') > 1
+                            THEN substr(r.media_id, 1, instr(r.media_id, ':') - 1)
+                        ELSE r.media_id END)
+                     FROM reading_progress r
+                     WHERE r.site_id = d.site_id AND r.media_id = d.media_id
+                     LIMIT 1),
+                    CASE
+                        WHEN d.kind = 'COMIC' AND instr(d.media_id, ':') > 1
+                            THEN substr(d.media_id, 1, instr(d.media_id, ':') - 1)
+                        ELSE d.media_id
+                    END
+                ) AS work_id
+            FROM download_items d
+        )
+        SELECT d.* FROM download_items d
+        JOIN download_works dw ON dw.id = d.id
+        WHERE (:downloadId IS NULL OR d.id = :downloadId)
+            AND d.status = 'COMPLETED' AND d.pinned_keep = 0
+            AND d.site_id NOT IN (:hiddenSites)
+            AND d.updated_at < :cutoff
+            AND NOT EXISTS (
+                SELECT 1 FROM favorites f
+                WHERE f.site_id = d.site_id AND (f.target_id = d.media_id OR f.target_id = dw.work_id)
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM shelf_items si JOIN shelves s ON s.id = si.shelf_id
+                WHERE si.site_id = d.site_id
+                    AND (si.media_id = d.media_id OR si.media_id = dw.work_id)
+                    AND (s.is_pinned = 1 OR s.is_hidden = 1)
+            )
+            AND (
+                (d.kind = 'VIDEO' AND EXISTS (
+                    SELECT 1 FROM watch_progress w WHERE w.site_id = d.site_id AND w.media_id = d.media_id
+                        AND w.completed = 1 AND w.updated_at < :cutoff
+                )) OR
+                (d.kind IN ('COMIC', 'PHOTO') AND EXISTS (
+                    SELECT 1 FROM reading_progress r WHERE r.site_id = d.site_id AND r.media_id = d.media_id
+                        AND r.completed = 1 AND r.updated_at < :cutoff
+                ))
+            )
+        ORDER BY d.updated_at ASC
+        """,
+    )
+    suspend fun autoCleanupCandidates(cutoff: Long, hiddenSites: List<String>, downloadId: String? = null): List<DownloadItemEntity>
+
     @Upsert
     suspend fun upsert(entity: DownloadItemEntity)
 
     @Upsert
     suspend fun upsertAll(entities: List<DownloadItemEntity>)
+
+    // Download engine snapshots can predate a pin change. Keep the persisted pin on refresh.
+    @Transaction
+    suspend fun upsertProjection(entity: DownloadItemEntity) {
+        val pinnedKeep = getById(entity.id)?.pinnedKeep ?: entity.pinnedKeep
+        upsert(entity.copy(pinnedKeep = pinnedKeep))
+    }
+
+    @Transaction
+    suspend fun upsertProjections(entities: List<DownloadItemEntity>) {
+        upsertAll(entities.map { entity ->
+            val pinnedKeep = getById(entity.id)?.pinnedKeep ?: entity.pinnedKeep
+            entity.copy(pinnedKeep = pinnedKeep)
+        })
+    }
+
+    @Transaction
+    suspend fun setPinnedKeep(id: String, pinnedKeep: Boolean) {
+        val current = getById(id) ?: return
+        if (current.pinnedKeep != pinnedKeep) upsert(current.copy(pinnedKeep = pinnedKeep))
+    }
 
     @Query(
         """

@@ -64,6 +64,7 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
@@ -77,6 +78,8 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 import com.raven.app.core.media.cast.LanCastDevice
 import com.raven.app.core.model.VideoStream
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /** 播放器外设与队列 Sheet 层：下载、外部播放器、音轨字幕、投屏与队列。 */
 
@@ -280,6 +283,13 @@ internal fun PlayerTracksSheet(
     onSelectAudioTrack: (Int, Int) -> Unit,
     onSelectSubtitleTrack: (Int, Int) -> Unit,
     onDisableSubtitles: () -> Unit,
+    onPickSubtitle: () -> Unit,
+    onSelectExternalSubtitle: () -> Unit,
+    onRemoveExternalSubtitle: () -> Unit,
+    subtitleAppearance: PlayerSubtitleAppearance,
+    onSubtitleAppearanceChanged: (PlayerSubtitleAppearance) -> Unit,
+    subtitleOffsetMs: Int,
+    onSubtitleOffsetChanged: (Float) -> Unit,
 ) {
     val colors = LocalRavenColors.current
     RavenBottomSheet(
@@ -323,6 +333,27 @@ internal fun PlayerTracksSheet(
 
             RavenGroupedSection(title = "字幕") {
                 RavenGroupedRow(
+                    title = "加载本地字幕",
+                    subtitle = "SRT / VTT / ASS / SSA",
+                    icon = Icons.Rounded.Subtitles,
+                    onClick = onPickSubtitle,
+                )
+                uiState.externalSubtitleLabel?.let { label ->
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedRow(
+                        title = label,
+                        subtitle = "本地字幕",
+                        icon = Icons.Rounded.Subtitles,
+                        trailingContent = if (uiState.externalSubtitleSelected) {
+                            { Icon(Icons.Rounded.Check, contentDescription = "已选中", tint = colors.crimson) }
+                        } else {
+                            null
+                        },
+                        onClick = onSelectExternalSubtitle,
+                    )
+                }
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedRow(
                     title = "关闭字幕",
                     icon = Icons.Rounded.SubtitlesOff,
                     iconTint = if (!uiState.subtitlesEnabled) colors.crimson else colors.inkPrimary,
@@ -343,13 +374,14 @@ internal fun PlayerTracksSheet(
                     },
                 )
                 uiState.subtitleTracks.forEach { track ->
+                    val selected = track.selected && uiState.subtitlesEnabled && !uiState.externalSubtitleSelected
                     RavenGroupedDivider(insetWithIcon = true)
                     RavenGroupedRow(
                         title = track.label,
                         subtitle = track.language?.takeIf { it.isNotBlank() },
                         icon = Icons.Rounded.Subtitles,
-                        iconTint = if (track.selected && uiState.subtitlesEnabled) colors.crimson else colors.inkPrimary,
-                        trailingContent = if (track.selected && uiState.subtitlesEnabled) {
+                        iconTint = if (selected) colors.crimson else colors.inkPrimary,
+                        trailingContent = if (selected) {
                             {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
@@ -367,6 +399,76 @@ internal fun PlayerTracksSheet(
                     )
                 }
             }
+
+            PlayerSubtitleAppearanceControls(
+                externalLoaded = uiState.externalSubtitleLabel != null,
+                externalSelected = uiState.externalSubtitleSelected,
+                appearance = subtitleAppearance,
+                offsetMs = subtitleOffsetMs,
+                onAppearanceChanged = onSubtitleAppearanceChanged,
+                onOffsetChanged = onSubtitleOffsetChanged,
+                onRemoveExternalSubtitle = onRemoveExternalSubtitle,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerSubtitleAppearanceControls(
+    externalLoaded: Boolean,
+    externalSelected: Boolean,
+    appearance: PlayerSubtitleAppearance,
+    offsetMs: Int,
+    onAppearanceChanged: (PlayerSubtitleAppearance) -> Unit,
+    onOffsetChanged: (Float) -> Unit,
+    onRemoveExternalSubtitle: () -> Unit,
+) {
+    RavenGroupedSection(title = "字幕显示") {
+        RavenGroupedSliderRow(
+            title = "字幕字号",
+            value = appearance.sizePercent.toFloat(),
+            onValueChange = { onAppearanceChanged(appearance.copy(sizePercent = it.roundToInt())) },
+            valueLabel = "${appearance.sizePercent}%",
+            valueRange = 50f..200f,
+            steps = 14,
+        )
+        RavenGroupedDivider()
+        RavenGroupedSliderRow(
+            title = "字幕底部边距",
+            value = appearance.bottomPercent.toFloat(),
+            onValueChange = { onAppearanceChanged(appearance.copy(bottomPercent = it.roundToInt())) },
+            valueLabel = "${appearance.bottomPercent}%",
+            valueRange = 0f..30f,
+            steps = 29,
+        )
+        if (externalLoaded) {
+            RavenGroupedDivider()
+            RavenGroupedSliderRow(
+                title = "本地字幕同步偏移",
+                subtitle = "正值延后，负值提前",
+                value = offsetMs / 1_000f,
+                onValueChange = onOffsetChanged,
+                valueLabel = String.format(Locale.ROOT, "%+.1f 秒", offsetMs / 1_000f),
+                valueRange = -10f..10f,
+                steps = 99,
+                enabled = externalSelected,
+            )
+            RavenGroupedDivider()
+            RavenGroupedRow(
+                title = "重置同步偏移",
+                enabled = offsetMs != 0,
+                onClick = { onOffsetChanged(0f) },
+            )
+        }
+    }
+    if (externalLoaded) {
+        RavenGroupedSection {
+            RavenGroupedRow(
+                title = "移除本地字幕",
+                icon = Icons.Rounded.DeleteOutline,
+                destructive = true,
+                onClick = onRemoveExternalSubtitle,
+            )
         }
     }
 }

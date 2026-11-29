@@ -71,13 +71,14 @@ enum class FavoriteKind {
     VIDEO,
     COMIC,
     PHOTO,
+    AUDIO,
     TAG,
     AUTHOR,
     CHARACTER,
     ;
 
     val isMediaWork: Boolean
-        get() = this == VIDEO || this == COMIC || this == PHOTO
+        get() = this == VIDEO || this == COMIC || this == PHOTO || this == AUDIO
 }
 
 @Serializable
@@ -149,6 +150,7 @@ data class Shelf(
     val coverCompositeKey: String? = null,
     val createdAt: Long = 0L,
     val modifiedAt: Long = createdAt,
+    val isHidden: Boolean = false,
 ) {
     companion object {
         const val WATCH_LATER_ID: String = "watch-later"
@@ -190,6 +192,7 @@ data class SmartShelf(
     val siteIdFilter: SiteId? = null,
     val isPinned: Boolean = false,
     val createdAt: Long = 0L,
+    val filterSpec: SmartShelfFilterSpec = SmartShelfFilterSpec(),
 )
 
 @Serializable
@@ -220,6 +223,7 @@ data class TimeBookmark(
     val label: String = "",
     val groupName: String = "",
     val createdAt: Long = 0L,
+    val endPositionMs: Long? = null,
 )
 
 @Serializable
@@ -255,6 +259,7 @@ data class SeriesFollow(
     val createdAt: Long = 0L,
     val lastCheckedAt: Long? = null,
     val seenChapterIds: List<String> = emptyList(),
+    val autoDownload: Boolean = false,
 )
 
 @Serializable
@@ -388,6 +393,9 @@ data class ReaderPreferences(
     /** `0..100` filter strength; `100` = full matrix, `0` = identity. */
     val colorFilterIntensity: Int = 100,
     val autoTrimMargins: Boolean = false,
+    val autoScrollSpeedDp: Int = 80,
+    val spreadPageOffset: Int = 0,
+    val spreadSoloWidePages: Boolean = true,
 )
 
 @Serializable
@@ -453,6 +461,19 @@ data class DownloadItem(
     val localPath: String? = null,
     val createdAt: Long = 0L,
     val updatedAt: Long = createdAt,
+    val pinnedKeep: Boolean = false,
+)
+
+@Serializable
+data class LocalMediaMetadata(
+    val localId: String,
+    val title: String? = null,
+    val author: String? = null,
+    val series: String? = null,
+    val language: String? = null,
+    val tags: List<String> = emptyList(),
+    val customCoverPage: Int? = null,
+    val updatedAt: Long? = null,
 )
 
 /**

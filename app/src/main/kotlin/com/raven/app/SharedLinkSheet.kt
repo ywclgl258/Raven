@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Movie
@@ -53,6 +54,7 @@ internal fun SharedLinkConfirmationSheet(
     val plugin = prompt.plugin
 
     val kindLabel = when (resolved) {
+        is ResolvedLink.Audio -> "音声作品"
         is ResolvedLink.Video -> "视频作品"
         is ResolvedLink.Gallery -> if (resolved.pageIndex != null) "图集 · 第 ${resolved.pageIndex} 页" else "漫画 / 图集"
         is ResolvedLink.Feed -> "站点列表"
@@ -60,6 +62,7 @@ internal fun SharedLinkConfirmationSheet(
         null -> "未识别链接"
     }
     val kindIcon = when (resolved) {
+        is ResolvedLink.Audio -> Icons.Outlined.GraphicEq
         is ResolvedLink.Video -> Icons.Outlined.Movie
         is ResolvedLink.Gallery -> Icons.Outlined.AutoStories
         is ResolvedLink.Feed -> Icons.Outlined.Explore
@@ -67,6 +70,7 @@ internal fun SharedLinkConfirmationSheet(
         null -> Icons.Outlined.Link
     }
     val previewUrl = when (resolved) {
+        is ResolvedLink.Audio -> resolved.canonicalUrl
         is ResolvedLink.Video -> resolved.canonicalUrl
         is ResolvedLink.Gallery -> resolved.canonicalUrl
         is ResolvedLink.Directory -> resolved.canonicalUrl

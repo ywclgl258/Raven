@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.media.R
 import java.util.Locale
@@ -150,10 +151,10 @@ object DownloadNotifications {
         context: Context,
         requestCode: Int,
     ): PendingIntent? {
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-            putExtra(VideoDownloadService.EXTRA_OPEN_DOWNLOADS, true)
-            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        } ?: return null
+        val launchIntent = Intent(Intent.ACTION_MAIN)
+            .setClassName(context.packageName, "com.raven.app.MainActivity")
+            .putExtra(VideoDownloadService.EXTRA_OPEN_DOWNLOADS, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return PendingIntent.getActivity(
             context,
             requestCode,
@@ -245,16 +246,21 @@ object DownloadNotifications {
 class DownloadNotificationPrivacy(
     settingsDataStore: SettingsDataStore,
     scope: CoroutineScope,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     private val sensitive = MutableStateFlow(true)
 
     init {
         scope.launch {
             settingsDataStore.settings.collect { settings ->
-                sensitive.value = settings.appLockEnabled || settings.privacyScreenSecure
+                sensitive.value = settings.appLockEnabled || settings.privacyScreenSecure || settings.incognitoMode
             }
         }
     }
 
-    fun isSensitive(): Boolean = sensitive.value
+    fun isSensitive(): Boolean {
+        if (sensitive.value) return true
+        val policy = privateLibrary?.snapshot(includeUnlocked = false)
+        return privateLibrary != null && (policy == null || policy.restoring || policy.hasPrivateData)
+    }
 }

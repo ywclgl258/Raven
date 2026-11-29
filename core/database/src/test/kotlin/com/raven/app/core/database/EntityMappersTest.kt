@@ -34,6 +34,7 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
+import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
 import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.TagSubscription
@@ -104,6 +105,7 @@ class EntityMappersTest {
             coverCompositeKey = "r34v:vid-1",
             createdAt = 100L,
             modifiedAt = 200L,
+            isHidden = true,
         )
         assertEquals(shelf, shelf.toEntity().toDomain())
 
@@ -131,8 +133,12 @@ class EntityMappersTest {
             siteIdFilter = SiteId.EHENTAI,
             isPinned = true,
             createdAt = 4000L,
+            filterSpec = SmartShelfFilterSpec(includeTags = listOf("full color"), completedState = "ANY"),
         )
-        assertEquals(smartShelf, smartShelf.toEntity().toDomain())
+        val smartShelfEntity = smartShelf.toEntity()
+        assertEquals(smartShelf, smartShelfEntity.toDomain())
+        assertEquals(SmartShelfFilterSpec(), smartShelfEntity.copy(filterJson = "").toDomain().filterSpec)
+        assertEquals(SmartShelfFilterSpec(), smartShelfEntity.copy(filterJson = "malformed").toDomain().filterSpec)
 
         val pageMark = PageBookmark(
             id = "pb-1",
@@ -161,6 +167,7 @@ class EntityMappersTest {
             label = "Action scene",
             groupName = "Highlights",
             createdAt = 6000L,
+            endPositionMs = 105_000L,
         )
         assertEquals(timeMark, timeMark.toEntity().toDomain())
 
@@ -258,6 +265,7 @@ class EntityMappersTest {
             localPath = "/storage/emulated/0/Raven/comics/jmcomic/album-5",
             createdAt = 13_000L,
             updatedAt = 14_000L,
+            pinnedKeep = true,
         )
         assertEquals(download, download.toEntity().toDomain())
 
@@ -319,6 +327,9 @@ class EntityMappersTest {
             colorFilter = ReaderColorFilter.INVERT,
             colorFilterIntensity = 150,
             autoTrimMargins = true,
+            autoScrollSpeedDp = 350,
+            spreadPageOffset = 2,
+            spreadSoloWidePages = false,
         )
         val siteReaderEntity = siteReader.toEntity()
         assertEquals("ehentai", siteReaderEntity.siteId)
@@ -335,6 +346,12 @@ class EntityMappersTest {
         assertEquals(ReaderColorFilter.INVERT, restored.colorFilter)
         assertEquals(100, restored.colorFilterIntensity)
         assertTrue(restored.autoTrimMargins)
-        assertEquals(ReaderColorFilter.NONE, siteReaderEntity.copy(colorFilter = "UNKNOWN").toDomain().colorFilter)
+        assertEquals(300, restored.autoScrollSpeedDp)
+        assertEquals(1, restored.spreadPageOffset)
+        assertEquals(false, restored.spreadSoloWidePages)
+        val corrupted = siteReaderEntity.copy(colorFilter = "UNKNOWN", autoScrollSpeedDp = 0, spreadPageOffset = -1).toDomain()
+        assertEquals(ReaderColorFilter.NONE, corrupted.colorFilter)
+        assertEquals(20, corrupted.autoScrollSpeedDp)
+        assertEquals(0, corrupted.spreadPageOffset)
     }
 }

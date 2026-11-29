@@ -338,6 +338,8 @@ private fun LibraryTestHarness.profileViewModel(): ProfileViewModel = ProfileVie
 )
 
 private class RecordingLibraryNavigator : LibraryNavigator {
+    override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = Unit
+
     var historyCount: Int = 0
     var openedSmartShelfId: String? = null
     var openedSiteAccountId: SiteId? = null
@@ -380,6 +382,11 @@ private class RecordingLibraryNavigator : LibraryNavigator {
 
     override fun openSettings() = Unit
 
+    override fun openBlockedTerms(siteId: SiteId) = Unit
+    override fun openTagDictionary() = Unit
+    override fun openStorageHealth() = Unit
+    override fun openLanSync() = Unit
+    override fun openBackupRestore() = Unit
     override fun navigateBack() = Unit
 
     override fun openVideo(

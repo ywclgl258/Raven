@@ -20,7 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -93,6 +94,7 @@ internal fun CinemaVideoHome(
     val coroutineScope = rememberCoroutineScope()
     val pullState = rememberPullToRefreshState()
     val restoredHost = snackbarHostState
+    var showQuickPrefsSheet by rememberSaveable { mutableStateOf(false) }
     var isRestoringPosition by remember(activeSite.id) { mutableStateOf(false) }
 
     // Keyed on `listState` so switching sites (which rebuilds the state via `key(activeSite.id)`)
@@ -490,13 +492,13 @@ internal fun CinemaVideoHome(
                 IconButton(
                     onClick = {
                         feedback.perform(RavenFeedbackEffect.TAP)
-                        navigator.openSiteFunctions(activeSite.id)
+                        showQuickPrefsSheet = true
                     },
                     modifier = Modifier.testTag("home_site_functions_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.GridView,
-                        contentDescription = "站点功能",
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "站点快捷偏好",
                         tint = colors.inkPrimary,
                         modifier = Modifier.size(22.dp),
                     )
@@ -524,6 +526,14 @@ internal fun CinemaVideoHome(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 18.dp, bottom = 22.dp),
+        )
+    }
+
+    if (showQuickPrefsSheet) {
+        SiteQuickPrefsSheetHost(
+            siteId = activeSite.id,
+            navigator = navigator,
+            onDismiss = { showQuickPrefsSheet = false },
         )
     }
 }

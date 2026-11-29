@@ -103,7 +103,9 @@ class DuplicateScanner(
         )
     }
 
-    suspend fun scanAll(): DuplicateScanReport = withContext(dispatchers.io) {
+    suspend fun scanAll(
+        isVisible: (DuplicateBookCandidate) -> Boolean = { true },
+    ): DuplicateScanReport = withContext(dispatchers.io) {
         val coroutineCtx = currentCoroutineContext()
         val shouldStop: () -> Boolean = {
             runCatching { coroutineCtx.ensureActive(); false }.getOrDefault(true)
@@ -112,7 +114,7 @@ class DuplicateScanner(
             downloadedBookProvider?.invoke(shouldStop)?.let(::addAll)
             localImporter?.duplicateBookCandidates(shouldStop)?.let(::addAll)
         }
-        scanCandidates(books, shouldStop)
+        scanCandidates(books.filter(isVisible), shouldStop)
     }
 
     fun scanCandidates(

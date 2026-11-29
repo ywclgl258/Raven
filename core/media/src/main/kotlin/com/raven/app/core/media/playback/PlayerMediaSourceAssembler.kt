@@ -8,10 +8,17 @@ import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.datasource.ByteArrayDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
+import androidx.media3.extractor.text.SubtitleExtractor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoStream
 import java.io.File
@@ -101,6 +108,20 @@ internal class PlayerMediaSourceAssembler(
         close()
         return DefaultMediaSourceFactory(DefaultDataSource.Factory(context))
             .createMediaSource(mediaItem(siteId, mediaId, Uri.fromFile(file), title, artworkUrl).build())
+    }
+
+    fun withSubtitle(video: MediaSource, document: PlayerSubtitleDocument?): MediaSource {
+        if (document == null) return video
+        val subtitleItem = MediaItem.fromUri(document.configuration.uri)
+        val format = document.format()
+        // Serve the validated snapshot locally. Online headers and cache factories belong to the video only.
+        val subtitle = ProgressiveMediaSource.Factory(
+            DataSource.Factory { ByteArrayDataSource(document.bytes) },
+            ExtractorsFactory {
+                arrayOf(SubtitleExtractor(DefaultSubtitleParserFactory().create(format), format))
+            },
+        ).createMediaSource(subtitleItem)
+        return MergingMediaSource(video, subtitle)
     }
 
     fun close() {

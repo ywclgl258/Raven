@@ -1,6 +1,9 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.filterLibraryMedia
+import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.database.dao.SavedSearchDao
 import com.raven.app.core.database.dao.TagSubscriptionDao
 import com.raven.app.core.database.dao.SeriesFollowDao
@@ -32,21 +35,26 @@ class SubscriptionRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val seriesFollowDao: SeriesFollowDao? = null,
     private val inboxDismissedDao: InboxDismissedDao? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     // ---- Tag subscriptions ----
 
     fun observeAllSubscriptions(): Flow<List<TagSubscription>> =
         tagSubscriptionDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, TagSubscription::siteId, { "" })
 
     fun observeSubscriptions(siteId: SiteId): Flow<List<TagSubscription>> =
         tagSubscriptionDao.observeBySite(siteId.value).map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, TagSubscription::siteId, { "" })
 
     fun observeIsSubscribed(
         siteId: SiteId,
         slug: String,
         scope: SearchScope = SearchScope.TAG,
     ): Flow<Boolean> =
-        tagSubscriptionDao.observeExists(siteId.value, slug, scope)
+        tagSubscriptionDao.observeExists(siteId.value, slug, scope).withLibraryVisibility(privateLibrary) { exists, policy ->
+            exists && policy?.allowsSite(siteId) != false
+        }
 
     suspend fun subscribe(subscription: TagSubscription): TagSubscription {
         val cleanSlug = subscription.slug.trim()
@@ -175,10 +183,14 @@ class SubscriptionRepository(
     // ---- Saved searches ----
 
     fun observeSavedSearches(): Flow<List<SavedSearch>> =
-        savedSearchDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+        savedSearchDao.observeAll().withLibraryVisibility(privateLibrary) { rows, policy ->
+            rows.map { it.toDomain() }.filter { search -> search.siteIds.none { policy?.allowsSite(it) == false } }
+        }
 
     fun observeSavedSearch(id: String): Flow<SavedSearch?> =
-        savedSearchDao.observeById(id).map { it?.toDomain() }
+        savedSearchDao.observeById(id).withLibraryVisibility(privateLibrary) { row, policy ->
+            row?.toDomain()?.takeIf { search -> search.siteIds.none { policy?.allowsSite(it) == false } }
+        }
 
     suspend fun saveSavedSearch(search: SavedSearch): SavedSearch {
         val cleanName = search.name.trim()
@@ -221,24 +233,44 @@ class SubscriptionRepository(
 
     fun observeInbox(): Flow<List<UpdateInboxItem>> =
         updateInboxDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+            .filterInboxVisibility(includeUnlocked = true)
 
-    fun observeUnreadInbox(): Flow<List<UpdateInboxItem>> =
+    fun observeUnreadInbox(includeUnlocked: Boolean = true): Flow<List<UpdateInboxItem>> =
         updateInboxDao.observeUnread().map { rows -> rows.map { it.toDomain() } }
+            .filterInboxVisibility(includeUnlocked = includeUnlocked)
 
-    fun observeUnreadCount(): Flow<Int> =
-        updateInboxDao.observeUnreadCount()
+    fun observeUnreadCount(includeUnlocked: Boolean = true): Flow<Int> =
+        if (privateLibrary == null) updateInboxDao.observeUnreadCount()
+        else observeUnreadInbox(includeUnlocked).map { rows -> rows.size }
 
     fun observeUnreadCountBySourceKind(sourceKind: InboxSourceKind): Flow<Int> =
-        updateInboxDao.observeUnreadCountBySourceKind(sourceKind)
+        if (privateLibrary == null) updateInboxDao.observeUnreadCountBySourceKind(sourceKind)
+        else observeUnreadInbox().map { rows -> rows.count { it.sourceKind == sourceKind } }
 
     fun observeInboxBySource(
         sourceKind: InboxSourceKind,
         sourceId: String,
     ): Flow<List<UpdateInboxItem>> =
         updateInboxDao.observeBySource(sourceKind, sourceId).map { rows -> rows.map { it.toDomain() } }
+            .filterInboxVisibility(includeUnlocked = true)
 
     fun observeInboxBySite(siteId: SiteId): Flow<List<UpdateInboxItem>> =
         updateInboxDao.observeBySite(siteId.value).map { rows -> rows.map { it.toDomain() } }
+            .filterInboxVisibility(includeUnlocked = true)
+
+    private fun Flow<List<UpdateInboxItem>>.filterInboxVisibility(includeUnlocked: Boolean): Flow<List<UpdateInboxItem>> =
+        withLibraryVisibility(privateLibrary, includeUnlocked) { items, policy ->
+            if (policy == null) items
+            else items.filter { entry ->
+                if (!policy.allowsMedia(entry.item.siteId, entry.item.id)) return@filter false
+                if (entry.sourceKind == InboxSourceKind.SERIES_FOLLOW) {
+                    val prefix = "${entry.item.siteId.value}:"
+                    val seriesId = entry.sourceId.removePrefix(prefix).takeIf { it.isNotBlank() && it != entry.sourceId }
+                    if (seriesId != null && !policy.allowsMedia(entry.item.siteId, seriesId)) return@filter false
+                }
+                true
+            }
+        }
 
     /**
      * Upserts newly discovered inbox entries while preserving `isRead = true` for any item
@@ -346,11 +378,13 @@ class SubscriptionRepository(
     fun observeSeriesFollows(): Flow<List<SeriesFollow>> {
         val dao = seriesFollowDao ?: return kotlinx.coroutines.flow.flowOf(emptyList())
         return dao.observeAll().map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, SeriesFollow::siteId, SeriesFollow::seriesId)
     }
 
     fun observeSeriesFollows(siteId: com.raven.app.core.model.SiteId): Flow<List<SeriesFollow>> {
         val dao = seriesFollowDao ?: return kotlinx.coroutines.flow.flowOf(emptyList())
         return dao.observeBySite(siteId.value).map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, SeriesFollow::siteId, SeriesFollow::seriesId)
     }
 
     suspend fun followSeries(follow: SeriesFollow, chapters: List<com.raven.app.core.model.MediaItem>) {
@@ -423,6 +457,11 @@ class SubscriptionRepository(
     private fun validateSeriesCatalog(follow: SeriesFollow, chapters: List<com.raven.app.core.model.MediaItem>) {
         require(follow.seriesId.isNotBlank() && chapters.isNotEmpty()) { "章节目录为空，请稍后重试" }
         require(chapters.all { it.siteId == follow.siteId && it.kind.isGallery && it.id.isNotBlank() }) { "章节目录无效，请稍后重试" }
+    }
+
+    suspend fun setSeriesAutoDownload(siteId: SiteId, seriesId: String, autoDownload: Boolean) {
+        val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }
+        dao.setAutoDownload(siteId.value, seriesId, autoDownload)
     }
 
     suspend fun unfollowSeries(siteId: com.raven.app.core.model.SiteId, seriesId: String) {

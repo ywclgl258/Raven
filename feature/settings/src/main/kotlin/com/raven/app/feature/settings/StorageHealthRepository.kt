@@ -2,6 +2,7 @@ package com.raven.app.feature.settings
 
 import coil3.ImageLoader
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
@@ -47,6 +48,7 @@ internal class StorageHealthRepository(
     private val diagnostics: FeedbackDiagnosticSource,
     private val clearDiagnosticLogs: () -> Unit,
     private val dispatchers: AppDispatchers,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     suspend fun measure(): Map<StorageHealthCategory, Long> = withContext(dispatchers.io) {
         val layouts = storage.readableLayouts()
@@ -78,9 +80,12 @@ internal class StorageHealthRepository(
             StorageHealthCategory.VIDEO_DOWNLOADS -> clearDownloads(videos = true)
             StorageHealthCategory.GALLERY_DOWNLOADS -> clearDownloads(videos = false)
             StorageHealthCategory.LOCAL_LIBRARY -> {
-                localLibrary.listBooks().clearEach { book ->
-                    deleteLocalBookCompletely(book.id, localLibrary, shelves, history)
-                }
+                val policy = privateLibrary?.current(includeUnlocked = true)
+                localLibrary.listBooks()
+                    .filter { book -> policy?.allowsMedia(SiteId.LOCAL, book.id) != false }
+                    .clearEach { book ->
+                        deleteLocalBookCompletely(book.id, localLibrary, shelves, history)
+                    }
                 localLibrary.reclaimOrphanedImportStaging()
             }
             StorageHealthCategory.READING_CACHE -> reader.clearAllReadingCaches()
@@ -152,7 +157,10 @@ internal class StorageHealthRepository(
     private suspend fun clearDownloads(videos: Boolean) {
         check(!storage.isMigrating) { "请等待存储迁移结束后再清理下载" }
         downloads.syncFromDisk()
-        val items = downloadState.observeAll().first().filter { (it.kind == DownloadKind.VIDEO) == videos }
+        val policy = privateLibrary?.current(includeUnlocked = true)
+        val items = downloadState.observeAll().first()
+            .filter { (it.kind == DownloadKind.VIDEO) == videos }
+            .filter { item -> policy?.allowsMedia(item.siteId, item.mediaId) != false }
         items.clearEach { item -> downloads.delete(item.id) }
         if (videos && items.isNotEmpty()) {
             val ids = items.mapTo(mutableSetOf()) { it.id }

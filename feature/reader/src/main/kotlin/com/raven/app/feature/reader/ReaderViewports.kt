@@ -63,7 +63,6 @@ import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.media.reader.PanOffset
 import com.raven.app.core.media.reader.ReaderGeometry
-import com.raven.app.core.media.reader.SpreadNavigator
 import com.raven.app.core.model.ReaderFit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharedFlow
@@ -77,10 +76,15 @@ import kotlin.math.abs
 internal sealed interface StripFeedEntry {
     val key: String
 
+    sealed interface Page : StripFeedEntry {
+        val chapterId: String
+        val pageNumber: Int
+    }
+
     data class PrimaryPage(
-        val chapterId: String,
-        val pageNumber: Int,
-    ) : StripFeedEntry {
+        override val chapterId: String,
+        override val pageNumber: Int,
+    ) : Page {
         override val key: String = "strip_page_$pageNumber"
     }
 
@@ -93,20 +97,16 @@ internal sealed interface StripFeedEntry {
     }
 
     data class AppendedPage(
-        val chapterId: String,
-        val pageNumber: Int,
-    ) : StripFeedEntry {
+        override val chapterId: String,
+        override val pageNumber: Int,
+    ) : Page {
         override val key: String = "strip_chap_${chapterId}_p_$pageNumber"
     }
 }
 
 internal fun resolveStripIndex(entries: List<StripFeedEntry>, chapterId: String?, page: Int): Int {
     return entries.indexOfFirst { entry ->
-        when (entry) {
-            is StripFeedEntry.PrimaryPage -> (chapterId == null || entry.chapterId == chapterId) && entry.pageNumber == page
-            is StripFeedEntry.AppendedPage -> (chapterId == null || entry.chapterId == chapterId) && entry.pageNumber == page
-            else -> false
-        }
+        entry is StripFeedEntry.Page && (chapterId == null || entry.chapterId == chapterId) && entry.pageNumber == page
     }
 }
 
@@ -114,6 +114,7 @@ internal fun resolveStripIndex(entries: List<StripFeedEntry>, chapterId: String?
 internal fun StripReaderViewport(
     uiState: ReaderUiState,
     events: SharedFlow<ReaderEvent>,
+    scrollTouch: StripScrollTouch?,
     onStripProgressChanged: (
         anchorChapterId: String,
         anchorPage: Int,
@@ -169,7 +170,19 @@ internal fun StripReaderViewport(
     val currentOnStripProgress by rememberUpdatedState(onStripProgressChanged)
     val currentEntries by rememberUpdatedState(stripEntries)
     val currentIsSerialComic by rememberUpdatedState(uiState.isSerialComic)
+    val currentCanStopAtSerialEnd by rememberUpdatedState(
+        !uiState.isSerialComic ||
+            (uiState.hasReachedFinalSerialChapter && uiState.nextStripChapter == null && !uiState.isAppendingNextChapter),
+    )
     val isZoomed by remember { derivedStateOf { zoom > ReaderGeometry.MIN_ZOOM + 0.01f } }
+    if (scrollTouch != null && !motionReduced && !isZoomed && !uiState.isLoading &&
+        !uiState.showReaderTutorial && !uiState.chromeVisible &&
+        uiState.activeSheet == ReaderSheet.NONE &&
+        uiState.activeQuickPanel == ReaderQuickPanel.NONE && !uiState.isChapterTransitionLoading &&
+        uiState.pendingStripRestoreOffsetPx == null
+    ) {
+        StripAutoScrollEffect(listState, uiState.preferences.autoScrollSpeedDp, scrollTouch)
+    }
     val nextChapter = uiState.nextStripChapter
     val chapterPull = rememberStripChapterPull(
         listState = listState,
@@ -214,151 +227,52 @@ internal fun StripReaderViewport(
         }
     }
 
-    // 120Hz zero-recomposition page & seamless-chapter tracker.
+    // Pixel movement within the same visible range does not change the decode window.
+    // Report an exact pixel offset when the scroll settles, including a touch or lifecycle pause.
+    fun reportStripProgress(leaving: Boolean = false) {
+        val entries = currentEntries
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val byChapter = LinkedHashMap<String, MutableSet<Int>>()
+        var anchorOffset = 0
+        for (item in visible) {
+            val page = entries.getOrNull(item.index) as? StripFeedEntry.Page ?: continue
+            if (byChapter.isEmpty()) {
+                anchorOffset = (listState.layoutInfo.viewportStartOffset - item.offset).coerceAtLeast(0)
+            }
+            byChapter.getOrPut(page.chapterId) { LinkedHashSet() }.add(page.pageNumber)
+        }
+        val anchor = byChapter.entries.firstOrNull() ?: return
+        val lastIndex = visible.lastOrNull()?.index ?: return
+        val remaining = if (leaving) Int.MAX_VALUE else (entries.lastIndex - lastIndex).coerceAtLeast(0)
+        currentOnStripProgress(anchor.key, anchor.value.first(), byChapter, anchorOffset, remaining)
+    }
+
     LaunchedEffect(listState, stripEntries, nextChapter?.id) {
         snapshotFlow {
-            val visibleInfo = listState.layoutInfo.visibleItemsInfo
-            val byChapter = LinkedHashMap<String, MutableSet<Int>>()
-            var anchorChapter: String? = null
-            var anchorPage: Int? = null
-            var lastVisibleIdx = -1
-            for (item in visibleInfo) {
-                lastVisibleIdx = maxOf(lastVisibleIdx, item.index)
-                when (val entry = stripEntries.getOrNull(item.index)) {
-                    is StripFeedEntry.PrimaryPage -> {
-                        if (anchorChapter == null) {
-                            anchorChapter = entry.chapterId
-                            anchorPage = entry.pageNumber
-                        }
-                        byChapter.getOrPut(entry.chapterId) { LinkedHashSet() }.add(entry.pageNumber)
-                    }
-                    is StripFeedEntry.AppendedPage -> {
-                        if (anchorChapter == null) {
-                            anchorChapter = entry.chapterId
-                            anchorPage = entry.pageNumber
-                        }
-                        byChapter.getOrPut(entry.chapterId) { LinkedHashSet() }.add(entry.pageNumber)
-                    }
-                    else -> Unit
-                }
-            }
-            val remaining = if (lastVisibleIdx < 0) stripEntries.size else (stripEntries.lastIndex - lastVisibleIdx).coerceAtLeast(0)
-            Triple(anchorChapter to anchorPage, byChapter.mapValues { it.value.toSet() }, remaining)
-        }
-            .distinctUntilChanged()
-            .collectLatest { (anchorPair, visibleMap, remaining) ->
-                val (chapId, page) = anchorPair
-                if (chapId != null && page != null) {
-                    currentOnStripProgress(
-                        chapId,
-                        page,
-                        visibleMap,
-                        listState.firstVisibleItemScrollOffset,
-                        remaining,
-                    )
-                }
-            }
+            val visible = listState.layoutInfo.visibleItemsInfo
+            visible.firstOrNull()?.index to visible.lastOrNull()?.index
+        }.collect { reportStripProgress() }
     }
-
-    // Flush exact pixel offset only when strip scrolling settles (or on dispose).
     LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }
-            .distinctUntilChanged()
-            .collectLatest { inProgress ->
-                if (!inProgress) {
-                    val entries = currentEntries
-                    val visibleInfo = listState.layoutInfo.visibleItemsInfo
-                    val byChapter = LinkedHashMap<String, MutableSet<Int>>()
-                    var anchorChapter: String? = null
-                    var anchorPage: Int? = null
-                    var lastVisibleIdx = -1
-                    for (item in visibleInfo) {
-                        lastVisibleIdx = maxOf(lastVisibleIdx, item.index)
-                        when (val entry = entries.getOrNull(item.index)) {
-                            is StripFeedEntry.PrimaryPage -> {
-                                if (anchorChapter == null) {
-                                    anchorChapter = entry.chapterId
-                                    anchorPage = entry.pageNumber
-                                }
-                                byChapter.getOrPut(entry.chapterId) { LinkedHashSet() }.add(entry.pageNumber)
-                            }
-                            is StripFeedEntry.AppendedPage -> {
-                                if (anchorChapter == null) {
-                                    anchorChapter = entry.chapterId
-                                    anchorPage = entry.pageNumber
-                                }
-                                byChapter.getOrPut(entry.chapterId) { LinkedHashSet() }.add(entry.pageNumber)
-                            }
-                            else -> Unit
-                        }
-                    }
-                    if (anchorChapter != null && anchorPage != null) {
-                        val remaining = if (lastVisibleIdx < 0) entries.size else (entries.lastIndex - lastVisibleIdx).coerceAtLeast(0)
-                        currentOnStripProgress(
-                            anchorChapter,
-                            anchorPage,
-                            byChapter.mapValues { it.value.toSet() },
-                            listState.firstVisibleItemScrollOffset,
-                            remaining,
-                        )
-                    }
-                }
-            }
-    }
-
-    DisposableEffect(listState) {
-        onDispose {
-            val entries = currentEntries
-            val visibleInfo = listState.layoutInfo.visibleItemsInfo
-            val byChapter = LinkedHashMap<String, MutableSet<Int>>()
-            var anchorChapter: String? = null
-            var anchorPage: Int? = null
-            for (item in visibleInfo) {
-                when (val entry = entries.getOrNull(item.index)) {
-                    is StripFeedEntry.PrimaryPage -> {
-                        if (anchorChapter == null) {
-                            anchorChapter = entry.chapterId
-                            anchorPage = entry.pageNumber
-                        }
-                        byChapter.getOrPut(entry.chapterId) { LinkedHashSet() }.add(entry.pageNumber)
-                    }
-                    is StripFeedEntry.AppendedPage -> {
-                        if (anchorChapter == null) {
-                            anchorChapter = entry.chapterId
-                            anchorPage = entry.pageNumber
-                        }
-                        byChapter.getOrPut(entry.chapterId) { LinkedHashSet() }.add(entry.pageNumber)
-                    }
-                    else -> Unit
-                }
-            }
-            if (anchorChapter != null && anchorPage != null) {
-                currentOnStripProgress(
-                    anchorChapter,
-                    anchorPage,
-                    byChapter.mapValues { it.value.toSet() },
-                    listState.firstVisibleItemScrollOffset,
-                    Int.MAX_VALUE,
-                )
-            }
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) reportStripProgress()
         }
     }
+    DisposableEffect(listState) {
+        onDispose { reportStripProgress(leaving = true) }
+    }
 
-    // Queue transitions still use the normal end-of-list callback.
-    LaunchedEffect(listState, stripEntries) {
+    // Observe the settled final frame too: an automatic scroll releases its mutation at the edge.
+    LaunchedEffect(listState, stripEntries, scrollTouch) {
         snapshotFlow {
             val totalCount = listState.layoutInfo.totalItemsCount
             totalCount > 0 &&
-                listState.isScrollInProgress &&
+                (listState.isScrollInProgress || scrollTouch != null) &&
                 !listState.canScrollForward &&
                 (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= totalCount - 1
+        }.collect { atEnd ->
+            if (atEnd && currentCanStopAtSerialEnd) onEndReached()
         }
-            .distinctUntilChanged()
-            .collectLatest { atEnd ->
-                if (atEnd && !currentIsSerialComic) {
-                    onEndReached()
-                }
-            }
     }
 
     Box(
@@ -699,7 +613,7 @@ internal fun PagedHorizontalViewport(
 
 @Composable
 internal fun SpreadReaderViewport(
-    navigator: SpreadNavigator,
+    navigator: ReaderSpreadLayout,
     uiState: ReaderUiState,
     events: SharedFlow<ReaderEvent>,
     onSheetChanged: (List<Int>) -> Unit,
@@ -712,69 +626,77 @@ internal fun SpreadReaderViewport(
 ) {
     val sheets = navigator.sheets
     val colorFilter = rememberReaderColorFilter(uiState.preferences)
-    key(navigator.spread, navigator.combineCover, sheets.size) {
-        val initialSheet = remember(sheets) {
-            navigator.sheetIndex(uiState.currentPage).coerceIn(0, (sheets.size - 1).coerceAtLeast(0))
-        }
-        val pagerState = rememberPagerState(initialPage = initialSheet) { sheets.size }
-        var isZoomed by remember { mutableStateOf(false) }
+    val initialSheet = remember {
+        navigator.sheetIndex(uiState.currentPage).coerceIn(0, (sheets.size - 1).coerceAtLeast(0))
+    }
+    val pagerState = rememberPagerState(initialPage = initialSheet) { sheets.size }
+    var isZoomed by remember { mutableStateOf(false) }
 
-        LaunchedEffect(pagerState, sheets) {
-            snapshotFlow { pagerState.currentPage }
-                .distinctUntilChanged()
-                .collectLatest { idx ->
-                    val sheet = sheets.getOrNull(idx) ?: return@collectLatest
+    LaunchedEffect(sheets, uiState.currentPage) {
+        if (sheets.isEmpty() || pagerState.isScrollInProgress) return@LaunchedEffect
+        val targetIdx = navigator.sheetIndex(uiState.currentPage).coerceIn(0, sheets.lastIndex)
+        if (pagerState.currentPage != targetIdx) {
+            pagerState.scrollToPage(targetIdx)
+        }
+    }
+
+    LaunchedEffect(pagerState, sheets) {
+        snapshotFlow { pagerState.currentPage }
+            .distinctUntilChanged()
+            .collectLatest { idx ->
+                val sheet = sheets.getOrNull(idx) ?: return@collectLatest
+                if (uiState.currentPage !in sheet) {
                     isZoomed = false
                     onZoomedChanged(false)
-                    onSheetChanged(sheet)
                 }
-        }
+                onSheetChanged(sheet)
+            }
+    }
 
-        LaunchedEffect(events, navigator) {
-            events.collect { event ->
-                if (event is ReaderEvent.ScrollToPage) {
-                    val idx = navigator.sheetIndex(event.page)
-                    if (idx in sheets.indices && pagerState.currentPage != idx) {
-                        isZoomed = false
-                        onZoomedChanged(false)
-                        pagerState.scrollToPage(idx)
-                    }
+    LaunchedEffect(events, sheets) {
+        events.collect { event ->
+            if (event is ReaderEvent.ScrollToPage) {
+                val idx = navigator.sheetIndex(event.page)
+                if (idx in sheets.indices && pagerState.currentPage != idx) {
+                    isZoomed = false
+                    onZoomedChanged(false)
+                    pagerState.scrollToPage(idx)
                 }
             }
         }
+    }
 
-        HorizontalPager(
-            state = pagerState,
-            userScrollEnabled = !isZoomed,
-            beyondViewportPageCount = 1,
-            key = { idx -> sheets[idx].joinToString("-") },
-            modifier = Modifier.fillMaxSize(),
-        ) { idx ->
-            val sheet = sheets[idx]
-            SpreadSheetCanvas(
-                sheetKey = "spread_${navigator.spread}_${sheet.joinToString("-")}",
-                sheetPages = sheet,
-                pagesMap = uiState.bufferState.pages,
-                errorsMap = uiState.bufferState.errors,
-                cropPercent = uiState.preferences.cropPercent,
-                colorFilter = colorFilter,
-                autoTrimForPage = { page ->
-                    uiState.pageTrim(uiState.mediaId, page, uiState.bufferState.pages[page]?.bitmap)
-                },
-                onSingleTap = onSingleTap,
-                onRetryPage = onRetryPage,
-                onZoomedChanged = { zoomed ->
-                    if (pagerState.currentPage == idx) {
-                        isZoomed = zoomed
-                        onZoomedChanged(zoomed)
-                    }
-                },
-                tapZonesEnabled = uiState.tapZonesEnabled,
-                onPreviousPage = onPreviousPage,
-                onNextPage = onNextPage,
-                keyboardZoomSteps = keyboardZoomSteps.takeIf { pagerState.currentPage == idx },
-            )
-        }
+    HorizontalPager(
+        state = pagerState,
+        userScrollEnabled = !isZoomed,
+        beyondViewportPageCount = 1,
+        key = { idx -> sheets[idx].joinToString("-") },
+        modifier = Modifier.fillMaxSize(),
+    ) { idx ->
+        val sheet = sheets[idx]
+        SpreadSheetCanvas(
+            sheetKey = "spread_${sheet.joinToString("-")}",
+            sheetPages = sheet,
+            pagesMap = uiState.bufferState.pages,
+            errorsMap = uiState.bufferState.errors,
+            cropPercent = uiState.preferences.cropPercent,
+            colorFilter = colorFilter,
+            autoTrimForPage = { page ->
+                uiState.pageTrim(uiState.mediaId, page, uiState.bufferState.pages[page]?.bitmap)
+            },
+            onSingleTap = onSingleTap,
+            onRetryPage = onRetryPage,
+            onZoomedChanged = { zoomed ->
+                if (pagerState.currentPage == idx) {
+                    isZoomed = zoomed
+                    onZoomedChanged(zoomed)
+                }
+            },
+            tapZonesEnabled = uiState.tapZonesEnabled,
+            onPreviousPage = onPreviousPage,
+            onNextPage = onNextPage,
+            keyboardZoomSteps = keyboardZoomSteps.takeIf { pagerState.currentPage == idx },
+        )
     }
 }
 

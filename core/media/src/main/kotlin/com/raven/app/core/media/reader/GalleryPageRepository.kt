@@ -583,7 +583,7 @@ class GalleryPageRepository(
                 ?: detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl
             readThumbnailPage(item, resolvedRoot, knownPageUrl, pageIndex, preferOriginal, offlineOnly)
         } ?: return@withContext null
-        val thumbnail = decodeThumbnailBitmap(original.bytes, targetSizePx) ?: return@withContext null
+        val thumbnail = decodeThumbnailBitmap(original.bytes, targetSizePx, decodePixelBudget) ?: return@withContext null
         RenderedGalleryPage(original.page, thumbnail, original.fromCache)
     }
 
@@ -662,7 +662,7 @@ class GalleryPageRepository(
                 targetSizePx = targetSizePx,
             )
         } else {
-            decodeThumbnailBitmap(rawBytes, targetSizePx)
+            decodeThumbnailBitmap(rawBytes, targetSizePx, decodePixelBudget)
                 ?: decodeSampledBitmap(rawBytes, decodePixelBudget)
         }
         RenderedGalleryPage(fetchedPage, thumb, fromCache = false)
@@ -670,7 +670,8 @@ class GalleryPageRepository(
 
     private fun OriginalGalleryPage.renderThumbnail(targetSizePx: Int): RenderedGalleryPage = RenderedGalleryPage(
         page = page,
-        bitmap = decodeThumbnailBitmap(bytes, targetSizePx) ?: decodeSampledBitmap(bytes, decodePixelBudget),
+        bitmap = decodeThumbnailBitmap(bytes, targetSizePx, decodePixelBudget)
+            ?: decodeSampledBitmap(bytes, decodePixelBudget),
         fromCache = fromCache,
     )
 

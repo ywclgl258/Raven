@@ -1,6 +1,8 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.WatchProgressDao
 import com.raven.app.core.database.domain.CompletionPolicy
@@ -10,6 +12,7 @@ import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.latestReadingByWork
+import com.raven.app.core.model.workId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -22,23 +25,36 @@ class HistoryRepository(
     private val readingProgressDao: ReadingProgressDao,
     private val transactionRunner: DatabaseTransactionRunner,
     private val maxHistoryPerSite: Int = WatchProgressDao.MAX_PER_SITE,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     // ---- Watch progress ----
 
-    fun observeWatchProgress(limit: Int = maxHistoryPerSite): Flow<List<WatchProgress>> =
-        watchProgressDao.observeRecent(limit).map { rows -> rows.map { it.toDomain() } }
+    fun observeWatchProgress(limit: Int = maxHistoryPerSite, includeUnlocked: Boolean = true): Flow<List<WatchProgress>> =
+        if (privateLibrary == null) {
+            watchProgressDao.observeRecent(limit).map { rows -> rows.map { it.toDomain() } }
+        } else {
+            observeAllWatchProgress(includeUnlocked).map { if (limit < 0) it else it.take(limit) }
+        }
 
-    fun observeAllWatchProgress(): Flow<List<WatchProgress>> =
-        watchProgressDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+    fun observeAllWatchProgress(includeUnlocked: Boolean = true): Flow<List<WatchProgress>> =
+        watchProgressDao.observeAll().withLibraryVisibility(privateLibrary, includeUnlocked) { rows, policy ->
+            rows.mapNotNull { row -> row.toDomain().takeIf { policy?.allowsMedia(it.siteId, it.mediaId) != false } }
+        }
 
     fun observeWatchProgressBySite(siteId: SiteId): Flow<List<WatchProgress>> =
-        watchProgressDao.observeBySite(siteId.value).map { rows -> rows.map { it.toDomain() } }
+        watchProgressDao.observeBySite(siteId.value).withLibraryVisibility(privateLibrary) { rows, policy ->
+            rows.mapNotNull { row -> row.toDomain().takeIf { policy?.allowsMedia(siteId, it.mediaId) != false } }
+        }
 
     fun observeWatchProgress(siteId: SiteId, mediaId: String): Flow<WatchProgress?> =
-        watchProgressDao.observeOne(siteId.value, mediaId).map { it?.toDomain() }
+        watchProgressDao.observeOne(siteId.value, mediaId).withLibraryVisibility(privateLibrary) { row, policy ->
+            row?.toDomain()?.takeIf { policy?.allowsMedia(siteId, mediaId) != false }
+        }
 
-    suspend fun getWatchProgress(siteId: SiteId, mediaId: String): WatchProgress? =
-        watchProgressDao.getOne(siteId.value, mediaId)?.toDomain()
+    suspend fun getWatchProgress(siteId: SiteId, mediaId: String): WatchProgress? {
+        if (privateLibrary?.current()?.allowsMedia(siteId, mediaId) == false) return null
+        return watchProgressDao.getOne(siteId.value, mediaId)?.toDomain()
+    }
 
     suspend fun saveWatchProgress(progress: WatchProgress): WatchProgress {
         require(progress.mediaId.isNotBlank()) { "WatchProgress.mediaId must not be blank" }
@@ -64,14 +80,22 @@ class HistoryRepository(
 
     // ---- Reading progress ----
 
-    fun observeReadingProgress(limit: Int = maxHistoryPerSite): Flow<List<ReadingProgress>> =
-        readingProgressDao.observeRecent(limit).map { rows -> rows.map { it.toDomain() } }
+    fun observeReadingProgress(limit: Int = maxHistoryPerSite, includeUnlocked: Boolean = true): Flow<List<ReadingProgress>> =
+        if (privateLibrary == null) {
+            readingProgressDao.observeRecent(limit).map { rows -> rows.map { it.toDomain() } }
+        } else {
+            observeAllReadingProgress(includeUnlocked).map { if (limit < 0) it else it.take(limit) }
+        }
 
-    fun observeAllReadingProgress(): Flow<List<ReadingProgress>> =
-        readingProgressDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+    fun observeAllReadingProgress(includeUnlocked: Boolean = true): Flow<List<ReadingProgress>> =
+        readingProgressDao.observeAll().withLibraryVisibility(privateLibrary, includeUnlocked) { rows, policy ->
+            rows.mapNotNull { row -> row.toDomain().takeIf { policy?.allowsMedia(it.siteId, it.workId) != false } }
+        }
 
     fun observeReadingProgressBySite(siteId: SiteId): Flow<List<ReadingProgress>> =
-        readingProgressDao.observeBySite(siteId.value).map { rows -> rows.map { it.toDomain() } }
+        readingProgressDao.observeBySite(siteId.value).withLibraryVisibility(privateLibrary) { rows, policy ->
+            rows.mapNotNull { row -> row.toDomain().takeIf { policy?.allowsMedia(siteId, it.workId) != false } }
+        }
 
     fun observeReadingHistory(): Flow<List<ReadingProgress>> =
         observeAllReadingProgress().map { it.latestReadingByWork() }
@@ -80,10 +104,14 @@ class HistoryRepository(
         observeReadingProgressBySite(siteId).map { it.latestReadingByWork() }
 
     fun observeReadingProgress(siteId: SiteId, mediaId: String): Flow<ReadingProgress?> =
-        readingProgressDao.observeOne(siteId.value, mediaId).map { it?.toDomain() }
+        readingProgressDao.observeOne(siteId.value, mediaId).withLibraryVisibility(privateLibrary) { row, policy ->
+            row?.toDomain()?.takeIf { policy?.allowsMedia(siteId, it.workId) != false }
+        }
 
     suspend fun getReadingProgress(siteId: SiteId, mediaId: String): ReadingProgress? =
-        readingProgressDao.getOne(siteId.value, mediaId)?.toDomain()
+        readingProgressDao.getOne(siteId.value, mediaId)?.toDomain()?.takeIf {
+            privateLibrary?.current()?.allowsMedia(siteId, it.workId) != false
+        }
 
     suspend fun saveReadingProgress(progress: ReadingProgress): ReadingProgress {
         require(progress.mediaId.isNotBlank()) { "ReadingProgress.mediaId must not be blank" }

@@ -13,16 +13,15 @@ data class VideoLoopRange(
     val startMs: Long = -1L,
     val endMs: Long = -1L,
 ) {
-    val isActive: Boolean get() = startMs >= 0L && (endMs - startMs) >= MIN_RANGE_MS
+    val isActive: Boolean get() = startMs >= 0L && endMs >= startMs && endMs - startMs >= MIN_RANGE_MS
     val hasStart: Boolean get() = startMs >= 0L
 
     fun withStart(positionMs: Long): VideoLoopRange = VideoLoopRange(startMs = positionMs.coerceAtLeast(0L))
 
     fun withEnd(positionMs: Long): VideoLoopRange {
-        require(startMs >= 0L && (positionMs - startMs) >= MIN_RANGE_MS) {
-            "B 点需要比 A 点至少晚 1 秒"
+        return copy(endMs = positionMs).also { range ->
+            require(range.isActive) { "B 点需要比 A 点至少晚 1 秒" }
         }
-        return copy(endMs = positionMs)
     }
 
     fun isValidFor(durationMs: Long): Boolean =
@@ -72,6 +71,8 @@ data class PlayerEngineState(
     val lastNotice: String? = null,
     val errorMessage: String? = null,
     val errorCode: Int? = null,
+    val externalSubtitleLabel: String? = null,
+    val externalSubtitleSelected: Boolean = false,
 ) {
     val aspectRatio: Float?
         get() = if (videoWidth > 0 && videoHeight > 0) videoWidth.toFloat() / videoHeight.toFloat() else null

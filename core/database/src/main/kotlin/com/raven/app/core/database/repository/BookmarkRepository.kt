@@ -1,6 +1,9 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.filterLibraryMedia
+import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.database.dao.ImageFavoriteDao
 import com.raven.app.core.database.dao.PageBookmarkDao
 import com.raven.app.core.database.dao.TimeBookmarkDao
@@ -25,14 +28,17 @@ class BookmarkRepository(
     private val transactionRunner: DatabaseTransactionRunner,
     private val maxImageFavorites: Int = ImageFavoriteDao.MAX_IMAGE_FAVORITES,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     // ---- Page bookmarks ----
 
     fun observePageBookmarks(): Flow<List<PageBookmark>> =
         pageBookmarkDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, PageBookmark::siteId, PageBookmark::mediaId)
 
     fun observePageBookmarks(siteId: SiteId, mediaId: String): Flow<List<PageBookmark>> =
         pageBookmarkDao.observeByMedia(siteId.value, mediaId).map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, PageBookmark::siteId, PageBookmark::mediaId)
 
     suspend fun savePageBookmark(bookmark: PageBookmark): PageBookmark {
         require(bookmark.mediaId.isNotBlank()) { "PageBookmark.mediaId must not be blank" }
@@ -92,13 +98,18 @@ class BookmarkRepository(
 
     fun observeTimeBookmarks(): Flow<List<TimeBookmark>> =
         timeBookmarkDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, TimeBookmark::siteId, TimeBookmark::mediaId)
 
     fun observeTimeBookmarks(siteId: SiteId, mediaId: String): Flow<List<TimeBookmark>> =
         timeBookmarkDao.observeByMedia(siteId.value, mediaId).map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, TimeBookmark::siteId, TimeBookmark::mediaId)
 
     suspend fun saveTimeBookmark(bookmark: TimeBookmark): TimeBookmark {
         require(bookmark.mediaId.isNotBlank()) { "TimeBookmark.mediaId must not be blank" }
         require(bookmark.positionMs >= 0L) { "TimeBookmark.positionMs must be >= 0" }
+        require(bookmark.endPositionMs?.let { it > bookmark.positionMs } ?: true) {
+            "TimeBookmark.endPositionMs must be greater than positionMs"
+        }
         require(bookmark.label.length <= MAX_TIME_BOOKMARK_LABEL_LENGTH) {
             "TimeBookmark.label exceeds $MAX_TIME_BOOKMARK_LABEL_LENGTH characters"
         }
@@ -108,18 +119,14 @@ class BookmarkRepository(
         val cleanId = bookmark.id.trim()
         return transactionRunner {
             val existing = if (cleanId.isNotEmpty()) timeBookmarkDao.getById(cleanId) else null
-            // A label edit on an existing row refreshes `createdAt`: the merge uses it as the
-            // edit ordering, so a re-exported backup carries the edited copy's timestamp and wins
-            // over an older backup of the same bookmark.
-            val isLabelEdit = existing != null &&
-                (existing.label != bookmark.label || existing.groupName != bookmark.groupName)
+            // The backup merge uses `createdAt` to order edits of the same bookmark.
+            val editedAt = existing?.takeIf {
+                it.label != bookmark.label || it.groupName != bookmark.groupName ||
+                    it.positionMs != bookmark.positionMs || it.endPositionMs != bookmark.endPositionMs
+            }?.let { maxOf(clock(), it.createdAt.coerceAtMost(Long.MAX_VALUE - 1L) + 1L) }
             val prepared = bookmark.copy(
                 id = cleanId.ifBlank { UUID.randomUUID().toString() },
-                createdAt = when {
-                    isLabelEdit -> clock()
-                    bookmark.createdAt > 0L -> bookmark.createdAt
-                    else -> clock()
-                },
+                createdAt = editedAt ?: bookmark.createdAt.takeIf { it > 0L } ?: clock(),
             )
             timeBookmarkDao.upsert(prepared.toEntity())
             prepared
@@ -138,15 +145,20 @@ class BookmarkRepository(
 
     fun observeImageFavorites(): Flow<List<ImageFavorite>> =
         imageFavoriteDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, ImageFavorite::siteId, ImageFavorite::mediaId)
 
     fun observeImageFavoritesBySite(siteId: SiteId): Flow<List<ImageFavorite>> =
         imageFavoriteDao.observeBySite(siteId.value).map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, ImageFavorite::siteId, ImageFavorite::mediaId)
 
     fun observeImageFavoritesForMedia(siteId: SiteId, mediaId: String): Flow<List<ImageFavorite>> =
         imageFavoriteDao.observeByMedia(siteId.value, mediaId).map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, ImageFavorite::siteId, ImageFavorite::mediaId)
 
     fun observeIsImageFavorite(siteId: SiteId, mediaId: String, pageIndex: Int): Flow<Boolean> =
-        imageFavoriteDao.observeExists(siteId.value, mediaId, pageIndex)
+        imageFavoriteDao.observeExists(siteId.value, mediaId, pageIndex).withLibraryVisibility(privateLibrary) { exists, policy ->
+            exists && policy?.allowsMedia(siteId, mediaId) != false
+        }
 
     suspend fun saveImageFavorite(favorite: ImageFavorite): ImageFavorite {
         require(favorite.mediaId.isNotBlank()) { "ImageFavorite.mediaId must not be blank" }

@@ -1,8 +1,12 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.FavoriteDao
+import com.raven.app.core.database.entity.FavoriteEntity
+import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.mapper.toDomain
+import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
@@ -17,28 +21,28 @@ class FavoriteRepository(
     private val favoriteDao: FavoriteDao,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
-    fun observeAll(): Flow<List<FavoriteItem>> =
-        favoriteDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+    fun observeAll(): Flow<List<FavoriteItem>> = favoriteDao.observeAll().visible()
 
     /** Observes only media work favorites (VIDEO / COMIC / PHOTO), excluding legacy tag favorites. */
-    fun observeMediaFavorites(): Flow<List<FavoriteItem>> =
-        favoriteDao.observeMediaFavorites().map { rows -> rows.map { it.toDomain() } }
+    fun observeMediaFavorites(): Flow<List<FavoriteItem>> = favoriteDao.observeMediaFavorites().visible()
 
-    fun observeBySite(siteId: SiteId): Flow<List<FavoriteItem>> =
-        favoriteDao.observeBySite(siteId.value).map { rows -> rows.map { it.toDomain() } }
+    fun observeBySite(siteId: SiteId): Flow<List<FavoriteItem>> = favoriteDao.observeBySite(siteId.value).visible()
 
-    fun observeByKind(kind: FavoriteKind): Flow<List<FavoriteItem>> =
-        favoriteDao.observeByKind(kind).map { rows -> rows.map { it.toDomain() } }
+    fun observeByKind(kind: FavoriteKind): Flow<List<FavoriteItem>> = favoriteDao.observeByKind(kind).visible()
 
     fun observeBySiteAndKind(siteId: SiteId, kind: FavoriteKind): Flow<List<FavoriteItem>> =
-        favoriteDao.observeBySiteAndKind(siteId.value, kind).map { rows -> rows.map { it.toDomain() } }
+        favoriteDao.observeBySiteAndKind(siteId.value, kind).visible()
 
     fun observeIsFavorite(siteId: SiteId, kind: FavoriteKind, targetId: String): Flow<Boolean> =
-        favoriteDao.observeExists(siteId.value, kind, targetId)
+        favoriteDao.observeExists(siteId.value, kind, targetId).withLibraryVisibility(privateLibrary) { exists, policy ->
+            exists && policy?.allowsMedia(siteId, targetId) != false
+        }
 
     suspend fun isFavorite(siteId: SiteId, kind: FavoriteKind, targetId: String): Boolean =
-        favoriteDao.exists(siteId.value, kind, targetId)
+        privateLibrary?.current()?.allowsMedia(siteId, targetId) != false &&
+            favoriteDao.exists(siteId.value, kind, targetId)
 
     suspend fun add(item: FavoriteItem) {
         require(item.targetId.isNotBlank()) { "FavoriteItem.targetId must not be blank" }
@@ -71,4 +75,8 @@ class FavoriteRepository(
     suspend fun clearBySite(siteId: SiteId) {
         favoriteDao.deleteBySite(siteId.value)
     }
+
+    private fun Flow<List<FavoriteEntity>>.visible(): Flow<List<FavoriteItem>> =
+        map { rows -> rows.map { it.toDomain() } }
+            .filterLibraryMedia(privateLibrary, FavoriteItem::siteId, FavoriteItem::targetId)
 }

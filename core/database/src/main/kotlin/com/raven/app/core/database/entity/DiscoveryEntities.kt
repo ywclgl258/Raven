@@ -128,4 +128,5 @@ data class SeriesFollowEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "last_checked_at") val lastCheckedAt: Long? = null,
     @ColumnInfo(name = "seen_chapter_ids") val seenChapterIds: List<String> = emptyList(),
+    @ColumnInfo(name = "auto_download", defaultValue = "0") val autoDownload: Boolean = false,
 )

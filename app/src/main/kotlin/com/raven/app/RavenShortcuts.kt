@@ -10,16 +10,13 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.domain.CompletionPolicy
-import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.workId
+import com.raven.app.feature.settings.LauncherAppearance
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 internal enum class LauncherShortcut(path: String) {
     SEARCH("search"),
@@ -45,7 +42,7 @@ internal sealed interface ShortcutHistoryTarget {
 }
 
 internal fun HistoryRepository.observeShortcutHistory(): Flow<ShortcutHistoryTarget?> =
-    combine(observeWatchProgress(), observeReadingProgress()) { watchHistory, readingHistory ->
+    combine(observeWatchProgress(includeUnlocked = false), observeReadingProgress(includeUnlocked = false)) { watchHistory, readingHistory ->
         val video = watchHistory.firstOrNull(CompletionPolicy::isWatchResumable)
         val gallery = readingHistory.firstOrNull {
             it.currentPage > 0 && (!it.completed || it.seriesId != null || it.workId != it.mediaId)
@@ -57,53 +54,42 @@ internal fun HistoryRepository.observeShortcutHistory(): Flow<ShortcutHistoryTar
         }
     }
 
-internal suspend fun observeLauncherShortcuts(
-    context: Context,
-    historyRepository: HistoryRepository,
-    settings: Flow<AppSettings>,
-) {
+internal suspend fun observeLauncherShortcuts(context: Context, appearance: LauncherAppearance) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
     val manager = context.getSystemService(ShortcutManager::class.java) ?: return
-    val historyLabels = historyRepository.observeShortcutHistory().map { target ->
-        when (target) {
-            is ShortcutHistoryTarget.Video -> R.string.shortcut_continue_watch
-            is ShortcutHistoryTarget.Gallery -> R.string.shortcut_continue_read
-            null -> null
+    appearance.activeAlias.collect { alias ->
+        try {
+            updateHistoryShortcut(context, manager, alias)
+        } catch (error: IllegalArgumentException) {
+            RavenLog.w("RavenShortcuts", "Launcher could not publish history shortcut", error)
+        } catch (error: IllegalStateException) {
+            RavenLog.w("RavenShortcuts", "Launcher could not update history shortcut", error)
         }
-    }.distinctUntilChanged()
-    val hideHistory = settings.map { it.incognitoMode || it.appLockEnabled }.distinctUntilChanged()
-    combine(historyLabels, hideHistory) { label, hidden ->
-        label.takeUnless { hidden } ?: R.string.shortcut_continue_history
     }
-        .distinctUntilChanged()
-        .catch { error -> RavenLog.w("RavenShortcuts", "Could not read continuation history", error) }
-        .collect { label ->
-            try {
-                updateHistoryShortcut(context, manager, context.getString(label))
-            } catch (error: IllegalArgumentException) {
-                RavenLog.w("RavenShortcuts", "Launcher could not publish history shortcut", error)
-            } catch (error: IllegalStateException) {
-                RavenLog.w("RavenShortcuts", "Launcher could not update history shortcut", error)
-            }
-        }
 }
 
 @RequiresApi(Build.VERSION_CODES.N_MR1)
-private fun updateHistoryShortcut(context: Context, manager: ShortcutManager, label: String) {
+private fun updateHistoryShortcut(context: Context, manager: ShortcutManager, alias: LauncherAppearance.Alias) {
+    if (alias != LauncherAppearance.Alias.DEFAULT) {
+        manager.removeDynamicShortcuts(listOf(HISTORY_SHORTCUT_ID))
+        return
+    }
+    val component = alias.component(context.packageName)
+    val label = context.getString(R.string.shortcut_continue_history)
     val existing = manager.dynamicShortcuts.firstOrNull { it.id == HISTORY_SHORTCUT_ID }
-    if (existing?.shortLabel?.toString() != label && !manager.isRateLimitingActive) {
-        // Launcher-visible metadata contains no work title, site, URL, or history identifier.
-        val intent = Intent(Intent.ACTION_VIEW, LauncherShortcut.CONTINUE_LATEST.uri)
-            .setClassName(context.packageName, SHORTCUT_ENTRY_CLASS)
-        manager.addDynamicShortcuts(
-            listOf(
-                ShortcutInfo.Builder(context, HISTORY_SHORTCUT_ID)
-                    .setShortLabel(label)
-                    .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher_round))
-                    .setIntent(intent)
-                    .build(),
-            ),
-        )
+    if (existing?.activity == component && existing.shortLabel.toString() == label) return
+    // The label and intent stay generic even while private material is visible inside Raven.
+    val intent = Intent(Intent.ACTION_VIEW, LauncherShortcut.CONTINUE_LATEST.uri)
+        .setClassName(context.packageName, SHORTCUT_ENTRY_CLASS)
+    val shortcut = ShortcutInfo.Builder(context, HISTORY_SHORTCUT_ID)
+        .setActivity(component)
+        .setShortLabel(label)
+        .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher_round))
+        .setIntent(intent)
+        .build()
+    if (!manager.addDynamicShortcuts(listOf(shortcut)) && existing != null) {
+        // Removed shortcuts stop appearing in the launcher even if publishing is rate limited.
+        manager.removeDynamicShortcuts(listOf(HISTORY_SHORTCUT_ID))
     }
 }
 

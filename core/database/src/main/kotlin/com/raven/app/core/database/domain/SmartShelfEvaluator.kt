@@ -1,6 +1,8 @@
 package com.raven.app.core.database.domain
 
 import com.raven.app.core.common.ContentFilter
+import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.mapper.sanitized
 import com.raven.app.core.database.model.SmartShelfEntry
 import com.raven.app.core.model.BlockedTerm
 import com.raven.app.core.model.DownloadItem
@@ -14,7 +16,9 @@ import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
+import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
@@ -30,7 +34,8 @@ import com.raven.app.core.model.workTitle
  * - [SmartShelfRule.RECENT]: added within the last 30 days
  */
 object SmartShelfEvaluator {
-    const val RECENT_WINDOW_MS: Long = 30L * 24L * 60L * 60L * 1000L
+    private const val DAY_MS: Long = 24L * 60L * 60L * 1000L
+    const val RECENT_WINDOW_MS: Long = 30L * DAY_MS
     const val MAX_RESULTS: Int = 500
 
     fun buildCatalog(
@@ -40,6 +45,7 @@ object SmartShelfEvaluator {
         shelfItems: List<ShelfItem>,
         downloads: List<DownloadItem>,
         blockedTerms: List<BlockedTerm>,
+        cachedTags: Map<String, List<TagRef>> = emptyMap(),
     ): List<SmartShelfEntry> {
         val entries = linkedMapOf<String, SmartShelfEntry>()
 
@@ -65,6 +71,7 @@ object SmartShelfEvaluator {
                     lastActivityAt = addedAt,
                     addedAt = addedAt,
                     isOffline = siteId.isLocal,
+                    tags = cachedTags[key].orEmpty(),
                 )
             } else {
                 existing.copy(
@@ -218,19 +225,74 @@ object SmartShelfEvaluator {
         smartShelf: SmartShelf,
         catalog: List<SmartShelfEntry>,
         now: Long = System.currentTimeMillis(),
-    ): List<SmartShelfEntry> =
-        catalog
-            .asSequence()
-            .filter { entry ->
+    ): List<SmartShelfEntry> {
+        val spec = smartShelf.filterSpec.sanitized()
+        val sortByAddedAt = spec.isEmpty && smartShelf.rule == SmartShelfRule.RECENT
+        return matchingEntries(smartShelf, spec, catalog, now)
+            .sortedByDescending { if (sortByAddedAt) it.addedAt else it.lastActivityAt }
+            .take(MAX_RESULTS)
+            .toList()
+    }
+
+    fun countMatches(smartShelf: SmartShelf, catalog: List<SmartShelfEntry>, now: Long): Int =
+        matchingEntries(smartShelf, smartShelf.filterSpec.sanitized(), catalog, now).count()
+
+    private fun matchingEntries(
+        smartShelf: SmartShelf,
+        spec: SmartShelfFilterSpec,
+        catalog: List<SmartShelfEntry>,
+        now: Long,
+    ): Sequence<SmartShelfEntry> {
+        if (spec.isEmpty) {
+            return catalog.asSequence().filter { entry ->
                 (smartShelf.siteIdFilter == null || entry.siteId == smartShelf.siteIdFilter) &&
                     (smartShelf.mediaKindFilter == null || entry.kind == smartShelf.mediaKindFilter) &&
                     matchesRule(smartShelf.rule, entry, now)
             }
-            .sortedByDescending { entry ->
-                if (smartShelf.rule == SmartShelfRule.RECENT) entry.addedAt else entry.lastActivityAt
+        }
+        val siteIds = spec.siteIds.toSet()
+        val mediaKinds = spec.mediaKinds.toSet()
+        val includedTags = spec.includeTags.map(::tagKey).filter { it.second.isNotBlank() }
+        val excludedTags = spec.excludeTags.map(::tagKey).filter { it.second.isNotBlank() }
+        val earliestUpdate = now - spec.updatedWithinDays * DAY_MS
+        return catalog.asSequence()
+            .filter { siteIds.isEmpty() || it.siteId.value in siteIds }
+            .filter { mediaKinds.isEmpty() || it.kind.name in mediaKinds }
+            .filter { !spec.offlineOnly || it.isOffline }
+            .filter { matchesCompletion(spec.completedState, it) }
+            .filter { spec.updatedWithinDays == 0 || it.lastActivityAt > 0L && it.lastActivityAt >= earliestUpdate }
+            .filter { matchesTags(it.tags, includedTags, excludedTags) }
+    }
+
+    private fun matchesCompletion(state: String, entry: SmartShelfEntry): Boolean = when (state) {
+        "COMPLETED" -> entry.completed
+        "UNFINISHED" -> !entry.completed
+        else -> true
+    }
+
+    private fun matchesTags(
+        tags: List<TagRef>,
+        included: List<Pair<String, String>>,
+        excluded: List<Pair<String, String>>,
+    ): Boolean {
+        if (included.isEmpty() && excluded.isEmpty()) return true
+        val keys = buildSet {
+            for (tag in tags) {
+                for (raw in listOf(tag.slug, tag.label)) {
+                    val (namespace, name) = tagKey(raw)
+                    if (name.isBlank()) continue
+                    add("" to name)
+                    add(namespace.ifBlank { tag.namespace.trim().lowercase() } to name)
+                }
             }
-            .take(MAX_RESULTS)
-            .toList()
+        }
+        return keys.containsAll(included) && excluded.none(keys::contains)
+    }
+
+    private fun tagKey(raw: String): Pair<String, String> {
+        val (namespace, name) = TagDictionary.splitNamespace(raw)
+        return namespace to TagDictionary.normalizeBareSlug(name)
+    }
 
     private fun matchesRule(
         rule: SmartShelfRule,
@@ -246,6 +308,7 @@ object SmartShelfEvaluator {
         FavoriteKind.VIDEO -> MediaKind.VIDEO
         FavoriteKind.COMIC -> MediaKind.COMIC
         FavoriteKind.PHOTO -> MediaKind.PHOTO
+        FavoriteKind.AUDIO -> MediaKind.AUDIO
         FavoriteKind.TAG, FavoriteKind.AUTHOR, FavoriteKind.CHARACTER -> null
     }
 

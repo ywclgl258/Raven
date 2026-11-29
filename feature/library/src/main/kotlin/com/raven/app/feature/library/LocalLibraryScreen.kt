@@ -50,6 +50,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.common.NaturalSortComparator
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.repository.HistoryRepository
@@ -58,6 +60,7 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
+import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenSearchField
@@ -71,7 +74,9 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.media.storage.LocalBook
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.LocalMediaMetadata
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.media.storage.deleteLocalBookCompletely
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -128,6 +133,7 @@ class LocalLibraryViewModel(
     private val shelfRepository: ShelfRepository,
     private val historyRepository: HistoryRepository,
     private val dispatchers: AppDispatchers,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
 
     private val controls = MutableStateFlow(LocalLibraryControls())
@@ -140,13 +146,19 @@ class LocalLibraryViewModel(
     }
 
     val uiState: StateFlow<LocalLibraryUiState> = combine(
-        localLibraryImporter.books,
+        localLibraryImporter.books.filterLibraryMedia(privateLibrary, { SiteId.LOCAL }, { it.id }),
         shelfRepository.observeShelvesWithSummary(),
         controls,
     ) { allBooks, shelves, ctrl ->
         val query = ctrl.searchQuery.trim().lowercase()
         val filtered = allBooks.filter { book ->
-            val matchesQuery = query.isEmpty() || book.title.lowercase().contains(query)
+            val meta = book.metadata
+            val matchesQuery = query.isEmpty() ||
+                book.title.lowercase().contains(query) ||
+                meta?.title?.lowercase()?.contains(query) == true ||
+                meta?.author?.lowercase()?.contains(query) == true ||
+                meta?.series?.lowercase()?.contains(query) == true ||
+                meta?.tags?.any { it.lowercase().contains(query) } == true
             val matchesKind = when (ctrl.kindFilter) {
                 LocalLibraryKindFilter.ALL -> true
                 LocalLibraryKindFilter.COMIC -> book.kind != MediaKind.VIDEO
@@ -344,6 +356,20 @@ class LocalLibraryViewModel(
         }
     }
 
+    fun saveMetadata(value: LocalMediaMetadata, onSaved: () -> Unit) {
+        viewModelScope.launch {
+            try {
+                localLibraryImporter.updateMetadata(value)
+                controls.update { it.copy(message = "已保存元数据") }
+                onSaved()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                controls.update { it.copy(message = "保存元数据失败") }
+            }
+        }
+    }
+
     fun clearMessage() {
         controls.update { it.copy(message = null) }
     }
@@ -429,16 +455,20 @@ class LocalLibraryViewModel(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun LocalLibraryScreen(
     navigator: LibraryNavigator,
     modifier: Modifier = Modifier,
+    embedded: Boolean = false,
     viewModel: LocalLibraryViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
 
     var removingBook by remember { mutableStateOf<LocalBook?>(null) }
+    var bookActions by remember { mutableStateOf<LocalBook?>(null) }
+    var editingBook by remember { mutableStateOf<LocalBook?>(null) }
     var showShelfPicker by remember { mutableStateOf(false) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -474,265 +504,47 @@ fun LocalLibraryScreen(
             .background(colors.canvas)
             .testTag("local_library_screen"),
     ) {
-        RavenTopBar(
-            title = "本地库管理",
-            subtitle = buildString {
-                append("${uiState.totalCount} 项 · 已用 ${RavenFormatters.formatByteSize(uiState.totalBytes)}")
-                uiState.availableBytes?.let { available ->
-                    append(" · 可用 ${RavenFormatters.formatByteSize(available)}")
-                }
-            },
-            navigationIcon = {
-                IconButton(onClick = navigator::navigateBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-            actions = {
-                IconButton(
-                    onClick = { viewModel.toggleSelectionMode() },
-                    modifier = Modifier.testTag("local_library_multiselect_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.CheckBox,
-                        contentDescription = "批量管理",
-                        tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
-                    )
-                }
-            },
+        LocalLibraryHeader(
+            embedded = embedded,
+            uiState = uiState,
+            onNavigateBack = navigator::navigateBack,
+            onToggleSelectionMode = viewModel::toggleSelectionMode,
         )
 
-        BoxWithConstraints(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) {
-            val columns = computeLibraryGridColumns(maxWidth.value.toInt())
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-            if (!uiState.message.isNullOrBlank()) {
-                item(key = "local_msg") {
-                    LibraryFeedbackBanner(
-                        message = uiState.message.orEmpty(),
-                        tone = RavenStatusTone.ACCENT,
-                        onDismiss = viewModel::clearMessage,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                }
-            }
-
-            if (uiState.importState.isImporting) {
-                item(key = "local_importing") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .clip(RavenShapes.ControlShape)
-                            .background(colors.surface2)
-                            .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.crimson,
-                        )
-                        Text(
-                            text = uiState.importState.progressMessage ?: "正在导入…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.inkPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        RavenTextButton(
-                            text = "取消",
-                            onClick = viewModel::cancelImport,
-                            modifier = Modifier.testTag("local_import_cancel_button"),
-                            size = RavenButtonSize.Small,
-                            tone = RavenTextButtonTone.Neutral,
-                        )
-                    }
-                }
-            } else if (!uiState.importState.lastMessage.isNullOrBlank()) {
-                item(key = "local_import_done") {
-                    LibraryFeedbackBanner(
-                        message = uiState.importState.lastMessage.orEmpty(),
-                        tone = if (uiState.importState.isError) RavenStatusTone.ERROR else RavenStatusTone.SUCCESS,
-                        onDismiss = viewModel::clearImportStatus,
-                        actionLabel = if (uiState.importState.canRetry) "重试导入" else null,
-                        onActionClick = if (uiState.importState.canRetry) viewModel::retryImport else null,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                }
-            }
-
-            // SAF Import Triggers
-            item(key = "local_saf_actions") {
-                RavenGroupedSection(
-                    title = "导入本地文件（SAF）",
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                ) {
-                    RavenGroupedRow(
-                        title = "导入 CBZ / ZIP 压缩包",
-                        subtitle = "自动校验图片完整性并按自然顺序排页",
-                        icon = Icons.Outlined.FolderZip,
-                        enabled = !uiState.importState.isImporting,
-                        showChevron = true,
-                        onClick = launchArchivePicker,
-                        modifier = Modifier.testTag("local_import_cbz_button"),
-                    )
-                    RavenGroupedDivider(insetWithIcon = true)
-                    RavenGroupedRow(
-                        title = "导入图片目录",
-                        subtitle = "选择本机相册或漫画目录",
-                        icon = Icons.Outlined.FolderOpen,
-                        enabled = !uiState.importState.isImporting,
-                        showChevron = true,
-                        onClick = { folderLauncher.launch(null) },
-                        modifier = Modifier.testTag("local_import_folder_button"),
-                    )
-                    RavenGroupedDivider(insetWithIcon = true)
-                    RavenGroupedRow(
-                        title = "导入本地视频",
-                        subtitle = "支持 MP4 / MKV / WebM / MOV 等格式",
-                        icon = Icons.Outlined.Movie,
-                        enabled = !uiState.importState.isImporting,
-                        showChevron = true,
-                        onClick = { videoLauncher.launch(arrayOf("video/*")) },
-                        modifier = Modifier.testTag("local_import_video_button"),
-                    )
-                }
-            }
-
-            item(key = "local_search") {
-                RavenSearchField(
-                    query = uiState.searchQuery,
-                    onQueryChange = viewModel::updateSearchQuery,
-                    placeholder = "搜索本地漫画或视频…",
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-
-            item(key = "local_filters") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RavenFilterChipRow(
-                        items = LocalLibraryKindFilter.entries,
-                        selectedItem = uiState.kindFilter,
-                        labelProvider = { it.label },
-                        onItemSelected = viewModel::selectKindFilter,
-                        keyProvider = { it.name },
-                    )
-                    RavenFilterChipRow(
-                        items = LocalLibrarySort.entries,
-                        selectedItem = uiState.sort,
-                        labelProvider = { it.label },
-                        onItemSelected = viewModel::selectSort,
-                        keyProvider = { it.name },
-                    )
-                }
-            }
-
-            if (uiState.books.isEmpty()) {
-                item(key = "local_empty") {
-                    RavenEmptyState(
-                        title = if (uiState.totalCount == 0) "本地库为空" else "没有匹配的本地内容",
-                        message = if (uiState.totalCount == 0) {
-                            "导入 CBZ/ZIP、图片目录或视频文件，即可离线浏览并统一管理。"
-                        } else {
-                            "尝试更换关键词或切换类型筛选。"
-                        },
-                        icon = Icons.Outlined.FolderZip,
-                        actionLabel = if (uiState.totalCount == 0) "导入 CBZ / ZIP" else null,
-                        onActionClick = if (uiState.totalCount == 0) launchArchivePicker else null,
-                    )
-                }
-            } else {
-                val rows = uiState.books.chunked(columns)
-                itemsIndexed(
-                    items = rows,
-                    key = { idx, row -> "local_row_${idx}_${row.first().id}" },
-                ) { _, rowBooks ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        rowBooks.forEach { book ->
-                            val mediaItem = uiState.mediaItems[book.id]
-                            val isSelected = if (uiState.selectionMode) {
-                                book.id in uiState.selectedIds
-                            } else {
-                                null
-                            }
-                            LocalBookGridCard(
-                                book = book,
-                                coverUrl = mediaItem?.coverUrl.orEmpty(),
-                                selected = isSelected,
-                                onClick = {
-                                    if (uiState.selectionMode) {
-                                        viewModel.toggleSelectBook(book.id)
-                                    } else if (mediaItem != null) {
-                                        navigator.openMedia(mediaItem, offlineOnly = true)
-                                    }
-                                },
-                                onRemoveClick = { removingBook = book },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        repeat(columns - rowBooks.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-        }
-
-        val motionReduced = com.raven.app.core.designsystem.theme.LocalMotionReduced.current
-        AnimatedVisibility(
-            visible = uiState.selectionMode,
-            enter = if (motionReduced) {
-                EnterTransition.None
-            } else {
-                expandVertically(tween(200, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                    fadeIn(tween(160))
-            },
-            exit = if (motionReduced) {
-                ExitTransition.None
-            } else {
-                shrinkVertically(tween(170, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                    fadeOut(tween(120))
-            },
-        ) {
-            LibrarySelectionActionBar(
-                selectedCount = uiState.selectedIds.size,
-                onSelectAll = viewModel::selectAllVisible,
-                onClearSelection = viewModel::clearSelection,
-                onAddToShelf = {
-                    if (uiState.selectedIds.isNotEmpty()) showShelfPicker = true
-                },
-                onDeleteSelected = {
-                    if (uiState.selectedIds.isNotEmpty()) showBatchDeleteConfirm = true
-                },
-            )
-        }
+        LocalLibraryContents(
+            uiState = uiState,
+            viewModel = viewModel,
+            navigator = navigator,
+            launchArchivePicker = launchArchivePicker,
+            launchFolderPicker = { folderLauncher.launch(null) },
+            launchVideoPicker = { videoLauncher.launch(arrayOf("video/*")) },
+            onBookActions = { bookActions = it },
+            onAddToShelf = { showShelfPicker = true },
+            onDeleteBatch = { showBatchDeleteConfirm = true },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
     }
 
-    if (showShelfPicker) {
-        ShelfPickerBottomSheet(
-            shelves = uiState.shelves,
-            itemCount = uiState.selectedIds.size,
-            onSelectShelf = { shelfId -> viewModel.addSelectedToShelf(shelfId) },
-            onCreateAndAdd = { name -> viewModel.createShelfAndAddSelected(name) },
-            onDismiss = { showShelfPicker = false },
+    bookActions?.let { book ->
+        RavenBottomSheet(onDismissRequest = { bookActions = null }, title = book.title) {
+            RavenGroupedSection {
+                RavenGroupedRow(title = "编辑元数据", showChevron = true, onClick = {
+                    bookActions = null
+                    editingBook = book
+                })
+                RavenGroupedDivider()
+                RavenGroupedRow(title = "移除本地副本", destructive = true, onClick = {
+                    bookActions = null
+                    removingBook = book
+                })
+            }
+        }
+    }
+    editingBook?.let { book ->
+        LocalMetadataEditor(
+            book = book,
+            onSave = { value -> viewModel.saveMetadata(value) { editingBook = null } },
+            onDismiss = { editingBook = null },
         )
     }
 
@@ -757,5 +569,245 @@ fun LocalLibraryScreen(
             onConfirm = viewModel::removeSelectedBooks,
             onDismiss = { showBatchDeleteConfirm = false },
         )
+    }
+    if (showShelfPicker) {
+        ShelfPickerBottomSheet(
+            shelves = uiState.shelves,
+            itemCount = uiState.selectedIds.size,
+            onSelectShelf = { shelfId -> viewModel.addSelectedToShelf(shelfId) },
+            onCreateAndAdd = { name -> viewModel.createShelfAndAddSelected(name) },
+            onDismiss = { showShelfPicker = false },
+        )
+    }
+
+}
+
+@Composable
+private fun LocalLibraryContents(
+    uiState: LocalLibraryUiState,
+    viewModel: LocalLibraryViewModel,
+    navigator: LibraryNavigator,
+    launchArchivePicker: () -> Unit,
+    launchFolderPicker: () -> Unit,
+    launchVideoPicker: () -> Unit,
+    onBookActions: (LocalBook) -> Unit,
+    onAddToShelf: () -> Unit,
+    onDeleteBatch: () -> Unit,
+    modifier: Modifier,
+) {
+    val colors = LocalRavenColors.current
+    BoxWithConstraints(
+        modifier = modifier,
+    ) {
+        val columns = computeLibraryGridColumns(maxWidth.value.toInt())
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+        if (!uiState.message.isNullOrBlank()) {
+            item(key = "local_msg") {
+                LibraryFeedbackBanner(
+                    message = uiState.message.orEmpty(),
+                    tone = RavenStatusTone.ACCENT,
+                    onDismiss = viewModel::clearMessage,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+        }
+
+        item(key = "local_saf_actions") {
+            LocalImportPanel(
+                importState = uiState.importState,
+                onImportArchive = launchArchivePicker,
+                onImportFolder = launchFolderPicker,
+                onImportVideo = launchVideoPicker,
+                onDismissStatus = viewModel::clearImportStatus,
+                onCancelImport = viewModel::cancelImport,
+                onRetryImport = viewModel::retryImport,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+
+        item(key = "local_search") {
+            RavenSearchField(
+                query = uiState.searchQuery,
+                onQueryChange = viewModel::updateSearchQuery,
+                placeholder = "搜索本地漫画或视频…",
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+
+        item(key = "local_filters") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                RavenFilterChipRow(
+                    items = LocalLibraryKindFilter.entries,
+                    selectedItem = uiState.kindFilter,
+                    labelProvider = { it.label },
+                    onItemSelected = viewModel::selectKindFilter,
+                    keyProvider = { it.name },
+                )
+                RavenFilterChipRow(
+                    items = LocalLibrarySort.entries,
+                    selectedItem = uiState.sort,
+                    labelProvider = { it.label },
+                    onItemSelected = viewModel::selectSort,
+                    keyProvider = { it.name },
+                )
+            }
+        }
+
+        if (uiState.books.isEmpty()) {
+            item(key = "local_empty") {
+                RavenEmptyState(
+                    title = if (uiState.totalCount == 0) "本地库为空" else "没有匹配的本地内容",
+                    message = if (uiState.totalCount == 0) {
+                        "导入 CBZ/ZIP、图片目录或视频文件，即可离线浏览并统一管理。"
+                    } else {
+                        "尝试更换关键词或切换类型筛选。"
+                    },
+                    icon = Icons.Outlined.FolderZip,
+                    actionLabel = if (uiState.totalCount == 0) "导入 CBZ / ZIP" else null,
+                    onActionClick = if (uiState.totalCount == 0) launchArchivePicker else null,
+                )
+            }
+        } else {
+            val rows = uiState.books.chunked(columns)
+            itemsIndexed(
+                items = rows,
+                key = { idx, row -> "local_row_${idx}_${row.first().id}" },
+            ) { _, rowBooks ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    rowBooks.forEach { book ->
+                        val mediaItem = uiState.mediaItems[book.id]
+                        val isSelected = if (uiState.selectionMode) {
+                            book.id in uiState.selectedIds
+                        } else {
+                            null
+                        }
+                        LocalBookGridCard(
+                            book = book,
+                            coverUrl = mediaItem?.coverUrl.orEmpty(),
+                            selected = isSelected,
+                            onClick = {
+                                if (uiState.selectionMode) {
+                                    viewModel.toggleSelectBook(book.id)
+                                } else if (mediaItem != null) {
+                                    navigator.openMedia(mediaItem, offlineOnly = true)
+                                }
+                            },
+                            onRemoveClick = { onBookActions(book) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(columns - rowBooks.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+    }
+
+    val motionReduced = com.raven.app.core.designsystem.theme.LocalMotionReduced.current
+    AnimatedVisibility(
+        visible = uiState.selectionMode,
+        enter = if (motionReduced) {
+            EnterTransition.None
+        } else {
+            expandVertically(tween(200, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
+                fadeIn(tween(160))
+        },
+        exit = if (motionReduced) {
+            ExitTransition.None
+        } else {
+            shrinkVertically(tween(170, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
+                fadeOut(tween(120))
+        },
+    ) {
+        LibrarySelectionActionBar(
+            selectedCount = uiState.selectedIds.size,
+            onSelectAll = viewModel::selectAllVisible,
+            onClearSelection = viewModel::clearSelection,
+            onAddToShelf = {
+                if (uiState.selectedIds.isNotEmpty()) onAddToShelf()
+            },
+            onDeleteSelected = {
+                if (uiState.selectedIds.isNotEmpty()) onDeleteBatch()
+            },
+        )
+    }
+}
+
+@Composable
+private fun LocalLibraryHeader(
+    embedded: Boolean,
+    uiState: LocalLibraryUiState,
+    onNavigateBack: () -> Unit,
+    onToggleSelectionMode: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val capacitySummary = buildString {
+        append("${uiState.totalCount} 项 · 已用 ${RavenFormatters.formatByteSize(uiState.totalBytes)}")
+        uiState.availableBytes?.let { available ->
+            append(" · 可用 ${RavenFormatters.formatByteSize(available)}")
+        }
+    }
+    if (!embedded) {
+        RavenTopBar(
+            title = "本地库管理",
+            subtitle = capacitySummary,
+            navigationIcon = {
+                IconButton(onClick = onNavigateBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "返回",
+                        tint = colors.inkPrimary,
+                    )
+                }
+            },
+            actions = {
+                IconButton(
+                    onClick = onToggleSelectionMode,
+                    modifier = Modifier.testTag("local_library_multiselect_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CheckBox,
+                        contentDescription = "批量管理",
+                        tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
+                    )
+                }
+            },
+        )
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = capacitySummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkSecondary,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onToggleSelectionMode,
+                modifier = Modifier.testTag("local_library_multiselect_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CheckBox,
+                    contentDescription = "批量管理",
+                    tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
+                )
+            }
+        }
     }
 }

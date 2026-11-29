@@ -17,6 +17,7 @@ import androidx.media3.exoplayer.scheduler.Requirements
 import androidx.media3.exoplayer.scheduler.Scheduler
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.R
 import com.raven.app.core.media.playback.DownloadCaches
@@ -610,7 +611,18 @@ class VideoDownloadEngine(
             if (id !in submittedIds && existing == null) {
                 cleanupRemoved(id, removal)
             } else {
-                DownloadService.sendRemoveDownload(appContext, VideoDownloadService::class.java, id, false)
+                try {
+                    DownloadService.sendRemoveDownload(appContext, VideoDownloadService::class.java, id, false)
+                } catch (_: IllegalStateException) {
+                    // Android 8+ blocks non-foreground startService from background workers; remove directly.
+                    applicationScope.launch(dispatchers.main) {
+                        try {
+                            manager.removeDownload(id)
+                        } catch (_: Exception) {
+                            cleanupRemoved(id, removal)
+                        }
+                    }
+                }
             }
         } catch (error: Exception) {
             generationGuard.completeRemoval(id, removal)
@@ -813,7 +825,7 @@ class VideoDownloadEngine(
         applicationScope.launch(dispatchers.io) {
             try {
                 mutationMutex.withLock {
-                    runCatching { downloadCaches.removeDownload(id) }
+                    val cacheRemoved = runCatching { downloadCaches.removeDownload(id) }.isSuccess
                     val parts = id.split(':')
                     if (parts.size >= 3) {
                         val siteId = runCatching { SiteId.of(parts.first()) }.getOrNull()
@@ -823,7 +835,11 @@ class VideoDownloadEngine(
                             runCatching { storageRootManager.removeVideoSidecar(siteId, mediaId, quality) }
                         }
                     }
-                    runCatching { downloadStateRepository.delete(id) }
+                    if (cacheRemoved) {
+                        runCatching { downloadStateRepository.delete(id) }
+                    } else {
+                        RavenLog.w("VideoDownloadEngine", "Failed to remove cached video data; keeping DB row for retry")
+                    }
                 }
             } finally {
                 generationGuard.completeRemoval(id, deferred)
@@ -910,7 +926,7 @@ class VideoDownloadService : DownloadService(
                 isCompleted = it.state == Download.STATE_COMPLETED,
             )
         } ?: 0f
-        val statusText = primary?.let {
+        val statusText = if (privacySensitive) "正在处理离线下载" else primary?.let {
             DownloadNotifications.formatVideoProgressText(
                 title = title,
                 percentDownloaded = it.percentDownloaded,
@@ -919,7 +935,7 @@ class VideoDownloadService : DownloadService(
                 waitingForNetwork = waitingForNetwork,
             )
         } ?: "正在准备视频下载任务"
-        val channelTitle = if (activeCount > 1) {
+        val channelTitle = if (!privacySensitive && activeCount > 1) {
             "${getString(R.string.raven_video_download_channel)}（$activeCount 个任务）"
         } else {
             getString(R.string.raven_video_download_channel)
@@ -928,7 +944,7 @@ class VideoDownloadService : DownloadService(
             context = this,
             requestCode = FOREGROUND_NOTIFICATION_ID,
         )
-        val determinate = !waitingForNetwork && fraction > 0f
+        val determinate = !privacySensitive && !waitingForNetwork && fraction > 0f
         val progressPercent = (fraction * 100f).roundToInt().coerceIn(0, 100)
         val builder = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)

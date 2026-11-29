@@ -3,7 +3,6 @@ package com.raven.app.core.security
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import androidx.core.content.edit
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -198,26 +197,35 @@ interface VaultStorage {
 
 /**
  * Android [SharedPreferences]-backed [VaultStorage].
- * Uses non-blocking `apply()` (in-memory atomic update + async disk flush).
+ * Uses `apply()` by default. A PIN lockout can require durable writes before returning.
  */
 class SharedPreferencesVaultStorage(
     private val prefs: SharedPreferences,
+    private val commitWrites: Boolean = false,
 ) : VaultStorage {
     override fun getString(key: String): String? = prefs.getString(key, null)
 
     override fun putString(key: String, value: String) {
-        prefs.edit { putString(key, value) }
+        persist(prefs.edit().putString(key, value))
     }
 
     override fun remove(key: String) {
-        prefs.edit { remove(key) }
+        persist(prefs.edit().remove(key))
     }
 
     override fun keysWithPrefix(prefix: String): Set<String> =
         prefs.all.keys.filterTo(LinkedHashSet()) { it.startsWith(prefix) }
 
     override fun clear() {
-        prefs.edit { clear() }
+        persist(prefs.edit().clear())
+    }
+
+    private fun persist(editor: SharedPreferences.Editor) {
+        if (commitWrites) {
+            check(editor.commit()) { "Failed to persist encrypted preferences" }
+        } else {
+            editor.apply()
+        }
     }
 }
 

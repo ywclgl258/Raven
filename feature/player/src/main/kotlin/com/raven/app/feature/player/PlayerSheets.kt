@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
@@ -94,7 +95,7 @@ internal fun PlayerSheetHost(
     onCancelAutoContinue: () -> Unit,
     onLockScreen: () -> Unit,
     onRequestPip: () -> Unit,
-    onSaveBookmark: (editing: TimeBookmark?, positionMs: Long, label: String, groupName: String) -> Unit,
+    onSaveBookmark: (TimeBookmark?, Long, Long?, String, String) -> Unit,
     onOpenTagFeed: (TagRef) -> Unit,
     onToggleTagFavorite: (TagRef) -> Unit,
     onToggleTagBlocked: (TagRef) -> Unit,
@@ -107,11 +108,20 @@ internal fun PlayerSheetHost(
     onUpdateGestureSensitivitySeconds: (Int) -> Unit,
     onUpdateAutoFullscreen: (Boolean) -> Unit,
     onResetSitePreferences: () -> Unit,
-    resizeModeLabel: String = VideoResizeMode.FIT.label,
-    onCycleResizeMode: () -> Unit = {},
+    resizeMode: VideoResizeMode,
+    mirrored: Boolean,
+    onSelectResizeMode: (VideoResizeMode) -> Unit,
+    onSetMirrored: (Boolean) -> Unit,
     onSelectAudioTrack: (Int, Int) -> Unit = { _, _ -> },
     onSelectSubtitleTrack: (Int, Int) -> Unit = { _, _ -> },
     onDisableSubtitles: () -> Unit = {},
+    onPickSubtitle: () -> Unit,
+    onSelectExternalSubtitle: () -> Unit,
+    onRemoveExternalSubtitle: () -> Unit,
+    subtitleAppearance: PlayerSubtitleAppearance,
+    onSubtitleAppearanceChanged: (PlayerSubtitleAppearance) -> Unit,
+    subtitleOffsetMs: Int,
+    onSubtitleOffsetChanged: (Float) -> Unit,
     onToggleShelfMembership: (String, Boolean) -> Unit = { _, _ -> },
     onCreateShelfAndAdd: (String) -> Unit = {},
     onDiscoverCast: () -> Unit = {},
@@ -133,9 +143,9 @@ internal fun PlayerSheetHost(
 
         PlayerSheet.Settings -> PlayerSettingsSheet(
             uiState = uiState,
-            resizeModeLabel = resizeModeLabel,
+            resizeModeLabel = resizeMode.label,
             onDismiss = onDismiss,
-            onCycleResizeMode = onCycleResizeMode,
+            onOpenPicture = { onSwitchSheet(PlayerSheet.Picture) },
             onOpenTracks = { onSwitchSheet(PlayerSheet.Tracks) },
             onOpenShelfPicker = { onSwitchSheet(PlayerSheet.ShelfPicker) },
             onOpenCast = {
@@ -166,6 +176,14 @@ internal fun PlayerSheetHost(
             onResetSitePreferences = onResetSitePreferences,
         )
 
+        PlayerSheet.Picture -> PlayerPictureSheet(
+            resizeMode = resizeMode,
+            mirrored = mirrored,
+            onSelectResizeMode = onSelectResizeMode,
+            onSetMirrored = onSetMirrored,
+            onDismiss = onDismiss,
+        )
+
         PlayerSheet.Speed -> PlayerSpeedSheet(
             uiState = uiState,
             onDismiss = onDismiss,
@@ -189,6 +207,17 @@ internal fun PlayerSheetHost(
             onSetLoopA = onSetLoopA,
             onSetLoopB = onSetLoopB,
             onJumpToLoopA = onJumpToLoopA,
+            onSaveSegment = {
+                val loop = uiState.loopRange
+                if (loop.isActive) {
+                    onSwitchSheet(
+                        PlayerSheet.BookmarkEditor(
+                            initialPositionMs = loop.startMs,
+                            initialEndPositionMs = loop.endMs,
+                        ),
+                    )
+                }
+            },
             onClearLoop = onClearLoop,
         )
 
@@ -219,12 +248,14 @@ internal fun PlayerSheetHost(
         is PlayerSheet.BookmarkEditor -> PlayerBookmarkEditorSheet(
             editing = activeSheet.editingBookmark,
             positionMs = activeSheet.editingBookmark?.positionMs ?: activeSheet.initialPositionMs,
+            endPositionMs = activeSheet.editingBookmark?.endPositionMs ?: activeSheet.initialEndPositionMs,
             existingGroups = uiState.existingBookmarkGroups,
             onDismiss = onDismiss,
             onSave = { label, group ->
                 onSaveBookmark(
                     activeSheet.editingBookmark,
                     activeSheet.editingBookmark?.positionMs ?: activeSheet.initialPositionMs,
+                    activeSheet.editingBookmark?.endPositionMs ?: activeSheet.initialEndPositionMs,
                     label,
                     group,
                 )
@@ -274,6 +305,13 @@ internal fun PlayerSheetHost(
             onSelectAudioTrack = onSelectAudioTrack,
             onSelectSubtitleTrack = onSelectSubtitleTrack,
             onDisableSubtitles = onDisableSubtitles,
+            onPickSubtitle = onPickSubtitle,
+            onSelectExternalSubtitle = onSelectExternalSubtitle,
+            onRemoveExternalSubtitle = onRemoveExternalSubtitle,
+            subtitleAppearance = subtitleAppearance,
+            onSubtitleAppearanceChanged = onSubtitleAppearanceChanged,
+            subtitleOffsetMs = subtitleOffsetMs,
+            onSubtitleOffsetChanged = onSubtitleOffsetChanged,
         )
 
         PlayerSheet.ShelfPicker -> RavenShelfPickerSheet(
@@ -309,7 +347,7 @@ internal fun PlayerSettingsSheet(
     uiState: PlayerUiState,
     resizeModeLabel: String,
     onDismiss: () -> Unit,
-    onCycleResizeMode: () -> Unit,
+    onOpenPicture: () -> Unit,
     onOpenTracks: () -> Unit,
     onOpenShelfPicker: () -> Unit,
     onOpenCast: () -> Unit,
@@ -429,14 +467,14 @@ internal fun PlayerSettingsSheet(
                         icon = Icons.Rounded.AspectRatio,
                         label = "画面比例",
                         badge = resizeModeLabel,
-                        onClick = onCycleResizeMode,
+                        onClick = onOpenPicture,
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
                         icon = Icons.Rounded.Subtitles,
                         label = "音轨字幕",
                         badge = (uiState.audioTracks.size + uiState.subtitleTracks.size).takeIf { it > 0 }?.toString(),
-                        enabled = uiState.audioTracks.isNotEmpty() || uiState.subtitleTracks.isNotEmpty(),
+                        enabled = uiState.canLoadExternalSubtitle,
                         onClick = onOpenTracks,
                         modifier = Modifier.weight(1f),
                     )
@@ -526,6 +564,46 @@ internal fun PlayerSettingsSheet(
                     icon = Icons.Rounded.RestartAlt,
                     destructive = true,
                     onClick = onResetSitePreferences,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerPictureSheet(
+    resizeMode: VideoResizeMode,
+    mirrored: Boolean,
+    onSelectResizeMode: (VideoResizeMode) -> Unit,
+    onSetMirrored: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    RavenBottomSheet(onDismissRequest = onDismiss, title = "画面") {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RavenGroupedSection(title = "画面比例") {
+                VideoResizeMode.entries.forEachIndexed { index, mode ->
+                    if (index > 0) RavenGroupedDivider()
+                    RavenGroupedRow(
+                        title = mode.label,
+                        trailingContent = if (mode == resizeMode) {
+                            { Icon(Icons.Rounded.Check, contentDescription = "已选中", tint = colors.crimson) }
+                        } else {
+                            null
+                        },
+                        onClick = { onSelectResizeMode(mode) },
+                    )
+                }
+            }
+            RavenGroupedSection {
+                RavenGroupedSwitchRow(
+                    title = "水平镜像",
+                    checked = mirrored,
+                    onCheckedChange = onSetMirrored,
                 )
             }
         }

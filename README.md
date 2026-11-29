@@ -4,7 +4,7 @@
 > Package: `com.raven.app`（Debug: `com.raven.app.debug`） · Kotlin `2.3.21` · Jetpack Compose · Material 3 Adaptive · Media3 `1.11.1` · Room `2.8.5` · Koin `4.2.2`
 > 当前版本：`0.9.6`（`versionCode = 19`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
-Raven（**渡鸦**）是一款采用 **18 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，将 **Dark Obsidian（纯黑曜石 OLED）× Apple HIG Precision（苹果级克制与精致）× Netflix Cinema（流媒体影院氛围）** 设计语言贯通至 24 个视频、漫画、连载漫画与写真站点，提供统一的沉浸浏览、离线下载、个人资料库、全能播放器与四模式阅读器体验。
+Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，将 **Dark Obsidian（纯黑曜石 OLED）× Apple HIG Precision（苹果级克制与精致）× Netflix Cinema（流媒体影院氛围）** 设计语言贯通至 25 个视频、漫画、连载漫画、写真与音声站点，提供统一的沉浸浏览、离线下载、个人资料库、全能播放器与四模式阅读器体验。
 
 ---
 
@@ -15,7 +15,7 @@ Raven（**渡鸦**）是一款采用 **18 模块 Clean Architecture** 构建的�
 | **[AGENTS.md](AGENTS.md)** | 仓库协作与发布红线（Agent / IDE / CI 必读） | 核心工程不变量、正式版统一打包与签名一致性红线、锁定 SHA-256 指纹、Debug/Release 边界、交付前 `apksigner` 强制验签清单 |
 | **[docs/SIGNING.md](docs/SIGNING.md)** | 正式发布签名与覆盖安装操作指南 | 签名一致性原因、外部 `RAVEN_SIGNING_HOME/signing.properties` 占位模板、密钥备份清单、多机与 GitHub Actions CI 注入、`validateReleaseSigning` + `RavenUpdater` 双重校验与 `apksigner` 验签步骤 |
 | **[docs/ONBOARDING.md](docs/ONBOARDING.md)** | 新开发者接手与日常开发指南 | 5 分钟环境配置、Windows `kotlin.incremental=false` / AGP 9 / API 37 红线、18 模块全景地图、常用命令速查、8 条代码红线（含 ICU `PatternNative` 正则与自动播放不自动全屏）、新增页面/Feature 7 步 SOP、Git 与 Release 签名规范 |
-| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 18 模块依赖 DAG、Koin 13 模块装配约定、设计令牌、31 个 `RavenRoute` 类型（30 个已注册目的地 + `ReaderParent` 导航参数）、Room 25 表与 DataStore 45 个固定 Key + 2 类动态站点 Key、加密备份线协议与 14 条站点协议不变量 |
+| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 18 模块依赖 DAG、Koin 13 模块装配约定、设计令牌、31 个 `RavenRoute` 类型（30 个已注册目的地 + `ReaderParent` 导航参数）、Room 25 表与 DataStore 46 个固定 Key + 2 类动态站点 Key、加密备份线协议与 14 条站点协议不变量 |
 | **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 站点插件架构、24 站维护与新站接入 | 组合式 `SitePlugin` SPI 与 10 项可选能力、`SiteKit` 9 个协议工具、24 站维护总表与排障手册、从零接入新站的实战骨架与契约测试 |
 | **[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)** | 设计系统与 UI 架构手册 | 品牌与自适应图标（`0.68` 安全区缩放）、色板/排版(`tnum`)/圆角/动效磨砂令牌、`:core:designsystem` 全量组件目录、3-Activity 拓扑与 30 个已注册目的地、Feature Navigator 解耦、无障碍与 `testTag` 规范 |
 | **[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)** | 数据、网络、媒体内核与安全备份手册 | Room 25 表与版本迁移、5 类 OkHttp 客户端与单例 Coil 3、Media3 播放与 4 级缓存、阅读器预读与反混淆、双引擎下载/双存储根迁移、`SessionVault` / `SiteAuthActivity` / `RVNBK01` 备份与签名更新器 |
@@ -45,7 +45,7 @@ Raven（**渡鸦**）是一款采用 **18 模块 Clean Architecture** 构建的�
 
 ---
 
-## 18 模块架构总览
+## 19 模块架构总览
 
 | 层级 | 模块 | 核心职责 |
 |---|---|---|
@@ -60,7 +60,7 @@ Raven（**渡鸦**）是一款采用 **18 模块 Clean Architecture** 构建的�
 | | `:sites:gallery` | 5 个写真/图集站点插件（共享 `WordPressPhotoEngine`） |
 | **Core Engine** | `:core:media` | Media3 播放控制器、4 级缓存、`RouPngDataSource`、局域网投屏、图集页缓存与 JMComic 反混淆渲染、统一视频/图集下载引擎、存储迁移与去重扫描 |
 | | `:core:designsystem` | Dark Obsidian × Apple HIG × Netflix Cinema 令牌、等宽数字排版、`RavenAdaptiveScaffold`（支持 `>= 1200dp` Drawer）、影院/图集卡片、分组列表与底部表单 |
-| | `:core:database` | Room 25 表数据库（Schema v9，含资料库 FTS4 搜索索引）、Preferences DataStore（45 个固定 Key + 2 类动态站点 Key）与 14 个领域仓储 |
+| | `:core:database` | Room 26 表数据库（Schema v10，含资料库 FTS4 搜索索引）、Preferences DataStore（46 个固定 Key + 2 类动态站点 Key）与 14 个领域仓储 |
 | | `:core:network` | 共享 OkHttp 连接池、IPv4 优先 DNS、系统代理监听、`HostPacer` 协程限速、302 媒体重定向缓存、加密 CookieJar、单实例分站 Coil 3 `ImageLoader` |
 | | `:core:security` | `SessionVault`、`PrivacyLockStore`、`WebDavCredentialStore`（AndroidKeyStore AES-256-GCM）、`BackupCodec`（`RVNBK01` + `R34VBK01` import）、`BackupValidator` |
 | **Pure JVM SPI** | `:core:site-spi` | 组合式 `SitePlugin` SPI、不可变 `SiteRegistry`、9 个站点协议工具（`Base62Packer`、`RouPngProtocol`、`CossoraAesProtocol`、`JmcomicStripMath`、`MirrorLeaseRouter` 等） |
@@ -69,7 +69,7 @@ Raven（**渡鸦**）是一款采用 **18 模块 Clean Architecture** 构建的�
 
 ---
 
-## 支持的 24 个在线站点（+ 本地库）
+## 支持的 25 个在线站点（+ 本地库）
 
 | 类别 | 数量 | 站点列表 |
 |---|---|---|

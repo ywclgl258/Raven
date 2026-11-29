@@ -4,18 +4,14 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.ContentFilter
-import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.database.domain.LikeRecommendationEngine
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.domain.SmartShelfEvaluator
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.model.SmartShelfEntry
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
-import com.raven.app.core.database.repository.LikeRepository
-import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
@@ -31,31 +27,28 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
+import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class LibraryHubTab(val label: String) {
-    WATCH_LATER("稍后观看"),
-    SMART_RECOMMENDATIONS("智能推荐"),
-    LOCAL("本地内容"),
+    SHELVES("收藏与片单"),
+    DOWNLOADS("离线下载"),
+    LOCAL("本地导入"),
+    IMAGE_FAVORITES("单图收藏"),
 }
 
 data class SmartShelfSummary(
@@ -63,22 +56,6 @@ data class SmartShelfSummary(
     val matchCount: Int,
     val previewCoverUrls: List<String>,
     val siteLabel: String?,
-)
-
-data class SmartRecommendationCard(
-    val item: MediaItem,
-    val siteLabel: String,
-    val reason: String,
-    val matchedTags: List<String>,
-    val score: Double,
-)
-
-data class WeightedTagDisplay(
-    val tag: TagRef,
-    val displayLabel: String,
-    val normalizedWeight: Float,
-    val likeCount: Int,
-    val preference: LibraryTagPreference = LibraryTagPreference.DEFAULT,
 )
 
 data class ResolvedLinkPreview(
@@ -98,7 +75,7 @@ data class LocalImportState(
 )
 
 data class LibraryHubUiState(
-    val selectedTab: LibraryHubTab = LibraryHubTab.WATCH_LATER,
+    val selectedTab: LibraryHubTab = LibraryHubTab.SHELVES,
     val historyCount: Int = 0,
     val favoriteCount: Int = 0,
     val completedDownloadCount: Int = 0,
@@ -109,11 +86,6 @@ data class LibraryHubUiState(
     val subscriptionCount: Int = 0,
     val savedSearchCount: Int = 0,
     val watchLaterItems: List<ShelfItem> = emptyList(),
-    val likedWorksCount: Int = 0,
-    val likedTagWeights: List<WeightedTagDisplay> = emptyList(),
-    val smartRecommendations: List<SmartRecommendationCard> = emptyList(),
-    val isLoadingRecommendations: Boolean = false,
-    val recommendationsError: String? = null,
     val shelves: List<ShelfWithSummary> = emptyList(),
     val smartShelves: List<SmartShelfSummary> = emptyList(),
     val localBooks: List<LocalBook> = emptyList(),
@@ -147,13 +119,6 @@ private data class LibraryShelfData(
     val catalog: List<SmartShelfEntry>,
 )
 
-private data class RecommendationState(
-    val isLoading: Boolean = false,
-    val items: List<SmartRecommendationCard> = emptyList(),
-    val error: String? = null,
-    val lastLikesSignature: String = "",
-)
-
 class LibraryHubViewModel(
     private val shelfRepository: ShelfRepository,
     private val historyRepository: HistoryRepository,
@@ -165,24 +130,15 @@ class LibraryHubViewModel(
     private val siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
     private val clockMs: () -> Long = System::currentTimeMillis,
-    private val likeRepository: LikeRepository? = null,
-    private val blockedTermsRepository: BlockedTermsRepository? = null,
-    private val mediaTagCacheRepository: MediaTagCacheRepository? = null,
     private val preferencesRepository: PreferencesRepository? = null,
-    private val tagDictionary: TagDictionary = TagDictionary.default,
-    private val tastePreferences: LibraryTastePreferences? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
 
-    private val selectedTab = MutableStateFlow(LibraryHubTab.WATCH_LATER)
+    private val selectedTab = MutableStateFlow(LibraryHubTab.SHELVES)
     private val importState = MutableStateFlow(LocalImportState())
     private val transientMessage = MutableStateFlow<String?>(null)
-    private val recommendationState = MutableStateFlow(RecommendationState())
-    private var recommendationJob: Job? = null
-    private val recommendationCandidates = MutableStateFlow<List<MediaItem>?>(null)
 
-    private val likesFlow = likeRepository?.observeAll() ?: flowOf(emptyList())
     private val settingsFlow = preferencesRepository?.settings ?: flowOf(null)
-    private val tasteAdjustments = tastePreferences?.adjustments ?: flowOf(emptyMap())
 
     private val metricCountsFlow = combine(
         historyRepository.observeAllWatchProgress(),
@@ -238,7 +194,7 @@ class LibraryHubViewModel(
     private val controlsFlow = combine(
         importState,
         transientMessage,
-        localLibraryImporter.books,
+        localLibraryImporter.books.filterLibraryMedia(privateLibrary, { SiteId.LOCAL }, { it.id }),
     ) { importing, message, books ->
         HubControlsSnapshot(
             importState = importing,
@@ -247,25 +203,14 @@ class LibraryHubViewModel(
         )
     }
 
-    private val recommendationInputsFlow = combine(
-        likesFlow,
-        recommendationState,
-        settingsFlow,
-        tasteAdjustments,
-    ) { likes, recState, appSettings, adjustments ->
-        Triple(likes, recState, appSettings) to adjustments
-    }
-
     private val contentFlow = combine(
         metricCountsFlow,
         secondaryCountsFlow,
         shelfDataFlow,
         controlsFlow,
-        recommendationInputsFlow,
-    ) { metrics, secondary, shelfData, controls, (inputs, adjustments) ->
-        val (likes, recState, appSettings) = inputs
+        settingsFlow,
+    ) { metrics, secondary, shelfData, controls, appSettings ->
         val now = clockMs()
-        val translateTags = appSettings?.translateTags ?: true
         val sortedShelves = shelfData.shelves.sortedWith(
             compareByDescending<ShelfWithSummary> { it.shelf.id == Shelf.WATCH_LATER_ID }
                 .thenByDescending { it.shelf.isPinned }
@@ -286,31 +231,15 @@ class LibraryHubViewModel(
                 )
             }
 
-        val rawWeights = LikeRecommendationEngine.computeTagWeights(
-            likes = likes, nowMs = now, limit = if (adjustments.isEmpty()) 16 else Int.MAX_VALUE,
-        )
-        val adjustedWeights = adjustedLibraryTagWeights(rawWeights, adjustments)
-        val displayWeights = adjustedWeights.take(16).plus(adjustedWeights.drop(16).filter { entry ->
-            LikeRecommendationEngine.canonicalTagKey(entry.tag) in adjustments
-        }).map { entry ->
-            WeightedTagDisplay(
-                tag = entry.tag,
-                displayLabel = formatTagDisplay(entry.tag, translateTags),
-                normalizedWeight = entry.normalizedWeight,
-                likeCount = entry.likeCount,
-                preference = adjustments[LikeRecommendationEngine.canonicalTagKey(entry.tag)]
-                    ?: LibraryTagPreference.DEFAULT,
-            )
-        }
-
         val localItemMap = controls.localBooks.associate { book ->
             book.id to localLibraryImporter.toMediaItem(book)
         }
         val siteLabels = buildMap {
             secondary.watchLaterItems.forEach { put(it.siteId, siteRegistry.displayNameFor(it.siteId)) }
-            recState.items.forEach { put(it.item.siteId, it.siteLabel) }
         }
 
+        val policy = privateLibrary?.snapshot(includeUnlocked = true)
+        val visibleSiteOptions = allSiteOptions.filter { policy?.allowsSite(it.siteId) != false }
         LibraryHubUiState(
             historyCount = metrics.historyCount,
             favoriteCount = metrics.favoriteCount,
@@ -322,17 +251,12 @@ class LibraryHubViewModel(
             subscriptionCount = secondary.subscriptionCount,
             savedSearchCount = secondary.savedSearchCount,
             watchLaterItems = secondary.watchLaterItems,
-            likedWorksCount = likes.size,
-            likedTagWeights = displayWeights,
-            smartRecommendations = recState.items,
-            isLoadingRecommendations = recState.isLoading,
-            recommendationsError = recState.error,
             shelves = sortedShelves,
             smartShelves = smartSummaries,
             localBooks = controls.localBooks,
             localBookItems = localItemMap,
             siteLabels = siteLabels,
-            allSiteOptions = allSiteOptions,
+            allSiteOptions = visibleSiteOptions,
             importState = controls.importState,
             showLibraryTutorial = appSettings != null && !appSettings.hasSeenTutorial(FeatureTutorialIds.LIBRARY_HUB),
             message = controls.message,
@@ -348,33 +272,8 @@ class LibraryHubViewModel(
         initialValue = initialState,
     )
 
-    init {
-        viewModelScope.launch(dispatchers.io) {
-            combine(selectedTab, likesFlow) { tab, likes -> tab to likes }
-                .collectLatest { (tab, likes) ->
-                    if (likes.isEmpty()) {
-                        recommendationState.value = RecommendationState()
-                        return@collectLatest
-                    }
-                    val signature = likes.joinToString("|") { "${it.compositeKey}:${it.likedAt}" }
-                    if (tab == LibraryHubTab.SMART_RECOMMENDATIONS &&
-                        recommendationState.value.lastLikesSignature != signature &&
-                        recommendationJob?.isActive != true
-                    ) {
-                        refreshSmartRecommendations(force = false)
-                    }
-                }
-        }
-    }
-
     fun selectTab(tab: LibraryHubTab) {
         selectedTab.value = tab
-        if (tab == LibraryHubTab.SMART_RECOMMENDATIONS &&
-            recommendationState.value.items.isEmpty() &&
-            !recommendationState.value.isLoading
-        ) {
-            refreshSmartRecommendations(force = false)
-        }
     }
 
     fun clearMessage() {
@@ -411,162 +310,6 @@ class LibraryHubViewModel(
                 transientMessage.value = error.message ?: "移出稍后观看失败"
             }
         }
-    }
-
-    // ---- Like-Powered Smart Recommendations ----
-
-    fun adjustRecommendationTag(tag: TagRef, preference: LibraryTagPreference) {
-        val preferences = tastePreferences ?: return
-        viewModelScope.launch {
-            try {
-                preferences.set(tag, preference)
-                launchRecommendationRefresh(force = true, localOnly = true)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                transientMessage.value = "无法保存标签偏好"
-            }
-        }
-    }
-
-    fun refreshSmartRecommendations(force: Boolean = true) = launchRecommendationRefresh(force, localOnly = false)
-
-    private fun launchRecommendationRefresh(force: Boolean, localOnly: Boolean) {
-        if (localOnly && recommendationCandidates.value == null) return
-        val likesRepo = likeRepository ?: return
-        if (!force && recommendationJob?.isActive == true) return
-        recommendationJob?.cancel()
-        recommendationJob = viewModelScope.launch(dispatchers.io) {
-            val likes = runCatching { likesRepo.getAll() }.getOrDefault(emptyList())
-            if (likes.isEmpty()) {
-                recommendationState.value = RecommendationState()
-                return@launch
-            }
-            val signature = likes.joinToString("|") { "${it.compositeKey}:${it.likedAt}" }
-            val weights = LikeRecommendationEngine.computeTagWeights(likes = likes, nowMs = clockMs(), limit = 20)
-            if (weights.isEmpty()) {
-                recommendationState.value = RecommendationState(
-                    isLoading = false,
-                    items = emptyList(),
-                    error = "已点赞的作品缺少可用标签，多点赞几个带标签的作品即可生成推荐",
-                    lastLikesSignature = signature,
-                )
-                return@launch
-            }
-
-            recommendationState.update { it.copy(isLoading = true, error = null) }
-
-            try {
-                val appSettings = runCatching { preferencesRepository?.currentSettings() }.getOrNull()
-                val translateTags = appSettings?.translateTags ?: true
-                val blockedGlobal = runCatching {
-                    blockedTermsRepository?.observeGlobalTerms()?.first().orEmpty()
-                }.getOrDefault(emptySet())
-                val cachedTags = runCatching {
-                    mediaTagCacheRepository?.observeAllTags()?.first().orEmpty()
-                }.getOrDefault(emptyMap())
-
-                val candidates = if (localOnly) recommendationCandidates.value.orEmpty() else {
-                    fetchRecommendationCandidates(appSettings?.activeSiteId).also { recommendationCandidates.value = it }
-                }
-                val adjustments = tasteAdjustments.first()
-
-                val blockedBySite = candidates
-                    .map { it.siteId }
-                    .distinct()
-                    .associateWith { siteId ->
-                        try {
-                            blockedTermsRepository?.observeEffectiveTermsBySite(siteId)?.first().orEmpty()
-                        } catch (ce: kotlinx.coroutines.CancellationException) {
-                            throw ce
-                        } catch (_: Throwable) {
-                            blockedGlobal
-                        }
-                    }
-
-                val allowedCandidates = candidates.filter { item ->
-                    val siteBlocked = blockedBySite[item.siteId] ?: blockedGlobal
-                    val tags = cachedTags[item.compositeKey].orEmpty()
-                    item.tags.none { isBlockedLibraryTag(it, adjustments) } &&
-                        tags.none { isBlockedLibraryTag(it, adjustments) } &&
-                        ContentFilter.isAllowed(
-                            item = item,
-                            blockedTerms = siteBlocked,
-                            tagDictionary = tagDictionary,
-                            extraTags = tags,
-                        )
-                }
-
-                val ranked = LikeRecommendationEngine.rankSmartRecommendations(
-                    likes = likes,
-                    tagWeights = adjustedLibraryTagWeights(weights, adjustments).filter { it.weight > 0 },
-                    candidates = allowedCandidates,
-                    cachedTagsByKey = cachedTags,
-                    limit = 30,
-                )
-
-                val cards = ranked.map { rec ->
-                    val translatedMatched = rec.matchedTags.map { raw ->
-                        if (translateTags) tagDictionary.translate(raw, "") ?: raw else raw
-                    }
-                    val reason = if (translatedMatched.isNotEmpty()) {
-                        "偏好匹配：${translatedMatched.joinToString(" · ")}"
-                    } else {
-                        rec.reason.ifBlank { "基于你的点赞偏好推荐" }
-                    }
-                    SmartRecommendationCard(
-                        item = rec.item,
-                        siteLabel = siteRegistry.displayNameFor(rec.item.siteId),
-                        reason = reason,
-                        matchedTags = translatedMatched,
-                        score = rec.score,
-                    )
-                }
-
-                recommendationState.value = RecommendationState(
-                    isLoading = false,
-                    items = cards,
-                    error = if (cards.isEmpty()) "暂未拉取到可推荐作品，请检查网络或点击刷新重试" else null,
-                    lastLikesSignature = signature,
-                )
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Throwable) {
-                recommendationState.update {
-                    it.copy(
-                        isLoading = false,
-                        error = error.message?.takeIf(String::isNotBlank) ?: "智能推荐拉取失败，请重试",
-                    )
-                }
-            }
-        }
-    }
-
-    private suspend fun fetchRecommendationCandidates(activeSite: SiteId?): List<MediaItem> = coroutineScope {
-        // Public browse requests never contain liked tags, local history, or adjustments.
-        siteRegistry.allPlugins()
-            .filter { plugin -> !plugin.id.isLocal && plugin.feedSource != null }
-            .sortedByDescending { it.id == activeSite }
-            .take(3)
-            .map { plugin ->
-                async {
-                    try {
-                        plugin.feedSource?.loadFeed(FeedRequest(siteId = plugin.id))?.items.orEmpty()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                }
-            }.awaitAll().flatten().distinctBy { it.compositeKey }
-    }
-
-    private fun formatTagDisplay(tag: TagRef, translateTags: Boolean): String {
-        val raw = tag.label.ifBlank { tag.slug }
-        if (!translateTags) return raw
-        return tagDictionary.translate(tag.slug, tag.namespace)
-            ?: tagDictionary.translate(raw, tag.namespace)
-            ?: raw
     }
 
     // ---- Custom Shelf CRUD (retained for compatibility) ----
@@ -650,6 +393,7 @@ class LibraryHubViewModel(
         mediaKindFilter: MediaKind?,
         siteIdFilter: SiteId?,
         isPinned: Boolean,
+        filterSpec: SmartShelfFilterSpec = SmartShelfFilterSpec(),
     ) {
         val cleanName = name.trim()
         if (cleanName.isEmpty()) {
@@ -658,6 +402,11 @@ class LibraryHubViewModel(
         }
         viewModelScope.launch(dispatchers.io) {
             runCatching {
+                val existingCreatedAt = if (id.isNotBlank()) {
+                    shelfRepository.observeSmartShelf(id).first()?.createdAt ?: 0L
+                } else {
+                    0L
+                }
                 shelfRepository.saveSmartShelf(
                     SmartShelf(
                         id = id,
@@ -666,6 +415,8 @@ class LibraryHubViewModel(
                         mediaKindFilter = mediaKindFilter,
                         siteIdFilter = siteIdFilter,
                         isPinned = isPinned,
+                        createdAt = existingCreatedAt,
+                        filterSpec = filterSpec,
                     ),
                 )
             }.onSuccess { saved ->
@@ -697,8 +448,11 @@ class LibraryHubViewModel(
     fun resolveLinkText(rawText: String): ResolvedLinkPreview? {
         val resolvedPair = siteRegistry.resolveLinkFromText(rawText) ?: return null
         val (plugin, link) = resolvedPair
+        val policy = privateLibrary?.snapshot(includeUnlocked = true)
+        if (policy != null && !policy.allowsSite(plugin.id)) return null
         val kindLabel = when (link) {
             is ResolvedLink.Video -> "视频"
+            is ResolvedLink.Audio -> "音声"
             is ResolvedLink.Gallery -> if (link.pageIndex != null) "图集 · 第 ${link.pageIndex} 页" else "漫画 / 图集"
             is ResolvedLink.Feed -> "站点列表 / 标签"
             is ResolvedLink.Directory -> "站点目录"

@@ -66,6 +66,7 @@ internal fun DownloadItemActionSheet(
     onInspectIntegrity: (() -> Unit)?,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    onTogglePinnedKeep: () -> Unit,
 ) {
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -188,6 +189,16 @@ internal fun DownloadItemActionSheet(
             }
 
             RavenGroupedSection {
+                RavenGroupedRow(
+                    title = if (item.pinnedKeep) "取消保留" else "保留此下载",
+                    subtitle = "自动清理时跳过已标记保留的下载",
+                    icon = Icons.Outlined.OfflinePin,
+                    onClick = {
+                        onDismiss()
+                        onTogglePinnedKeep()
+                    },
+                )
+                RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "删除下载与缓存文件",
                     icon = Icons.Outlined.DeleteOutline,

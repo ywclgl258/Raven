@@ -1,14 +1,15 @@
-package com.raven.app.feature.library
+package com.raven.app.feature.browse
 
 import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.model.LikedTagWeight
+import com.raven.app.core.model.LibraryTagPreference
 import com.raven.app.core.model.TagRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class LibraryTastePreferencesTest {
+class ExploreTastePreferencesTest {
     @Test
     fun blockedAndReducedTagsChangeRankingAndRemainEditable() {
         val original = listOf(weight("blocked", 10.0), weight("reduced", 8.0), weight("default", 6.0))

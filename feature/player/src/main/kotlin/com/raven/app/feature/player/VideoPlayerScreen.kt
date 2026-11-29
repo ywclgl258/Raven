@@ -1,16 +1,15 @@
 package com.raven.app.feature.player
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
-import android.view.LayoutInflater
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
-import androidx.annotation.OptIn
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -48,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
@@ -58,15 +56,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -110,6 +104,18 @@ fun VideoPlayerScreen(
 
     val uiState by viewModel.structuralUiState.collectAsStateWithLifecycle()
     val seekPreviewFrame by viewModel.seekPreviewFrame.collectAsStateWithLifecycle()
+    val externalSubtitle by viewModel.externalSubtitle.collectAsStateWithLifecycle()
+    val subtitleOffsetMs by viewModel.subtitleOffsetMs.collectAsStateWithLifecycle()
+    var subtitleSizePercent by rememberSaveable { mutableIntStateOf(100) }
+    var subtitleBottomPercent by rememberSaveable { mutableIntStateOf(8) }
+    val subtitleAppearance = PlayerSubtitleAppearance(subtitleSizePercent, subtitleBottomPercent)
+    var subtitlePickerMediaKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val targetKey = subtitlePickerMediaKey
+        subtitlePickerMediaKey = null
+        navigator.setDocumentPickerOpen(false)
+        if (uri != null && targetKey != null) viewModel.loadPickedSubtitle(targetKey, uri)
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -140,9 +146,14 @@ fun VideoPlayerScreen(
     val currentPipState by rememberUpdatedState(isInPipMode)
     val effectiveFullscreen = isFullscreen ?: uiState.isFullscreen
     var resizeMode by rememberSaveable { mutableStateOf(VideoResizeMode.FIT) }
+    var mirrored by rememberSaveable { mutableStateOf(false) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+
+    LaunchedEffect(uiState.siteId, uiState.mediaId) {
+        activeSheet = null
+    }
 
     LaunchedEffect(uiState.siteId, uiState.mediaId, isInPipMode) {
         zoomScale = 1f
@@ -340,6 +351,11 @@ fun VideoPlayerScreen(
     val currentKeepScreenOn by rememberUpdatedState(uiState.isPlaying)
     val currentVideoRecoveryGeneration by rememberUpdatedState(uiState.videoRecoveryGeneration)
     val currentResizeMode by rememberUpdatedState(resizeMode)
+    val currentMirrored by rememberUpdatedState(mirrored)
+    val currentSubtitlesEnabled by rememberUpdatedState(uiState.canLoadExternalSubtitle && uiState.subtitlesEnabled)
+    val currentExternalSubtitle by rememberUpdatedState(externalSubtitle.takeIf { uiState.externalSubtitleSelected })
+    val currentSubtitleAppearance by rememberUpdatedState(subtitleAppearance)
+    val currentSubtitleOffsetMs by rememberUpdatedState(subtitleOffsetMs)
     val currentBoundsCallback by rememberUpdatedState(onVideoBoundsChanged)
     var zoomSnapJob by remember { mutableStateOf<Job?>(null) }
 
@@ -350,9 +366,13 @@ fun VideoPlayerScreen(
                 keepScreenOn = currentKeepScreenOn,
                 videoRecoveryGeneration = currentVideoRecoveryGeneration,
                 resizeMode = currentResizeMode,
+                mirrored = currentMirrored,
+                externalSubtitle = currentExternalSubtitle,
+                subtitlesEnabled = currentSubtitlesEnabled,
+                subtitleAppearance = currentSubtitleAppearance,
+                subtitleOffsetMs = currentSubtitleOffsetMs,
                 transformProvider = { zoomScale to panOffset },
                 modifier = Modifier
-                    .fillMaxSize()
                     .onGloballyPositioned { coords ->
                         if (!currentPipState) {
                             val b = coords.boundsInWindow()
@@ -377,6 +397,7 @@ fun VideoPlayerScreen(
         Box(
             modifier = modifier
                 .fillMaxSize()
+                .clipToBounds()
                 .background(colors.canvas)
                 .testTag(PlayerTestTags.PLAYER_SCREEN),
         ) {
@@ -624,6 +645,9 @@ fun VideoPlayerScreen(
             onAuthorClick = { author ->
                 uiState.siteId?.let { siteId -> navigator.openAuthorFeed(siteId, author) }
             },
+            onCrossSiteWorkSearch = { query ->
+                uiState.siteId?.let { siteId -> navigator.openCrossSiteWorkSearch(siteId, query) }
+            },
             onTagClick = { tag ->
                 uiState.siteId?.let { siteId -> navigator.openTagFeed(siteId, tag) }
             },
@@ -757,9 +781,9 @@ fun VideoPlayerScreen(
                 unlockPillTick += 1
             },
             onRequestPip = { navigator.requestPip(viewModel.pipAspectRatioPair()) },
-            onSaveBookmark = { editing, positionMs, label, groupName ->
+            onSaveBookmark = { editing, positionMs, endPositionMs, label, groupName ->
                 if (editing == null) {
-                    viewModel.addTimeBookmark(label = label, groupName = groupName, positionMs = positionMs)
+                    viewModel.addTimeBookmark(label, groupName, positionMs, endPositionMs)
                 } else {
                     viewModel.updateTimeBookmark(bookmark = editing, label = label, groupName = groupName)
                 }
@@ -780,15 +804,42 @@ fun VideoPlayerScreen(
             onUpdateGestureSensitivitySeconds = { sec -> viewModel.updateGestureSensitivitySecondsPreference(sec) },
             onUpdateAutoFullscreen = { enabled -> viewModel.updateAutoFullscreenPreference(enabled) },
             onResetSitePreferences = { viewModel.resetSitePlaybackPreferences() },
-            resizeModeLabel = resizeMode.label,
-            onCycleResizeMode = {
-                resizeMode = resizeMode.next()
-                zoomScale = 1f
-                panOffset = Offset.Zero
+            resizeMode = resizeMode,
+            mirrored = mirrored,
+            onSelectResizeMode = { mode ->
+                if (resizeMode != mode) {
+                    zoomSnapJob?.cancel()
+                    resizeMode = mode
+                    zoomScale = 1f
+                    panOffset = Offset.Zero
+                }
             },
+            onSetMirrored = { mirrored = it },
             onSelectAudioTrack = { g, t -> viewModel.selectAudioTrack(g, t) },
             onSelectSubtitleTrack = { g, t -> viewModel.selectSubtitleTrack(g, t) },
             onDisableSubtitles = { viewModel.disableSubtitles() },
+            onPickSubtitle = {
+                uiState.launchArgs?.let { args ->
+                    subtitlePickerMediaKey = args.compositeKey
+                    navigator.setDocumentPickerOpen(true)
+                    try {
+                        subtitlePicker.launch(arrayOf("*/*"))
+                    } catch (_: ActivityNotFoundException) {
+                        subtitlePickerMediaKey = null
+                        navigator.setDocumentPickerOpen(false)
+                        scope.launch { snackbarHostState.showSnackbar("系统文件选择器不可用") }
+                    }
+                }
+            },
+            onSelectExternalSubtitle = viewModel::selectExternalSubtitle,
+            onRemoveExternalSubtitle = viewModel::removeExternalSubtitle,
+            subtitleAppearance = subtitleAppearance,
+            onSubtitleAppearanceChanged = { appearance ->
+                subtitleSizePercent = appearance.sizePercent
+                subtitleBottomPercent = appearance.bottomPercent
+            },
+            subtitleOffsetMs = subtitleOffsetMs,
+            onSubtitleOffsetChanged = viewModel::setSubtitleOffsetSeconds,
             onToggleShelfMembership = { shelfId, add -> viewModel.setShelfMembership(shelfId, add) },
             onCreateShelfAndAdd = { name -> viewModel.createShelfAndAdd(name) },
             onDiscoverCast = { viewModel.discoverCastDevices() },
@@ -799,86 +850,6 @@ fun VideoPlayerScreen(
         )
     }
 }
-
-@OptIn(UnstableApi::class)
-@Composable
-private fun Media3PlayerSurface(
-    player: ExoPlayer?,
-    keepScreenOn: Boolean,
-    modifier: Modifier = Modifier,
-    videoRecoveryGeneration: Long = 0L,
-    resizeMode: VideoResizeMode = VideoResizeMode.FIT,
-    transformProvider: () -> Pair<Float, Offset> = { 1f to Offset.Zero },
-) {
-    val targetResizeMode = when (resizeMode) {
-        VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-        VideoResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-        VideoResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-    }
-    AndroidView(
-        factory = { ctx ->
-            val view = LayoutInflater.from(ctx).inflate(
-                R.layout.raven_player_surface,
-                FrameLayout(ctx),
-                false,
-            ) as PlayerView
-            view.apply {
-                useController = false
-                this.resizeMode = targetResizeMode
-                setShutterBackgroundColor(android.graphics.Color.BLACK)
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-                // Keep PlayerView always visible (alpha = 1f) so Android HWUI guarantees
-                // TextureView SurfaceTexture creation; PlayerView's native shutterView covers
-                // unrendered gaps cleanly without starving surface callbacks.
-                alpha = 1f
-                setTag(RECOVERY_GENERATION_TAG_ID, videoRecoveryGeneration)
-                this.player = player
-                this.keepScreenOn = keepScreenOn
-            }
-        },
-        update = { view ->
-            val lastRecoveryGen = view.getTag(RECOVERY_GENERATION_TAG_ID) as? Long
-            if (videoRecoveryGeneration > 0L && lastRecoveryGen != videoRecoveryGeneration) {
-                // Watchdog-only deterministic surface rebind when playback is running with no rendered frame.
-                view.player = null
-                view.player = player
-                view.setTag(RECOVERY_GENERATION_TAG_ID, videoRecoveryGeneration)
-            } else if (view.player !== player) {
-                view.player = player
-            }
-            if (lastRecoveryGen == null) {
-                view.setTag(RECOVERY_GENERATION_TAG_ID, videoRecoveryGeneration)
-            }
-            if (view.keepScreenOn != keepScreenOn) {
-                view.keepScreenOn = keepScreenOn
-            }
-            if (view.resizeMode != targetResizeMode) {
-                view.resizeMode = targetResizeMode
-            }
-            if (view.alpha != 1f) {
-                view.alpha = 1f
-            }
-        },
-        onRelease = { view ->
-            view.player = null
-            view.keepScreenOn = false
-        },
-        modifier = modifier
-            .graphicsLayer {
-                val (scale, pan) = transformProvider()
-                scaleX = scale
-                scaleY = scale
-                translationX = pan.x
-                translationY = pan.y
-            }
-            .testTag(PlayerTestTags.PLAYER_SURFACE),
-    )
-}
-
-private const val RECOVERY_GENERATION_TAG_ID: Int = 0x7F0A0E01
 
 private fun readSystemBrightnessFraction(context: Context): Float = runCatching {
     val raw = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)

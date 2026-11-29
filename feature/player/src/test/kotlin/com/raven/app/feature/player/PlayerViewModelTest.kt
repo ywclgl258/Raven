@@ -696,6 +696,40 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun tappingSegmentBookmarkSeeksToAAndStartsTheSavedLoop() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        val vm = harness.createViewModel(
+            registry,
+            initialArgs = PlayerLaunchArgs(SiteId.R34V, "v-segment", "https://r34v.example/video/v-segment"),
+        )
+
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.addTimeBookmark(label = "片段", positionMs = 30_200L, endPositionMs = 43_600L)
+            advanceUntilIdle()
+            val saved = expectMostRecentItem().timeBookmarks.single()
+            assertEquals(43_600L, saved.endPositionMs)
+            vm.updateTimeBookmark(saved, label = "已编辑", groupName = "片段")
+            advanceUntilIdle()
+            val segment = expectMostRecentItem().timeBookmarks.single()
+            assertEquals(43_600L, segment.endPositionMs)
+            vm.pause()
+            vm.jumpToTimeBookmark(segment)
+
+            val engine = harness.playbackPort.state.value
+            assertTrue(engine.isPlaying)
+            assertEquals(30_200L, engine.positionMs)
+            assertEquals(30_200L, engine.loopRange.startMs)
+            assertEquals(43_600L, engine.loopRange.endMs)
+            harness.playbackPort.simulatePosition(43_600L)
+            assertTrue(harness.playbackPort.evaluateLoopTick())
+            assertEquals(30_200L, harness.playbackPort.currentPositionMs())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun watchLaterFavoriteDownloadAndTagBlockReactivelyFilterRelated() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val (registry, _) = buildRegistry()

@@ -217,11 +217,10 @@ class RavenMotionNavigationAndroidTest {
         compose.waitUntil(timeoutMillis = 15_000L) {
             compose.onAllNodes(localTab and isSelected()).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithTag("hub_open_downloads").performClick()
+        compose.onNodeWithText("离线下载", useUnmergedTree = true).performClick()
         waitForTag("downloads_screen")
         compose.onNodeWithText("需处理 ", substring = true).performClick().assertIsSelected()
         compose.onNodeWithText("全部 ", substring = true).performClick().assertIsSelected()
-        compose.onNodeWithTag("downloads_favorites_back_button").performClick()
 
         compose.onNodeWithTag("nav_profile").performClick()
         waitForTag("profile_settings_button")

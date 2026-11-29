@@ -5,6 +5,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
+import org.koin.core.qualifier.named
 import org.koin.dsl.bind
 import org.koin.dsl.module
 
@@ -25,8 +26,17 @@ val coreSecurityModule: Module = module {
         PrivacyLockStore(
             cipher = get(),
             storage = SharedPreferencesVaultStorage(
-                androidContext().getSharedPreferences(PrivacyLockStore.DEFAULT_PREFS_NAME, Context.MODE_PRIVATE),
+                prefs = androidContext().getSharedPreferences(PrivacyLockStore.DEFAULT_PREFS_NAME, Context.MODE_PRIVATE),
+                commitWrites = true,
             ),
+        )
+    }
+    single(named(PrivacyLockStore.PRIVATE_SPACE_PREFS_NAME)) {
+        PrivacyLockStore(
+            context = androidContext(),
+            prefsName = PrivacyLockStore.PRIVATE_SPACE_PREFS_NAME,
+            keyAlias = "raven_private_space_pin_aes256_v1",
+            commitWrites = true,
         )
     }
     single {

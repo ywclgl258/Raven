@@ -82,19 +82,15 @@ data class PlayerSleepTimerState(
         }
 }
 
-/**
- * Cycleable video aspect scaling modes supported by [VideoPlayerScreen].
- */
-enum class VideoResizeMode(val label: String) {
-    FIT("适应"),
-    FILL("铺满"),
-    ZOOM("裁剪");
+/** Video aspect scaling modes supported by [VideoPlayerScreen]. */
+enum class VideoResizeMode(val label: String, val fixedRatio: Float? = null) {
+    FIT("自适应"),
+    ZOOM("裁切充满"),
+    FILL("拉伸"),
+    RATIO_16_9("16:9", 16f / 9f),
+    RATIO_4_3("4:3", 4f / 3f);
 
-    fun next(): VideoResizeMode = when (this) {
-        FIT -> FILL
-        FILL -> ZOOM
-        ZOOM -> FIT
-    }
+    fun next(): VideoResizeMode = entries[(ordinal + 1) % entries.size]
 }
 
 /**
@@ -105,12 +101,14 @@ sealed interface PlayerSheet {
     data object Speed : PlayerSheet
     data object Quality : PlayerSheet
     data object Tracks : PlayerSheet
+    data object Picture : PlayerSheet
     data object AbLoop : PlayerSheet
     data object SleepTimer : PlayerSheet
     data object Queue : PlayerSheet
     data class BookmarkEditor(
         val editingBookmark: TimeBookmark? = null,
         val initialPositionMs: Long = 0L,
+        val initialEndPositionMs: Long? = null,
     ) : PlayerSheet
     data class TagActions(val tag: PlayerTagDisplay) : PlayerSheet
     data object Download : PlayerSheet
@@ -224,6 +222,9 @@ data class PlayerUiState(
     val relatedItems: List<MediaItem> = emptyList(),
     val externalPlayers: List<ExternalPlayerLink> = emptyList(),
     val queue: PlayerQueueUiState? = null,
+    val canLoadExternalSubtitle: Boolean = false,
+    val externalSubtitleLabel: String? = null,
+    val externalSubtitleSelected: Boolean = false,
 ) {
     val activeQualityLabel: String
         get() = when {

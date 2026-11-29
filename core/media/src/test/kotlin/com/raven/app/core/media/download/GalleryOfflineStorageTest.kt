@@ -565,6 +565,8 @@ class GalleryOfflineStorageTest {
 
     /** In-memory Room DAO fake shared by the media unit tests. */
     private class FakeDownloadItemDao : DownloadItemDao {
+        override suspend fun autoCleanupCandidates(cutoff: Long, hiddenSites: List<String>, downloadId: String?): List<DownloadItemEntity> = emptyList()
+
         private val items = MutableStateFlow<Map<String, DownloadItemEntity>>(emptyMap())
 
         override fun observeAll(): Flow<List<DownloadItemEntity>> =

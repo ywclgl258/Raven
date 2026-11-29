@@ -7,6 +7,8 @@ import com.raven.app.core.common.BlockedTermExcludeInjection
 import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.MediaDateParser
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.database.model.ExploreFilterState
@@ -169,9 +171,14 @@ class ExploreViewModel(
     favoriteRepository: FavoriteRepository? = null,
     downloadStateRepository: DownloadStateRepository? = null,
     downloadEnqueuer: BrowseDownloadEnqueuer? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
 
     private val allDescriptors: List<SiteDescriptor> = siteRegistry.allDescriptors()
+    private val visibilityFlow = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
+    private fun visibleDescriptors(policy: PrivateLibraryVisibility? = privateLibrary?.snapshot(includeUnlocked = true)): List<SiteDescriptor> =
+        if (policy == null) allDescriptors
+        else allDescriptors.filter { policy.allowsSite(it.id) }.ifEmpty { allDescriptors }
     private val loadState = MutableStateFlow(ExploreLoadState())
     private val filterEditMutex = Mutex()
     // Live settings snapshot so scroll-time persistence can read `incognitoMode` / `activeSiteId`
@@ -230,18 +237,19 @@ class ExploreViewModel(
 
     private val dictRevisionFlow = tagDictionaryRepository?.observeRevision() ?: flowOf(0L)
 
-    private val loadKeyFlow = preferencesRepository.settings
-        .map { settings ->
-            val siteId = resolveActiveSiteId(settings.activeSiteId)
-            val plugin = siteRegistry.get(siteId)
-            val normalizedFilter = normalizeFilterForPlugin(
-                plugin = plugin,
-                stored = settings.exploreFilterFor(siteId),
-                siteLanguage = settings.languageFor(siteId),
-            )
-            ExploreLoadKey(siteId = siteId, filter = normalizedFilter)
-        }
-        .distinctUntilChanged()
+    private val loadKeyFlow = combine(
+        preferencesRepository.settings,
+        visibilityFlow,
+    ) { settings, policy ->
+        val siteId = resolveActiveSiteId(settings.activeSiteId, policy)
+        val plugin = siteRegistry.get(siteId)
+        val normalizedFilter = normalizeFilterForPlugin(
+            plugin = plugin,
+            stored = settings.exploreFilterFor(siteId),
+            siteLanguage = settings.languageFor(siteId),
+        )
+        ExploreLoadKey(siteId = siteId, filter = normalizedFilter)
+    }.distinctUntilChanged()
 
     private val localContextFlow = loadKeyFlow
         .map { it.siteId }
@@ -327,9 +335,10 @@ class ExploreViewModel(
             emptyList()
         }
 
+        val visibleSites = visibleDescriptors()
         ExploreUiState(
             activeSite = descriptor,
-            allSites = settings.sortSitesByUsage(allDescriptors) { it.id },
+            allSites = settings.sortSitesByUsage(visibleSites) { it.id },
             pinnedSiteIds = settings.pinnedSiteIds,
             dynamicSiteSorting = settings.dynamicSiteSorting,
             siteOpenCounts = settings.siteOpenCounts,
@@ -803,10 +812,15 @@ class ExploreViewModel(
         return plugin.descriptor.sections.filter { it.isDirectory }
     }
 
-    private fun resolveActiveSiteId(preferred: SiteId): SiteId =
-        if (siteRegistry.get(preferred) != null) {
+    private fun resolveActiveSiteId(
+        preferred: SiteId,
+        policy: PrivateLibraryVisibility? = privateLibrary?.snapshot(includeUnlocked = true),
+    ): SiteId {
+        val visible = visibleDescriptors(policy)
+        return if (siteRegistry.get(preferred) != null && policy?.allowsSite(preferred) != false) {
             preferred
         } else {
-            allDescriptors.firstOrNull()?.id ?: preferred
+            visible.firstOrNull()?.id ?: preferred
         }
+    }
 }

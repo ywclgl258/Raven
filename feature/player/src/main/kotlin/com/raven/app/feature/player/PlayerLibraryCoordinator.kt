@@ -13,7 +13,6 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
-import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
@@ -263,6 +262,7 @@ internal class PlayerLibraryCoordinator(
         groupName: String,
         positionMs: Long,
         durationMs: Long,
+        endPositionMs: Long? = null,
     ) {
         val item = session.currentMediaItem() ?: return
         val cleanLabel = label.trim().take(BookmarkRepository.MAX_TIME_BOOKMARK_LABEL_LENGTH)
@@ -281,11 +281,12 @@ internal class PlayerLibraryCoordinator(
                     label = cleanLabel,
                     groupName = cleanGroup,
                     createdAt = session.clockMs(),
+                    endPositionMs = endPositionMs,
                 ),
             )
             session.sideEffects.tryEmit(
                 PlayerSideEffect.ShowMessage(
-                    "已添加书签 ${RavenFormatters.formatDurationMs(positionMs.coerceAtLeast(0L))}",
+                    "已添加书签 ${formatBookmarkPosition(positionMs.coerceAtLeast(0L), endPositionMs)}",
                 ),
             )
         }

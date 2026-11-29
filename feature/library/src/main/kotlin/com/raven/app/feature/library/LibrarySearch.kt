@@ -23,9 +23,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.LibraryFtsDao
 import com.raven.app.core.database.dao.LibrarySearchHit
 import com.raven.app.core.database.repository.DownloadStateRepository
+import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
@@ -36,10 +38,12 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
@@ -56,12 +60,80 @@ internal class LibrarySearchViewModel(
     private val localLibrary: LocalLibraryImporter,
     private val downloads: DownloadStateRepository,
     private val dispatchers: AppDispatchers,
+    private val privateLibrary: PrivateLibraryAccess,
+    private val shelfRepository: ShelfRepository? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(LibrarySearchState())
     val state = _state.asStateFlow()
-    private var searchJob: Job? = null
+    private val searchQuery = MutableStateFlow("")
+
+    init {
+        viewModelScope.launch {
+            combine(searchQuery, privateLibrary.observe(), localLibrary.books, ::Triple)
+                .collectLatest { (query, policy, books) ->
+                    if (query.isEmpty() || policy.restoring) {
+                        _state.value = LibrarySearchState()
+                        return@collectLatest
+                    }
+                    _state.value = LibrarySearchState(pending = true)
+                    delay(180)
+                    val visibleBooks = books.filter { book -> policy.allowsMedia(SiteId.LOCAL, book.id) }
+                    val bookTitleById = visibleBooks.associate { it.id to it.title }
+                    val imported = withContext(dispatchers.io) {
+                        val terms = query.split(' ').filter(String::isNotBlank)
+                        visibleBooks.asSequence()
+                            .filter { book ->
+                                val meta = book.metadata
+                                terms.all { term ->
+                                    book.title.contains(term, ignoreCase = true) ||
+                                        meta?.title?.contains(term, ignoreCase = true) == true ||
+                                        meta?.author?.contains(term, ignoreCase = true) == true ||
+                                        meta?.series?.contains(term, ignoreCase = true) == true ||
+                                        meta?.tags?.any { it.contains(term, ignoreCase = true) } == true
+                                }
+                            }
+                            .take(20)
+                            .map(localLibrary::toMediaItem)
+                            .toList()
+                    }
+                    _state.value = try {
+                        val visibleSmartIds = shelfRepository?.observeSmartShelves()?.first()
+                            ?.mapTo(hashSetOf()) { it.id }
+                        val hits = searchDao.search(
+                            query = query,
+                            hiddenSites = policy.hiddenSiteIds.map { it.value },
+                            revealPrivate = policy.revealPrivate,
+                        ).filter { hit ->
+                            hit.source != "smart_shelves" || visibleSmartIds == null || hit.targetId in visibleSmartIds
+                        }.map { hit ->
+                            if (hit.title.isBlank() && hit.source == "local_media_metadata") {
+                                val fallback = bookTitleById[hit.mediaId] ?: hit.subtitle.ifBlank { "本地作品" }
+                                hit.copy(title = fallback)
+                            } else {
+                                hit
+                            }
+                        }
+                        LibrarySearchState(indexed = hits, imported = imported)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        LibrarySearchState(failed = true, imported = imported)
+                    }
+                }
+        }
+    }
+
+    suspend fun openImportedResult(navigator: LibraryNavigator, item: MediaItem) {
+        if (privateLibrary.current().allowsMedia(item.siteId, item.id)) {
+            navigator.openMedia(item, offlineOnly = true)
+        }
+    }
 
     suspend fun openResult(navigator: LibraryNavigator, hit: LibrarySearchHit) {
+        val policy = privateLibrary.current()
+        if (hit.source == "shelves" && !policy.allowsShelf(hit.targetId)) return
+        val siteId = hit.siteId.takeIf(String::isNotBlank)?.let(SiteId::of)
+        if (siteId != null && !policy.allowsMedia(siteId, hit.mediaId)) return
         when {
             hit.source == "download_items" -> {
                 val item = downloads.getById(hit.targetId)
@@ -99,31 +171,7 @@ internal class LibrarySearchViewModel(
     }
 
     fun search(input: String) {
-        searchJob?.cancel()
-        val query = input.trim()
-        if (query.isEmpty()) {
-            _state.value = LibrarySearchState()
-            return
-        }
-        _state.value = LibrarySearchState(pending = true)
-        searchJob = viewModelScope.launch {
-            delay(180)
-            val files = withContext(dispatchers.io) {
-                val terms = query.split(' ').filter(String::isNotBlank)
-                localLibrary.books.value.asSequence()
-                    .filter { book -> terms.all { book.title.contains(it, ignoreCase = true) } }
-                    .take(20)
-                    .map(localLibrary::toMediaItem)
-                    .toList()
-            }
-            _state.value = try {
-                LibrarySearchState(indexed = searchDao.search(query), imported = files)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                LibrarySearchState(failed = true, imported = files)
-            }
-        }
+        searchQuery.value = input.trim()
     }
 }
 
@@ -176,8 +224,10 @@ private fun LibrarySearchSheet(
         ) {
             items(state.imported, key = { "imported:${it.id}" }) { item ->
                 ResultRow(item.title, "本地导入") {
-                    onDismiss()
-                    navigator.openMedia(item, offlineOnly = true)
+                    scope.launch {
+                        viewModel.openImportedResult(navigator, item)
+                        onDismiss()
+                    }
                 }
             }
             items(state.indexed, key = { "indexed:${it.rowId}" }) { hit ->
@@ -213,6 +263,7 @@ private fun LibrarySearchHit.sourceLabel(): String = when (source) {
     "download_items" -> "下载"
     "media_likes" -> "点赞"
     "series_follows" -> "连载追更"
+    "local_media_metadata" -> "本地元数据"
     "tag_translations" -> "标签译名"
     else -> ""
 }
@@ -242,8 +293,11 @@ private fun LibraryNavigator.openSearchMedia(hit: LibrarySearchHit, site: SiteId
             openVideo(
                 site, hit.mediaId, hit.url, title = hit.title,
                 startPositionMs = hit.positionMs.takeIf { hit.source == "time_bookmarks" && it >= 0 },
+                offlineOnly = site.isLocal,
             )
-        hit.pageNumber > 0 -> openReader(site, hit.mediaId, hit.url, startPage = hit.pageNumber)
+        hit.kind == MediaKind.AUDIO.name ->
+            openAudioWork(site, hit.mediaId, hit.url, title = hit.title)
+        hit.pageNumber > 0 -> openReader(site, hit.mediaId, hit.url, startPage = hit.pageNumber, offlineOnly = site.isLocal)
         else -> openGallery(site, hit.mediaId, hit.url)
     }
 }

@@ -1,7 +1,7 @@
 # Raven（渡鸦）新开发者接手与日常开发指南 (`ONBOARDING.md`)
 
 > **适用读者**：首次接手、日常维护、评审 PR 或为 Raven 扩展新功能模块/页面的 Android 工程师  
-> **代码基准**：`d:\Raven` · Application ID `com.raven.app`（Debug：`com.raven.app.debug`）· 当前版本见 [release.properties](../release.properties)· 18 模块 Clean Architecture
+> **代码基准**：`d:\Raven` · Application ID `com.raven.app`（Debug：`com.raven.app.debug`）· 当前版本见 [release.properties](../release.properties)· 19 模块 Clean Architecture
 > **关联手册**：仓库与发布红线见 [AGENTS.md](../AGENTS.md) · 签名与发布指南见 [SIGNING.md](SIGNING.md) · 架构总览见 [ARCHITECTURE.md](ARCHITECTURE.md) · 站点插件见 [SITE_PLUGIN_GUIDE.md](SITE_PLUGIN_GUIDE.md) · 设计与 UI 见 [DESIGN_AND_UI_GUIDE.md](DESIGN_AND_UI_GUIDE.md) · 数据/媒体/安全见 [DATA_MEDIA_SECURITY.md](DATA_MEDIA_SECURITY.md)
 
 ---
@@ -55,7 +55,7 @@
    # 1. 验证 Kotlin Gradle Plugin 已解析为 2.3.21
    .\gradlew.bat buildEnvironment --no-daemon | Select-String "kotlin-gradle-plugin"
 
-   # 2. 运行全部 18 模块 JVM 单元测试（当前源码静态计数 770 处 @Test）
+   # 2. 运行全部 18 模块 JVM 单元测试（当前源码静态计数 785 处 @Test）
    .\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:video:test :sites:comic:test :sites:gallery:test testDebugUnitTest --no-daemon
 
    # 3. 构建 Debug APK
@@ -98,7 +98,7 @@
 
 ---
 
-## 2. 18 模块全景地图
+## 2. 19 模块全景地图
 
 ### 2.1 模块层级与依赖方向
 
@@ -114,7 +114,7 @@ flowchart TB
         FS[":feature:settings"]
     end
 
-    subgraph SITES["Site Plugin 层（24 个在线站点，Koin bind SitePlugin::class）"]
+    subgraph SITES["Site Plugin 层（25 个在线站点，Koin bind SitePlugin::class）"]
         SV[":sites:video (7)"]
         SC[":sites:comic (12 = 6 + 6)"]
         SG[":sites:gallery (5)"]
@@ -149,7 +149,7 @@ flowchart TB
 
 三个 `:sites:*` 均为 **Pure JVM**；其项目依赖仅含 `:core:model`、`:core:site-spi`、`:core:common`，不直接依赖 `:core:network`，生产 HTTP/Session 实现由 App 边界通过 SPI 注入。
 
-### 2.2 全部 18 模块清册
+### 2.2 全部 19 模块清册
 
 > 截至当前源码静态计数，全部 `src/test` 共有 **770 处 JVM `@Test`**，`src/androidTest` 共有 **35 处 `@Test`**（`:app` 22 处、`:core:database` 迁移 11 处、`:core:media` 2 处）。这些数字仅是注解静态计数，不表示测试已执行或通过；一次性核对全部基线请运行 `pwsh -File .\scripts\audit-stats.ps1`，复算测试数量见 §3.1。13 个业务/引擎模块导出 Koin `Module`；`:core:model`、`:core:common`、`:core:site-spi` 与 `:core:designsystem` 不持有 Koin 模块。
 
@@ -160,7 +160,7 @@ flowchart TB
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | — | `SitePlugin.kt`, `SiteCapabilities.kt`, `SiteRegistry.kt`, `SiteHttp.kt`, `SiteSessionStore.kt`, 9 个协议工具 (`Base62Packer`, `RouPngProtocol`, `CossoraAesProtocol`, `JmcomicStripMath` 等) | `.\gradlew.bat :core:site-spi:test --no-daemon` |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `coreSecurityModule` | `CoreSecurityModule.kt`, `SessionVault.kt`, `VaultCipher.kt`, `BackupCodec.kt`, `BackupValidator.kt`, `LegacyR34vBackupAdapter.kt` | `.\gradlew.bat :core:security:testDebugUnitTest --no-daemon` |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | `coreNetworkModule` | `CoreNetworkModule.kt`, `RavenOkHttpPool.kt`, `SiteHttpClient.kt`, `HostPacer.kt`, `SiteCookieJar.kt`, `Ipv4FirstDns.kt`, `SystemProxySelector.kt`, `NetworkMonitor.kt`, `RavenImageLoaderFactory.kt` | `.\gradlew.bat :core:network:testDebugUnitTest --no-daemon` |
-| 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `RavenDatabase.kt` (25 表 / Schema v9), `LibraryFtsDao.kt`, `SettingsDataStore.kt` (45 固定 Key + 2 类动态站点 Key), `entity/*`, `dao/*`, `repository/*` (14 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
+| 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `RavenDatabase.kt` (26 表 / Schema v10), `LibraryFtsDao.kt`, `SettingsDataStore.kt` (46 固定 Key + 2 类动态站点 Key), `entity/*`, `dao/*`, `repository/*` (14 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
 | 7 | `:core:designsystem` | Android Lib (Compose) | `com.raven.app.core.designsystem` | — | `theme/RavenTheme.kt`, `RavenColors.kt`, `RavenTypography.kt`, `RavenShapes.kt`, `RavenMotion.kt`, `component/*` | `.\gradlew.bat :core:designsystem:testDebugUnitTest --no-daemon` |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | `coreMediaModule` | `CoreMediaModule.kt`, `playback/PlayerSessionController.kt`, `reader/GalleryPageRepository.kt`, `reader/ReaderBuffer.kt`, `download/DownloadCoordinator.kt`, `storage/StorageRootManager.kt`, `LocalLibraryImporter.kt`, `DuplicateScanner.kt` | `.\gradlew.bat :core:media:testDebugUnitTest --no-daemon` |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | `videoSitesModule` | `VideoSitesModule.kt`, `VideoSiteSupport.kt`, 7 个视频插件 (`R34v`, `Hanime`, `Iwara`, `Missav`, `Jable`, `Rouvideo`, `Pornhub`) | `.\gradlew.bat :sites:video:test --no-daemon` |
@@ -191,7 +191,7 @@ flowchart TB
 
 ```powershell
 # 1. 运行全部 18 模块 JVM 单元测试（7 个 Pure JVM 模块 + 11 个 Android 模块）
-# 截至当前源码静态计数为 770 处 @Test；计数不代表已执行或通过
+# 截至当前源码静态计数为 785 处 @Test；计数不代表已执行或通过
 # 注意：仅跑 testDebugUnitTest 会跳过 7 个 Pure JVM 模块！
 .\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:video:test :sites:comic:test :sites:gallery:test testDebugUnitTest --no-daemon
 

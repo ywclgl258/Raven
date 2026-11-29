@@ -56,13 +56,13 @@ class DownloadStateRepository(
             createdAt = item.createdAt.takeIf { it > 0L } ?: now,
             updatedAt = item.updatedAt.takeIf { it > 0L } ?: now,
         )
-        downloadItemDao.upsert(stamped.toEntity())
+        downloadItemDao.upsertProjection(stamped.toEntity())
     }
 
     suspend fun upsertAll(items: List<DownloadItem>) {
         if (items.isEmpty()) return
         val now = clock()
-        downloadItemDao.upsertAll(
+        downloadItemDao.upsertProjections(
             items.map { item ->
                 require(item.id.isNotBlank()) { "DownloadItem.id must not be blank" }
                 item.copy(
@@ -71,6 +71,10 @@ class DownloadStateRepository(
                 ).toEntity()
             },
         )
+    }
+
+    suspend fun setPinnedKeep(id: String, pinnedKeep: Boolean) {
+        downloadItemDao.setPinnedKeep(id, pinnedKeep)
     }
 
     suspend fun updateStatus(

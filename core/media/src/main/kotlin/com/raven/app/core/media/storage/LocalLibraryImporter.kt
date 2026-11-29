@@ -10,6 +10,12 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.NaturalSortComparator
 import com.raven.app.core.media.reader.ImageStructureValidator
+import com.raven.app.core.database.dao.LocalMediaMetadataDao
+import com.raven.app.core.database.mapper.toDomain
+import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.LocalMediaMetadata
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
@@ -28,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 
 /**
@@ -42,6 +49,7 @@ data class LocalBook(
     val importedAt: Long,
     val kind: MediaKind = MediaKind.COMIC,
     val thumbFileName: String = "",
+    @Transient val metadata: LocalMediaMetadata? = null,
 )
 
 /**
@@ -58,15 +66,18 @@ class LocalLibraryImporter(
     private val freeSpaceProvider: (File) -> Long = { it.usableSpace },
     private val videoThumbExtractor: ((File, File) -> Boolean)? = null,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val metadataDao: LocalMediaMetadataDao? = null,
 ) {
     constructor(
         context: Context,
         dispatchers: AppDispatchers = DefaultAppDispatchers(),
+        metadataDao: LocalMediaMetadataDao? = null,
     ) : this(
         context = context.applicationContext,
         rootDir = File(context.applicationContext.filesDir, "local-library"),
         dispatchers = dispatchers,
         requireAndroidImageDecoder = true,
+        metadataDao = metadataDao,
     )
 
     private val json = Json {
@@ -77,6 +88,7 @@ class LocalLibraryImporter(
     val libraryRoot: File
         get() = rootDir.apply { mkdirs() }
 
+    private val metadata = java.util.concurrent.ConcurrentHashMap<String, LocalMediaMetadata>()
     private val _books = MutableStateFlow<List<LocalBook>>(emptyList())
     val books: StateFlow<List<LocalBook>> = _books.asStateFlow()
 
@@ -95,6 +107,30 @@ class LocalLibraryImporter(
             .getOrDefault(OrphanedImportStaging.ReclaimResult(0, 0L))
         if (result.removedFolders > 0) refreshBooksSnapshot()
         return result
+    }
+
+    suspend fun hydrateMetadata() = withContext(dispatchers.io) {
+        metadataDao?.getAll()?.forEach { metadata.putIfAbsent(it.localId, it.toDomain()) }
+    }
+
+    suspend fun updateMetadata(value: LocalMediaMetadata) = withContext(dispatchers.io) {
+        val book = requireNotNull(getBook(value.localId)) { "本地内容不存在" }
+        val saved = value.copy(
+            title = value.title?.trim()?.take(256)?.takeIf(String::isNotBlank),
+            customCoverPage = value.customCoverPage?.takeIf { book.kind.isGallery && it in 1..book.files.size },
+            tags = value.tags.map(String::trim).filter(String::isNotBlank).distinct().take(256),
+            updatedAt = clockMs(),
+        )
+        metadataDao?.upsert(saved.toEntity())
+        metadata[saved.localId] = saved
+        refreshBooksSnapshot()
+    }
+
+    private suspend fun applyImportedMetadata(book: LocalBook, imported: LocalMediaMetadata?): LocalBook {
+        if (imported != null && !metadata.containsKey(book.id) && metadataDao?.getById(book.id) == null) {
+            updateMetadata(imported.copy(localId = book.id))
+        }
+        return getBook(book.id) ?: book
     }
 
     fun refreshBooksSnapshot(): List<LocalBook> {
@@ -120,7 +156,7 @@ class LocalLibraryImporter(
         val parsed = json.decodeFromString(LocalBook.serializer(), manifest.readText())
         if (parsed.id != id || parsed.title.isBlank() || parsed.files.size !in 1..MAX_PAGES) return null
         if (parsed.files.any { !StorageRootManager.directChild(dir, File(dir, it)) }) return null
-        when (parsed.kind) {
+        val validated = when (parsed.kind) {
             MediaKind.VIDEO -> parsed.takeIf {
                 it.files.size == 1 &&
                     it.files[0].substringAfterLast('.', "").lowercase(Locale.ROOT) in VIDEO_EXTENSIONS &&
@@ -138,6 +174,8 @@ class LocalLibraryImporter(
                     it.files.all { name -> PAGE_FILE_REGEX.matches(name) && File(dir, name).isFile }
             }
         }
+        val info = metadata[id]
+        validated?.copy(title = info?.title ?: validated.title, metadata = info)
     }.getOrNull()
 
     fun getPageFile(bookId: String, pageIndex: Int): File {
@@ -157,7 +195,8 @@ class LocalLibraryImporter(
         val book = getBook(bookId) ?: return null
         val file = when (book.kind) {
             MediaKind.VIDEO -> book.thumbFileName.takeIf { it.isNotBlank() }?.let { File(bookFolder(bookId), it) }
-            else -> book.files.firstOrNull()?.let { File(bookFolder(bookId), it) }
+            else -> book.files.getOrNull((book.metadata?.customCoverPage ?: 1) - 1)
+                ?.let { File(bookFolder(bookId), it) }
         } ?: return null
         return file.takeIf { it.isFile && StorageRootManager.directChild(bookFolder(bookId), it) }
     }
@@ -195,6 +234,9 @@ class LocalLibraryImporter(
             kind = book.kind,
             title = book.title,
             coverUrl = coverPath,
+            author = book.metadata?.author?.let { AuthorRef(it, it) },
+            language = book.metadata?.language,
+            tags = book.metadata?.tags.orEmpty().map { TagRef(it) },
             pageCount = if (book.kind == MediaKind.VIDEO) null else book.files.size,
             extra = buildMap {
                 put("bytes", book.bytes.toString())
@@ -208,6 +250,8 @@ class LocalLibraryImporter(
     suspend fun removeBook(bookId: String) = withContext(dispatchers.io) {
         val dir = bookFolder(bookId)
         safeDeleteDirectory(dir)
+        metadataDao?.deleteById(bookId)
+        metadata.remove(bookId)
         refreshBooksSnapshot()
     }
 
@@ -234,6 +278,7 @@ class LocalLibraryImporter(
         val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
         val collected = mutableListOf<Pair<String, Uri>>()
         var visited = 0
+        var importedMetadata: LocalMediaMetadata? = null
 
         suspend fun walk(docId: String, prefix: String, depth: Int) {
             check(depth <= MAX_DIRECTORY_DEPTH) { "目录层级超过 $MAX_DIRECTORY_DEPTH 层上限" }
@@ -254,6 +299,12 @@ class LocalLibraryImporter(
                     if (displayName.startsWith('.') || displayName == "__MACOSX") continue
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                         walk(childId, "$prefix$displayName/", depth + 1)
+                    } else if (depth == 0 && LocalMetadataReader.isMetadata(displayName)) {
+                        val document = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                        val value = resolver.openInputStream(document)?.use { readOptionalMetadata(it, displayName) }
+                        if (value != null && (importedMetadata == null || displayName == LocalMetadataReader.COMIC_INFO)) {
+                            importedMetadata = value
+                        }
                     } else if (ImageStructureValidator.isSupportedImageName(displayName)) {
                         check(collected.size < MAX_PAGES) { "单本最多导入 $MAX_PAGES 页" }
                         collected += "$prefix$displayName" to DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
@@ -271,7 +322,7 @@ class LocalLibraryImporter(
                 } ?: error("无法读取 $label")
             }
         }
-        toMediaItem(book)
+        toMediaItem(applyImportedMetadata(book, importedMetadata))
     }
 
     suspend fun importVideo(
@@ -308,7 +359,8 @@ class LocalLibraryImporter(
         maxBookBytes: Long = MAX_BOOK_BYTES,
         onProgress: (String) -> Unit = {},
     ): LocalBook = withContext(dispatchers.io) {
-        buildComicBook(
+        var importedMetadata: LocalMediaMetadata? = null
+        val book = buildComicBook(
             title = title,
             maxPages = maxPages,
             maxSingleImageBytes = maxSingleImageBytes,
@@ -330,8 +382,10 @@ class LocalLibraryImporter(
                             if (readCount > 0) {
                                 entryBytes += readCount
                                 totalUnpacked += readCount
-                                check(entryBytes <= maxSingleImageBytes && totalUnpacked <= maxBookBytes) {
-                                    "压缩包解压大小超过上限（单页 ${maxSingleImageBytes / (1024 * 1024)} MiB，整本 ${maxBookBytes / (1024 * 1024)} MiB）"
+                                if (entryBytes > maxSingleImageBytes || totalUnpacked > maxBookBytes) {
+                                    throw ArchiveQuotaExceededException(
+                                        "压缩包解压大小超过上限（单页 ${maxSingleImageBytes / (1024 * 1024)} MiB，整本 ${maxBookBytes / (1024 * 1024)} MiB）",
+                                    )
                                 }
                             }
                             return readCount
@@ -344,6 +398,12 @@ class LocalLibraryImporter(
                     if (!entry.isDirectory && shouldIncludeArchiveEntry(entry.name)) {
                         addEntry(entry.name, bounded)
                     } else {
+                        if (!entry.isDirectory && LocalMetadataReader.isMetadata(entry.name)) {
+                            val value = readOptionalMetadata(bounded, entry.name)
+                            if (value != null && (importedMetadata == null || LocalMetadataReader.isComicInfo(entry.name))) {
+                                importedMetadata = value
+                            }
+                        }
                         val drainBuffer = ByteArray(64 * 1024)
                         while (bounded.read(drainBuffer) >= 0) {
                             currentCoroutineContext().ensureActive()
@@ -353,6 +413,7 @@ class LocalLibraryImporter(
                 }
             }
         }
+        applyImportedMetadata(book, importedMetadata)
     }
 
     /**
@@ -384,12 +445,29 @@ class LocalLibraryImporter(
         }
 
         walk(directory, "", 0)
-        buildComicBook(title.take(MAX_TITLE_LENGTH), onProgress = onProgress) { addEntry ->
+        val book = buildComicBook(title.take(MAX_TITLE_LENGTH), onProgress = onProgress) { addEntry ->
             for ((label, file) in entries) {
                 file.inputStream().use { addEntry(label, it) }
             }
         }
+        val directFiles = directory.listFiles().orEmpty()
+            .filter { it.isFile && StorageRootManager.directChild(directory, it) }
+        val info = listOf(LocalMetadataReader.COMIC_INFO, LocalMetadataReader.INFO_JSON).firstNotNullOfOrNull { target ->
+            val file = directFiles.firstOrNull { it.name.equals(target, ignoreCase = true) }
+            file?.inputStream()?.use { readOptionalMetadata(it, file.name) }
+        }
+        applyImportedMetadata(book, info)
     }
+
+    private fun readOptionalMetadata(input: InputStream, name: String): LocalMediaMetadata? = try {
+        LocalMetadataReader.read(input, name)
+    } catch (quota: ArchiveQuotaExceededException) {
+        throw quota
+    } catch (_: Exception) {
+        null
+    }
+
+    private class ArchiveQuotaExceededException(message: String) : IllegalStateException(message)
 
     /**
      * Imports a local video stream (`<= 8 GiB`, requiring `> 1 GiB` free space), generates `thumb.png`,

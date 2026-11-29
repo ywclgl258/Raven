@@ -2,8 +2,7 @@ package com.raven.app
 
 import android.Manifest
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -135,10 +134,10 @@ class RavenSmokeAndroidTest {
                     )
                 }
             }
-            composeRule.onNodeWithTag("nav_library").performClick()
-            waitForTag("library_hub_screen")
-            composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("metric_tile_history"))
-            composeRule.onNodeWithTag("metric_tile_history").performScrollTo().performClick()
+            composeRule.onNodeWithTag("nav_profile").performClick()
+            waitForTag("profile_list")
+            composeRule.onNodeWithTag("profile_list").performScrollToNode(hasTestTag("profile_history_row"))
+            composeRule.onNodeWithTag("profile_history_row").performClick()
             waitForTag("history_screen")
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithText(workTitle).fetchSemanticsNodes().size == 1
@@ -152,33 +151,25 @@ class RavenSmokeAndroidTest {
     }
 
     @Test
-    fun libraryDownloadsFavoritesHubPreservesPrimaryActionsAndReturnNavigation() {
+    fun libraryTabsKeepDownloadAndFavoriteActionsAccessible() {
         waitForTag("browse_home_screen")
         composeRule.onNodeWithTag("nav_library").performClick()
         waitForTag("library_hub_screen")
 
-        composeRule.onNodeWithTag("hub_open_downloads").performClick()
-        waitForTag("downloads_favorites_screen")
-        composeRule.onNodeWithTag("downloads_screen").assertIsDisplayed()
+        composeRule.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("离线下载")).performClick()
+        waitForTag("downloads_screen")
         composeRule.onNodeWithTag("downloads_sync_disk_button").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("collection_tab_favorites").performClick()
-        composeRule.onNodeWithTag("favorites_screen").assertIsDisplayed()
+        composeRule.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("收藏与片单")).performClick()
+        composeRule.onNode(hasAnyAncestor(hasTestTag("library_shelves_pane_tabs")) and hasText("全部收藏")).performClick()
+        waitForTag("favorites_screen")
         composeRule.onNodeWithTag("favorites_multiselect_button").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("collection_tab_downloads").performClick()
-        composeRule.onNodeWithTag("downloads_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("downloads_sync_disk_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("downloads_favorites_back_button").performClick()
-        waitForTag("library_hub_screen")
-
-        // The favorites entry must open the same hub directly on its favorites tab.
-        composeRule.onNodeWithTag("hub_open_favorites").performClick()
-        waitForTag("downloads_favorites_screen")
-        composeRule.onNodeWithTag("favorites_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("favorites_multiselect_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("downloads_favorites_back_button").performClick()
-        waitForTag("library_hub_screen")
+        composeRule.onNode(hasAnyAncestor(hasTestTag("library_shelves_pane_tabs")) and hasText("片单")).performClick()
+        waitForTag("hub_watch_later_shelf")
+        composeRule.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("本地导入")).performClick()
+        waitForTag("local_library_screen")
+        composeRule.onNodeWithTag("local_import_cbz_button").assertIsDisplayed()
     }
 
     @Test
@@ -194,14 +185,6 @@ class RavenSmokeAndroidTest {
 
         // Sub-routes hide the primary bottom/rail navigation chrome
         composeRule.onNodeWithTag("nav_home").assertDoesNotExist()
-
-        composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasTestTag("settings_site_preferences_row"))
-        composeRule.onNodeWithTag("settings_site_preferences_row").performClick()
-        waitForTag("browse_site_functions_screen")
-        composeRule.onNodeWithTag("browse_site_functions_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("site_functions_back_button").performClick()
-        waitForTag("settings_screen")
 
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("settings_startup_default_site_row"))
@@ -221,19 +204,19 @@ class RavenSmokeAndroidTest {
 
         // Verify Apple HIG grouped sections render across Settings list
         composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasText("外观与阅读"))
+            .performScrollToNode(hasText("通用与外观"))
         composeRule.onNodeWithTag("settings_reduce_transparency").assertIsDisplayed()
 
         composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasText("播放与缓存"))
-        composeRule.onNodeWithText("播放与缓存").assertIsDisplayed()
+            .performScrollToNode(hasText("视频播放"))
+        composeRule.onNodeWithText("视频播放").assertIsDisplayed()
 
         composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasText("下载与存储"))
-        composeRule.onNodeWithText("下载与存储").assertIsDisplayed()
+            .performScrollToNode(hasText("下载、存储与缓存"))
+        composeRule.onNodeWithText("下载、存储与缓存").assertIsDisplayed()
 
         composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasText("数据与备份"))
+            .performScrollToNode(hasText("数据与关于"))
         composeRule.onNodeWithTag("settings_backup_restore_row").assertIsDisplayed()
 
         // Navigate back to Profile and confirm top-level navigation reappears
@@ -241,18 +224,10 @@ class RavenSmokeAndroidTest {
         waitForTag("profile_screen")
         composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
 
-        // The main menu exposes the same current-site preference hub without duplicating global settings.
-        composeRule.onNodeWithTag("profile_list")
-            .performScrollToNode(hasTestTag("profile_site_preferences_row"))
-        composeRule.waitUntil(timeoutMillis = 15_000L) {
-            composeRule.onAllNodes(
-                hasTestTag("profile_site_preferences_row").and(hasClickAction()),
-            ).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("profile_site_preferences_row").performClick()
-        waitForTag("browse_site_functions_screen")
-        composeRule.onNodeWithTag("site_functions_back_button").performClick()
-        waitForTag("profile_screen")
-        composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_home").performClick()
+        waitForTag("home_site_functions_button")
+        composeRule.onNodeWithTag("home_site_functions_button").performClick()
+        waitForTag("site_quick_prefs_sheet")
+        composeRule.onNodeWithTag("site_quick_prefs_sheet").assertIsDisplayed()
     }
 }

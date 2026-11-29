@@ -107,6 +107,8 @@ private fun drawSamplePage(pageIndex: Int): Bitmap {
 }
 
 private object ScreenshotReaderNavigator : ReaderNavigator {
+    override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = Unit
+
     override fun openReader(
         siteId: SiteId,
         mediaId: String,

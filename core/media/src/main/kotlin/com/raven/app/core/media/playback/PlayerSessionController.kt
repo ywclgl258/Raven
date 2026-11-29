@@ -12,7 +12,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.PlayerMessage
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.MediaSource
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.log.RavenLog
@@ -44,10 +46,17 @@ class PlayerSessionController(
 ) {
     private val appContext = context.applicationContext
     private val sources = PlayerMediaSourceAssembler(appContext, downloadCaches, transportFactory)
+    private val subtitleDocuments = PlayerSubtitleDocuments(appContext)
+    private var activeSubtitle: PlayerSubtitleDocument? = null
+    private var subtitleMergeAllowed = true
+    private val _externalSubtitle = MutableStateFlow<PlayerExternalSubtitle?>(null)
+    val externalSubtitle: StateFlow<PlayerExternalSubtitle?> = _externalSubtitle.asStateFlow()
     internal val backgroundPlayback = PlayerBackgroundPlayback(appContext)
     private val stallTracker = StallTracker(clockMs)
 
     private var player: ExoPlayer? = null
+    private var loopBoundaryMessage: PlayerMessage? = null
+    private var loopBoundaryGeneration = 0L
     private var activeCacheKey: String? = null
     private var activeSourceRoot: String = ""
     private var activeLocalFilePath: String? = null
@@ -71,6 +80,8 @@ class PlayerSessionController(
         clockMs = clockMs,
         syncSnapshot = ::syncSnapshot,
         fallback = ::tryFallbackToCompatibleStream,
+        repeatLoopAtEnd = ::evaluateLoopTick,
+        fallbackFromSubtitleMerge = ::fallbackFromSubtitleMerge,
     )
 
     fun currentPlayer(): ExoPlayer? = player
@@ -101,6 +112,12 @@ class PlayerSessionController(
         backgroundPlayback.setHostVisible(visible)
     }
 
+    /** Stops background video playback so audio playback never overlaps or shows dual media notifications. */
+    fun stopForAudio() {
+        player?.pause()
+        backgroundPlayback.stop()
+    }
+
     /**
      * Starts or switches to an online video session with bandwidth-aware quality selection and
      * dynamic [BufferPlan] window sizing. Never mutates the user's saved preferred quality.
@@ -128,6 +145,7 @@ class PlayerSessionController(
             stallTracker.reset()
             resetVideoPresentationForNewMedia()
         }
+        subtitleMergeAllowed = true
         attemptedFallbackUrls.add(chosen.url)
 
         activeStreamCacheEnabled = streamCacheEnabled
@@ -152,9 +170,7 @@ class PlayerSessionController(
             artworkUrl = artworkUrl,
         )
 
-        exo.setMediaSource(mediaSource, startPositionMs.coerceAtLeast(0L))
-        exo.playWhenReady = autoPlay && backgroundPlayback.hostVisible
-        exo.prepare()
+        replaceMediaSource(exo, mediaSource, startPositionMs, autoPlay && backgroundPlayback.hostVisible)
 
         _state.update {
             it.copy(
@@ -283,9 +299,7 @@ class PlayerSessionController(
         val exo = ensurePlayer(_state.value.playbackSpeed)
         val mediaSource = sources.offline(siteId, mediaId, stream, cacheKey, sourceRoot, title, artworkUrl)
 
-        exo.setMediaSource(mediaSource, startPositionMs.coerceAtLeast(0L))
-        exo.playWhenReady = autoPlay && backgroundPlayback.hostVisible
-        exo.prepare()
+        replaceMediaSource(exo, mediaSource, startPositionMs, autoPlay && backgroundPlayback.hostVisible)
 
         publishOfflineMedia(siteId, mediaId, title, sourceUrl, stream, isLocal = false)
     }
@@ -318,9 +332,7 @@ class PlayerSessionController(
         val uri = Uri.fromFile(file)
         val mediaSource = sources.local(siteId, mediaId, file, title, artworkUrl)
 
-        exo.setMediaSource(mediaSource, startPositionMs.coerceAtLeast(0L))
-        exo.playWhenReady = autoPlay && backgroundPlayback.hostVisible
-        exo.prepare()
+        replaceMediaSource(exo, mediaSource, startPositionMs, autoPlay && backgroundPlayback.hostVisible)
 
         val localStream = VideoStream(quality = "local", label = "本地视频", url = uri.toString())
         publishOfflineMedia(siteId, mediaId, title, localStream.url, localStream, isLocal = true)
@@ -381,6 +393,7 @@ class PlayerSessionController(
         val key = cacheKey(siteId, mediaId, stream.quality.ifBlank { stream.label })
         attemptedFallbackUrls.add(stream.url)
         presentation.resetWatchdog()
+        subtitleMergeAllowed = true
         activeCacheKey = key
 
         val plan = BufferPlanner.planFor(stream, linkSpeedEstimator.estimateKbps())
@@ -396,9 +409,7 @@ class PlayerSessionController(
             artworkUrl = activeArtworkUrl,
         )
 
-        exo.setMediaSource(mediaSource, resumePos)
-        exo.playWhenReady = wasPlaying
-        exo.prepare()
+        replaceMediaSource(exo, mediaSource, resumePos, wasPlaying)
 
         _state.update {
             it.copy(
@@ -470,12 +481,9 @@ class PlayerSessionController(
         val exo = player ?: return
         val duration = exo.duration.takeIf { it > 0L }
         val clamped = if (duration != null) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
+        // Cancel the loop before seeking outside it so B cannot fire during the seek.
+        if (!_state.value.loopRange.contains(clamped)) clearLoop()
         exo.seekTo(clamped)
-        // Manual seek outside an active A-B loop clears the loop range.
-        val loop = _state.value.loopRange
-        if (loop.isActive && !loop.contains(clamped)) {
-            _state.update { it.copy(loopRange = VideoLoopRange.NONE) }
-        }
         syncSnapshot()
     }
 
@@ -494,40 +502,96 @@ class PlayerSessionController(
 
     fun setLoopStart(positionMs: Long = currentPositionMs()): VideoLoopRange {
         val updated = _state.value.loopRange.withStart(positionMs)
-        _state.update { it.copy(loopRange = updated) }
+        updateLoop(updated)
         return updated
     }
 
     fun setLoopEnd(positionMs: Long = currentPositionMs()): VideoLoopRange {
         val updated = _state.value.loopRange.withEnd(positionMs)
-        _state.update { it.copy(loopRange = updated) }
+        require(player?.duration?.let { it <= 0L || updated.isValidFor(it) } != false) {
+            "B 点超出视频时长"
+        }
+        updateLoop(updated)
+        evaluateLoopTick()
         return updated
     }
 
-    fun clearLoop() {
-        _state.update { it.copy(loopRange = VideoLoopRange.NONE) }
+    fun clearLoop() = updateLoop(VideoLoopRange.NONE)
+
+    fun playLoop(range: VideoLoopRange): Boolean {
+        val exo = player ?: return false
+        if (!exo.isCurrentMediaItemSeekable || !range.isActive || !isLoopValid(exo, range)) return false
+        updateLoop(range)
+        seekToLoopStart(exo, range)
+        exo.play()
+        syncSnapshot()
+        return true
     }
 
-    /**
-     * Periodic tick (recommended ~100ms while playing in foreground) checking A-B loop repeat
-     * and duration validity. Returns `true` when it jumped back to point A.
-     */
+    /** Refreshes progress and also handles B at the exact end of the media window. */
     fun evaluateLoopTick(): Boolean {
         val exo = player ?: return false
+        val repeated = repeatLoopIfDue(exo)
         syncSnapshot()
-        val duration = exo.duration.takeIf { it > 0L } ?: 0L
-        val pos = exo.currentPosition.coerceAtLeast(0L)
+        return repeated
+    }
+
+    private fun updateLoop(range: VideoLoopRange) {
+        _state.update { it.copy(loopRange = range) }
+        scheduleLoopBoundary()
+    }
+
+    private fun scheduleLoopBoundary() {
+        cancelLoopBoundary()
+        val exo = player ?: return
         val loop = _state.value.loopRange
-        if (duration > 0L && !loop.isValidFor(duration)) {
-            _state.update { it.copy(loopRange = VideoLoopRange.NONE) }
+        if (!loop.isActive || exo.mediaItemCount == 0) return
+        val generation = loopBoundaryGeneration
+        loopBoundaryMessage = exo.createMessage { _, _ ->
+            if (generation == loopBoundaryGeneration && repeatLoopIfDue(exo, atBoundary = true)) {
+                syncSnapshot()
+            }
+        }.setLooper(exo.applicationLooper)
+            .setPosition(loop.endMs)
+            .send()
+    }
+
+    private fun repeatLoopIfDue(exo: ExoPlayer, atBoundary: Boolean = false): Boolean {
+        val loop = _state.value.loopRange
+        if (!isLoopValid(exo, loop)) {
+            clearLoop()
             return false
         }
-        if (loop.shouldRepeat(pos, exo.isPlaying)) {
+        val ended = exo.playbackState == Player.STATE_ENDED && exo.playWhenReady
+        val boundaryWhileBuffering = atBoundary && exo.playbackState == Player.STATE_BUFFERING &&
+            exo.playWhenReady && exo.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+        if (!loop.isActive || !exo.isCurrentMediaItemSeekable || !(exo.isPlaying || ended || boundaryWhileBuffering)) return false
+        if (!atBoundary && exo.currentPosition < loop.endMs && !ended) return false
+        seekToLoopStart(exo, loop)
+        return true
+    }
+
+    private fun isLoopValid(exo: ExoPlayer, loop: VideoLoopRange): Boolean =
+        exo.duration <= 0L || loop.isValidFor(exo.duration)
+
+    private fun cancelLoopBoundary() {
+        loopBoundaryGeneration++
+        loopBoundaryMessage?.cancel()
+        loopBoundaryMessage = null
+    }
+
+    private fun seekToLoopStart(exo: ExoPlayer, loop: VideoLoopRange) {
+        // Invalidate any scheduled B callback before seeking (the foreground tick can win the race).
+        cancelLoopBoundary()
+        // Keep regular scrubbing fast while resolving B → A to the saved timestamp.
+        val previous = exo.seekParameters
+        exo.setSeekParameters(SeekParameters.EXACT)
+        try {
             exo.seekTo(loop.startMs)
-            syncSnapshot()
-            return true
+        } finally {
+            exo.setSeekParameters(previous)
         }
-        return false
+        scheduleLoopBoundary()
     }
 
     /**
@@ -547,6 +611,12 @@ class PlayerSessionController(
     }
 
     private fun resetVideoPresentationForNewMedia() {
+        clearLoop()
+        if (_state.value.externalSubtitleSelected) player?.let(PlayerTrackSelectorBridge::clearSubtitleSelection)
+        activeSubtitle = null
+        subtitleMergeAllowed = true
+        updateExternalSubtitleSelection(false)
+        _state.update { it.copy(durationMs = 0L) }
         attemptedFallbackUrls.clear()
         presentation.reset()
     }
@@ -623,6 +693,7 @@ class PlayerSessionController(
 
     fun release() {
         loadGeneration += 1L
+        clearLoop()
         backgroundPlayback.release()
         sources.close()
         player?.removeListener(playerListener)
@@ -633,6 +704,8 @@ class PlayerSessionController(
         activeLocalFilePath = null
         activeTitle = ""
         activeArtworkUrl = ""
+        activeSubtitle = null
+        _externalSubtitle.value = null
         stallTracker.reset()
         _state.value = PlayerEngineState()
     }
@@ -642,11 +715,145 @@ class PlayerSessionController(
     }
 
     fun selectSubtitleTrack(groupIndex: Int, trackIndex: Int) {
-        player?.let { PlayerTrackSelectorBridge.select(it, C.TRACK_TYPE_TEXT, groupIndex, trackIndex) }
+        val exo = player ?: return
+        updateExternalSubtitleSelection(false)
+        PlayerTrackSelectorBridge.select(exo, C.TRACK_TYPE_TEXT, groupIndex, trackIndex)
     }
 
     fun disableSubtitles() {
+        updateExternalSubtitleSelection(false)
         player?.let(PlayerTrackSelectorBridge::disableSubtitles)
+    }
+
+    fun selectExternalSubtitle() {
+        val exo = player ?: return
+        if (activeSubtitle == null) return
+        updateExternalSubtitleSelection(true)
+        PlayerTrackSelectorBridge.clearSubtitleSelection(exo)
+        PlayerTrackSelectorBridge.selectExternalSubtitle(exo, exo.currentTracks)
+    }
+
+    suspend fun loadExternalSubtitle(
+        siteId: SiteId,
+        mediaId: String,
+        uri: Uri? = null,
+        remember: Boolean = true,
+    ): ExternalSubtitleLoadResult {
+        if (!hasCurrentMedia(siteId, mediaId) || (uri == null && activeSubtitle != null)) {
+            return ExternalSubtitleLoadResult.IGNORE
+        }
+        val generation = loadGeneration
+        val key = "${siteId.value}:$mediaId"
+        val document = withContext<Result<PlayerSubtitleDocument>?>(dispatchers.io) {
+            val selectedUri = uri ?: subtitleDocuments.rememberedUri(key) ?: return@withContext null
+            try {
+                if (uri == null && !subtitleDocuments.hasReadGrant(selectedUri)) {
+                    throw SecurityException("Subtitle document grant has expired")
+                }
+                Result.success(subtitleDocuments.read(selectedUri))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (error: Exception) {
+                if (uri == null && (error is SecurityException || error is UnsupportedSubtitleException)) {
+                    subtitleDocuments.forget(key, selectedUri)
+                }
+                Result.failure(error)
+            }
+        } ?: return ExternalSubtitleLoadResult.IGNORE
+        if (loadGeneration != generation || !hasCurrentMedia(siteId, mediaId)) return ExternalSubtitleLoadResult.IGNORE
+        val loaded = document.getOrElse { error ->
+            return if (error is UnsupportedSubtitleException && uri != null) {
+                ExternalSubtitleLoadResult.UNSUPPORTED
+            } else {
+                ExternalSubtitleLoadResult.UNAVAILABLE
+            }
+        }
+        activeSubtitle = loaded
+        selectExternalSubtitle()
+        if (uri == null || !remember) return ExternalSubtitleLoadResult.LOADED
+        val saved = withContext(dispatchers.io) {
+            runCatching { subtitleDocuments.remember(key, uri) }.getOrDefault(false)
+        }
+        return if (saved) ExternalSubtitleLoadResult.LOADED else ExternalSubtitleLoadResult.SESSION_ONLY
+    }
+
+    suspend fun removeExternalSubtitle(siteId: SiteId, mediaId: String, forget: Boolean) {
+        if (!hasCurrentMedia(siteId, mediaId) || activeSubtitle == null) return
+        activeSubtitle = null
+        if (_state.value.externalSubtitleSelected) player?.let(PlayerTrackSelectorBridge::clearSubtitleSelection)
+        updateExternalSubtitleSelection(false)
+        if (forget) withContext(dispatchers.io) { subtitleDocuments.forget("${siteId.value}:$mediaId") }
+    }
+
+    private fun hasCurrentMedia(siteId: SiteId, mediaId: String): Boolean {
+        val snapshot = _state.value
+        return player != null && snapshot.isInitialized && snapshot.siteId == siteId && snapshot.mediaId == mediaId
+    }
+
+    private fun updateExternalSubtitleSelection(selected: Boolean) {
+        val exo = player
+        val textDisabled = exo?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true
+        _state.update {
+            val updated = it.copy(
+                externalSubtitleLabel = activeSubtitle?.subtitle?.label,
+                externalSubtitleSelected = selected,
+            )
+            if (exo == null) updated else PlayerTrackSelectorBridge.updateOptions(updated, exo.currentTracks, textDisabled)
+        }
+        _externalSubtitle.value = activeSubtitle?.subtitle?.takeIf { selected }
+    }
+
+    private fun fallbackFromSubtitleMerge(): Boolean {
+        if (activeSubtitle == null || !subtitleMergeAllowed) return false
+        subtitleMergeAllowed = false
+        return reloadForSubtitle()
+    }
+
+    private fun reloadForSubtitle(): Boolean {
+        val exo = player ?: return false
+        val snapshot = _state.value
+        val siteId = snapshot.siteId ?: return false
+        val mediaId = snapshot.mediaId ?: return false
+        val stream = snapshot.currentStream ?: return false
+        val resumePosition = exo.currentPosition
+        val shouldPlay = exo.playWhenReady && exo.playbackState != Player.STATE_ENDED
+        val source = when {
+            snapshot.isLocal -> {
+                val path = activeLocalFilePath ?: return false
+                sources.local(siteId, mediaId, File(path), activeTitle, activeArtworkUrl)
+            }
+            snapshot.isOffline -> sources.offline(
+                siteId = siteId,
+                mediaId = mediaId,
+                stream = stream,
+                cacheKey = activeCacheKey.orEmpty(),
+                sourceRoot = activeSourceRoot,
+                title = activeTitle,
+                artworkUrl = activeArtworkUrl,
+            )
+            else -> sources.online(
+                siteId = siteId,
+                mediaId = mediaId,
+                stream = stream,
+                cacheKey = activeCacheKey.orEmpty(),
+                streamCacheEnabled = activeStreamCacheEnabled,
+                seekCacheEnabled = activeSeekCacheEnabled,
+                title = activeTitle,
+                artworkUrl = activeArtworkUrl,
+            )
+        }
+        replaceMediaSource(exo, source, resumePosition, shouldPlay)
+        syncSnapshot()
+        return true
+    }
+
+    private fun replaceMediaSource(exo: ExoPlayer, source: MediaSource, positionMs: Long, playWhenReady: Boolean) {
+        cancelLoopBoundary()
+        val subtitle = activeSubtitle.takeIf { subtitleMergeAllowed }
+        exo.setMediaSource(sources.withSubtitle(source, subtitle), positionMs.coerceAtLeast(0L))
+        exo.playWhenReady = playWhenReady
+        exo.prepare()
+        scheduleLoopBoundary()
     }
 
     private fun ensurePlayer(speed: Float): ExoPlayer {

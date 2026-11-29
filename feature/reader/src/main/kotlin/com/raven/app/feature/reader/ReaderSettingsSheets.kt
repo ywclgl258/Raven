@@ -214,6 +214,10 @@ internal fun ReaderSettingsSheet(
     onColorFilterIntensityChange: (Int) -> Unit,
     onAutoTrimMarginsChange: (Boolean) -> Unit,
     onCombineCoverChange: (Boolean) -> Unit,
+    onSpreadSoloWidePagesChange: (Boolean) -> Unit,
+    onAutoScrollSpeedChange: (Int) -> Unit,
+    onSmoothStripScrollChange: (Boolean) -> Unit,
+    onResumeStripScrollAfterTouchChange: (Boolean) -> Unit,
     onShowStatusBarChange: (Boolean) -> Unit,
     onTapZonesEnabledChange: (Boolean) -> Unit,
     onAutoSplitWidePagesChange: (Boolean) -> Unit,
@@ -384,6 +388,12 @@ internal fun ReaderSettingsSheet(
                 )
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedSwitchRow(
+                    title = "双页模式下宽图独占一屏",
+                    checked = prefs.spreadSoloWidePages,
+                    onCheckedChange = onSpreadSoloWidePagesChange,
+                )
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedSwitchRow(
                     title = "沉浸角标状态栏",
                     subtitle = "隐藏控制栏时在角落显示时间、电量与页码",
                     checked = uiState.showStatusBar,
@@ -506,6 +516,12 @@ internal fun ReaderSettingsSheet(
                 title = "自动翻页与幻灯片",
                 footer = "自动翻页会等待当前页完成渲染后再开始倒计时，避免跳过未加载完成的页面。",
             ) {
+                if (prefs.mode == ReaderMode.STRIP) {
+                    StripScrollSettings(
+                        uiState, onSmoothStripScrollChange, onAutoScrollSpeedChange, onResumeStripScrollAfterTouchChange,
+                    )
+                    RavenGroupedDivider()
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -535,7 +551,7 @@ internal fun ReaderSettingsSheet(
                         ReaderViewModel.ALLOWED_AUTO_PAGE_INTERVALS.forEach { sec ->
                             RavenFilterChip(
                                 label = if (sec == 0) "关闭" else "${sec}s",
-                                selected = uiState.autoPageIntervalSeconds == sec,
+                                selected = uiState.autoPageIntervalSeconds == sec && !uiState.smoothStripScroll,
                                 onClick = { onAutoPageIntervalChange(sec) },
                             )
                         }
@@ -886,6 +902,8 @@ internal fun ReaderQuickModePanel(
 @Composable
 internal fun ReaderQuickBrightnessAutoPagePanel(
     brightnessPercent: Int,
+    smoothStripScroll: Boolean,
+    onSmoothStripScrollChange: ((Boolean) -> Unit)?,
     autoPageIntervalSeconds: Int,
     slideshowOrder: SlideshowOrder,
     onBrightnessPercentChange: (Int) -> Unit,
@@ -944,10 +962,18 @@ internal fun ReaderQuickBrightnessAutoPagePanel(
                 ReaderViewModel.ALLOWED_AUTO_PAGE_INTERVALS.forEach { sec ->
                     RavenFilterChip(
                         label = if (sec == 0) "关闭" else "${sec}s",
-                        selected = autoPageIntervalSeconds == sec,
+                        selected = autoPageIntervalSeconds == sec && !smoothStripScroll,
                         onClick = { onAutoPageIntervalChange(sec) },
                     )
                 }
+            }
+            if (onSmoothStripScrollChange != null) {
+                RavenFilterChip(
+                    label = "平滑连续滚动",
+                    selected = smoothStripScroll,
+                    enabled = !LocalMotionReduced.current,
+                    onClick = { onSmoothStripScrollChange(!smoothStripScroll) },
+                )
             }
             if (autoPageIntervalSeconds > 0) {
                 FlowRow(
@@ -969,8 +995,3 @@ internal fun ReaderQuickBrightnessAutoPagePanel(
         }
     }
 }
-
-/**
- * Sequential reading/playback queue continuation card displayed at the end of a book when
- * [PlaybackQueueSession.hasNext] is true.
- */

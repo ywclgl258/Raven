@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -62,7 +62,6 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -79,16 +78,19 @@ import org.koin.core.parameter.parametersOf
  * Subscription Settings + Subscription Activity (`SubscriptionsScreen`).
  */
 @Composable
-fun SubscriptionsScreen(
+internal fun SubscriptionsScreen(
     navigator: LibraryNavigator,
     modifier: Modifier = Modifier,
     initialSiteId: SiteId? = null,
+    workbench: SeriesFollowWorkbenchViewModel = koinViewModel(),
     viewModel: SubscriptionsViewModel = koinViewModel(
         key = "subscriptions_${initialSiteId?.value ?: "all"}",
         parameters = { parametersOf(SubscriptionsParams(initialSiteId)) },
     ),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val follows by workbench.rows.collectAsStateWithLifecycle()
+    val followMessage by workbench.message.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
 
     var editorOpen by remember { mutableStateOf(false) }
@@ -108,258 +110,25 @@ fun SubscriptionsScreen(
             .background(colors.canvas)
             .testTag("subscriptions_screen"),
     ) {
-        RavenTopBar(
-            title = "订阅",
-            subtitle = if (uiState.selectedTab == SubscriptionsTab.SETTINGS) {
-                "${uiState.visibleSubscriptionGroups.size} 个订阅 · ${uiState.unreadTagCount} 条未读"
-            } else {
-                "${uiState.aggregatedTagFeed.size} 条动态 · ${uiState.unreadTagCount} 条未读"
-            },
-            navigationIcon = {
-                IconButton(onClick = navigator::navigateBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-            actions = {
-                IconButton(
-                    onClick = {
-                        editingGroup = null
-                        editorOpen = true
-                    },
-                    modifier = Modifier.testTag("subscriptions_add_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Add,
-                        contentDescription = "添加订阅",
-                        tint = colors.inkPrimary,
-                    )
-                }
-                IconButton(
-                    onClick = viewModel::refreshTagUpdates,
-                    enabled = !uiState.refreshProgress.isRefreshing,
-                    modifier = Modifier.testTag("subscriptions_refresh_button"),
-                ) {
-                    if (uiState.refreshProgress.isRefreshing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.crimson,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "检查更新",
-                            tint = colors.inkPrimary,
-                        )
-                    }
-                }
-                if (uiState.selectedTab == SubscriptionsTab.FEED && uiState.unreadTagCount > 0) {
-                    IconButton(
-                        onClick = viewModel::markAllTagUpdatesRead,
-                        modifier = Modifier.testTag("subscriptions_mark_all_read_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DoneAll,
-                            contentDescription = "全部标为已读",
-                            tint = colors.inkPrimary,
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = navigator::openGlobalInbox,
-                    modifier = Modifier.testTag("subscriptions_open_inbox_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.NotificationsActive,
-                        contentDescription = "打开订阅更新",
-                        tint = if (uiState.unreadCount > 0) colors.crimson else colors.inkPrimary,
-                    )
-                }
-            },
-        )
+        SubscriptionsToolbar(uiState, viewModel, onAdd = { editingGroup = null; editorOpen = true })
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (uiState.refreshProgress.isRefreshing) {
-                item(key = "sub_refresh_progress") {
-                    val p = uiState.refreshProgress
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .clip(RavenShapes.ControlShape)
-                            .background(colors.surface1)
-                            .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = "正在并发检查更新（${p.completedSources} / ${p.totalSources}）…",
-                            style = MaterialTheme.typography.bodySmall.tabular(),
-                            color = colors.inkPrimary,
-                        )
-                        if (p.totalSources > 0) {
-                            LinearProgressIndicator(
-                                progress = {
-                                    (p.completedSources.toFloat() / p.totalSources.toFloat()).coerceIn(0f, 1f)
-                                },
-                                color = colors.crimson,
-                                trackColor = colors.surface3,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                }
-            }
+            subscriptionManagementItems(
+                uiState = uiState,
+                viewModel = viewModel,
+                onAdd = { editingGroup = null; editorOpen = true },
+                onEdit = { editingGroup = it; editorOpen = true },
+                onDelete = { deleteTarget = it },
+            )
+            val filteredFollows = uiState.selectedSiteId?.let { siteId ->
+                follows.filter { it.follow.siteId == siteId }
+            } ?: follows
+            seriesFollowWorkbench(filteredFollows, followMessage, navigator, workbench)
 
-            if (!uiState.message.isNullOrBlank()) {
-                item(key = "sub_msg") {
-                    LibraryFeedbackBanner(
-                        message = uiState.message.orEmpty(),
-                        tone = RavenStatusTone.ACCENT,
-                        onDismiss = viewModel::clearMessage,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                }
-            }
-
-            item(key = "sub_tabs") {
-                RavenFilterChipRow(
-                    items = SubscriptionsTab.entries,
-                    selectedItem = uiState.selectedTab,
-                    labelProvider = { tab ->
-                        if (tab == SubscriptionsTab.FEED && uiState.unreadTagCount > 0) {
-                            "${tab.label} (${uiState.unreadTagCount})"
-                        } else {
-                            tab.label
-                        }
-                    },
-                    onItemSelected = viewModel::selectTab,
-                    keyProvider = { it.name },
-                )
-            }
-
-            if (uiState.subscriptionSiteOptions.isNotEmpty()) {
-                item(key = "sub_site_chips") {
-                    LibrarySiteFilterChips(
-                        options = uiState.subscriptionSiteOptions,
-                        selectedSiteId = uiState.selectedSiteId,
-                        onSelectSite = viewModel::selectSubscriptionSite,
-                    )
-                }
-            }
-
-            when (uiState.selectedTab) {
-                SubscriptionsTab.SETTINGS -> {
-                    if (uiState.visibleSubscriptionGroups.isEmpty()) {
-                        item(key = "sub_empty") {
-                            RavenEmptyState(
-                                title = if (uiState.selectedSiteId == null) "暂无订阅设置" else "当前站点暂无订阅",
-                                message = "添加标签 Slug 并选择单站点、多站点或全站点范围，即可在多个站点聚合成一条逻辑订阅。",
-                                icon = Icons.Outlined.Subscriptions,
-                                actionLabel = "添加订阅",
-                                onActionClick = {
-                                    editingGroup = null
-                                    editorOpen = true
-                                },
-                            )
-                        }
-                    } else {
-                        item(key = "sub_add_entry") {
-                            RavenPrimaryButton(
-                                text = "添加标签订阅",
-                                onClick = {
-                                    editingGroup = null
-                                    editorOpen = true
-                                },
-                                leadingIcon = Icons.Outlined.Add,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .testTag("subscriptions_add_entry_button"),
-                            )
-                        }
-                        items(
-                            items = uiState.visibleSubscriptionGroups,
-                            key = { it.key },
-                        ) { group ->
-                            val isChecking = group.subscriptions.any { sub ->
-                                SubscriptionsViewModel.subscriptionSourceId(sub) in uiState.checkingSourceIds
-                            }
-                            SubscriptionGroupRow(
-                                group = group,
-                                siteLabels = uiState.siteLabels,
-                                isChecking = isChecking,
-                                onCheck = { viewModel.checkSubscriptionGroup(group) },
-                                onEdit = {
-                                    editingGroup = group
-                                    editorOpen = true
-                                },
-                                onDelete = { deleteTarget = group },
-                                modifier = Modifier
-                                    .animateItem()
-                                    .padding(horizontal = 16.dp),
-                            )
-                        }
-                    }
-                }
-
-                SubscriptionsTab.FEED -> {
-                    if (uiState.aggregatedTagFeed.isEmpty()) {
-                        item(key = "sub_feed_empty") {
-                            RavenEmptyState(
-                                title = "暂无订阅动态",
-                                message = "点击右上角刷新按钮检查订阅标签的新发布内容。首次检查会自动建立基线，避免历史内容刷屏。",
-                                icon = Icons.Outlined.NotificationsActive,
-                                actionLabel = "立即检查更新",
-                                onActionClick = viewModel::refreshTagUpdates,
-                            )
-                        }
-                    } else {
-                        items(
-                            items = uiState.aggregatedTagFeed,
-                            key = { it.id },
-                        ) { entry ->
-                            val siteLabel = uiState.siteLabels[entry.item.siteId] ?: entry.item.siteId.value
-                            RavenCompactMediaRow(
-                                item = entry.item,
-                                onClick = {
-                                    if (!entry.isRead) viewModel.markRead(entry.id)
-                                    navigator.openMedia(entry.item)
-                                },
-                                subtitle = "$siteLabel · #${entry.sourceLabel} · ${formatRelativeTime(entry.discoveredAt)}",
-                                statusContent = {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        if (!entry.isRead) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(7.dp)
-                                                    .clip(CircleShape)
-                                                    .background(colors.crimson),
-                                            )
-                                            RavenStatusPill(text = "新发布", tone = RavenStatusTone.ACCENT)
-                                        }
-                                        RavenStatusPill(text = entry.sourceLabel)
-                                    }
-                                },
-                                modifier = Modifier
-                                    .animateItem()
-                                    .padding(horizontal = 16.dp),
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -429,6 +198,132 @@ fun SubscriptionsScreen(
             onSkipAll = viewModel::skipAllTutorials,
         )
     }
+}
+
+
+@Composable
+private fun SubscriptionsToolbar(uiState: SubscriptionsUiState, viewModel: SubscriptionsViewModel, onAdd: () -> Unit) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("${uiState.visibleSubscriptionGroups.size} 个标签订阅", modifier = Modifier.weight(1f), color = colors.inkSecondary)
+        IconButton(onClick = onAdd, modifier = Modifier.testTag("subscriptions_add_button")) {
+            Icon(Icons.Outlined.Add, contentDescription = "添加订阅", tint = colors.inkPrimary)
+        }
+        IconButton(
+            onClick = { viewModel.refreshAllUpdates() },
+            enabled = !uiState.refreshProgress.isRefreshing,
+            modifier = Modifier.testTag("subscriptions_refresh_button"),
+        ) {
+            Icon(Icons.Outlined.Refresh, contentDescription = "检查更新", tint = colors.inkPrimary)
+        }
+    }
+}
+
+private fun LazyListScope.subscriptionManagementItems(
+    uiState: SubscriptionsUiState,
+    viewModel: SubscriptionsViewModel,
+    onAdd: () -> Unit,
+    onEdit: (SubscriptionGroup) -> Unit,
+    onDelete: (SubscriptionGroup) -> Unit,
+) {
+    if (uiState.refreshProgress.isRefreshing) {
+        item(key = "sub_refresh_progress") {
+            val colors = LocalRavenColors.current
+            val p = uiState.refreshProgress
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RavenShapes.ControlShape)
+                    .background(colors.surface1)
+                    .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "正在并发检查更新（${p.completedSources} / ${p.totalSources}）…",
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = colors.inkPrimary,
+                )
+                if (p.totalSources > 0) {
+                    LinearProgressIndicator(
+                        progress = {
+                            (p.completedSources.toFloat() / p.totalSources.toFloat()).coerceIn(0f, 1f)
+                        },
+                        color = colors.crimson,
+                        trackColor = colors.surface3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+
+    if (!uiState.message.isNullOrBlank()) {
+        item(key = "sub_msg") {
+            LibraryFeedbackBanner(
+                message = uiState.message.orEmpty(),
+                tone = RavenStatusTone.ACCENT,
+                onDismiss = viewModel::clearMessage,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+    }
+
+    if (uiState.subscriptionSiteOptions.isNotEmpty()) {
+        item(key = "sub_site_chips") {
+            LibrarySiteFilterChips(
+                options = uiState.subscriptionSiteOptions,
+                selectedSiteId = uiState.selectedSiteId,
+                onSelectSite = viewModel::selectSubscriptionSite,
+            )
+        }
+    }
+        if (uiState.visibleSubscriptionGroups.isEmpty()) {
+            item(key = "sub_empty") {
+                RavenEmptyState(
+                    title = if (uiState.selectedSiteId == null) "暂无订阅设置" else "当前站点暂无订阅",
+                    message = "添加标签 Slug 并选择单站点、多站点或全站点范围，即可在多个站点聚合成一条逻辑订阅。",
+                    icon = Icons.Outlined.Subscriptions,
+                    actionLabel = "添加订阅",
+                    onActionClick = onAdd,
+                )
+            }
+        } else {
+            item(key = "sub_add_entry") {
+                RavenPrimaryButton(
+                    text = "添加标签订阅",
+                    onClick = onAdd,
+                    leadingIcon = Icons.Outlined.Add,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("subscriptions_add_entry_button"),
+                )
+            }
+            items(
+                items = uiState.visibleSubscriptionGroups,
+                key = { it.key },
+            ) { group ->
+                val isChecking = group.subscriptions.any { sub ->
+                    SubscriptionsViewModel.subscriptionSourceId(sub) in uiState.checkingSourceIds
+                }
+                SubscriptionGroupRow(
+                    group = group,
+                    siteLabels = uiState.siteLabels,
+                    isChecking = isChecking,
+                    onCheck = { viewModel.checkSubscriptionGroup(group) },
+                    onEdit = { onEdit(group) },
+                    onDelete = { onDelete(group) },
+                    modifier = Modifier
+                        .animateItem()
+                        .padding(horizontal = 16.dp),
+                )
+            }
+        }
 }
 
 @Composable
