@@ -21,6 +21,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** 播放列表中的单条音轨展示模型。 */
+data class AudioTrackEntry(
+    val index: Int,
+    val title: String,
+    val folder: String?,
+    val quality: String,
+)
+
 /** 音声作品详情页的静态内容 + 实时播放状态合并快照。 */
 data class AudioWorkUiState(
     val route: RavenRoute.AudioWork,
@@ -39,6 +47,53 @@ data class AudioWorkUiState(
             val activeKey = playback?.compositeKey ?: return false
             return activeKey == compositeKey || activeKey == resolvedCompositeKey
         }
+
+    /** 本作品的完整音轨列表（直接来自详情解析结果，无需等待起播即可选择）。 */
+    val tracks: List<AudioTrackEntry>
+        get() {
+            val streams = detail?.streams.orEmpty()
+            if (streams.isNotEmpty()) {
+                return streams.mapIndexed { index, stream ->
+                    parseAudioTrackEntry(
+                        index = index,
+                        rawLabel = stream.label,
+                        quality = stream.quality,
+                    )
+                }
+            }
+            if (isLoadedWorkActive) {
+                return playback?.trackLabels.orEmpty().mapIndexed { index, label ->
+                    parseAudioTrackEntry(index = index, rawLabel = label, quality = "")
+                }
+            }
+            return emptyList()
+        }
+
+    /** 当前活跃音轨下标；本作品未处于播放会话时为 `-1`。 */
+    val activeTrackIndex: Int
+        get() = if (isLoadedWorkActive) playback?.currentTrackIndex ?: 0 else -1
+}
+
+internal fun parseAudioTrackEntry(
+    index: Int,
+    rawLabel: String,
+    quality: String,
+): AudioTrackEntry {
+    val trimmed = rawLabel.trim()
+    val separator = " · "
+    val splitIndex = trimmed.lastIndexOf(separator)
+    val folder = if (splitIndex > 0) trimmed.substring(0, splitIndex).trim().ifBlank { null } else null
+    val title = if (splitIndex > 0) {
+        trimmed.substring(splitIndex + separator.length).trim()
+    } else {
+        trimmed
+    }.ifBlank { "音轨 ${index + 1}" }
+    return AudioTrackEntry(
+        index = index,
+        title = title,
+        folder = folder,
+        quality = quality.trim().uppercase(),
+    )
 }
 
 /**
@@ -89,7 +144,7 @@ class AudioWorkViewModel(
                 throw ce
             } catch (error: SiteException) {
                 contentState.update {
-                    it.copy(isLoading = false, loadError = error.message ?: "加载失败")
+                    it.copy(isLoading = false, loadError = error.message.ifBlank { "加载失败" })
                 }
             } catch (error: Throwable) {
                 contentState.update {
@@ -111,7 +166,10 @@ class AudioWorkViewModel(
     }
 
     /** 开始/接管播放：整部作品全部音轨装入播放列表，播完自动接下一轨。 */
-    fun startPlayback(detail: VideoDetail? = uiState.value.detail) {
+    fun startPlayback(
+        detail: VideoDetail? = uiState.value.detail,
+        startTrackIndex: Int = 0,
+    ) {
         val d = detail ?: return
         if (d.streams.isEmpty()) return
         audioController.play(
@@ -123,8 +181,25 @@ class AudioWorkViewModel(
                 coverUrl = d.item.coverUrl,
                 streams = d.streams,
                 trackLabels = d.streams.map { it.label },
+                startTrackIndex = startTrackIndex.coerceIn(0, d.streams.lastIndex),
             ),
         )
+    }
+
+    /** 点选播放列表中的任意音轨：未起播则直接从该轨起播，已在播则切轨并继续播放。 */
+    fun selectTrack(index: Int) {
+        val state = uiState.value
+        val trackCount = state.tracks.size
+        if (trackCount <= 0) return
+        val target = index.coerceIn(0, trackCount - 1)
+        if (!state.isLoadedWorkActive) {
+            startPlayback(state.detail, startTrackIndex = target)
+            return
+        }
+        audioController.seekToTrack(target)
+        if (state.playback?.isPlaying != true) {
+            audioController.resume()
+        }
     }
 
     fun togglePlayPause() = audioController.togglePlayPause()
