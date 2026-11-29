@@ -8,7 +8,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,10 +16,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,16 +45,12 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,12 +64,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
+import com.raven.app.core.designsystem.component.RavenDangerButton
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -84,13 +78,17 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSearchField
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
@@ -382,9 +380,11 @@ internal fun ShelfDetailScreenBody(
                                         .padding(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.End,
                                 ) {
-                                    TextButton(onClick = onResetFilters) {
-                                        Text("重置筛选", color = colors.crimson)
-                                    }
+                                    RavenTextButton(
+                                        text = "重置筛选",
+                                        onClick = onResetFilters,
+                                        size = RavenButtonSize.Small,
+                                    )
                                 }
                             }
                         }
@@ -599,59 +599,30 @@ private fun ShelfHeaderActionsCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Button(
+            RavenPrimaryButton(
+                text = "顺序连看",
                 onClick = onStartOnlineQueue,
-                enabled = uiState.visibleEntries.isNotEmpty(),
-                shape = RavenShapes.PillShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primaryCtaContainer,
-                    contentColor = colors.primaryCtaInk,
-                ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .ravenSpringPress()
                     .testTag("shelf_sequential_online_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "顺序连看",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                )
-            }
+                enabled = uiState.visibleEntries.isNotEmpty(),
+                variant = RavenPrimaryButtonVariant.Cta,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                leadingIcon = Icons.Outlined.PlayArrow,
+                maxLines = 2,
+            )
 
-            OutlinedButton(
+            RavenSecondaryButton(
+                text = "仅离线连看",
                 onClick = onStartOfflineQueue,
-                enabled = uiState.offlinePrep.readyItems.isNotEmpty(),
-                shape = RavenShapes.PillShape,
-                border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.surface2,
-                    contentColor = colors.inkPrimary,
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
                     .testTag("shelf_sequential_offline_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.OfflinePin,
-                    contentDescription = null,
-                    modifier = Modifier.size(17.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "仅离线连看",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
+                enabled = uiState.offlinePrep.readyItems.isNotEmpty(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                leadingIcon = Icons.Outlined.OfflinePin,
+                maxLines = 2,
+            )
 
             IconButton(
                 onClick = onOpenOfflinePrep,
@@ -886,53 +857,33 @@ private fun ShelfOfflinePreparationSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (batchProgress.isRunning) {
-                    OutlinedButton(
+                    RavenDangerButton(
+                        text = "取消批量加入",
                         onClick = onCancelBatch,
-                        shape = RavenShapes.PillShape,
-                        border = BorderStroke(0.5.dp, colors.error.copy(alpha = 0.5f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
-                    ) {
-                        Text("取消批量加入")
-                    }
+                        modifier = Modifier.weight(1f),
+                        outlined = true,
+                        maxLines = 2,
+                    )
                 } else {
-                    OutlinedButton(
+                    RavenSecondaryButton(
+                        text = "查看下载与收藏",
                         onClick = onOpenDownloads,
-                        shape = RavenShapes.PillShape,
-                        border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = colors.surface1,
-                            contentColor = colors.inkPrimary,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
-                    ) {
-                        Text("查看下载与收藏")
-                    }
-                }
-
-                Button(
-                    onClick = onEnqueueMissing,
-                    enabled = summary.missingItems.isNotEmpty() && !batchProgress.isRunning,
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .ravenSpringPress()
-                        .testTag("shelf_offline_enqueue_button"),
-                ) {
-                    Text(
-                        text = if (summary.missingItems.isEmpty()) "全部已覆盖" else "下载缺失 (${summary.missingItems.size})",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.weight(1f),
+                        variant = RavenSecondaryButtonVariant.Surface1,
+                        maxLines = 2,
                     )
                 }
+
+                RavenPrimaryButton(
+                    text = if (summary.missingItems.isEmpty()) "全部已覆盖" else "下载缺失 (${summary.missingItems.size})",
+                    onClick = onEnqueueMissing,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("shelf_offline_enqueue_button"),
+                    enabled = summary.missingItems.isNotEmpty() && !batchProgress.isRunning,
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    maxLines = 2,
+                )
             }
         }
     }
@@ -1141,22 +1092,16 @@ private fun ShelfMetadataEditBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedButton(
+                RavenSecondaryButton(
+                    text = "取消",
                     onClick = onDismiss,
-                    shape = RavenShapes.PillShape,
-                    border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surface1,
-                        contentColor = colors.inkPrimary,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text("取消")
-                }
+                    modifier = Modifier.weight(1f),
+                    variant = RavenSecondaryButtonVariant.Surface1,
+                    maxLines = 2,
+                )
 
-                Button(
+                RavenPrimaryButton(
+                    text = "保存",
                     onClick = {
                         if (canSave) {
                             onSave(
@@ -1169,22 +1114,11 @@ private fun ShelfMetadataEditBottomSheet(
                             onDismiss()
                         }
                     },
+                    modifier = Modifier.weight(1f),
                     enabled = canSave,
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .ravenSpringPress(),
-                ) {
-                    Text(
-                        text = "保存",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    maxLines = 2,
+                )
             }
         }
     }

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,13 +47,10 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.ThumbUp
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,8 +87,10 @@ import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -437,23 +435,13 @@ internal fun PlayerDetailPane(
                         style = MaterialTheme.typography.titleMedium.tabular(),
                         color = colors.inkPrimary,
                     )
-                    TextButton(
+                    RavenTextButton(
+                        text = "记录当前进度",
                         onClick = onOpenAddBookmark,
                         modifier = Modifier.testTag(PlayerTestTags.PLAYER_ADD_BOOKMARK_BUTTON),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = colors.crimson,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "记录当前进度",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.crimson,
-                        )
-                    }
+                        size = RavenButtonSize.Small,
+                        leadingIcon = Icons.Rounded.Add,
+                    )
                 }
 
                 if (uiState.timeBookmarks.isEmpty()) {

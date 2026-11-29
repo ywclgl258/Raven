@@ -3,7 +3,6 @@ package com.raven.app.feature.library
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,15 +31,11 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,16 +49,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -114,14 +114,21 @@ internal fun DownloadsTagPanel(
             }
             Spacer(modifier = Modifier.weight(1f))
             if (selectedTagKeys.size > 1) {
-                TextButton(onClick = onToggleMatchAll) {
-                    Text(if (matchAll) "同时包含全部" else "包含任一标签", color = colors.crimson)
-                }
+                RavenTextButton(
+                    text = if (matchAll) "同时包含全部" else "包含任一标签",
+                    onClick = onToggleMatchAll,
+                    size = RavenButtonSize.Small,
+                    maxLines = 2,
+                )
             }
             if (selectedTagKeys.isNotEmpty()) {
-                TextButton(onClick = onClearTags, modifier = Modifier.testTag("downloads_clear_tags")) {
-                    Text("清除 ${selectedTagKeys.size}", color = colors.inkSecondary)
-                }
+                RavenTextButton(
+                    text = "清除 ${selectedTagKeys.size}",
+                    onClick = onClearTags,
+                    modifier = Modifier.testTag("downloads_clear_tags"),
+                    size = RavenButtonSize.Small,
+                    tone = RavenTextButtonTone.Neutral,
+                )
             }
         }
 
@@ -338,20 +345,14 @@ internal fun DownloadGroupManagerSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Button(
+            RavenPrimaryButton(
+                text = "新建分组并选择下载项",
                 onClick = onCreate,
-                shape = RavenShapes.PillShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primaryCtaContainer,
-                    contentColor = colors.primaryCtaInk,
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
                     .testTag("downloads_create_group"),
-            ) {
-                Text("新建分组并选择下载项", fontWeight = FontWeight.SemiBold)
-            }
+                variant = RavenPrimaryButtonVariant.Cta,
+            )
             if (groups.isEmpty()) {
                 Text(
                     text = "还没有自定义分组。新建后可将多个下载任务一次归入同一组。",
@@ -417,7 +418,6 @@ internal fun DownloadGroupRenameSheet(
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     var name by rememberSaveable(group.name) { mutableStateOf(group.name) }
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -438,29 +438,23 @@ internal fun DownloadGroupRenameSheet(
                 placeholder = "输入分组名称",
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
+                RavenSecondaryButton(
+                    text = "取消",
                     onClick = onDismiss,
-                    shape = RavenShapes.PillShape,
-                    border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    Text("取消", color = colors.inkPrimary)
-                }
-                Button(
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                )
+                RavenPrimaryButton(
+                    text = "保存",
                     onClick = {
                         onSave(name)
                         onDismiss()
                     },
+                    modifier = Modifier.weight(1f).testTag("confirm_rename_group"),
                     enabled = name.trim().isNotEmpty() && name.trim() != group.name,
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("confirm_rename_group"),
-                ) {
-                    Text("保存")
-                }
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    maxLines = 2,
+                )
             }
         }
     }
@@ -538,29 +532,23 @@ internal fun DownloadGroupCreateSheet(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
+                RavenSecondaryButton(
+                    text = "取消",
                     onClick = onDismiss,
-                    shape = RavenShapes.PillShape,
-                    border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    Text("取消", color = colors.inkPrimary)
-                }
-                Button(
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                )
+                RavenPrimaryButton(
+                    text = "创建并归类",
                     onClick = {
                         onSave(name, selectedIds)
                         onDismiss()
                     },
+                    modifier = Modifier.weight(1f).testTag("confirm_create_group"),
                     enabled = name.trim().isNotEmpty() && selectedIds.isNotEmpty(),
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("confirm_create_group"),
-                ) {
-                    Text("创建并归类")
-                }
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    maxLines = 2,
+                )
             }
         }
     }

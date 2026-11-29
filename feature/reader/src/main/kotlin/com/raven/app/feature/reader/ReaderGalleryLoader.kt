@@ -1,0 +1,179 @@
+package com.raven.app.feature.reader
+
+import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.ReaderMode
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.SitePlugin
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/** Loads the primary gallery and restores its initial page, settings and chapter list. */
+internal class ReaderGalleryLoader(
+    private val scope: CoroutineScope,
+    private val dispatchers: AppDispatchers,
+    private val route: RavenRoute.Reader,
+    private val plugin: SitePlugin?,
+    private val isInvalidSiteId: Boolean,
+    initialState: ReaderUiState,
+    private val pageLoader: ReaderPageLoader,
+    private val historyRepository: HistoryRepository,
+    private val preferences: ReaderPreferenceController,
+    private val chapters: ReaderSerialChapterController,
+    private val progressStore: ReaderProgressStore,
+    private val pageBuffer: ReaderPageBufferController,
+    private val sharedAspectRatios: MutableMap<Int, Float>,
+    private val update: ((ReaderUiState) -> ReaderUiState) -> Unit,
+    private val emitEvent: suspend (ReaderEvent) -> Unit,
+) {
+    private val siteId = initialState.siteId
+    private val mediaId = initialState.mediaId
+    private val url = initialState.url
+    private val offlineOnly = initialState.offlineOnly
+    private val supportsOriginalImages = initialState.supportsOriginalImages
+    private val descriptor = plugin?.descriptor
+    private var loadJob: Job? = null
+
+    fun load(forceRefresh: Boolean) {
+        if (!forceRefresh && loadJob?.isActive == true) return
+        loadJob?.cancel()
+        chapters.resetForReload()
+        loadJob = scope.launch(dispatchers.io) {
+            update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    authRequired = false,
+                    authMessage = null,
+                )
+            }
+
+            if (isInvalidSiteId) {
+                update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "无效的站点标识：${route.siteId}",
+                    )
+                }
+                return@launch
+            }
+
+            // Pre-check auth gate when opening online from an auth-gated site.
+            val currentPlugin = plugin
+            if (!offlineOnly && !siteId.isLocal && currentPlugin != null && currentPlugin.authProvider.requiresAuthGate) {
+                val authState = runCatching { currentPlugin.authProvider.currentAuthState() }.getOrNull()
+                if (authState?.isAuthenticated != true) {
+                    val accessNote = descriptor?.accessNote
+                    update {
+                        it.copy(
+                            isLoading = false,
+                            authRequired = true,
+                            authMessage = accessNote?.takeIf(String::isNotBlank)
+                                ?: "阅读 ${it.siteDisplayName} 图集需要先完成账号登录或导入 Cookie。",
+                        )
+                    }
+                    return@launch
+                }
+            }
+
+            try {
+                val effectivePrefs = preferences.currentEffective()
+                val savedProgress = historyRepository.getReadingProgress(siteId, mediaId)
+                val snapshot = pageLoader.loadDetail(
+                    siteId = siteId,
+                    mediaId = mediaId,
+                    url = url,
+                    offlineOnly = offlineOnly,
+                )
+                val detail = snapshot.detail
+                chapters.onDetailLoaded(detail)
+                val totalPages = detail.pageCount.coerceAtLeast(detail.pages.size).coerceAtLeast(1)
+                val pageNumbers = if (offlineOnly && !siteId.isLocal && snapshot.downloadedPages.isNotEmpty() && !snapshot.isComplete) {
+                    snapshot.downloadedPages.distinct().sorted()
+                } else {
+                    (1..totalPages).toList()
+                }
+
+                // Seed aspect ratios from page metadata whenever available.
+                for (page in detail.pages) {
+                    val w = page.width
+                    val h = page.height
+                    if (w != null && h != null && w > 0 && h > 0) {
+                        sharedAspectRatios.putIfAbsent(page.index, w.toFloat() / h.toFloat())
+                    }
+                }
+
+                val initialPage = resolveInitialPage(
+                    requestedStartPage = route.startPage,
+                    pageNumbers = pageNumbers,
+                    startPosition = effectivePrefs.startPosition,
+                    savedProgress = savedProgress,
+                )
+                val initialOffset = if (
+                    savedProgress != null &&
+                    savedProgress.currentPage == initialPage &&
+                    effectivePrefs.mode == ReaderMode.STRIP
+                ) {
+                    savedProgress.scrollOffsetPx.coerceAtLeast(0)
+                } else {
+                    0
+                }
+
+                val currentSettings = preferences.initialAppSettings()
+                val preferOriginal = supportsOriginalImages && effectivePrefs.preferOriginalImages
+                update {
+                    it.copy(
+                        isLoading = false,
+                        detail = detail,
+                        pageNumbers = pageNumbers,
+                        totalPages = totalPages,
+                        sourceRoot = snapshot.sourceRoot,
+                        currentPage = initialPage,
+                        stripScrollOffsetPx = initialOffset,
+                        pendingStripRestoreOffsetPx = initialOffset.takeIf { off -> off > 0 },
+                        pageAspectRatios = sharedAspectRatios.toMap(),
+                        preferences = effectivePrefs,
+                        showStatusBar = currentSettings?.readerShowStatusBar ?: it.showStatusBar,
+                        tapZonesEnabled = currentSettings?.readerTapZonesEnabled ?: it.tapZonesEnabled,
+                        autoSplitWidePages = currentSettings?.readerAutoSplitWidePages ?: it.autoSplitWidePages,
+                        errorMessage = null,
+                        authRequired = false,
+                    )
+                }
+
+                pageBuffer.rebuild(
+                    detail = detail,
+                    pageNumbers = pageNumbers,
+                    sourceRoot = snapshot.sourceRoot,
+                    preferOriginal = preferOriginal,
+                )
+
+                emitEvent(ReaderEvent.ScrollToPage(page = initialPage, scrollOffsetPx = initialOffset))
+                progressStore.schedule(page = initialPage, scrollOffsetPx = initialOffset)
+                chapters.prepare(detail)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (auth: SiteException.AuthRequired) {
+                update {
+                    it.copy(
+                        isLoading = false,
+                        authRequired = true,
+                        authMessage = auth.message.takeIf(String::isNotBlank)
+                            ?: descriptor?.accessNote
+                            ?: "该站点需要有效登录会话后才能阅读。",
+                    )
+                }
+            } catch (error: Throwable) {
+                update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = error.message?.takeIf(String::isNotBlank) ?: "图集加载失败",
+                    )
+                }
+            }
+        }
+    }
+}

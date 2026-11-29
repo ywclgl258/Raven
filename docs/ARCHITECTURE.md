@@ -44,7 +44,7 @@ All versions in [libs.versions.toml](../gradle/libs.versions.toml) are verified 
 
 ---
 
-## 2. 17-Module Architecture, Dependency Graph & Ownership
+## 2. 18-Module Architecture, Dependency Graph & Ownership
 
 ### 2.1 Module Dependency DAG
 
@@ -59,7 +59,7 @@ flowchart TD
     fs[":feature:settings"]
 
     sv[":sites:video<br/>7 Video Plugins · Pure JVM"]
-    sc[":sites:comic<br/>12 Comic Plugins (7 + 5 Serial) · Pure JVM"]
+    sc[":sites:comic<br/>12 Comic Plugins (6 + 6 Serial) · Pure JVM"]
     sg[":sites:gallery<br/>5 Photo Plugins · Pure JVM"]
 
     cm[":core:media<br/>Media3, Reader Cache, Downloads, Storage"]
@@ -103,11 +103,11 @@ The three `:sites:*` modules are **Pure JVM** modules. Their Gradle project depe
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | Composable `SitePlugin` SPI, `HttpClientAdapter`, immutable `SiteRegistry`, 9 `SiteKit` pure-Kotlin utilities | **LOCKED by Foundation Lead** |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `SessionVault`, `PrivacyLockStore`, `WebDavCredentialStore` (AndroidKeyStore AES-256-GCM), `BackupCodec` (`RVNBK01` + `R34VBK01` import), TLS/cert helpers | Core Infra Builder |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | Shared OkHttp pool (`page`/`api`/`image`/`media`/`probe`), coroutine `HostPacer`, `Ipv4FirstDns`, `SystemProxySelector`, `MediaRedirectCache`, encrypted `SiteCookieJar`, `SiteHttpClient`, single Coil3 `ImageLoader` | Core Infra Builder |
-| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 24 Room entities/DAOs (schema v8), 14 repositories, `SettingsDataStore` (43 fixed keys + 2 dynamic per-site key families) | Core Infra Builder |
+| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 24 Room entities/DAOs (schema v8), 14 repositories, `SettingsDataStore` (45 fixed keys + 2 dynamic per-site key families) | Core Infra Builder |
 | 7 | `:core:designsystem` | Android Lib + Compose | `com.raven.app.core.designsystem` | Raven Obsidian × Apple HIG × Netflix Cinema tokens, HarmonyOS-readable typography and geometry, adaptive navigation shell (`>= 1200dp` Drawer), cards, sheets (`RavenShelfPickerSheet`), `RavenAppLockOverlay`, HUD components | Design System Builder |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `LanCastManager`, `StreamSelection`, `StallPolicy`, 4-tier caches, `RouPngDataSource`, `GalleryPageStore` + `ImageStructure` + JMComic strip bitmap renderer, `DownloadCoordinator` (Video + Gallery), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 7 video plugins: `r34v`, `hanime1`, `iwara` (dual-media), `missav`, `jable`, `rouvideo`, `pornhub` + JVM fixture tests | Video Sites Builder |
-| 10 | `:sites:comic` | Pure JVM | `com.raven.app.sites.comic` | 12 comic plugins: 7 standard (`ehentai`, `exhentai`, `nhentai`, `hitomi`, `wnacg`, `jmcomic`, `hdoujin`) + 5 serial (`mangacopy`, `mh160`, `guazimanhua`, `mycomic`, `hipmh`) + JVM fixture tests | Comic Sites Builder |
+| 10 | `:sites:comic` | Pure JVM | `com.raven.app.sites.comic` | 12 comic plugins: 6 standard (`ehentai`, `exhentai`, `nhentai`, `hitomi`, `wnacg`, `jmcomic`) + 6 serial (`mangacopy`, `relamanhua`, `manwa2`, `baozimh`, `hipmh`, `guazimanhua`) + JVM fixture tests | Comic Sites Builder |
 | 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | 5 photo plugins: `4khd`, `everia`, `4kup`, `galleryepic`, `cosplaytele` (dual-media Cossora) + shared `WordPressPhotoEngine` + JVM fixture tests | Photo/Gallery Sites Builder |
 | 12 | `:feature:browse` | Android Lib + Compose | `com.raven.app.feature.browse` | Video Cinema Home (Hero/Top 10/Shelves), Comic/Photo Masonry Home with multi-book continuation, Explore with advanced/date filters, Single/Cross-Site Search with all-site recent history and source pagination, Site Switcher Drawer, Site Functions, Directory | Browse Feature Builder |
 | 13 | `:feature:library` | Android Lib + Compose | `com.raven.app.feature.library` | Grouped Profile hub, ranged `StatsScreen`, Library Hub, Shelves, Smart Shelves, Favorites/Downloads with persisted-in-screen waterfall/list switch, subscription updates with waterfall/list switch, logical tag subscription groups (single/multi/all sites), History, Image Favorites, searchable Subscriptions, Local Import with reference cleanup | Library Feature Builder |
@@ -141,7 +141,7 @@ Each module exposes a single top-level `val <moduleName>Module: Module` inside i
 | `:core:database` | `coreDatabaseModule` | `RavenDatabase`, all 24 Room DAOs, `SettingsDataStore`, 14 domain repositories (`HistoryRepository`, `FavoriteRepository`, `ShelfRepository`, `BookmarkRepository`, `SubscriptionRepository`, `BlockedTermsRepository`, `SearchHistoryRepository`, `DownloadStateRepository`, `BrowsePositionRepository`, `PreferencesRepository`, `TagDictionaryRepository`, `MediaTagCacheRepository`, `LikeRepository`, `BackupDataRepository`) |
 | `:core:media` | `coreMediaModule` | `DownloadCaches`, `PlayerSessionController`, `LanCastManager`, `GalleryPageRepository`, `DownloadCoordinator`, `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner`, WorkManager workers (`workerOf(...)`) |
 | `:sites:video` | `videoSitesModule` | 7 video `SitePlugin` singletons bound with `bind<SitePlugin>()` |
-| `:sites:comic` | `comicSitesModule` | 12 comic `SitePlugin` singletons (7 standard + 5 serial) bound with `bind<SitePlugin>()` |
+| `:sites:comic` | `comicSitesModule` | 12 comic `SitePlugin` singletons (6 standard + 6 serial) bound with `bind<SitePlugin>()` |
 | `:sites:gallery` | `gallerySitesModule` | 5 gallery `SitePlugin` singletons bound with `bind<SitePlugin>()` |
 | `:feature:*` | `browseFeatureModule`, `libraryFeatureModule`, `playerFeatureModule`, `readerFeatureModule`, `settingsFeatureModule` | Feature ViewModels (`viewModelOf(...)`) and feature-scoped UseCases |
 | `:app` | `appModule` | `SiteRegistry(getAll<SitePlugin>())`, `AppNavigationCoordinator`, `AppUpdater` |
@@ -353,13 +353,17 @@ All DAOs expose `Flow<List<T>>` / `Flow<T?>` so Compose screens react atomically
 
 ### 6.2 Preferences DataStore (`raven_settings.preferences_pb`)
 
-The current source declares **43 fixed keys** plus **2 dynamic per-site key families** (`site_language_<siteId>` and `site_explore_filter_<siteId>`).
+The current source declares **45 fixed keys** plus **2 dynamic per-site key families** (`site_language_<siteId>` and `site_explore_filter_<siteId>`).
 
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `active_site_id` | `String` | `"r34v"` | Currently selected live site in Browse shell |
+| `startup_default_site_id` | `String` | absent = remember last used | Cold-start default site, applied once per process |
 | `pinned_site_ids` | `String` (JSON list) | `[]` | Pinned sites at top of Site Switcher drawer |
+| `dynamic_site_sorting` | `Boolean` | `true` | Order home sites by open frequency |
 | `cross_search_site_ids` | `String` (JSON list) | `[]` (empty = all searchable) | Selected sites for multi-site search |
+| `site_open_counts` | `String` (JSON map) | `"{}"` | Per-site open counters for dynamic sorting |
+| `section_open_counts` | `String` (JSON map) | `"{}"` | Per-site section open counters |
 | `translate_tags` | `Boolean` | `true` | Enable Chinese tag translation |
 | `auto_fullscreen` | `Boolean` | `false` | Auto-enter fullscreen on manual play only; autoplay never auto-fullscreens |
 | `preferred_quality` | `String` | `"auto"` | Default playback quality preference |
@@ -374,12 +378,14 @@ The current source declares **43 fixed keys** plus **2 dynamic per-site key fami
 | `ui_sound_effects_enabled` | `Boolean` | `true` | Enable UI sound effects |
 | `auto_update_check` | `Boolean` | `true` | Startup GitHub Release check with a 12-hour per-installation throttle |
 | `site_switch_tutorial_seen` | `Boolean` | `false` | One-shot site switcher hint state |
+| `seen_tutorials` | `String` (JSON list) | `"[]"` | One-shot tutorial IDs already consumed |
 | `tag_dict_auto_sync` | `Boolean` | `true` | Enable automatic tag dictionary sync |
 | `tag_dict_etag` | `String` | `""` | Tag dictionary HTTP ETag |
 | `tag_dict_release_tag` | `String` | `""` | Tag dictionary release marker |
 | `tag_dict_updated_at` | `Long` | `0L` | Tag dictionary sync timestamp |
 | `block_tags_globally` | `Boolean` | `true` | Apply blocked tags across sites |
 | `autoplay_video` | `Boolean` | `true` | Enable automatic video playback/continuation; does not override the no-auto-fullscreen rule |
+| `auto_continue_queue` | `Boolean` | `false` | Continue the playback queue after the current item ends |
 | `background_audio_playback` | `Boolean` | `false` | Enable background audio playback |
 | `reader_tap_zones_enabled` | `Boolean` | `true` | Enable reader tap-zone navigation |
 | `reader_show_status_bar` | `Boolean` | `false` | Show the system status bar in the reader |
@@ -392,7 +398,10 @@ The current source declares **43 fixed keys** plus **2 dynamic per-site key fami
 | `app_lock_enabled` | `Boolean` | `false` | Require PIN / biometric unlock |
 | `app_lock_timeout_seconds` | `Int` | `0` | Background re-lock grace timeout (`0..3600`) |
 | `incognito_mode` | `Boolean` | `false` | Skip watch/reading history writes and show the incognito indicator |
-| `webdav_last_sync_at` | `Long` | `0L` | Last WebDAV sync epoch milliseconds; this is the only WebDAV field in DataStore |
+| `webdav_last_sync_at` | `Long` | `0L` | Last WebDAV sync epoch milliseconds |
+| `update_notifications_enabled` | `Boolean` | `false` | Enable background update notifications |
+| `webdav_auto_sync_state` | `String` (JSON) | absent = default state | Device-local sync target and resource identifiers, fingerprints, conflict flag, failure count, and retry deadline |
+| `legacy_portable_settings` | `String` (JSON) | absent = none | Legacy portable settings snapshot, consumed once during migration |
 | `site_language_<siteId>` (dynamic) | `String` | absent = `ALL` | Per-site `ComicLanguage` |
 | `site_explore_filter_<siteId>` (dynamic) | `String` (JSON) | absent = empty filter | Last Explore filter state per site |
 

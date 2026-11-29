@@ -1,6 +1,5 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -22,13 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,7 +37,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -51,8 +45,11 @@ import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenDangerButton
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
@@ -364,21 +361,18 @@ fun ImageFavoritesScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    OutlinedButton(
+                    RavenDangerButton(
+                        text = "取消收藏",
                         onClick = {
                             viewModel.deleteImageFavorite(fav.id)
                             previewTarget = null
                         },
-                        shape = RavenShapes.PillShape,
-                        border = BorderStroke(0.5.dp, colors.error.copy(alpha = 0.45f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
-                    ) {
-                        Text("取消收藏")
-                    }
-                    Button(
+                        modifier = Modifier.weight(1f),
+                        outlined = true,
+                        maxLines = 2,
+                    )
+                    RavenPrimaryButton(
+                        text = "打开第 $displayPage 页",
                         onClick = {
                             previewTarget = null
                             navigator.openReader(
@@ -389,21 +383,10 @@ fun ImageFavoritesScreen(
                                 offlineOnly = fav.siteId.isLocal,
                             )
                         },
-                        shape = RavenShapes.PillShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.primaryCtaContainer,
-                            contentColor = colors.primaryCtaInk,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .ravenSpringPress(),
-                    ) {
-                        Text(
-                            text = "打开第 $displayPage 页",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        )
-                    }
+                        modifier = Modifier.weight(1f),
+                        variant = RavenPrimaryButtonVariant.Cta,
+                        maxLines = 2,
+                    )
                 }
             }
         }

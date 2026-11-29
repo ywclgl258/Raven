@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.network.NetworkQualifiers
 import kotlinx.coroutines.CoroutineScope
 import org.koin.core.module.Module
@@ -12,6 +13,8 @@ import org.koin.dsl.module
  *
  * Registers [PlayerPlaybackPort], [PlayerOfflinePort], and [PlayerViewModel] (accepting an
  * optional [PlayerLaunchArgs] parameter via `parametersOf(args)` or later via `viewModel.open(args)`).
+ * The player session state and its extracted collaborators are composed per ViewModel so each
+ * player instance owns isolated mutable state.
  */
 val playerFeatureModule: Module = module {
     factory<PlayerPlaybackPort> { Media3PlayerPlaybackPort(controller = get()) }
@@ -22,26 +25,52 @@ val playerFeatureModule: Module = module {
         )
     }
     viewModel { params ->
+        val session = PlayerSessionState(
+            dispatchers = get(),
+            applicationScope = getOrNull<CoroutineScope>(NetworkQualifiers.APPLICATION_SCOPE),
+        )
+        val playback = get<PlayerPlaybackPort>()
+        val offline = get<PlayerOfflinePort>()
+        val preferences = get<PreferencesRepository>()
+        val library = PlayerLibraryCoordinator(
+            session = session,
+            offline = offline,
+            playback = playback,
+            favorites = get(),
+            shelves = get(),
+            bookmarks = get(),
+            blockedTerms = get(),
+            likes = get(),
+            subscriptions = get(),
+            mediaTagCache = get(),
+            tagDictionaryRepository = get(),
+            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
+            preferences = preferences,
+        )
+        val progress = PlayerProgressPolicy(
+            session = session,
+            playback = playback,
+            historyRepository = get(),
+            preferencesRepository = preferences,
+        )
         PlayerViewModel(
             initialArgs = params.getOrNull<PlayerLaunchArgs>(),
-            siteRegistry = get(),
-            playback = get(),
-            offline = get(),
+            playback = playback,
             playbackQueueStore = get(),
-            historyRepository = get(),
-            favoriteRepository = get(),
-            shelfRepository = get(),
-            bookmarkRepository = get(),
-            blockedTermsRepository = get(),
-            preferencesRepository = get(),
-            dispatchers = get(),
-            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
-            mediaTagCacheRepository = get(),
-            tagDictionaryRepository = get(),
-            likeRepository = get(),
-            subscriptionRepository = get(),
+            mediaLoader = PlayerMediaLoader(
+                session = session,
+                siteRegistry = get(),
+                playback = playback,
+                offline = offline,
+                preferencesRepository = preferences,
+                progress = progress,
+                library = library,
+            ),
+            library = library,
+            progressPolicy = progress,
+            preferencesRepository = preferences,
+            session = session,
             lanCastManager = getOrNull(),
-            applicationScope = getOrNull<CoroutineScope>(NetworkQualifiers.APPLICATION_SCOPE),
         )
     }
 }

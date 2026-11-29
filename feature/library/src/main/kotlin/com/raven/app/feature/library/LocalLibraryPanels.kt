@@ -1,7 +1,6 @@
 package com.raven.app.feature.library
 
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,15 +26,11 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,12 +50,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenAnimatedCounter
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -111,9 +113,12 @@ internal fun LocalImportPanel(
                     color = colors.inkPrimary,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onCancelImport) {
-                    Text("取消", color = colors.inkSecondary)
-                }
+                RavenTextButton(
+                    text = "取消",
+                    onClick = onCancelImport,
+                    size = RavenButtonSize.Small,
+                    tone = RavenTextButtonTone.Neutral,
+                )
             }
         } else if (!importState.lastMessage.isNullOrBlank()) {
             LibraryFeedbackBanner(
@@ -291,7 +296,6 @@ internal fun OpenFromLinkBottomSheet(
     onOpenResolved: (ResolvedLinkPreview) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     var inputText by rememberSaveable { mutableStateOf("") }
@@ -338,7 +342,8 @@ internal fun OpenFromLinkBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedButton(
+                RavenSecondaryButton(
+                    text = "粘贴剪贴板",
                     onClick = {
                         val pasted = clipboard.getText()?.text.orEmpty()
                         if (pasted.isNotBlank()) {
@@ -346,41 +351,24 @@ internal fun OpenFromLinkBottomSheet(
                             attempted = true
                         }
                     },
-                    shape = RavenShapes.PillShape,
-                    border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surface1,
-                        contentColor = colors.inkPrimary,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text("粘贴剪贴板", style = MaterialTheme.typography.labelLarge)
-                }
+                    modifier = Modifier.weight(1f),
+                    variant = RavenSecondaryButtonVariant.Surface1,
+                    maxLines = 2,
+                )
 
-                Button(
+                RavenPrimaryButton(
+                    text = "打开链接",
                     onClick = {
                         attempted = true
                         preview?.let(onOpenResolved)
                     },
-                    enabled = inputText.isNotBlank(),
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .ravenSpringPress()
                         .testTag("open_link_confirm_button"),
-                ) {
-                    Text(
-                        text = "打开链接",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
+                    enabled = inputText.isNotBlank(),
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    maxLines = 2,
+                )
             }
         }
     }

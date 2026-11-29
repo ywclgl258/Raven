@@ -11,9 +11,6 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Owns the per-appended-chapter [ReaderBuffer]s used by the continuous STRIP reader: decode windows,
  * bitmap budgets, retry state and the ratio cache shared with the prefetcher.
- *
- * Extracted from [ReaderViewModel] so the buffer lifecycle (attach / reattach after trim / retry /
- * close) lives in one place; the ViewModel keeps the chapter prefetch state machine.
  */
 internal class ReaderAppendedChapterCache(
     private val scope: CoroutineScope,

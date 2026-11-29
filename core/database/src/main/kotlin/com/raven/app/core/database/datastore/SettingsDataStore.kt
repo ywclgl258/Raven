@@ -18,6 +18,7 @@ import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.DownloadViewPreferences
 import com.raven.app.core.database.model.ExploreFilterState
+import com.raven.app.core.database.model.WebDavAutoSyncState
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
@@ -358,8 +359,28 @@ class SettingsDataStore(
         dataStore.edit { prefs -> prefs[Keys.INCOGNITO_MODE] = enabled }
     }
 
-    suspend fun setWebDavLastSyncAt(epochMs: Long) {
-        dataStore.edit { prefs -> prefs[Keys.WEBDAV_LAST_SYNC_AT] = epochMs.coerceAtLeast(0L) }
+    suspend fun setWebDavSyncCompleted(epochMs: Long, state: WebDavAutoSyncState) {
+        dataStore.edit { prefs ->
+            prefs[Keys.WEBDAV_LAST_SYNC_AT] = epochMs.coerceAtLeast(0L)
+            prefs[Keys.WEBDAV_AUTO_SYNC_STATE] = json.encodeToString(WebDavAutoSyncState.serializer(), state)
+        }
+    }
+
+    suspend fun setUpdateNotificationsEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.UPDATE_NOTIFICATIONS_ENABLED] = enabled }
+    }
+
+    suspend fun setWebDavAutoSyncState(state: WebDavAutoSyncState) {
+        dataStore.edit { prefs ->
+            prefs[Keys.WEBDAV_AUTO_SYNC_STATE] = json.encodeToString(WebDavAutoSyncState.serializer(), state)
+        }
+    }
+
+    suspend fun clearWebDavSyncState() {
+        dataStore.edit { prefs ->
+            prefs.remove(Keys.WEBDAV_LAST_SYNC_AT)
+            prefs.remove(Keys.WEBDAV_AUTO_SYNC_STATE)
+        }
     }
 
     /**
@@ -714,6 +735,10 @@ class SettingsDataStore(
             appLockTimeoutSeconds = (prefs[Keys.APP_LOCK_TIMEOUT_SECONDS] ?: 0).coerceIn(0, 3600),
             incognitoMode = prefs[Keys.INCOGNITO_MODE] ?: false,
             webDavLastSyncAt = (prefs[Keys.WEBDAV_LAST_SYNC_AT] ?: 0L).coerceAtLeast(0L),
+            updateNotificationsEnabled = prefs[Keys.UPDATE_NOTIFICATIONS_ENABLED] ?: false,
+            webDavAutoSync = prefs[Keys.WEBDAV_AUTO_SYNC_STATE]?.let { encoded ->
+                runCatching { json.decodeFromString(WebDavAutoSyncState.serializer(), encoded) }.getOrNull()
+            } ?: WebDavAutoSyncState(),
         )
     }
 
@@ -760,6 +785,8 @@ class SettingsDataStore(
         val APP_LOCK_TIMEOUT_SECONDS = intPreferencesKey(KEY_APP_LOCK_TIMEOUT_SECONDS)
         val INCOGNITO_MODE = booleanPreferencesKey(KEY_INCOGNITO_MODE)
         val WEBDAV_LAST_SYNC_AT = longPreferencesKey(KEY_WEBDAV_LAST_SYNC_AT)
+        val UPDATE_NOTIFICATIONS_ENABLED = booleanPreferencesKey(KEY_UPDATE_NOTIFICATIONS_ENABLED)
+        val WEBDAV_AUTO_SYNC_STATE = stringPreferencesKey(KEY_WEBDAV_AUTO_SYNC_STATE)
         val LEGACY_PORTABLE_SETTINGS = stringPreferencesKey(KEY_LEGACY_PORTABLE_SETTINGS)
 
         fun siteLanguage(siteId: SiteId): Preferences.Key<String> =
@@ -817,6 +844,8 @@ class SettingsDataStore(
         const val KEY_APP_LOCK_TIMEOUT_SECONDS: String = "app_lock_timeout_seconds"
         const val KEY_INCOGNITO_MODE: String = "incognito_mode"
         const val KEY_WEBDAV_LAST_SYNC_AT: String = "webdav_last_sync_at"
+        const val KEY_UPDATE_NOTIFICATIONS_ENABLED: String = "update_notifications_enabled"
+        private const val KEY_WEBDAV_AUTO_SYNC_STATE: String = "webdav_auto_sync_state"
         const val KEY_LEGACY_PORTABLE_SETTINGS: String = "legacy_portable_settings"
 
         /** Keys safe to include in encrypted cross-device backups (never device paths/credentials). */

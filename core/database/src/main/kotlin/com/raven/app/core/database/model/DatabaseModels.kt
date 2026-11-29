@@ -41,6 +41,18 @@ data class DownloadViewPreferences(
     val tagMatchAll: Boolean = false,
 )
 
+/** Local WebDAV revision acknowledged by an upload or a confirmed merge. */
+@Serializable
+data class WebDavAutoSyncState(
+    val targetKey: String = "",
+    val remoteResourceKey: String = "",
+    val remoteEtag: String? = null,
+    val localFingerprint: String? = null,
+    val hasConflict: Boolean = false,
+    val failureCount: Int = 0,
+    val retryAfter: Long = 0L,
+)
+
 /**
  * Complete reactive snapshot of Preferences DataStore (`raven_settings.preferences_pb`).
  */
@@ -101,6 +113,8 @@ data class AppSettings(
     val appLockTimeoutSeconds: Int = 0,
     val incognitoMode: Boolean = false,
     val webDavLastSyncAt: Long = 0L,
+    val updateNotificationsEnabled: Boolean = false,
+    val webDavAutoSync: WebDavAutoSyncState = WebDavAutoSyncState(),
 ) {
     fun languageFor(siteId: SiteId): ComicLanguage = siteLanguages[siteId] ?: ComicLanguage.ALL
 

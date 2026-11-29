@@ -218,6 +218,8 @@ val coreMediaModule: Module = module {
         LanCastManager(
             context = androidContext(),
             dispatchers = get(),
+            downloadCaches = get(),
+            transportFactory = get(),
         )
     }
 

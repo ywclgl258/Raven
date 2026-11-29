@@ -14,7 +14,6 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SavedSearch
-import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TagSubscription
@@ -82,6 +81,11 @@ open class SubscriptionSyncRunner(
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val tagDictionary: TagDictionary = TagDictionary.default,
     private val mediaTagCacheRepository: MediaTagCacheRepository? = null,
+    private val seriesFollowRunner: SeriesFollowSyncRunner = SeriesFollowSyncRunner(
+        subscriptionRepository = subscriptionRepository,
+        siteRegistry = siteRegistry,
+        dispatchers = dispatchers,
+    ),
 ) {
     private val baselinedSources: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -150,11 +154,11 @@ open class SubscriptionSyncRunner(
                 }
             }
             val seriesJobs = allSeries.map { follow ->
-                val sourceId = "series:${follow.siteId.value}:${follow.seriesId}"
+                val sourceId = SeriesFollowSyncRunner.sourceId(follow)
                 async(dispatchers.io) {
                     semaphore.withPermit {
                         onSourceStarted(sourceId)
-                        val outcome = refreshSeries(follow, sourceId)
+                        val outcome = seriesFollowRunner.syncFollow(follow)
                         onSourceFinished(sourceId, outcome)
                         outcome
                     }
@@ -214,20 +218,6 @@ open class SubscriptionSyncRunner(
             baselinedSourceCount = outcomes.count { it.establishedBaseline },
             failedSourceCount = outcomes.count { it.failed },
         )
-    }
-
-    private suspend fun refreshSeries(follow: SeriesFollow, sourceId: String): SourceCheckOutcome {
-        val source = siteRegistry.get(follow.siteId)?.seriesSource
-            ?: return SourceCheckOutcome(sourceId = sourceId, failed = true)
-        return try {
-            val chapters = source.loadChapters(follow.seriesId)
-            val discovered = subscriptionRepository.syncSeries(follow, chapters)
-            SourceCheckOutcome(sourceId = sourceId, newlyDiscovered = discovered)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Exception) {
-            SourceCheckOutcome(sourceId = sourceId, failed = true)
-        }
     }
 
     private suspend fun refreshTagSubscription(

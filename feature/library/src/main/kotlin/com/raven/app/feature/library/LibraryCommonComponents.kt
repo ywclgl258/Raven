@@ -43,17 +43,13 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +76,7 @@ import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.designsystem.component.RavenAnimatedCounter
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -88,6 +85,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
 import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
@@ -320,8 +318,10 @@ internal fun LibraryFeedbackBanner(
             modifier = Modifier.weight(1f),
         )
         if (!actionLabel.isNullOrBlank() && onActionClick != null) {
-            TextButton(
+            RavenTextButton(
+                text = actionLabel,
                 onClick = onActionClick,
+                size = RavenButtonSize.Small,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(

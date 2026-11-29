@@ -36,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,7 +62,10 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.media.storage.LocalBook
@@ -549,12 +551,13 @@ fun LocalLibraryScreen(
                             color = colors.inkPrimary,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(
+                        RavenTextButton(
+                            text = "取消",
                             onClick = viewModel::cancelImport,
                             modifier = Modifier.testTag("local_import_cancel_button"),
-                        ) {
-                            Text("取消", color = colors.inkSecondary)
-                        }
+                            size = RavenButtonSize.Small,
+                            tone = RavenTextButtonTone.Neutral,
+                        )
                     }
                 }
             } else if (!uiState.importState.lastMessage.isNullOrBlank()) {

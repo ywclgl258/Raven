@@ -27,7 +27,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -41,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -92,18 +92,12 @@ internal fun CrossSitePaginationFooter(
                     color = colors.crimson,
                 )
             } else {
-                TextButton(
+                RavenTextButton(
+                    text = if (loadableBuckets.size > 1) "全部加载" else "加载更多",
                     onClick = { loadableBuckets.forEach { onLoadMoreSite(it.site.id) } },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("cross_footer_load_all"),
-                ) {
-                    Text(
-                        text = if (loadableBuckets.size > 1) "全部加载" else "加载更多",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.crimson,
-                    )
-                }
+                    modifier = Modifier.testTag("cross_footer_load_all"),
+                    maxLines = 2,
+                )
             }
         }
 

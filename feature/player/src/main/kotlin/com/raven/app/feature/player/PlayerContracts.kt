@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.raven.app.core.media.cast.LanCastSource
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.playback.LocalSeekPreviewDecoder
@@ -198,6 +199,8 @@ interface PlayerPlaybackPort {
 
     fun currentPlayer(): ExoPlayer?
 
+    fun currentLanCastSource(siteId: SiteId?, mediaId: String?): LanCastSource? = null
+
     fun loadOnline(
         siteId: SiteId,
         mediaId: String,
@@ -288,6 +291,9 @@ class Media3PlayerPlaybackPort(
     override val state: StateFlow<PlayerEngineState> get() = controller.state
 
     override fun currentPlayer(): ExoPlayer? = controller.currentPlayer()
+
+    override fun currentLanCastSource(siteId: SiteId?, mediaId: String?): LanCastSource? =
+        controller.currentLanCastSource(siteId, mediaId)
 
     override fun loadOnline(
         siteId: SiteId,

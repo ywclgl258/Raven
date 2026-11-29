@@ -1,7 +1,6 @@
 package com.raven.app.feature.library
 
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -23,12 +21,9 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.VerticalAlignTop
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenFilterChip
@@ -46,11 +40,12 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 
@@ -215,7 +210,6 @@ internal fun DownloadGroupEditorSheet(
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     var groupName by rememberSaveable(item.id) { mutableStateOf(item.groupName) }
 
     RavenBottomSheet(
@@ -245,32 +239,22 @@ internal fun DownloadGroupEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedButton(
+                RavenSecondaryButton(
+                    text = "取消",
                     onClick = onDismiss,
-                    shape = RavenShapes.PillShape,
-                    border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text("取消", color = colors.inkPrimary)
-                }
-                Button(
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                )
+                RavenPrimaryButton(
+                    text = "保存分组",
                     onClick = {
                         onSave(groupName.trim())
                         onDismiss()
                     },
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text("保存分组", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
-                }
+                    modifier = Modifier.weight(1f),
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    maxLines = 2,
+                )
             }
         }
     }
@@ -345,29 +329,20 @@ internal fun GalleryIntegrityAuditSheet(
                     }
 
                     if (!audit.isComplete) {
-                        Button(
-                            onClick = onRepair,
-                            enabled = !state.isRepairing,
-                            shape = RavenShapes.PillShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.primaryCtaContainer,
-                                contentColor = colors.primaryCtaInk,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .ravenSpringPress()
-                                .testTag("download_repair_button"),
-                        ) {
-                            Text(
-                                text = if (state.isRepairing) {
+                        RavenPrimaryButton(
+                            text = if (state.isRepairing) {
                                     "正在提交修复…"
                                 } else {
                                     "修复缺失与损坏页 (${audit.missingPages.size + audit.corruptPages.size} 页)"
                                 },
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            )
-                        }
+                            onClick = onRepair,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("download_repair_button"),
+                            enabled = !state.isRepairing,
+                            variant = RavenPrimaryButtonVariant.Cta,
+                            maxLines = 2,
+                        )
                     }
                 }
             }

@@ -50,9 +50,9 @@ class JmcomicSitePlugin(
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
-    private val mirrorProbeUrls: List<String> = ALL_HOSTS.map { host -> "https://$host/albums?o=mr" }
+    private val mirrorProbeUrls: List<String> get() = mirrorRouter.candidateHosts().map { "https://$it/albums?o=mr" }
 
-    private val mirrorRouter = MirrorLeaseRouter(
+    private val mirrorRouter: MirrorLeaseRouter = MirrorLeaseRouter(
         hosts = ALL_HOSTS,
         leaseDurationMs = MirrorLeaseRouter.DEFAULT_LEASE_DURATION_MS,
         clockMs = clockMs,
@@ -772,7 +772,7 @@ class JmcomicSitePlugin(
     }
 
     private fun isSiteUrl(url: ComicUrl): Boolean =
-        url.isDefaultHttpsPort && url.host in ALL_HOSTS_SET
+        url.isDefaultHttpsPort && url.host in mirrorRouter.candidateHosts()
 
     private fun isChaptersRequest(request: FeedRequest): Boolean {
         val category = request.category
@@ -821,7 +821,6 @@ class JmcomicSitePlugin(
             "jmcomic-zzz.org",
             "18comic.vip",
         )
-        private val ALL_HOSTS_SET: Set<String> = ALL_HOSTS.toSet()
 
         val CDN_HOSTS: Set<String> = setOf(
             "cdn-msp.18comic.ink",

@@ -143,16 +143,16 @@ class DownloadCaches(
     }
 
     fun isCached(key: String, sourceRoot: String = ""): Boolean = runCatching {
-        candidateLayouts(sourceRoot).any { layout ->
-            existingDownloadCache(layout)?.let { isCacheEntryComplete(it, key) } == true
-        }
+        readCompleteDownloadCache(key, sourceRoot) != null
     }.getOrDefault(false)
 
     fun readCache(key: String, sourceRoot: String = ""): SimpleCache =
+        readCompleteDownloadCache(key, sourceRoot) ?: downloadCache(sourceRoot)
+
+    internal fun readCompleteDownloadCache(key: String, sourceRoot: String): SimpleCache? =
         candidateLayouts(sourceRoot)
             .mapNotNull(::existingDownloadCache)
             .firstOrNull { isCacheEntryComplete(it, key) }
-            ?: downloadCache(sourceRoot)
 
     fun hlsUri(key: String, sourceRoot: String = ""): String? =
         HlsDownloadSupport.hlsUri(readCache(key, sourceRoot), key)

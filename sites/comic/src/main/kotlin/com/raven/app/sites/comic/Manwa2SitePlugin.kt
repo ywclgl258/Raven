@@ -69,14 +69,14 @@ class Manwa2SitePlugin(
     @Volatile
     private var lastKeyRefreshAtMs: Long = 0L
 
-    @Volatile
-    private var cachedActualHost: String? = null
+    private data class ResolvedHost(
+        val host: String,
+        val routeKey: String,
+        val mirrors: List<String>,
+        val expiresAtMs: Long,
+    )
 
-    @Volatile
-    private var actualHostExpiresAtMs: Long = 0L
-
-    @Volatile
-    private var cachedRouteKey: String = ""
+    @Volatile private var resolvedHost: ResolvedHost? = null
 
     private val mirrorRouter = MirrorLeaseRouter(
         hosts = ALL_SITE_HOSTS,
@@ -288,14 +288,16 @@ class Manwa2SitePlugin(
         }
     }
 
+    private fun matchesContentHost(host: String) = descriptor.matchesHost(host) || host in mirrorRouter.candidateHosts()
+
     override val linkResolver: LinkResolver = object : LinkResolver {
         override fun canHandle(url: String): Boolean {
             val parsed = ComicUrl.parse(url) ?: return false
-            return descriptor.matchesHost(parsed.host)
+            return matchesContentHost(parsed.host)
         }
 
         override fun canonicalize(url: String): String? {
-            val parsed = ComicUrl.parse(url)?.takeIf { descriptor.matchesHost(it.host) } ?: return null
+            val parsed = ComicUrl.parse(url)?.takeIf { matchesContentHost(it.host) } ?: return null
             parseChapterIds(parsed.toString())?.let { (comicId, chapterId) ->
                 return "${descriptor.baseUrl}/comic/$comicId/$chapterId"
             }
@@ -305,7 +307,7 @@ class Manwa2SitePlugin(
         }
 
         override fun resolve(url: String): ResolvedLink? {
-            val parsed = ComicUrl.parse(url)?.takeIf { descriptor.matchesHost(it.host) } ?: return null
+            val parsed = ComicUrl.parse(url)?.takeIf { matchesContentHost(it.host) } ?: return null
             parseChapterIds(parsed.toString())?.let { (comicId, chapterId) ->
                 return ResolvedLink.Gallery(
                     siteId = SiteId.MANWA2,
@@ -645,22 +647,18 @@ class Manwa2SitePlugin(
     }
 
     private suspend fun resolveActualHost(): String {
-        val routeKey = httpClient.currentRouteKey(ALL_SITE_HOSTS.map { "https://$it/cate?page=1" })
-        val now = clockMs()
-        val existing = cachedActualHost
-        if (existing != null && cachedRouteKey == routeKey && now < actualHostExpiresAtMs) {
-            return existing
-        }
+        val mirrors = mirrorRouter.candidateHosts()
+        val routeKey = httpClient.currentRouteKey(mirrors.map { "https://$it/cate?page=1" })
+        fun cachedHost(): String? = resolvedHost
+            ?.takeIf { it.mirrors === mirrors && it.routeKey == routeKey && clockMs() < it.expiresAtMs }
+            ?.host
+        cachedHost()?.let { return it }
         return hostResolveMutex.withLock {
-            val recheckNow = clockMs()
-            val recheckHost = cachedActualHost
-            if (recheckHost != null && cachedRouteKey == routeKey && recheckNow < actualHostExpiresAtMs) {
-                return@withLock recheckHost
-            }
+            cachedHost()?.let { return@withLock it }
             val preferred = mirrorRouter.activeHost(routeKey)
             val ordered = buildList {
                 if (preferred.isNotBlank()) add(preferred)
-                ALL_SITE_HOSTS.forEach { if (it !in this) add(it) }
+                mirrors.forEach { if (it !in this) add(it) }
             }.take(4)
 
             for (candidate in ordered) {
@@ -675,12 +673,10 @@ class Manwa2SitePlugin(
                     )
                     if (resp.isSuccessful) {
                         val parsedFinal = ComicUrl.parseStrictHttps(resp.finalUrl)
-                            ?.takeIf { descriptor.matchesHost(it.host) }
+                            ?.takeIf { descriptor.matchesHost(it.host) || it.host in mirrors }
                         val finalHost = parsedFinal?.host ?: candidate
                         mirrorRouter.reportHostSuccess(candidate, routeKey)
-                        cachedActualHost = finalHost
-                        cachedRouteKey = routeKey
-                        actualHostExpiresAtMs = clockMs() + MirrorLeaseRouter.DEFAULT_LEASE_DURATION_MS
+                        resolvedHost = ResolvedHost(finalHost, routeKey, mirrors, clockMs() + MirrorLeaseRouter.DEFAULT_LEASE_DURATION_MS)
                         return@withLock finalHost
                     }
                 } catch (ce: CancellationException) {
@@ -690,9 +686,7 @@ class Manwa2SitePlugin(
                 }
             }
             val fallback = preferred.ifBlank { ALL_SITE_HOSTS.first() }
-            cachedActualHost = fallback
-            cachedRouteKey = routeKey
-            actualHostExpiresAtMs = clockMs() + 60_000L
+            resolvedHost = ResolvedHost(fallback, routeKey, mirrors, clockMs() + 60_000L)
             fallback
         }
     }

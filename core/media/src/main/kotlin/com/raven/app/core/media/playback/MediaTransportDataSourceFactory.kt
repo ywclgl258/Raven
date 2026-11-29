@@ -15,6 +15,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.network.SiteRequestTag
 import com.raven.app.core.sitespi.MediaTransportHook
+import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.RouPngProtocol
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
@@ -22,7 +23,15 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+import okhttp3.Authenticator
 import okhttp3.Call
+import okhttp3.CookieJar
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 
 /**
@@ -74,11 +83,76 @@ class MediaTransportDataSourceFactory(
         )
     }
 
+    /** Keeps the playback transport and unwrap hook while isolating cast requests from site sessions. */
+    internal fun createLanCastDataSource(
+        siteId: SiteId?,
+        extraHeaders: Map<String, String>,
+        onCall: (Call) -> Unit,
+    ): DataSource.Factory = DataSource.Factory {
+        RoutedMediaDataSource(
+            mediaClient = lanCastClient,
+            siteId = siteId,
+            extraHeaders = extraHeaders,
+            pluginResolver = ::resolvePlugin,
+            onCastCall = onCall,
+        )
+    }
+
+    private val lanCastClient: OkHttpClient by lazy {
+        // HLS manifests and CDN redirects can select additional origins. Resolve only public
+        // addresses at connection time so a name cannot change from a public host to a LAN host.
+        OkHttpClient.Builder()
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    mediaClient.dns.lookup(hostname).filter(::isPublicCastAddress).ifEmpty {
+                        throw UnknownHostException("No public media address")
+                    }
+            })
+            .connectTimeout(mediaClient.connectTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(mediaClient.readTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+            .proxy(Proxy.NO_PROXY)
+            .cookieJar(CookieJar.NO_COOKIES)
+            .authenticator(Authenticator.NONE)
+            .proxyAuthenticator(Authenticator.NONE)
+            .followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
+                val request = chain.request()
+                if (request.url.username.isNotEmpty() || request.url.password.isNotEmpty() ||
+                    !isPublicCastAddress(chain.connection()?.route()?.socketAddress?.address)
+                ) {
+                    throw IOException("Invalid cast media origin")
+                }
+                chain.proceed(
+                    request.newBuilder()
+                        .removeHeader("Cookie")
+                        .removeHeader("Authorization")
+                        .removeHeader("Proxy-Authorization")
+                        .build(),
+                )
+            }
+            .build()
+    }
+
+    private fun isPublicCastAddress(address: InetAddress?): Boolean {
+        if (address == null || address.isAnyLocalAddress || address.isLoopbackAddress ||
+            address.isLinkLocalAddress || address.isSiteLocalAddress || address.isMulticastAddress
+        ) return false
+        val bytes = address.address
+        val first = bytes[0].toInt() and 0xff
+        val second = bytes[1].toInt() and 0xff
+        return if (address is Inet4Address) {
+            first in 1..223 && (first != 100 || second !in 64..127) && (first != 198 || second !in 18..19)
+        } else {
+            first in 0x20..0x3f && (first != 0x20 || second != 0x02)
+        }
+    }
+
     private class RoutedMediaDataSource(
         private val mediaClient: OkHttpClient,
         private val siteId: SiteId?,
         private val extraHeaders: Map<String, String>,
         private val pluginResolver: (SiteId?, String, String?) -> SitePlugin?,
+        private val onCastCall: ((Call) -> Unit)? = null,
     ) : DataSource {
         private var delegate: DataSource? = null
         private val listeners = mutableListOf<TransferListener>()
@@ -105,11 +179,12 @@ class MediaTransportDataSourceFactory(
                                 url = request.url.toString(),
                                 siteId = resolvedSiteId,
                                 kind = SiteRequestKind.MEDIA,
+                                sessionScope = if (onCastCall == null) RequestSessionScope.SITE else RequestSessionScope.ISOLATED,
                             ),
                         ),
                     )
                     .build()
-                mediaClient.newCall(tagged)
+                mediaClient.newCall(tagged).also { onCastCall?.invoke(it) }
             }
 
             val mergedHeaders = LinkedHashMap<String, String>()
@@ -121,14 +196,17 @@ class MediaTransportDataSourceFactory(
                 mergedHeaders["Referer"] = referer
             }
             for ((name, value) in hook.extraMediaHeaders(url)) {
-                if (!isCredentialHeader(name)) mergedHeaders[name] = value
+                if (allowedHeader(name)) mergedHeaders[name] = value
             }
             for ((name, value) in extraHeaders) {
-                if (!isCredentialHeader(name)) mergedHeaders[name] = value
+                if (allowedHeader(name)) mergedHeaders[name] = value
             }
 
-            val ua = descriptor?.networkProfile?.userAgent?.takeIf { it.isNotBlank() }
+            val profileUa = descriptor?.networkProfile?.userAgent?.takeIf { it.isNotBlank() }
                 ?: SiteNetworkProfile.DEFAULT_MOBILE_UA
+            val ua = if (onCastCall == null) profileUa else {
+                mergedHeaders.entries.lastOrNull { it.key.equals("User-Agent", true) }?.value ?: profileUa
+            }
 
             val okHttpSource: DataSource = OkHttpDataSource.Factory(callFactory)
                 .setUserAgent(ua)
@@ -143,6 +221,12 @@ class MediaTransportDataSourceFactory(
             delegate = wrapped
             listeners.forEach(wrapped::addTransferListener)
             return wrapped.open(dataSpec)
+        }
+
+        private fun allowedHeader(name: String): Boolean = if (onCastCall == null) {
+            !isCredentialHeader(name)
+        } else {
+            name.equals("Referer", true) || name.equals("User-Agent", true) || name.equals("Origin", true)
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int =

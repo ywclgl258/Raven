@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
  * helper the detail sheet uses; the ViewModel keeps thin delegates for its public API.
  */
 internal class PlayerTagActions(
-    private val scope: CoroutineScope,
+    private val scope: () -> CoroutineScope,
     private val dispatchers: AppDispatchers,
     private val clock: () -> Long,
     private val activeSiteId: () -> SiteId?,
@@ -41,7 +41,7 @@ internal class PlayerTagActions(
         val translated = dictionary.translate(tag.slug, tag.namespace)
             ?: dictionary.translate(tag.label, tag.namespace)
         val label = translated ?: tag.label.ifBlank { slug }
-        scope.launch {
+        scope().launch {
             val subscribed = repository.toggleSubscription(
                 TagSubscription(
                     siteId = siteId,
@@ -62,7 +62,7 @@ internal class PlayerTagActions(
         val siteId = activeSiteId() ?: return
         val term = tag.slug.trim().ifBlank { tag.label.trim() }
         if (term.isEmpty()) return
-        scope.launch {
+        scope().launch {
             val settings = preferences.currentSettings()
             val primaryScope = if (settings.blockTagsGlobally) SiteId.GLOBAL else siteId
             val normalized = ContentFilter.normalizeTerm(term)
@@ -91,7 +91,7 @@ internal class PlayerTagActions(
             message("请输入有效的中文译名")
             return
         }
-        scope.launch(dispatchers.io) {
+        scope().launch(dispatchers.io) {
             val saved = repository.upsertCustomTranslation(
                 rawSlug = slug,
                 chineseName = cleanZh,

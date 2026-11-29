@@ -1,0 +1,188 @@
+package com.raven.app.core.media.cast
+
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.URI
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LanCastHttpProxyTest {
+    @Test
+    fun `streams full and ranged bytes and closes its source and port`() {
+        val bytes = ByteArray(64) { it.toByte() }
+        val source = MemorySource("https://cdn.example/video.mp4", false, mapOf("https://cdn.example/video.mp4" to bytes))
+        val session = start(source)
+        session.use {
+            val full = get(it.url)
+            assertEquals(200, full.status)
+            assertArrayEquals(bytes, full.body)
+            assertEquals("64", full.length)
+            assertEquals("bytes", full.acceptRanges)
+
+            val head = get(it.url, method = "HEAD")
+            assertEquals(200, head.status)
+            assertEquals("64", head.length)
+            assertEquals(0, head.body.size)
+
+            val bounded = get(it.url, range = "bytes=10-19")
+            assertEquals(206, bounded.status)
+            assertEquals("bytes 10-19/64", bounded.contentRange)
+            assertArrayEquals(bytes.copyOfRange(10, 20), bounded.body)
+
+            val open = get(it.url, range = "bytes=61-")
+            assertEquals(206, open.status)
+            assertEquals("bytes 61-63/64", open.contentRange)
+            assertArrayEquals(bytes.copyOfRange(61, 64), open.body)
+
+            val suffix = get(it.url, range = "bytes=-4")
+            assertEquals(206, suffix.status)
+            assertArrayEquals(bytes.copyOfRange(60, 64), suffix.body)
+
+            val invalid = get(it.url, range = "bytes=64-")
+            assertEquals(416, invalid.status)
+            assertEquals("bytes */64", invalid.contentRange)
+        }
+        assertTrue(source.closed)
+        assertTrue(runCatching { get(session.url) }.exceptionOrNull() is IOException)
+    }
+
+    @Test
+    fun `requires a scoped token and rejects traversal and disallowed peers`() {
+        val root = "https://cdn.example/media.mp4"
+        val source = MemorySource(root, false, mapOf(root to ByteArray(32)))
+        start(source).use { session ->
+            val token = URI(session.url).path.split('/')[2]
+            assertEquals(32, token.length)
+            val altered = (if (token[0] == '0') '1' else '0') + token.drop(1)
+            assertEquals(404, get(session.url.replace(token, altered)).status)
+            assertEquals(404, get(session.url.substringBeforeLast('/') + "/%2e%2e/media.mp4").status)
+            assertEquals(405, get(session.url, method = "POST").status)
+        }
+        val denied = MemorySource(root, false, mapOf(root to ByteArray(32)))
+        start(denied, allow = false).use { assertEquals(403, get(it.url).status) }
+
+        val binding = LanCastBinding(ipv4(192, 168, 1, 40), 26)
+        assertTrue(binding.allows(ipv4(192, 168, 1, 62)))
+        assertFalse(binding.allows(ipv4(192, 168, 1, 64)))
+        assertFalse(binding.allows(ipv4(127, 0, 0, 1)))
+    }
+
+    @Test
+    fun `nested extensionless playlists and their key and segments stay on the relay`() {
+        val root = "https://origin.example/hls/start"
+        val redirected = "https://cdn.example/path/master"
+        val variant = "https://cdn.example/path/variant"
+        val key = "https://cdn.example/key"
+        val segment = "https://cdn.example/path/segment.png?sig=secret"
+        val bytes = byteArrayOf(0x47, 1, 2, 3)
+        val source = MemorySource(
+            root,
+            true,
+            mapOf(
+                root to "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nvariant\n".toByteArray(),
+                variant to "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"/key\"\n#EXTINF:4.0,\nsegment.png?sig=secret\n".toByteArray(),
+                key to byteArrayOf(9, 8, 7),
+                segment to bytes,
+            ),
+            mapOf(root to redirected),
+        )
+        start(source).use { session ->
+            val master = get(session.url, range = "bytes=0-")
+            assertEquals(200, master.status)
+            val masterText = master.body.decodeToString()
+            val variantUrl = masterText.lineSequence().single { it.startsWith("http://") }
+            assertTrue(variantUrl.endsWith(".m3u8"))
+            assertFalse(masterText.contains("cdn.example"))
+
+            val response = get(variantUrl, range = "bytes=0-10")
+            val media = response.body.decodeToString()
+            assertEquals(200, response.status)
+            assertFalse(media.contains("sig=secret"))
+            val keyUrl = media.substringAfter("URI=\"").substringBefore('"')
+            val segmentUrl = media.lineSequence().single { it.startsWith("http://") }
+            assertArrayEquals(byteArrayOf(9, 8, 7), get(keyUrl).body)
+            assertArrayEquals(bytes, get(segmentUrl).body)
+        }
+    }
+
+    private fun start(source: MemorySource, allow: Boolean = true): LanCastHttpProxy.Session {
+        val loopback = ipv4(127, 0, 0, 1)
+        return LanCastHttpProxy(
+            io = Dispatchers.IO,
+            bindForRenderer = { LanCastBinding(loopback, 32) },
+            peerAllowed = { _, _ -> allow },
+        ).start(source, null, loopback)
+    }
+
+    private fun ipv4(vararg octets: Int): Inet4Address =
+        InetAddress.getByAddress(ByteArray(octets.size) { octets[it].toByte() }) as Inet4Address
+
+    private class MemorySource(
+        override val rootUri: String,
+        override val isHls: Boolean,
+        private val bodies: Map<String, ByteArray>,
+        private val redirects: Map<String, String> = emptyMap(),
+    ) : LanCastSourceOpener {
+        var closed = false
+            private set
+
+        override fun knownLength(uri: String): Long = bodies[uri]?.size?.toLong() ?: -1L
+
+        override fun open(uri: String, position: Long, length: Long): LanCastByteSource {
+            val bytes = bodies[uri] ?: throw IOException("Missing test resource")
+            val start = position.coerceAtMost(bytes.size.toLong()).toInt()
+            val available = bytes.size - start
+            val count = if (length >= 0) minOf(available.toLong(), length).toInt() else available
+            val input = bytes.inputStream(start, count)
+            return object : LanCastByteSource {
+                override val availableLength = count.toLong()
+                override val totalLength = bytes.size.toLong()
+                override val contentType: String? = null
+                override val resolvedUri = redirects[uri]
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int = input.read(buffer, offset, length)
+                override fun close() = input.close()
+            }
+        }
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    private data class Response(
+        val status: Int,
+        val body: ByteArray,
+        val length: String?,
+        val contentRange: String?,
+        val acceptRanges: String?,
+    )
+
+    private fun get(url: String, method: String = "GET", range: String? = null): Response {
+        val connection = (URI(url).toURL().openConnection(Proxy.NO_PROXY) as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 1_000
+            readTimeout = 2_000
+            if (range != null) setRequestProperty("Range", range)
+        }
+        try {
+            val status = connection.responseCode
+            val input = if (status < 400) connection.inputStream else connection.errorStream
+            return Response(
+                status,
+                input?.use { it.readBytes() } ?: ByteArray(0),
+                connection.getHeaderField("Content-Length"),
+                connection.getHeaderField("Content-Range"),
+                connection.getHeaderField("Accept-Ranges"),
+            )
+        } finally {
+            connection.disconnect()
+        }
+    }
+}

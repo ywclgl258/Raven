@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Raven</string>
+    <string name="update_notifications_channel">收件箱更新</string>
+    <string name="update_notification_title">有新内容</string>
+    <string name="update_notification_unread">收件箱有 %1$d 条未读更新</string>
+    <string name="update_notification_redacted">打开应用查看更新</string>
 </resources>

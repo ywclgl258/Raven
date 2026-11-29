@@ -639,27 +639,53 @@ internal class PlayerTestHarness(
     fun createViewModel(
         registry: SiteRegistry,
         initialArgs: PlayerLaunchArgs? = null,
-    ): PlayerViewModel = PlayerViewModel(
-        initialArgs = initialArgs,
-        siteRegistry = registry,
-        playback = playbackPort,
-        offline = offlinePort,
-        playbackQueueStore = playbackQueueStore,
-        historyRepository = historyRepository,
-        favoriteRepository = favoriteRepository,
-        shelfRepository = shelfRepository,
-        bookmarkRepository = bookmarkRepository,
-        blockedTermsRepository = blockedTermsRepository,
-        preferencesRepository = preferencesRepository,
-        dispatchers = dispatchers,
-        tagDictionary = tagDictionary,
-        clockMs = clock,
-        elapsedRealtimeMs = elapsedClock,
-        mediaTagCacheRepository = mediaTagCacheRepository,
-        tagDictionaryRepository = tagDictionaryRepository,
-        likeRepository = likeRepository,
-        subscriptionRepository = subscriptionRepository,
-    )
+    ): PlayerViewModel {
+        val session = PlayerSessionState(
+            dispatchers = dispatchers,
+            applicationScope = null,
+            clockMs = clock,
+            elapsedRealtimeMs = elapsedClock,
+        )
+        val progressPolicy = PlayerProgressPolicy(
+            session = session,
+            playback = playbackPort,
+            historyRepository = historyRepository,
+            preferencesRepository = preferencesRepository,
+        )
+        val library = PlayerLibraryCoordinator(
+            session = session,
+            offline = offlinePort,
+            playback = playbackPort,
+            favorites = favoriteRepository,
+            shelves = shelfRepository,
+            bookmarks = bookmarkRepository,
+            blockedTerms = blockedTermsRepository,
+            likes = likeRepository,
+            subscriptions = subscriptionRepository,
+            mediaTagCache = mediaTagCacheRepository,
+            tagDictionaryRepository = tagDictionaryRepository,
+            tagDictionary = tagDictionary,
+            preferences = preferencesRepository,
+        )
+        return PlayerViewModel(
+            initialArgs = initialArgs,
+            playback = playbackPort,
+            playbackQueueStore = playbackQueueStore,
+            mediaLoader = PlayerMediaLoader(
+                session = session,
+                siteRegistry = registry,
+                playback = playbackPort,
+                offline = offlinePort,
+                preferencesRepository = preferencesRepository,
+                progress = progressPolicy,
+                library = library,
+            ),
+            library = library,
+            progressPolicy = progressPolicy,
+            preferencesRepository = preferencesRepository,
+            session = session,
+        )
+    }
 }
 
 internal fun sampleVideoDescriptor(

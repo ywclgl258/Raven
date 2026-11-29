@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,8 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,11 +37,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 
 /** 详情页区块：队列续播卡与视频元数据条。从 `PlayerDetailPane.kt` 拆出。 */
@@ -143,30 +141,15 @@ internal fun SequentialQueueNextCard(
                 )
             }
             if (nextItem != null) {
-                Button(
+                RavenPrimaryButton(
+                    text = "下一项",
                     onClick = onConfirmNext,
-                    shape = RavenShapes.PillShape,
+                    modifier = Modifier.testTag(PlayerTestTags.PLAYER_QUEUE_NEXT_BUTTON),
+                    size = RavenButtonSize.Small,
+                    variant = RavenPrimaryButtonVariant.Cta,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 40.dp)
-                        .ravenSpringPress()
-                        .testTag(PlayerTestTags.PLAYER_QUEUE_NEXT_BUTTON),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "下一项",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
+                    leadingIcon = Icons.Rounded.SkipNext,
+                )
             }
         }
     }

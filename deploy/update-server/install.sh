@@ -25,6 +25,7 @@ rm -rf /etc/nginx-ai/raven-update
 }
 
 install -d -m 0755 "$WEB_ROOT/raven/releases/assets"
+install -d -m 0755 "$WEB_ROOT/raven/mirror-channel"
 install -d -m 0755 "$WEB_ROOT/../.raven-update-state"
 install -m 0644 "$SCRIPT_DIR/nginx-raven-update.conf" /etc/nginx-ai/sites/raven-update.conf
 

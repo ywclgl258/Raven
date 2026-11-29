@@ -1,14 +1,11 @@
 package com.raven.app.feature.reader
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,12 +14,9 @@ import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,15 +26,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenFrostedSurface
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.model.ReaderFit
@@ -150,46 +145,15 @@ internal fun QueueNextConfirmationCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Button(
+            RavenPrimaryButton(
+                text = if (next.kind.isVideo) "播放下一项" else "阅读下一本",
                 onClick = onContinueNext,
-                shape = RavenShapes.PillShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primaryCtaContainer,
-                    contentColor = colors.primaryCtaInk,
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .ravenSpringPress(),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = if (next.kind.isVideo) "播放下一项" else "阅读下一本",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                )
-            }
-            OutlinedButton(
-                onClick = onEndQueue,
-                shape = RavenShapes.PillShape,
-                border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.surface2,
-                    contentColor = colors.inkPrimary,
-                ),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .ravenSpringPress(),
-            ) {
-                Text(
-                    text = "结束队列",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
+                modifier = Modifier.weight(1f),
+                variant = RavenPrimaryButtonVariant.Cta,
+                leadingIcon = Icons.Rounded.PlayArrow,
+                maxLines = 2,
+            )
+            RavenSecondaryButton(text = "结束队列", onClick = onEndQueue)
         }
     }
 }

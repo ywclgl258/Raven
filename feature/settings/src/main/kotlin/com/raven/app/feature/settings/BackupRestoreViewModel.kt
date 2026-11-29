@@ -24,6 +24,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -144,8 +146,11 @@ data class BackupRestoreUiState(
     val webDavPassword: String = "",
     val webDavPassphrase: String = "",
     val webDavRemoteFileName: String = WebDavConfig.DEFAULT_REMOTE_FILE_NAME,
+    val webDavAutoSyncEnabled: Boolean = false,
     val webDavSaved: Boolean = false,
     val webDavLastSyncAt: Long = 0L,
+    val webDavAutoSyncConflict: Boolean = false,
+    val webDavAutoSyncRetryAfter: Long = 0L,
     val isWebDavBusy: Boolean = false,
     val webDavStatusMessage: String? = null,
     val webDavError: String? = null,
@@ -206,8 +211,6 @@ class BackupRestoreViewModel(
                 val config = withContext(dispatchers.io) {
                     runCatching { webDavCredentialStore?.load() }.getOrNull()
                 }
-                val lastSync = runCatching { preferencesRepository?.currentSettings()?.webDavLastSyncAt ?: 0L }
-                    .getOrDefault(0L)
                 _uiState.update { state ->
                     state.copy(
                         webDavEndpointUrl = config?.endpointUrl ?: state.webDavEndpointUrl,
@@ -216,9 +219,24 @@ class BackupRestoreViewModel(
                         webDavPassphrase = config?.backupPassphrase ?: state.webDavPassphrase,
                         webDavRemoteFileName = config?.remoteFileName ?: state.webDavRemoteFileName,
                         webDavSaved = config != null,
-                        webDavLastSyncAt = lastSync,
+                        webDavAutoSyncEnabled = config?.autoSyncEnabled ?: state.webDavAutoSyncEnabled,
                     )
                 }
+            }
+        }
+        preferencesRepository?.let { repository ->
+            viewModelScope.launch {
+                repository.settings.map { it.webDavLastSyncAt to it.webDavAutoSync }
+                    .distinctUntilChanged()
+                    .collect { (lastSync, sync) ->
+                        _uiState.update {
+                            it.copy(
+                                webDavLastSyncAt = lastSync,
+                                webDavAutoSyncConflict = sync.hasConflict,
+                                webDavAutoSyncRetryAfter = sync.retryAfter,
+                            )
+                        }
+                    }
             }
         }
     }
@@ -525,51 +543,58 @@ class BackupRestoreViewModel(
 
     // ---- WebDAV Cloud Sync ----
 
-    fun updateWebDavEndpointUrl(value: String) {
-        _uiState.update { it.copy(webDavEndpointUrl = value, webDavError = null) }
+    fun updateWebDavEndpointUrl(value: String) = updateWebDavDraft { it.copy(webDavEndpointUrl = value) }
+
+    fun updateWebDavUsername(value: String) = updateWebDavDraft { it.copy(webDavUsername = value) }
+
+    fun updateWebDavPassword(value: String) = updateWebDavDraft { it.copy(webDavPassword = value) }
+
+    fun updateWebDavPassphrase(value: String) = updateWebDavDraft { it.copy(webDavPassphrase = value) }
+
+    fun updateWebDavRemoteFileName(value: String) = updateWebDavDraft { it.copy(webDavRemoteFileName = value) }
+
+    fun updateWebDavAutoSyncEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(webDavAutoSyncEnabled = enabled, webDavStatusMessage = null) }
     }
 
-    fun updateWebDavUsername(value: String) {
-        _uiState.update { it.copy(webDavUsername = value, webDavError = null) }
+    private fun updateWebDavDraft(update: (BackupRestoreUiState) -> BackupRestoreUiState) {
+        cachedWebDavPreview = null
+        _uiState.update {
+            update(it).copy(webDavError = null, webDavPullPreview = null, webDavStatusMessage = null)
+        }
     }
 
-    fun updateWebDavPassword(value: String) {
-        _uiState.update { it.copy(webDavPassword = value, webDavError = null) }
+    private fun currentWebDavDraft(): WebDavConfig = _uiState.value.let { state ->
+        WebDavConfig(
+            endpointUrl = state.webDavEndpointUrl,
+            username = state.webDavUsername,
+            password = state.webDavPassword,
+            backupPassphrase = state.webDavPassphrase,
+            remoteFileName = state.webDavRemoteFileName,
+            autoSyncEnabled = state.webDavAutoSyncEnabled,
+        )
     }
 
-    fun updateWebDavPassphrase(value: String) {
-        _uiState.update { it.copy(webDavPassphrase = value, webDavError = null) }
+    private suspend fun <T> withWebDavConfigLock(operation: suspend () -> T): T {
+        val client = webDavSyncClient
+        return if (client == null) withContext(dispatchers.io) { operation() } else client.withSyncLock(operation)
     }
-
-    fun updateWebDavRemoteFileName(value: String) {
-        _uiState.update { it.copy(webDavRemoteFileName = value, webDavError = null) }
-    }
-
-    private fun currentWebDavDraft(): WebDavConfig = WebDavConfig(
-        endpointUrl = _uiState.value.webDavEndpointUrl,
-        username = _uiState.value.webDavUsername,
-        password = _uiState.value.webDavPassword,
-        backupPassphrase = _uiState.value.webDavPassphrase,
-        remoteFileName = _uiState.value.webDavRemoteFileName,
-    )
 
     fun saveWebDavConfig() {
         val store = webDavCredentialStore ?: return
+        if (_uiState.value.isWebDavBusy) return
         viewModelScope.launch {
             _uiState.update { it.copy(isWebDavBusy = true, webDavError = null, webDavStatusMessage = null, webDavWarnings = emptyList()) }
             try {
-                val saved = withContext(dispatchers.io) { store.save(currentWebDavDraft()) }
-                // Re-read the persisted record so the banner only claims "已保存" when it really is.
-                val persisted = withContext(dispatchers.io) { runCatching { store.load() }.getOrNull() }
-                if (persisted == null) {
-                    _uiState.update {
-                        it.copy(
-                            isWebDavBusy = false,
-                            webDavSaved = false,
-                            webDavError = "配置写入后未能从本机加密存储读回，请重新保存",
-                        )
+                val saved = withWebDavConfigLock {
+                    val draft = WebDavCredentialStore.validateAndNormalize(currentWebDavDraft())
+                    val existing = store.load()
+                    if (existing != null && existing.copy(password = draft.password, autoSyncEnabled = draft.autoSyncEnabled) != draft) {
+                        preferencesRepository?.clearWebDavSyncState()
                     }
-                    return@launch
+                    store.save(draft).also { normalized ->
+                        check(store.load() == normalized) { "配置写入后未能从本机加密存储读回，请重新保存" }
+                    }
                 }
                 _uiState.update {
                     it.copy(
@@ -578,6 +603,7 @@ class BackupRestoreViewModel(
                         webDavPassword = saved.password,
                         webDavPassphrase = saved.backupPassphrase,
                         webDavRemoteFileName = saved.remoteFileName,
+                        webDavAutoSyncEnabled = saved.autoSyncEnabled,
                         webDavSaved = true,
                         isWebDavBusy = false,
                         webDavStatusMessage = "WebDAV 配置已使用 AES-256-GCM 加密保存在本地",
@@ -600,10 +626,14 @@ class BackupRestoreViewModel(
 
     fun clearWebDavConfig() {
         val store = webDavCredentialStore ?: return
+        if (_uiState.value.isWebDavBusy) return
         viewModelScope.launch {
             _uiState.update { it.copy(isWebDavBusy = true, webDavError = null, webDavStatusMessage = null) }
             try {
-                withContext(dispatchers.io) { store.clear() }
+                withWebDavConfigLock {
+                    preferencesRepository?.clearWebDavSyncState()
+                    store.clear()
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -625,6 +655,7 @@ class BackupRestoreViewModel(
                     webDavPassword = "",
                     webDavPassphrase = "",
                     webDavRemoteFileName = WebDavConfig.DEFAULT_REMOTE_FILE_NAME,
+                    webDavAutoSyncEnabled = false,
                     webDavSaved = false,
                     webDavPullPreview = null,
                     isWebDavBusy = false,
@@ -666,43 +697,32 @@ class BackupRestoreViewModel(
                 )
             }
             val draft = currentWebDavDraft()
-            when (val outcome = client.pushBackup(draft)) {
+            var savedConfig: Result<WebDavConfig>? = null
+            val outcome = client.withSyncLock {
+                client.pushBackupLocked(draft).also { result ->
+                    if (result is WebDavSyncOutcome.PushCompleted) {
+                        savedConfig = webDavCredentialStore?.let { store -> runCatching { store.save(draft) } }
+                    }
+                }
+            }
+            when (outcome) {
                 is WebDavSyncOutcome.PushCompleted -> {
+                    val saved = savedConfig?.getOrNull()
+                    val saveWarning = savedConfig?.exceptionOrNull()?.let {
+                        "上传已成功，但本机未能保存 WebDAV 配置（${it.message ?: "未知错误"}）。"
+                    }
                     val uploadMessage = "已加密上传 (${outcome.uploadedBytes} B · ${outcome.summary.favoritesCount} 收藏 · ${outcome.summary.shelvesCount} 片单)"
                     _uiState.update {
                         it.copy(
                             webDavLastSyncAt = outcome.syncedAtMs,
                             isWebDavBusy = false,
                             webDavStatusMessage = uploadMessage,
-                            webDavWarnings = listOfNotNull(outcome.timestampWarning),
+                            webDavWarnings = listOfNotNull(outcome.timestampWarning, saveWarning),
+                            webDavSaved = if (savedConfig == null) it.webDavSaved else saved != null,
+                            webDavEndpointUrl = saved?.endpointUrl ?: it.webDavEndpointUrl,
+                            webDavRemoteFileName = saved?.remoteFileName ?: it.webDavRemoteFileName,
                         )
                     }
-                    // Credentials are persisted only after the upload path validated them; a failure
-                    // here must not be reported as a failed upload.
-                    runCatching { withContext(dispatchers.io) { webDavCredentialStore?.save(draft) } }
-                        .onSuccess { saved ->
-                            _uiState.update { state ->
-                                if (saved == null) {
-                                    state
-                                } else {
-                                    // Mirror the normalized record so the form matches what is stored.
-                                    state.copy(
-                                        webDavSaved = true,
-                                        webDavEndpointUrl = saved.endpointUrl,
-                                        webDavRemoteFileName = saved.remoteFileName,
-                                    )
-                                }
-                            }
-                        }
-                        .onFailure { saveError ->
-                            _uiState.update { state ->
-                                state.copy(
-                                    webDavSaved = false,
-                                    webDavWarnings = state.webDavWarnings +
-                                        "上传已成功，但本机未能保存 WebDAV 配置（${saveError.message ?: "未知错误"}）。",
-                                )
-                            }
-                        }
                 }
                 is WebDavSyncOutcome.Error -> {
                     _uiState.update { it.copy(isWebDavBusy = false, webDavError = outcome.message) }

@@ -15,6 +15,14 @@ val libraryFeatureModule: Module = module {
     }
 
     single {
+        SeriesFollowSyncRunner(
+            subscriptionRepository = get(),
+            siteRegistry = get(),
+            dispatchers = get(),
+        )
+    }
+
+    single {
         SubscriptionSyncRunner(
             subscriptionRepository = get(),
             blockedTermsRepository = get(),
@@ -23,6 +31,7 @@ val libraryFeatureModule: Module = module {
             dispatchers = get(),
             tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
             mediaTagCacheRepository = get(),
+            seriesFollowRunner = get(),
         )
     }
 

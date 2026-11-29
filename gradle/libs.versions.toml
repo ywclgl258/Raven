@@ -4,6 +4,9 @@ agp = "9.0.1"
 kotlin = "2.3.21"
 ksp = "2.3.14"
 
+# Static analysis (Detekt CLI; AGP 9 built-in Kotlin is untouched)
+detekt = "2.0.0-alpha.3"
+
 # AndroidX Core & Lifecycle (API 36 max compatible)
 coreKtx = "1.18.0"
 activityCompose = "1.13.0"
@@ -48,6 +51,7 @@ androidxTestEspresso = "3.7.0"
 android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 kotlin-compose-compiler-gradle-plugin = { module = "org.jetbrains.kotlin:compose-compiler-gradle-plugin", version.ref = "kotlin" }
+detekt-cli = { module = "dev.detekt:detekt-cli", version.ref = "detekt" }
 
 # AndroidX Core & Lifecycle
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }

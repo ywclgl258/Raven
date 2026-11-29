@@ -5,6 +5,8 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+enum class MirrorHostGroup { WEB, API }
+
 /**
  * Route-keyed mirror lease router with health fallback (default 10-minute lease).
  * Automatically invalidates and re-selects a healthy mirror whenever `routeKey` changes
@@ -15,6 +17,7 @@ class MirrorLeaseRouter(
     private val leaseDurationMs: Long = DEFAULT_LEASE_DURATION_MS,
     private val failureCooldownMs: Long = DEFAULT_FAILURE_COOLDOWN_MS,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    val remoteHostGroup: MirrorHostGroup = MirrorHostGroup.WEB,
     private val probeHost: (suspend (host: String) -> Boolean)? = null,
 ) : HostRouter {
 
@@ -24,11 +27,12 @@ class MirrorLeaseRouter(
         val expiresAtMs: Long,
     )
 
-    private val candidates: List<String> = hosts
+    private val builtInHosts: List<String> = hosts
         .map { it.trim().lowercase(Locale.ROOT) }
         .filter { it.isNotEmpty() }
         .distinct()
 
+    @Volatile private var candidates = builtInHosts
     private val standard = HostRouter.Standard(candidates)
     private val probeMutex = Mutex()
     private val stateLock = Any()
@@ -42,6 +46,20 @@ class MirrorLeaseRouter(
     }
 
     override fun candidateHosts(): List<String> = candidates
+
+    /** Change routing only. Site descriptors continue to define the credential allowlists. */
+    suspend fun replaceRemoteHosts(hosts: List<String>) {
+        val updated = if (hosts.isEmpty()) builtInHosts else (hosts + builtInHosts).distinct()
+        probeMutex.withLock {
+            synchronized(stateLock) {
+                if (updated != candidates) {
+                    candidates = updated
+                    activeLease = null
+                    failedUntilMs.clear()
+                }
+            }
+        }
+    }
 
     override fun rewriteUrl(url: String, host: String): String = standard.rewriteUrl(url, host)
 
@@ -116,9 +134,9 @@ class MirrorLeaseRouter(
 
     override fun reportHostSuccess(host: String, routeKey: String) {
         val normalized = host.trim().lowercase(Locale.ROOT)
-        if (normalized !in candidates) return
         val now = clockMs()
         synchronized(stateLock) {
+            if (normalized !in candidates) return
             failedUntilMs.remove(normalized)
             activeLease = Lease(
                 routeKey = routeKey,

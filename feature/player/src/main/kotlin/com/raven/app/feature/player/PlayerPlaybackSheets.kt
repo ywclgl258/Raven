@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -24,12 +23,9 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -43,9 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -54,6 +50,10 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
@@ -61,7 +61,6 @@ import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.VideoStream
@@ -363,24 +362,13 @@ internal fun PlayerSleepTimerSheet(
                 )
             }
 
-            Button(
+            RavenPrimaryButton(
+                text = "开启 ${customMinutes} 分钟定时",
                 onClick = { onSetMinutes(customMinutes) },
-                shape = RavenShapes.PillShape,
+                modifier = Modifier.fillMaxWidth(),
+                variant = RavenPrimaryButtonVariant.Cta,
                 contentPadding = PaddingValues(vertical = 13.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primaryCtaContainer,
-                    contentColor = colors.primaryCtaInk,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .ravenSpringPress(),
-            ) {
-                Text(
-                    text = "开启 ${customMinutes} 分钟定时",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                )
-            }
+            )
         }
     }
 }
@@ -466,24 +454,13 @@ internal fun PlayerBookmarkEditorSheet(
 
             Spacer(modifier = Modifier.height(2.dp))
 
-            Button(
+            RavenPrimaryButton(
+                text = "保存时间书签",
                 onClick = { onSave(label, groupName) },
-                shape = RavenShapes.PillShape,
+                modifier = Modifier.fillMaxWidth(),
+                variant = RavenPrimaryButtonVariant.Cta,
                 contentPadding = PaddingValues(vertical = 13.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primaryCtaContainer,
-                    contentColor = colors.primaryCtaInk,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .ravenSpringPress(),
-            ) {
-                Text(
-                    text = "保存时间书签",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                )
-            }
+            )
         }
     }
 }
@@ -582,36 +559,28 @@ internal fun PlayerTagActionsSheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            OutlinedButton(
+                            RavenSecondaryButton(
+                                text = "取消",
                                 onClick = { isEditingTranslation = false },
-                                shape = RavenShapes.PillShape,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp),
-                            ) {
-                                Text("取消", color = colors.inkSecondary)
-                            }
-                            Button(
+                                modifier = Modifier.weight(1f),
+                                size = RavenButtonSize.Small,
+                                variant = RavenSecondaryButtonVariant.Muted,
+                                maxLines = 2,
+                            )
+                            RavenPrimaryButton(
+                                text = "保存译名",
                                 onClick = {
                                     onSaveCustomTranslation(editedChineseName)
                                     isEditingTranslation = false
                                 },
-                                enabled = editedChineseName.trim().isNotEmpty(),
-                                shape = RavenShapes.PillShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.primaryCtaContainer,
-                                    contentColor = colors.primaryCtaInk,
-                                ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 44.dp)
                                     .testTag("player_tag_edit_translation_save"),
-                            ) {
-                                Text(
-                                    text = "保存译名",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                )
-                            }
+                                enabled = editedChineseName.trim().isNotEmpty(),
+                                size = RavenButtonSize.Small,
+                                variant = RavenPrimaryButtonVariant.Cta,
+                                maxLines = 2,
+                            )
                         }
                     }
                 }

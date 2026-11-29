@@ -1,0 +1,207 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.raven.app.core.media.playback
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.media3.common.C
+import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Metadata
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ForwardingTimeline
+import androidx.media3.session.CommandButton
+import androidx.media3.session.MediaSession
+import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.R
+
+/** Main-thread handoff between the video host and the service. Both use the same ExoPlayer. */
+internal class PlayerBackgroundPlayback(private val context: Context) {
+    private val serviceIntent = Intent(context, RavenPlaybackService::class.java)
+        .setAction(RavenPlaybackService.ACTION_START_PLAYBACK)
+    private var sessionPlayer: BackgroundSessionPlayer? = null
+    private var mediaSession: MediaSession? = null
+
+    var hostVisible = true
+        private set
+
+    var request: Request? = null
+        private set
+
+    fun attachPlayer(player: ExoPlayer) {
+        val bridge = BackgroundSessionPlayer(player, context.getString(R.string.raven_private_media_title))
+        bridge.setControlsEnabled(hostVisible)
+        sessionPlayer = bridge
+        mediaSession = MediaSession.Builder(context, bridge)
+            .setId("raven_player_${System.identityHashCode(this)}")
+            .setMediaButtonPreferences(
+                listOf(
+                    seekButton(CommandButton.ICON_SKIP_BACK_5, Player.COMMAND_SEEK_BACK, R.string.raven_playback_seek_back),
+                    seekButton(CommandButton.ICON_SKIP_FORWARD_15, Player.COMMAND_SEEK_FORWARD, R.string.raven_playback_seek_forward),
+                ),
+            )
+            .build()
+    }
+
+    private fun seekButton(icon: Int, command: Int, label: Int): CommandButton = CommandButton.Builder(icon)
+        .setPlayerCommand(command)
+        .setDisplayName(context.getString(label))
+        .build()
+
+    fun setHostVisible(visible: Boolean) {
+        hostVisible = visible
+        if (visible) stop()
+        sessionPlayer?.setControlsEnabled(visible || request != null)
+    }
+
+    fun start(
+        player: ExoPlayer,
+        offline: Boolean,
+        sessionActivity: PendingIntent,
+        title: String,
+        artworkUrl: String,
+    ): Boolean {
+        if (!player.playWhenReady || player.currentMediaItem == null ||
+            player.playbackState !in Player.STATE_BUFFERING..Player.STATE_READY
+        ) return false
+        if (request != null) return true
+        val bridge = checkNotNull(sessionPlayer)
+        val session = checkNotNull(mediaSession)
+        val detail = MediaMetadata.Builder()
+            .setTitle(title.ifBlank { context.getString(R.string.raven_private_media_title) })
+            .setArtworkUri(playbackArtworkUri(artworkUrl))
+            .build()
+        val videoEnabled = C.TRACK_TYPE_VIDEO !in player.trackSelectionParameters.disabledTrackTypes
+        session.setSessionActivity(sessionActivity)
+        request = Request(player, bridge, session, detail, videoEnabled)
+        bridge.setControlsEnabled(true)
+        if (videoEnabled) setVideoTrackDisabled(player, disabled = true)
+        player.setWakeMode(if (offline) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
+        return try {
+            // Media3 promotes the service when its playing session is registered. An ordinary
+            // start also permits the host to revoke the request before the service is created.
+            checkNotNull(context.startService(serviceIntent))
+            true
+        } catch (error: IllegalStateException) {
+            RavenLog.w("Player", "Could not start background playback", error)
+            clearRequest()
+            false
+        } catch (error: SecurityException) {
+            RavenLog.w("Player", "Could not start background playback", error)
+            clearRequest()
+            false
+        }
+    }
+
+    fun stop() {
+        val active = request ?: return
+        val revoke = active.onRevoked
+        revoke?.invoke()
+        clearRequest()
+        if (revoke == null) context.stopService(serviceIntent)
+    }
+
+    fun serviceLost(lost: Request) {
+        if (request !== lost) return
+        clearRequest()
+        lost.engine.pause()
+    }
+
+    fun release() {
+        stop()
+        mediaSession?.release()
+        mediaSession = null
+        sessionPlayer = null
+    }
+
+    private fun clearRequest() {
+        val active = request ?: return
+        request = null
+        active.sessionPlayer.setControlsEnabled(hostVisible)
+        active.sessionPlayer.setPresentation(MediaMetadata.EMPTY, privateMetadata = true)
+        active.session.setSessionActivity(null)
+        if (active.restoreVideo) setVideoTrackDisabled(active.engine, disabled = false)
+        active.engine.setWakeMode(C.WAKE_MODE_NONE)
+    }
+
+    private fun setVideoTrackDisabled(player: ExoPlayer, disabled: Boolean) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled)
+            .build()
+    }
+
+    class Request(
+        val engine: ExoPlayer,
+        val sessionPlayer: BackgroundSessionPlayer,
+        val session: MediaSession,
+        val metadata: MediaMetadata,
+        val restoreVideo: Boolean,
+    ) {
+        var onRevoked: (() -> Unit)? = null
+    }
+}
+
+/** Presents only notification metadata and playback controls to system media controllers. */
+internal class BackgroundSessionPlayer(player: Player, privateTitle: String) : ForwardingSimpleBasePlayer(player) {
+    private val privateItem = MediaItem.Builder()
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(privateTitle).build())
+        .build()
+    private var displayItem = privateItem
+    private var controlsEnabled = true
+    private var lastTimeline: Timeline? = null
+    private var sessionTimeline: Timeline = Timeline.EMPTY
+
+    fun setControlsEnabled(enabled: Boolean) {
+        if (controlsEnabled == enabled) return
+        controlsEnabled = enabled
+        invalidateState()
+    }
+
+    fun setPresentation(metadata: MediaMetadata, privateMetadata: Boolean) {
+        val item = if (privateMetadata) privateItem else MediaItem.Builder().setMediaMetadata(metadata).build()
+        if (displayItem == item) return
+        displayItem = item
+        lastTimeline = null
+        invalidateState()
+    }
+
+    override fun getState(): State {
+        val state = super.getState()
+        if (lastTimeline !== state.timeline) {
+            lastTimeline = state.timeline
+            val item = displayItem
+            sessionTimeline = object : ForwardingTimeline(state.timeline) {
+                override fun getWindow(windowIndex: Int, window: Timeline.Window, defaultPositionProjectionUs: Long): Timeline.Window =
+                    super.getWindow(windowIndex, window, defaultPositionProjectionUs).apply {
+                        mediaItem = item
+                        manifest = null
+                    }
+            }
+        }
+        return state.buildUpon()
+            .setAvailableCommands(state.availableCommands.buildUpon()
+                .removeAll(
+                    Player.COMMAND_CHANGE_MEDIA_ITEMS,
+                    Player.COMMAND_SET_MEDIA_ITEM,
+                    Player.COMMAND_SET_PLAYLIST_METADATA,
+                    Player.COMMAND_SET_MEDIA_ITEMS_METADATA,
+                    Player.COMMAND_GET_TRACKS,
+                    Player.COMMAND_GET_TEXT,
+                )
+                .removeIf(Player.COMMAND_PLAY_PAUSE, !controlsEnabled)
+                .build())
+            .setPlaylist(sessionTimeline, Tracks.EMPTY, displayItem.mediaMetadata)
+            .setPlaylistMetadata(MediaMetadata.EMPTY)
+            .setTimedMetadata(EMPTY_METADATA)
+            .build()
+    }
+
+    private companion object {
+        val EMPTY_METADATA = Metadata(C.TIME_UNSET)
+    }
+}

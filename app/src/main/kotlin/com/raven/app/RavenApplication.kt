@@ -1,6 +1,8 @@
 package com.raven.app
 
 import android.app.Application
+import android.view.View
+import androidx.core.view.doOnPreDraw
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -19,6 +21,8 @@ import com.raven.app.core.network.SessionCacheInvalidationBinding
 import com.raven.app.feature.settings.EhTagTranslationSyncer
 import com.raven.app.feature.settings.RavenAppInfo
 import com.raven.app.feature.settings.RavenUpdater
+import com.raven.app.feature.settings.RemoteMirrorConfigSyncer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.getKoin
 import org.koin.android.ext.koin.androidContext
@@ -39,6 +43,13 @@ import org.koin.core.context.startKoin
  *    before Media3 caches or disk sidecars open.
  */
 class RavenApplication : Application(), SingletonImageLoader.Factory {
+    private val firstFrame = CompletableDeferred<Unit>()
+
+    internal fun observeFirstFrame(view: View) {
+        if (!firstFrame.isCompleted) {
+            view.doOnPreDraw { it.post { firstFrame.complete(Unit) } }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -76,10 +87,8 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
         val storageRootManager = koin.get<StorageRootManager>()
         val downloadCoordinator = koin.get<DownloadCoordinator>()
         val tagDictionaryRepository = koin.get<TagDictionaryRepository>()
-        val ehTagTranslationSyncer = koin.get<EhTagTranslationSyncer>()
         val preferencesRepository = koin.get<PreferencesRepository>()
         val siteRegistry = koin.get<SiteRegistry>()
-        val updater = koin.get<RavenUpdater>()
         // Constructing this binding attaches the Vault account-change listener. It is resolved
         // explicitly because Koin eager singletons require AndroidContext in JVM graph tests.
         runCatching { koin.get<SessionCacheInvalidationBinding>() }
@@ -100,9 +109,15 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
                 }.onFailure { RavenLog.w(TAG, "Failed to apply startup default site", it) }
             }
             launch {
+                firstFrame.await()
                 runCatching {
-                    runStartupUpdateCheck(updater, preferencesRepository)
+                    runStartupUpdateCheck(koin.get<RavenUpdater>(), preferencesRepository)
                 }.onFailure { RavenLog.w(TAG, "Startup update check failed", it) }
+            }
+            launch {
+                firstFrame.await()
+                runCatching { koin.get<RemoteMirrorConfigSyncer>().syncIfDue() }
+                    .onFailure { RavenLog.w(TAG, "Failed to refresh site mirrors", it) }
             }
             launch {
                 runCatching { storageRootManager.applyPendingOnColdStart() }
@@ -115,7 +130,8 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             launch {
                 runCatching { tagDictionaryRepository.hydrateRuntimeDictionary() }
                     .onFailure { RavenLog.w(TAG, "Failed to hydrate TagDictionary on startup", it) }
-                runCatching { ehTagTranslationSyncer.syncIfDue() }
+                firstFrame.await()
+                runCatching { koin.get<EhTagTranslationSyncer>().syncIfDue() }
                     .onFailure { RavenLog.w(TAG, "Failed to auto-sync EhTagTranslation dictionary", it) }
             }
         }

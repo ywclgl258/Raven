@@ -9,7 +9,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -34,13 +32,10 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -55,8 +50,12 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
 import com.raven.app.core.designsystem.component.RavenSearchField
+import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenDangerButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 
 /** 下载页筛选与批量控制层：搜索/展示行、状态标签、批量控制、高级筛选面板与空状态。 */
 @Composable
@@ -150,7 +149,6 @@ internal fun DownloadsBatchControls(
     onCleanCompleted: () -> Unit,
     horizontalPadding: Dp = 16.dp,
 ) {
-    val colors = LocalRavenColors.current
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -159,84 +157,55 @@ internal fun DownloadsBatchControls(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (uiState.activeTransferCount > 0) {
-            OutlinedButton(
+            RavenSecondaryButton(
+                text = "全部暂停",
                 onClick = onPauseAll,
-                shape = RavenShapes.PillShape,
-                border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.surface1,
-                    contentColor = colors.inkPrimary,
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier.testTag("downloads_pause_all_button"),
-            ) {
-                Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("全部暂停", style = MaterialTheme.typography.labelMedium)
-            }
+                size = RavenButtonSize.Small,
+                variant = RavenSecondaryButtonVariant.Surface1,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                leadingIcon = Icons.Outlined.Pause,
+            )
         }
         if (uiState.pausedCount > 0) {
-            OutlinedButton(
+            RavenSecondaryButton(
+                text = "全部继续",
                 onClick = onResumeAll,
-                shape = RavenShapes.PillShape,
-                border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.surface1,
-                    contentColor = colors.inkPrimary,
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier.testTag("downloads_resume_all_button"),
-            ) {
-                Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("全部继续", style = MaterialTheme.typography.labelMedium)
-            }
+                size = RavenButtonSize.Small,
+                variant = RavenSecondaryButtonVariant.Surface1,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                leadingIcon = Icons.Outlined.PlayArrow,
+            )
         }
         if (uiState.attentionCount > 0) {
-            OutlinedButton(
+            RavenSecondaryButton(
+                text = "重试需处理 (${uiState.attentionCount})",
                 onClick = onRetryAll,
-                shape = RavenShapes.PillShape,
-                border = BorderStroke(0.5.dp, colors.crimson.copy(alpha = 0.45f)),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.crimson.copy(alpha = 0.10f),
-                    contentColor = colors.crimson,
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier.testTag("downloads_retry_all_button"),
-            ) {
-                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("重试需处理 (${uiState.attentionCount})", style = MaterialTheme.typography.labelMedium)
-            }
+                size = RavenButtonSize.Small,
+                variant = RavenSecondaryButtonVariant.CrimsonTint,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                leadingIcon = Icons.Outlined.Refresh,
+                maxLines = 2,
+            )
         }
         if (uiState.completedCount > 0) {
-            OutlinedButton(
-                onClick = onCleanCompleted,
-                enabled = !uiState.isCleaningCompleted,
-                shape = RavenShapes.PillShape,
-                border = BorderStroke(0.5.dp, colors.error.copy(alpha = 0.45f)),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.error.copy(alpha = 0.10f),
-                    contentColor = colors.error,
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier.testTag("downloads_clean_completed_button"),
-            ) {
-                Icon(
-                    Icons.Outlined.DeleteSweep,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = if (uiState.isCleaningCompleted) {
+            RavenDangerButton(
+                text = if (uiState.isCleaningCompleted) {
                         "清理中…"
                     } else {
                         "清理已完成 (${uiState.completedCount})"
                     },
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
+                onClick = onCleanCompleted,
+                modifier = Modifier.testTag("downloads_clean_completed_button"),
+                enabled = !uiState.isCleaningCompleted,
+                size = RavenButtonSize.Small,
+                outlined = true,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                leadingIcon = Icons.Outlined.DeleteSweep,
+                maxLines = 2,
+            )
         }
     }
 }
@@ -295,12 +264,13 @@ internal fun DownloadsExtraFiltersPanel(
                     color = colors.inkPrimary,
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                TextButton(
+                RavenTextButton(
+                    text = "管理 ${uiState.availableGroups.size}",
                     onClick = onOpenGroupManager,
                     modifier = Modifier.testTag("downloads_open_group_manager"),
-                ) {
-                    Text("管理 ${uiState.availableGroups.size}", color = colors.crimson)
-                }
+                    size = RavenButtonSize.Small,
+                    maxLines = 2,
+                )
             }
             if (uiState.availableGroups.isNotEmpty()) {
                 val groupOptions: List<String?> = remember(uiState.availableGroups) {
@@ -342,9 +312,11 @@ internal fun DownloadsExtraFiltersPanel(
                         .padding(horizontal = horizontalPadding),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = viewModel::resetExtraFilters) {
-                        Text("清除筛选", color = colors.crimson)
-                    }
+                    RavenTextButton(
+                        text = "清除筛选",
+                        onClick = viewModel::resetExtraFilters,
+                        size = RavenButtonSize.Small,
+                    )
                 }
             }
         }

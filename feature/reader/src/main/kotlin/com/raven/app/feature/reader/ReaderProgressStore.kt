@@ -34,8 +34,7 @@ internal class ReaderProgressStore(
     private val persistenceScope: CoroutineScope?,
     private val clock: () -> Long,
     private val state: () -> ReaderUiState,
-    private val incognito: () -> Boolean,
-    private val persistedIncognito: suspend () -> Boolean = { incognito() },
+    private val persistedIncognito: suspend () -> Boolean,
     private val seriesFor: (GalleryDetail) -> RavenRoute.ReaderParent?,
 ) {
     private var progressSaveJob: Job? = null

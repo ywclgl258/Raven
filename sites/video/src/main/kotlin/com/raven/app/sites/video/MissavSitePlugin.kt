@@ -87,7 +87,7 @@ class MissavSitePlugin(
             )
             val assetOrigin = VideoSiteSupport.hostOrigin(response.finalUrl, BASE_URL)
             val doc = Jsoup.parse(html, assetOrigin)
-            val items = parseCards(doc, assetOrigin)
+            val items = parseCards(doc, assetOrigin, hostRouter.candidateHosts())
             if (items.isEmpty() && !looksEmpty(doc)) {
                 throw SiteException.ParseError("MissAV 未返回可识别的列表，站点可能已改版", siteId = SiteId.MISSAV)
             }
@@ -133,7 +133,7 @@ class MissavSitePlugin(
 
     override val videoSource: VideoSource = object : VideoSource {
         override suspend fun loadVideoDetail(url: String): VideoDetail {
-            val canonicalUrl = canonicalVideoUrl(url)
+            val canonicalUrl = canonicalVideoUrl(url, mirrors = hostRouter.candidateHosts())
                 ?: throw SiteException.ParseError("无法识别 MissAV 作品地址", siteId = SiteId.MISSAV)
             val (response, html) = VideoSiteSupport.fetchHtmlWithMirror(
                 http = http,
@@ -204,18 +204,18 @@ class MissavSitePlugin(
     override val linkResolver: LinkResolver = object : LinkResolver {
         override fun canHandle(url: String): Boolean {
             val host = UrlSanitizer.extractHost(url) ?: return false
-            return descriptor.matchesHost(host)
+            return descriptor.matchesHost(host) || host in hostRouter.candidateHosts()
         }
 
         override fun canonicalize(url: String): String? {
             if (!canHandle(url)) return null
-            canonicalVideoUrl(url)?.let { return it }
+            canonicalVideoUrl(url, mirrors = hostRouter.candidateHosts())?.let { return it }
             return UrlSanitizer.normalizeHttpsUrl(url)
         }
 
         override fun resolve(url: String): ResolvedLink? {
             if (!canHandle(url)) return null
-            canonicalVideoUrl(url)?.let { canonical ->
+            canonicalVideoUrl(url, mirrors = hostRouter.candidateHosts())?.let { canonical ->
                 val code = canonical.substringAfterLast('/')
                 return ResolvedLink.Video(SiteId.MISSAV, code, canonical)
             }
@@ -422,12 +422,12 @@ class MissavSitePlugin(
          * Normalizes any MissAV primary/mirror video URL (stripping language prefixes & query params)
          * to `https://missav.ws/<code>`.
          */
-        fun canonicalVideoUrl(raw: String, baseUrl: String = BASE_URL): String? {
+        fun canonicalVideoUrl(raw: String, baseUrl: String = BASE_URL, mirrors: List<String> = emptyList()): String? {
             if (raw.isBlank()) return null
             val candidate = if (raw.startsWith("/")) "${baseUrl.trimEnd('/')}$raw" else raw.trim()
             val uri = UrlSanitizer.parseUriOrNull(candidate) ?: return null
             val host = uri.host?.lowercase(Locale.ROOT) ?: return null
-            if (!DESCRIPTOR.matchesHost(host)) return null
+            if (!DESCRIPTOR.matchesHost(host) && host !in mirrors) return null
             val segments = VideoSiteSupport.pathSegments(uri).filter { it.isNotBlank() }
             val code = when {
                 segments.size == 1 && segments[0].lowercase(Locale.ROOT) !in NON_VIDEO_ROOT_SEGMENTS -> segments[0]
@@ -444,14 +444,14 @@ class MissavSitePlugin(
             return "${baseUrl.trimEnd('/')}/$code"
         }
 
-        fun parseCards(doc: Document, assetOrigin: String = BASE_URL): List<MediaItem> =
+        fun parseCards(doc: Document, assetOrigin: String = BASE_URL, mirrors: List<String> = emptyList()): List<MediaItem> =
             doc.select("div.thumbnail.group")
-                .mapNotNull { parseCard(it, assetOrigin) }
+                .mapNotNull { parseCard(it, assetOrigin, mirrors) }
                 .distinctBy { it.id }
 
-        private fun parseCard(card: Element, assetOrigin: String): MediaItem? {
+        private fun parseCard(card: Element, assetOrigin: String, mirrors: List<String>): MediaItem? {
             val link = card.selectFirst("a[href]") ?: return null
-            val canonical = canonicalVideoUrl(link.attr("href")) ?: return null
+            val canonical = canonicalVideoUrl(link.attr("href"), mirrors = mirrors) ?: return null
             val id = canonical.substringAfterLast('/')
             if (id.isBlank()) return null
             val title = HtmlUrlCleaner.cleanText(

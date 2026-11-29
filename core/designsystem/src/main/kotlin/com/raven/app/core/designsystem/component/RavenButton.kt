@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -91,6 +93,33 @@ enum class RavenPrimaryButtonVariant {
 }
 
 /**
+ * Container emphasis for [RavenSecondaryButton].
+ * - [Surface2]: default HarmonyOS secondary surface.
+ * - [Surface1]: recessed surface for sheet/dialog footers.
+ * - [Muted]: secondary surface with lower-emphasis ink.
+ * - [Crimson]: recessed surface with crimson ink/border for retry-style actions.
+ * - [CrimsonTint]: crimson-tinted surface for contained accent actions.
+ */
+enum class RavenSecondaryButtonVariant {
+    Surface2,
+    Surface1,
+    Muted,
+    Crimson,
+    CrimsonTint,
+}
+
+/**
+ * Text emphasis for [RavenTextButton] (`Accent` = Crimson, `Neutral` = InkSecondary).
+ */
+enum class RavenTextButtonTone {
+    Accent,
+    Neutral,
+    Primary,
+    Subtle,
+    Error,
+}
+
+/**
  * Unified HarmonyOS primary button (`RavenShapes.ButtonShape` 20dp, max width `448dp`,
  * spring press + pointer-origin interactive light + tactile haptic + inline loading/success states).
  */
@@ -107,6 +136,9 @@ fun RavenPrimaryButton(
     leadingIcon: ImageVector? = null,
     trailingIcon: ImageVector? = null,
     failure: Boolean = false,
+    contentPadding: PaddingValues? = null,
+    maxLines: Int = 1,
+    content: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
@@ -163,7 +195,7 @@ fun RavenPrimaryButton(
         interactionSource = interactionSource,
         shape = RavenShapes.ButtonShape,
         border = focusBorder,
-        contentPadding = PaddingValues(
+        contentPadding = contentPadding ?: PaddingValues(
             horizontal = size.horizontalPadding,
             vertical = size.verticalPadding,
         ),
@@ -192,17 +224,22 @@ fun RavenPrimaryButton(
                 glowColor = colors.interactiveGlow,
             ),
     ) {
-        RavenButtonContent(
-            text = text,
-            loading = loading,
-            success = success,
-            leadingIcon = leadingIcon,
-            trailingIcon = trailingIcon,
-            iconSize = size.iconSize,
-            indicatorColor = contentColor,
-            fontWeight = FontWeight.SemiBold,
-            failure = failure,
-        )
+        if (content == null) {
+            RavenButtonContent(
+                text = text,
+                loading = loading,
+                success = success,
+                leadingIcon = leadingIcon,
+                trailingIcon = trailingIcon,
+                iconSize = size.iconSize,
+                indicatorColor = contentColor,
+                fontWeight = FontWeight.SemiBold,
+                failure = failure,
+                maxLines = maxLines,
+            )
+        } else {
+            content()
+        }
     }
 }
 
@@ -219,6 +256,11 @@ fun RavenSecondaryButton(
     size: RavenButtonSize = RavenButtonSize.Medium,
     leadingIcon: ImageVector? = null,
     trailingIcon: ImageVector? = null,
+    variant: RavenSecondaryButtonVariant = RavenSecondaryButtonVariant.Surface2,
+    shape: Shape = RavenShapes.ButtonShape,
+    contentPadding: PaddingValues? = null,
+    maxLines: Int = 1,
+    content: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
@@ -236,8 +278,32 @@ fun RavenSecondaryButton(
         )
     }
 
+    val contentColor = when (variant) {
+        RavenSecondaryButtonVariant.Muted -> colors.inkSecondary
+        RavenSecondaryButtonVariant.Crimson, RavenSecondaryButtonVariant.CrimsonTint -> colors.crimson
+        else -> colors.inkPrimary
+    }
+    val baseContainer = when (variant) {
+        RavenSecondaryButtonVariant.Surface1, RavenSecondaryButtonVariant.Crimson -> colors.surface1
+        RavenSecondaryButtonVariant.CrimsonTint -> colors.crimson.copy(alpha = 0.10f)
+        else -> colors.surface2
+    }
+    val hoverContainer = when (variant) {
+        RavenSecondaryButtonVariant.Surface1 -> colors.surface2
+        RavenSecondaryButtonVariant.Crimson -> colors.crimson.copy(alpha = 0.10f)
+        RavenSecondaryButtonVariant.CrimsonTint -> colors.crimson.copy(alpha = 0.16f)
+        else -> colors.surface3
+    }
+    val baseBorderColor = when (variant) {
+        RavenSecondaryButtonVariant.Crimson, RavenSecondaryButtonVariant.CrimsonTint -> colors.crimson.copy(alpha = 0.45f)
+        else -> colors.outlineSubtle
+    }
+    val hoverBorderColor = when (variant) {
+        RavenSecondaryButtonVariant.Crimson, RavenSecondaryButtonVariant.CrimsonTint -> colors.crimson.copy(alpha = 0.72f)
+        else -> colors.rimHighlight
+    }
     val containerColor by animateColorAsState(
-        targetValue = if (interactive && (isHovered || isFocused)) colors.surface3 else colors.surface2,
+        targetValue = if (interactive && (isHovered || isFocused)) hoverContainer else baseContainer,
         animationSpec = colorSpec,
         label = "ravenSecondaryButtonContainer",
     )
@@ -245,8 +311,8 @@ fun RavenSecondaryButton(
         targetValue = when {
             !interactive -> colors.hairline
             isFocused -> colors.crimson.copy(alpha = 0.85f)
-            isHovered -> colors.rimHighlight
-            else -> colors.outlineSubtle
+            isHovered -> hoverBorderColor
+            else -> baseBorderColor
         },
         animationSpec = colorSpec,
         label = "ravenSecondaryButtonBorder",
@@ -259,15 +325,15 @@ fun RavenSecondaryButton(
         },
         enabled = interactive,
         interactionSource = interactionSource,
-        shape = RavenShapes.ButtonShape,
+        shape = shape,
         border = BorderStroke(if (isFocused && interactive) 1.25.dp else 0.75.dp, borderColor),
-        contentPadding = PaddingValues(
+        contentPadding = contentPadding ?: PaddingValues(
             horizontal = size.horizontalPadding,
             vertical = size.verticalPadding,
         ),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = containerColor,
-            contentColor = colors.inkPrimary,
+            contentColor = contentColor,
             disabledContainerColor = colors.surface1,
             disabledContentColor = colors.inkTertiary,
         ),
@@ -283,21 +349,26 @@ fun RavenSecondaryButton(
             .ravenSpringPress(interactionSource = interactionSource, enabled = interactive)
             .ravenInteractiveLight(
                 interactionSource = interactionSource,
-                shape = RavenShapes.ButtonShape,
+                shape = shape,
                 enabled = interactive,
                 glowColor = colors.interactiveGlow,
             ),
     ) {
-        RavenButtonContent(
-            text = text,
-            loading = loading,
-            success = false,
-            leadingIcon = leadingIcon,
-            trailingIcon = trailingIcon,
-            iconSize = size.iconSize,
-            indicatorColor = colors.inkPrimary,
-            fontWeight = FontWeight.Medium,
-        )
+        if (content == null) {
+            RavenButtonContent(
+                text = text,
+                loading = loading,
+                success = false,
+                leadingIcon = leadingIcon,
+                trailingIcon = trailingIcon,
+                iconSize = size.iconSize,
+                indicatorColor = contentColor,
+                fontWeight = FontWeight.Medium,
+                maxLines = maxLines,
+            )
+        } else {
+            content()
+        }
     }
 }
 
@@ -315,6 +386,14 @@ fun RavenTextButton(
     size: RavenButtonSize = RavenButtonSize.Medium,
     leadingIcon: ImageVector? = null,
     trailingIcon: ImageVector? = null,
+    tone: RavenTextButtonTone = if (accent) {
+        RavenTextButtonTone.Accent
+    } else {
+        RavenTextButtonTone.Neutral
+    },
+    contentPadding: PaddingValues? = null,
+    maxLines: Int = 1,
+    content: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
@@ -323,7 +402,13 @@ fun RavenTextButton(
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isFocused by interactionSource.collectIsFocusedAsState()
     val interactive = enabled && !loading
-    val contentColor = if (accent) colors.crimson else colors.inkSecondary
+    val contentColor = when (tone) {
+        RavenTextButtonTone.Accent -> colors.crimson
+        RavenTextButtonTone.Neutral -> colors.inkSecondary
+        RavenTextButtonTone.Primary -> colors.inkPrimary
+        RavenTextButtonTone.Subtle -> colors.inkTertiary
+        RavenTextButtonTone.Error -> colors.error
+    }
     val hoverContainer by animateColorAsState(
         targetValue = if (interactive && (isHovered || isFocused)) {
             colors.surface2.copy(alpha = 0.72f)
@@ -349,7 +434,7 @@ fun RavenTextButton(
         enabled = interactive,
         interactionSource = interactionSource,
         shape = RavenShapes.ButtonShape,
-        contentPadding = PaddingValues(
+        contentPadding = contentPadding ?: PaddingValues(
             horizontal = (size.horizontalPadding - 4.dp).coerceAtLeast(12.dp),
             vertical = size.verticalPadding,
         ),
@@ -375,16 +460,21 @@ fun RavenTextButton(
                 glowColor = colors.interactiveGlow,
             ),
     ) {
-        RavenButtonContent(
-            text = text,
-            loading = loading,
-            success = false,
-            leadingIcon = leadingIcon,
-            trailingIcon = trailingIcon,
-            iconSize = size.iconSize,
-            indicatorColor = contentColor,
-            fontWeight = FontWeight.SemiBold,
-        )
+        if (content == null) {
+            RavenButtonContent(
+                text = text,
+                loading = loading,
+                success = false,
+                leadingIcon = leadingIcon,
+                trailingIcon = trailingIcon,
+                iconSize = size.iconSize,
+                indicatorColor = contentColor,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = maxLines,
+            )
+        } else {
+            content()
+        }
     }
 }
 
@@ -403,6 +493,8 @@ fun RavenDangerButton(
     size: RavenButtonSize = RavenButtonSize.Medium,
     leadingIcon: ImageVector? = null,
     trailingIcon: ImageVector? = null,
+    contentPadding: PaddingValues? = null,
+    maxLines: Int = 1,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
@@ -466,7 +558,7 @@ fun RavenDangerButton(
             interactionSource = interactionSource,
             shape = RavenShapes.ButtonShape,
             border = BorderStroke(if (isFocused && interactive) 1.25.dp else 0.75.dp, borderColor),
-            contentPadding = PaddingValues(
+            contentPadding = contentPadding ?: PaddingValues(
                 horizontal = size.horizontalPadding,
                 vertical = size.verticalPadding,
             ),
@@ -487,6 +579,7 @@ fun RavenDangerButton(
                 iconSize = size.iconSize,
                 indicatorColor = colors.error,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = maxLines,
             )
         }
     } else {
@@ -503,7 +596,7 @@ fun RavenDangerButton(
             } else {
                 null
             },
-            contentPadding = PaddingValues(
+            contentPadding = contentPadding ?: PaddingValues(
                 horizontal = size.horizontalPadding,
                 vertical = size.verticalPadding,
             ),
@@ -528,6 +621,7 @@ fun RavenDangerButton(
                 iconSize = size.iconSize,
                 indicatorColor = colors.inkPrimary,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = maxLines,
             )
         }
     }
@@ -674,8 +768,8 @@ fun RavenButtonRow(
             ) {
                 buttons[0](
                     Modifier
+                        .widthIn(max = RavenLayout.ButtonMaxWidth)
                         .fillMaxWidth()
-                        .widthIn(max = RavenLayout.ButtonMaxWidth),
                 )
             }
         }
@@ -686,8 +780,8 @@ fun RavenButtonRow(
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = RavenLayout.ButtonMaxWidth),
+                        .widthIn(max = RavenLayout.ButtonMaxWidth)
+                        .fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(RavenLayout.ButtonRowSpacing),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -705,8 +799,8 @@ fun RavenButtonRow(
                 buttons.forEach { button ->
                     button(
                         Modifier
+                            .widthIn(max = RavenLayout.ButtonMaxWidth)
                             .fillMaxWidth()
-                            .widthIn(max = RavenLayout.ButtonMaxWidth),
                     )
                 }
             }
@@ -741,6 +835,7 @@ private fun RavenButtonContent(
     indicatorColor: Color,
     fontWeight: FontWeight,
     failure: Boolean = false,
+    maxLines: Int = 1,
 ) {
     val motionReduced = LocalMotionReduced.current
     val slotState = when {
@@ -767,10 +862,10 @@ private fun RavenButtonContent(
             ) {
                 when (state) {
                     ButtonIconState.LOADING -> if (motionReduced) {
-                        RavenMorphIcon(RavenMorphIcons.Refresh, tint = indicatorColor, size = iconSize)
+                        RavenMorphIcon(RavenMorphIcons.Refresh, tint = LocalContentColor.current, size = iconSize)
                     } else {
                         CircularProgressIndicator(
-                            color = indicatorColor,
+                            color = LocalContentColor.current,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(iconSize - 2.dp),
                         )
@@ -787,7 +882,7 @@ private fun RavenButtonContent(
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = fontWeight),
-        maxLines = 1,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
     if (slotState == ButtonIconState.IDLE && trailingIcon != null) {

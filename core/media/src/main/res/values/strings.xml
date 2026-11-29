@@ -3,4 +3,8 @@
     <string name="raven_video_download_channel">视频离线下载</string>
     <string name="raven_gallery_download_channel">图集离线下载</string>
     <string name="raven_download_events_channel">离线下载结果通知</string>
+    <string name="raven_playback_channel">Background playback</string>
+    <string name="raven_private_media_title">Playing media</string>
+    <string name="raven_playback_seek_back">Seek back</string>
+    <string name="raven_playback_seek_forward">Seek forward</string>
 </resources>

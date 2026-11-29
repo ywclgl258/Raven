@@ -49,7 +49,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
 import com.raven.app.core.designsystem.component.RavenSearchField
@@ -87,6 +87,8 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
@@ -137,7 +139,8 @@ fun SiteSwitcherSheet(
             "共 ${sites.size} 个可用站点 · 长按或编辑可置顶常用站点"
         },
         trailingAction = {
-            TextButton(
+            RavenTextButton(
+                text = if (startupSiteMode || editPinsMode) "完成" else "编辑常用",
                 onClick = {
                     if (startupSiteMode) {
                         startupSiteMode = false
@@ -145,20 +148,10 @@ fun SiteSwitcherSheet(
                         editPinsMode = !editPinsMode
                     }
                 },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("site_switcher_edit_pins_button"),
-            ) {
-                Text(
-                    text = if (startupSiteMode || editPinsMode) "完成" else "编辑常用",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (startupSiteMode || editPinsMode) {
-                        LocalRavenColors.current.crimson
-                    } else {
-                        LocalRavenColors.current.inkPrimary
-                    },
-                )
-            }
+                modifier = Modifier.testTag("site_switcher_edit_pins_button"),
+                tone = if (startupSiteMode || editPinsMode) RavenTextButtonTone.Accent else RavenTextButtonTone.Primary,
+                maxLines = 2,
+            )
         },
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
     ) {
@@ -798,19 +791,13 @@ private fun StartupDefaultSiteActionBar(
             )
         }
         if (startupSiteMode && hasCustomStartupSite) {
-            TextButton(
+            RavenTextButton(
+                text = "恢复默认",
                 onClick = onResetDefault,
-                modifier = Modifier
-                    .heightIn(min = 36.dp)
-                    .testTag("site_switcher_startup_reset_button"),
+                modifier = Modifier.testTag("site_switcher_startup_reset_button"),
+                size = RavenButtonSize.Small,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-            ) {
-                Text(
-                    text = "恢复默认",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.crimson,
-                )
-            }
+            )
         } else if (startupSiteMode) {
             RavenStatusPill(text = "请选择站点", tone = RavenStatusTone.ACCENT)
         } else {

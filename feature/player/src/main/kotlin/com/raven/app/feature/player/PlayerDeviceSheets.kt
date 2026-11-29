@@ -36,14 +36,11 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.SubtitlesOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -68,6 +65,8 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -502,17 +501,13 @@ internal fun PlayerQueueSheet(
             }
 
             if (queue.autoContinueCountdownActive) {
-                OutlinedButton(
+                RavenSecondaryButton(
+                    text = "取消自动连播 · ${queue.autoContinueRemainingSeconds} 秒后继续",
                     onClick = onCancelAutoContinue,
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surface1,
-                        contentColor = colors.crimson,
-                    ),
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("取消自动连播 · ${queue.autoContinueRemainingSeconds} 秒后继续")
-                }
+                    variant = RavenSecondaryButtonVariant.Crimson,
+                    maxLines = 2,
+                )
             }
 
             Row(

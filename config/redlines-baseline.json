@@ -1,0 +1,19 @@
+[
+  "core/database/src/main/kotlin/com/raven/app/core/database/datastore/SettingsDataStore.kt",
+  "core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/theme/RavenMotion.kt",
+  "core/media/src/main/kotlin/com/raven/app/core/media/reader/GalleryPageRepository.kt",
+  "feature/browse/src/main/kotlin/com/raven/app/feature/browse/ExploreScreen.kt",
+  "feature/browse/src/main/kotlin/com/raven/app/feature/browse/SearchViewModel.kt",
+  "feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteFeedScreen.kt",
+  "feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteSwitcherSheet.kt",
+  "feature/library/src/main/kotlin/com/raven/app/feature/library/DownloadsViewModel.kt",
+  "feature/library/src/main/kotlin/com/raven/app/feature/library/ShelfDetailScreen.kt",
+  "feature/player/src/main/kotlin/com/raven/app/feature/player/PlayerControlsOverlay.kt",
+  "feature/reader/src/main/kotlin/com/raven/app/feature/reader/GalleryDetailViewModel.kt",
+  "feature/settings/src/main/kotlin/com/raven/app/feature/settings/lansync/LanSyncEngine.kt",
+  "feature/settings/src/main/kotlin/com/raven/app/feature/settings/SettingsScreen.kt",
+  "sites/comic/src/main/kotlin/com/raven/app/sites/comic/EhSharedEngine.kt",
+  "sites/comic/src/main/kotlin/com/raven/app/sites/comic/HitomiSitePlugin.kt",
+  "sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/WordPressPhotoEngine.kt",
+  "sites/video/src/main/kotlin/com/raven/app/sites/video/IwaraSitePlugin.kt"
+]

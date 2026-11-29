@@ -5,13 +5,17 @@ import android.content.Intent
 import androidx.core.net.toUri
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.media.playback.DownloadCaches
+import com.raven.app.core.media.playback.MediaTransportDataSourceFactory
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -53,7 +57,10 @@ class LanCastManager(
     private val context: Context?,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val lanUrlValidator: (String) -> Boolean = Companion::isAllowedLanUrl,
+    private val downloadCaches: DownloadCaches? = null,
+    private val transportFactory: MediaTransportDataSourceFactory? = null,
 ) {
+    private val proxy by lazy { LanCastHttpProxy(dispatchers.io) }
 
     suspend fun discoverDevices(timeoutMs: Long = 2_000L): List<LanCastDevice> = withContext(dispatchers.io) {
         val ctx = currentCoroutineContext()
@@ -99,34 +106,67 @@ class LanCastManager(
         devices.distinctBy { it.controlUrl }
     }
 
-    suspend fun castVideo(
-        device: LanCastDevice,
-        streamUrl: String,
-        title: String,
-    ) = withContext(dispatchers.io) {
-        require(isAllowedLanUrl(device.controlUrl)) { "投屏目标地址不在局域网私有网段内" }
-        require(streamUrl.startsWith("http://", ignoreCase = true) || streamUrl.startsWith("https://", ignoreCase = true)) {
-            "仅支持 HTTP(S) 视频流投屏"
-        }
-        postSoapAction(
-            controlUrl = device.controlUrl,
-            action = "SetAVTransportURI",
-            body = buildSetAvTransportUriSoap(streamUrl, title),
-        )
-        postSoapAction(
-            controlUrl = device.controlUrl,
-            action = "Play",
-            body = buildPlaySoap(),
-        )
-    }
+    fun newCast(device: LanCastDevice, source: LanCastSource, title: String): Cast = Cast(device, source, title)
 
-    suspend fun stopCast(device: LanCastDevice) = withContext(dispatchers.io) {
-        require(isAllowedLanUrl(device.controlUrl)) { "投屏目标地址不在局域网私有网段内" }
-        postSoapAction(
-            controlUrl = device.controlUrl,
-            action = "Stop",
-            body = buildStopSoap(),
-        )
+    /** Owns both pending setup and the relay once the renderer starts playing. */
+    inner class Cast internal constructor(
+        private val device: LanCastDevice,
+        private val source: LanCastSource,
+        private val title: String,
+    ) : Closeable {
+        private val lock = Any()
+        private var relay: LanCastHttpProxy.Session? = null
+        private var closed = false
+
+        suspend fun play() {
+            try {
+                withContext(dispatchers.io) {
+                    require(isAllowedLanUrl(device.controlUrl)) { "投屏目标地址不在局域网私有网段内" }
+                    val host = URI(device.controlUrl).host
+                    val renderer = InetAddress.getByAddress(host.split('.').map { it.toInt().toByte() }.toByteArray())
+                        as Inet4Address
+                    val opener = LanCastMediaOpener.prepare(
+                        context ?: throw IOException("投屏中继不可用"),
+                        downloadCaches ?: throw IOException("投屏中继不可用"),
+                        transportFactory ?: throw IOException("投屏中继不可用"),
+                        source,
+                    )
+                    val session = try {
+                        synchronized(lock) {
+                            if (closed) throw CancellationException("投屏会话已关闭")
+                            check(relay == null)
+                            proxy.start(opener, source.mimeType, renderer).also { relay = it }
+                        }
+                    } catch (failure: Throwable) {
+                        opener.close()
+                        throw failure
+                    }
+                    postSoapAction(
+                        controlUrl = device.controlUrl,
+                        action = "SetAVTransportURI",
+                        body = buildSetAvTransportUriSoap(session.url, title, session.mimeType, session.seekable),
+                    )
+                    postSoapAction(device.controlUrl, "Play", buildPlaySoap())
+                }
+            } catch (failure: Throwable) {
+                close()
+                throw failure
+            }
+        }
+
+        suspend fun stop() {
+            close()
+            require(isAllowedLanUrl(device.controlUrl)) { "投屏目标地址不在局域网私有网段内" }
+            postSoapAction(device.controlUrl, "Stop", buildStopSoap())
+        }
+
+        override fun close() {
+            synchronized(lock) {
+                closed = true
+                relay?.close()
+                relay = null
+            }
+        }
     }
 
     fun launchExternalPlayer(url: String, mimeType: String = "video/*"): Boolean {
@@ -451,11 +491,24 @@ class LanCastManager(
             )
         }
 
-        fun buildSetAvTransportUriSoap(streamUrl: String, title: String): String {
+        fun buildSetAvTransportUriSoap(
+            streamUrl: String,
+            title: String,
+            mimeType: String = "video/mp4",
+            seekable: Boolean = true,
+        ): String {
             val safeUrl = escapeXml(streamUrl)
             val safeTitle = escapeXml(title.ifBlank { "Raven Video" })
-            val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/">""" +
-                """<item id="0" parentID="-1" restricted="1"><dc:title>$safeTitle</dc:title></item></DIDL-Lite>"""
+            val protocol = escapeXml("http-get:*:$mimeType:${lanCastDlnaFeatures(seekable)}")
+            val metadata =
+                """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" """ +
+                    """xmlns:dc="http://purl.org/dc/elements/1.1/" """ +
+                    """xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">""" +
+                    """<item id="0" parentID="-1" restricted="1">""" +
+                    """<dc:title>$safeTitle</dc:title>""" +
+                    """<upnp:class>object.item.videoItem</upnp:class>""" +
+                    """<res protocolInfo="$protocol">$safeUrl</res>""" +
+                    """</item></DIDL-Lite>"""
             return buildString {
                 append("""<?xml version="1.0" encoding="utf-8"?>""")
                 append("""<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">""")

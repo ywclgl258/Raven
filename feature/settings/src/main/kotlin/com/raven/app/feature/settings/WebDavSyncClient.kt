@@ -1,9 +1,13 @@
 package com.raven.app.feature.settings
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.model.BackupSummary as DatabaseBackupSummary
+import com.raven.app.core.database.model.WebDavAutoSyncState
 import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.model.RavenBackupPayload
+import com.raven.app.core.model.Shelf
 import com.raven.app.core.security.BackupCodec
 import com.raven.app.core.security.BackupSummary as SecurityBackupSummary
 import com.raven.app.core.security.BackupValidator
@@ -12,6 +16,9 @@ import com.raven.app.core.security.WebDavConfig
 import com.raven.app.core.security.WebDavCredentialStore
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.OutputStream
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -19,7 +26,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToStream
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.CookieJar
@@ -56,6 +68,7 @@ sealed interface WebDavSyncOutcome {
         val remoteFileName: String,
         val endpointLabel: String,
         val downloadedAtMs: Long,
+        val revision: WebDavAutoSyncState,
     ) : WebDavSyncOutcome
 
     data class PullCompleted(
@@ -113,6 +126,53 @@ class WebDavSyncClient(
         .callTimeout(0, java.util.concurrent.TimeUnit.SECONDS)
         .build()
 
+    private val syncMutex = Mutex()
+
+    internal suspend fun <T> withSyncLock(operation: suspend () -> T): T =
+        withContext(dispatchers.io) { syncMutex.withLock { operation() } }
+
+    /** Uploads only a locally changed snapshot and only against an acknowledged remote revision. */
+    suspend fun runAutoSync(store: WebDavCredentialStore): Unit = withSyncLock {
+        val settings = preferencesRepository.currentSettings()
+        val now = clockMs()
+        var state = settings.webDavAutoSync
+        if (now < state.retryAfter) return@withSyncLock
+
+        try {
+            val config = store.load()?.takeIf { it.autoSyncEnabled }?.let(::assertNormalized)
+                ?: return@withSyncLock
+            val targetKey = syncTargetKey(config)
+            if (state.targetKey != targetKey) state = WebDavAutoSyncState(targetKey = targetKey)
+            if (state.hasConflict) return@withSyncLock
+
+            val remote = acknowledgedRemote(config, state)
+            val payload = backupDataRepository.exportPayload(appVersion = appInfo.versionName)
+            val fingerprint = localFingerprint(payload)
+            if (remote.exists && fingerprint == state.localFingerprint) {
+                if (state.failureCount != 0) {
+                    preferencesRepository.setWebDavAutoSyncState(state.copy(failureCount = 0, retryAfter = 0L))
+                }
+                return@withSyncLock
+            }
+            val outcome = uploadBackup(config, payload, fingerprint, remote)
+            if (!outcome.syncTimestampSaved) RavenLog.w(TAG, "Unable to save automatic WebDAV revision")
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: RemoteChangedException) {
+            preferencesRepository.setWebDavAutoSyncState(
+                state.copy(hasConflict = true, failureCount = 0, retryAfter = 0L),
+            )
+        } catch (_: Exception) {
+            val failures = state.failureCount.coerceIn(0, MAX_BACKOFF_EXPONENT) + 1
+            val delayMs = FIRST_RETRY_MS shl (failures - 1)
+            preferencesRepository.setWebDavAutoSyncState(
+                state.copy(failureCount = failures, retryAfter = clockMs() + delayMs),
+            )
+            RavenLog.w(TAG, "Automatic WebDAV sync failed")
+        }
+        Unit
+    }
+
     suspend fun testConnection(rawConfig: WebDavConfig): WebDavSyncOutcome = withContext(dispatchers.io) {
         try {
             val config = assertNormalized(rawConfig)
@@ -146,55 +206,85 @@ class WebDavSyncClient(
         }
     }
 
-    suspend fun pushBackup(rawConfig: WebDavConfig): WebDavSyncOutcome = withContext(dispatchers.io) {
-        val config = try {
-            assertNormalized(rawConfig)
-        } catch (e: Exception) {
-            return@withContext WebDavSyncOutcome.Error(e.message ?: "WebDAV 配置无效", cause = e)
-        }
+    suspend fun pushBackup(rawConfig: WebDavConfig): WebDavSyncOutcome =
+        withSyncLock { pushBackupLocked(rawConfig) }
 
-        val passphraseChars = config.backupPassphrase.toCharArray()
-        var encrypted: ByteArray? = null
-        try {
-            val origin = originOf(config)
-            val payload = backupDataRepository.exportPayload(appVersion = appInfo.versionName)
-            val validatedSummary = backupValidator.validate(payload)
-            val encoded = backupCodec.encode(payload, passphraseChars)
-            encrypted = encoded
-
-            val request = Request.Builder()
-                .url(remoteFileUrl(config))
-                .put(encoded.toRequestBody(OCTET_STREAM))
-                .header("Authorization", Credentials.basic(config.username, config.password, Charsets.UTF_8))
-                .header("User-Agent", userAgent())
-                .build()
-
-            executeFollowingSafeRedirects(request, origin).use { response ->
-                if (response.code == 401 || response.code == 403) {
-                    return@withContext WebDavSyncOutcome.Error("WebDAV 认证失败或无写入权限 (HTTP ${response.code})")
-                }
-                if (!response.isSuccessful) {
-                    return@withContext WebDavSyncOutcome.Error("WebDAV 上传失败：HTTP ${response.code}")
-                }
+    internal suspend fun pushBackupLocked(rawConfig: WebDavConfig): WebDavSyncOutcome {
+        return try {
+            val config = assertNormalized(rawConfig)
+            val targetKey = syncTargetKey(config)
+            val state = preferencesRepository.currentSettings().webDavAutoSync
+                .takeIf { it.targetKey == targetKey } ?: WebDavAutoSyncState(targetKey = targetKey)
+            try {
+                val remote = if (config.autoSyncEnabled || state.hasConflict) acknowledgedRemote(config, state) else null
+                val payload = backupDataRepository.exportPayload(appVersion = appInfo.versionName)
+                uploadBackup(config, payload, localFingerprint(payload), remote)
+            } catch (failure: RemoteChangedException) {
+                preferencesRepository.setWebDavAutoSyncState(state.copy(hasConflict = true))
+                throw failure
             }
-
-            // Upload already succeeded; a failed clock/persistence write must not turn it into a
-            // "failed sync" that invites the user to upload again.
-            val timestamp = persistSyncTimestamp()
-            WebDavSyncOutcome.PushCompleted(
-                uploadedBytes = encoded.size,
-                summary = validatedSummary,
-                syncedAtMs = timestamp.epochMs,
-                syncTimestampSaved = timestamp.saved,
-                timestampWarning = timestamp.warning,
-            )
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             WebDavSyncOutcome.Error(e.message ?: "上传云端加密备份失败", cause = e)
+        }
+    }
+
+    private suspend fun uploadBackup(
+        config: WebDavConfig,
+        payload: RavenBackupPayload,
+        fingerprint: String,
+        remote: RemoteRevision?,
+    ): WebDavSyncOutcome.PushCompleted {
+        val summary = backupValidator.validate(payload)
+        val passphraseChars = config.backupPassphrase.toCharArray()
+        val encoded = try {
+            backupCodec.encode(payload, passphraseChars)
         } finally {
             passphraseChars.fill('\u0000')
-            encrypted?.fill(0)
+        }
+        try {
+            val origin = originOf(config)
+            val request = fileRequest(config, remote?.url ?: remoteFileUrl(config))
+                .put(encoded.toRequestBody(OCTET_STREAM))
+                .apply {
+                    if (remote?.exists == true) header("If-Match", requireNotNull(remote.etag))
+                    if (remote?.exists == false) header("If-None-Match", "*")
+                }
+                .build()
+
+            val uploaded = executeFollowingSafeRedirects(request, origin).use { response ->
+                when {
+                    remote != null && response.code in CONFLICT_STATUS_CODES -> throw RemoteChangedException()
+                    response.code == 401 || response.code == 403 ->
+                        throw IOException("WebDAV 认证失败或无写入权限 (HTTP ${response.code})")
+                    !response.isSuccessful -> throw IOException("WebDAV 上传失败：HTTP ${response.code}")
+                }
+                RemoteRevision(response.request.url, exists = true, etag = response.strongEtag())
+            }
+            val etag = uploaded.etag ?: if (remote != null || config.autoSyncEnabled) {
+                verifyUploadedRevision(config, uploaded.url, encoded)
+            } else {
+                null
+            }
+            val timestamp = persistSyncTimestamp(
+                WebDavAutoSyncState(
+                    targetKey = syncTargetKey(config),
+                    remoteResourceKey = resourceKey(uploaded.url),
+                    remoteEtag = etag,
+                    localFingerprint = fingerprint,
+                    hasConflict = remote != null && etag == null,
+                ),
+            )
+            return WebDavSyncOutcome.PushCompleted(
+                uploadedBytes = encoded.size,
+                summary = summary,
+                syncedAtMs = timestamp.epochMs,
+                syncTimestampSaved = timestamp.saved,
+                timestampWarning = timestamp.warning,
+            )
+        } finally {
+            encoded.fill(0)
         }
     }
 
@@ -213,15 +303,9 @@ class WebDavSyncClient(
         var rawBytes: ByteArray? = null
         try {
             val origin = originOf(config)
-            val request = Request.Builder()
-                .url(remoteFileUrl(config))
-                .get()
-                .header("Authorization", Credentials.basic(config.username, config.password, Charsets.UTF_8))
-                .header("Cache-Control", "no-cache")
-                .header("User-Agent", userAgent())
-                .build()
+            val request = fileRequest(config).get().build()
 
-            val downloaded = executeFollowingSafeRedirects(request, origin).use { response ->
+            val revision = executeFollowingSafeRedirects(request, origin).use { response ->
                 if (response.code == 404) {
                     return@withContext WebDavSyncOutcome.Error("远端尚无备份文件 (${config.remoteFileName})")
                 }
@@ -232,9 +316,14 @@ class WebDavSyncClient(
                     return@withContext WebDavSyncOutcome.Error("下载云端备份失败：HTTP ${response.code}")
                 }
                 val body = response.body ?: throw IOException("WebDAV 返回空响应")
-                readBoundedBytes(body.byteStream(), BackupRestoreViewModel.MAX_BACKUP_WIRE_BYTES)
+                rawBytes = readBoundedBytes(body.byteStream(), BackupRestoreViewModel.MAX_BACKUP_WIRE_BYTES)
+                WebDavAutoSyncState(
+                    targetKey = syncTargetKey(config),
+                    remoteResourceKey = resourceKey(response.request.url),
+                    remoteEtag = response.strongEtag(),
+                )
             }
-            rawBytes = downloaded
+            val downloaded = requireNotNull(rawBytes)
 
             val decoded = backupCodec.decode(downloaded, passphraseChars)
             val validatedSummary = backupValidator.validate(decoded.payload)
@@ -246,6 +335,7 @@ class WebDavSyncClient(
                 remoteFileName = config.remoteFileName,
                 endpointLabel = originLabel(config),
                 downloadedAtMs = downloadedAt,
+                revision = revision,
             )
         } catch (ce: CancellationException) {
             throw ce
@@ -262,13 +352,14 @@ class WebDavSyncClient(
      * The merge itself is atomic in [BackupDataRepository]; the timestamp write is reported separately.
      */
     suspend fun applyConfirmedPull(preview: WebDavSyncOutcome.PullPreviewReady): WebDavSyncOutcome =
-        withContext(dispatchers.io) {
+        withSyncLock {
             try {
+                val revision = preview.revision.copy(localFingerprint = localFingerprint(preview.decoded.payload))
                 val merged = backupDataRepository.applyBackup(
                     incoming = preview.decoded.payload,
                     appVersion = appInfo.versionName,
                 )
-                val timestamp = persistSyncTimestamp()
+                val timestamp = persistSyncTimestamp(revision)
                 WebDavSyncOutcome.PullCompleted(
                     mergedSummary = merged,
                     syncedAtMs = timestamp.epochMs,
@@ -281,6 +372,99 @@ class WebDavSyncClient(
                 WebDavSyncOutcome.Error(e.message ?: "合并云端备份失败，已完整回滚本地数据", cause = e)
             }
         }
+
+    private data class RemoteRevision(val url: HttpUrl, val exists: Boolean, val etag: String?)
+
+    private suspend fun acknowledgedRemote(config: WebDavConfig, state: WebDavAutoSyncState): RemoteRevision {
+        val remote = readRemoteRevision(config)
+        if (remote.exists) {
+            val etag = remote.etag ?: throw RemoteChangedException()
+            if (etag != state.remoteEtag || resourceKey(remote.url) != state.remoteResourceKey) {
+                throw RemoteChangedException()
+            }
+        }
+        return remote
+    }
+
+    private suspend fun readRemoteRevision(config: WebDavConfig): RemoteRevision {
+        val origin = originOf(config)
+        val head = fileRequest(config).head().build()
+        val headRevision = executeFollowingSafeRedirects(head, origin).use { response ->
+            if (response.code == 405 || response.code == 501) null else response.toRemoteRevision()
+        }
+        return headRevision?.takeIf { !it.exists || it.etag != null }
+            ?: executeFollowingSafeRedirects(fileRequest(config).get().build(), origin).use { it.toRemoteRevision() }
+    }
+
+    private fun Response.toRemoteRevision(): RemoteRevision = when {
+        code == 404 -> RemoteRevision(request.url, exists = false, etag = null)
+        isSuccessful -> RemoteRevision(request.url, exists = true, etag = strongEtag())
+        else -> throw IOException("无法检查远端备份 (HTTP $code)")
+    }
+
+    /** Some DAV servers return a strong validator on GET only. Verify the just-uploaded bytes. */
+    private suspend fun verifyUploadedRevision(config: WebDavConfig, url: HttpUrl, encoded: ByteArray): String? {
+        return try {
+            executeFollowingSafeRedirects(fileRequest(config, url).get().build(), originOf(config)).use { response ->
+                if (!response.isSuccessful || response.request.url != url) return null
+                val etag = response.strongEtag() ?: return null
+                val body = response.body ?: return null
+                val downloaded = readBoundedBytes(body.byteStream(), encoded.size)
+                try {
+                    etag.takeIf { downloaded.contentEquals(encoded) }
+                } finally {
+                    downloaded.fill(0)
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun Response.strongEtag(): String? = header("ETag")?.takeIf { STRONG_ETAG.matches(it) }
+
+    private fun fileRequest(config: WebDavConfig, url: HttpUrl = remoteFileUrl(config)): Request.Builder =
+        Request.Builder()
+            .url(url)
+            .header("Authorization", Credentials.basic(config.username, config.password, Charsets.UTF_8))
+            .header("Cache-Control", "no-cache")
+            .header("User-Agent", userAgent())
+
+    private fun syncTargetKey(config: WebDavConfig): String =
+        sha256("${remoteFileUrl(config)}\n${config.username}")
+
+    private fun resourceKey(url: HttpUrl): String = sha256(url.toString())
+
+    private fun sha256(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).toHexString()
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun localFingerprint(payload: RavenBackupPayload): String {
+        // Check timestamps change during quiet background refreshes. Exclude those and export
+        // timestamps from change detection while preserving them in the uploaded snapshot.
+        val comparable = payload.copy(
+            exportedAt = 0L,
+            appVersion = "",
+            shelves = payload.shelves.map { shelf ->
+                if (shelf.id == Shelf.WATCH_LATER_ID && shelf.createdAt == payload.exportedAt &&
+                    shelf.modifiedAt == payload.exportedAt
+                ) shelf.copy(createdAt = 0L, modifiedAt = 0L) else shelf
+            },
+            seriesFollows = payload.seriesFollows.map { it.copy(lastCheckedAt = null) },
+            savedSearches = payload.savedSearches.map { it.copy(lastCheckedAt = null) },
+        )
+        val digest = MessageDigest.getInstance("SHA-256")
+        val sink = object : OutputStream() {
+            override fun write(value: Int) = Unit
+            override fun write(bytes: ByteArray, offset: Int, length: Int) = Unit
+        }
+        Json.encodeToStream(RavenBackupPayload.serializer(), comparable, DigestOutputStream(sink, digest))
+        return digest.digest().toHexString()
+    }
+
+    private class RemoteChangedException : IOException("远端备份版本与本机记录不同，请先拉取并预览合并。")
 
     private suspend fun probeRemoteFileWithHead(config: WebDavConfig, origin: WebDavOrigin): WebDavSyncOutcome {
         val request = Request.Builder()
@@ -401,6 +585,9 @@ class WebDavSyncClient(
 
             val location = response.header("Location")
             response.close()
+            if (current.header("If-Match") != null || current.header("If-None-Match") != null) {
+                throw RemoteChangedException()
+            }
             if (location.isNullOrBlank()) throw IOException("WebDAV 返回了缺少 Location 的重定向 (HTTP $code)")
             if (hops >= MAX_REDIRECTS) throw IOException("WebDAV 重定向次数过多，已中止操作")
 
@@ -443,10 +630,10 @@ class WebDavSyncClient(
      * Records "last sync" separately from the remote operation. A local DataStore failure after a
      * successful upload/download must surface as a warning, not as a failed sync.
      */
-    private suspend fun persistSyncTimestamp(): TimestampWrite {
+    private suspend fun persistSyncTimestamp(revision: WebDavAutoSyncState): TimestampWrite {
         val now = clockMs()
         return try {
-            preferencesRepository.setWebDavLastSyncAt(now)
+            preferencesRepository.setWebDavSyncCompleted(now, revision)
             TimestampWrite(now, saved = true, warning = null)
         } catch (ce: CancellationException) {
             throw ce
@@ -512,6 +699,11 @@ class WebDavSyncClient(
         }
 
     companion object {
+        private const val TAG = "WebDavSyncClient"
+        private const val FIRST_RETRY_MS = 24L * 60L * 60L * 1_000L
+        private const val MAX_BACKOFF_EXPONENT = 2
+        private val CONFLICT_STATUS_CODES = setOf(409, 412)
+        private val STRONG_ETAG = Regex("\"[!#-~]*\"")
         private val OCTET_STREAM = "application/octet-stream".toMediaType()
         private const val MAX_REDIRECTS = 5
         private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)

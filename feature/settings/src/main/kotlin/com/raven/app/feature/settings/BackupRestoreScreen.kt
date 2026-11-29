@@ -54,6 +54,7 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
@@ -120,6 +121,7 @@ fun BackupRestoreScreen(
         onWebDavPasswordChange = viewModel::updateWebDavPassword,
         onWebDavPassphraseChange = viewModel::updateWebDavPassphrase,
         onWebDavFileNameChange = viewModel::updateWebDavRemoteFileName,
+        onToggleWebDavAutoSync = viewModel::updateWebDavAutoSyncEnabled,
         onSaveWebDavConfig = viewModel::saveWebDavConfig,
         onClearWebDavConfig = viewModel::clearWebDavConfig,
         onTestWebDavConnection = viewModel::testWebDavConnection,
@@ -158,6 +160,7 @@ fun BackupRestoreScreenContent(
     onPullWebDavBackup: () -> Unit = {},
     onConfirmWebDavRestore: () -> Unit = {},
     onCancelWebDavPreview: () -> Unit = {},
+    onToggleWebDavAutoSync: (Boolean) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     var exportPwdVisible by rememberSaveable { mutableStateOf(false) }
@@ -670,6 +673,15 @@ fun BackupRestoreScreenContent(
                                     modifier = Modifier.testTag("webdav_filename_field"),
                                 )
 
+                                RavenGroupedSwitchRow(
+                                    title = "自动上传加密备份",
+                                    subtitle = "保存配置后，联网时定期备份本机变更。远端出现未知版本时暂停上传。",
+                                    checked = uiState.webDavAutoSyncEnabled,
+                                    onCheckedChange = onToggleWebDavAutoSync,
+                                    enabled = !uiState.isWebDavBusy,
+                                    modifier = Modifier.testTag("webdav_auto_sync_switch"),
+                                )
+
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -726,6 +738,25 @@ fun BackupRestoreScreenContent(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    if (uiState.webDavAutoSyncEnabled && uiState.webDavAutoSyncConflict) {
+                        item(key = "webdav_auto_sync_conflict") {
+                            SettingsNoticeBanner(
+                                title = "自动同步已暂停",
+                                message = "远端备份已变化或无法验证其版本。请拉取并预览备份，再确认合并。继续自动上传需要服务器提供有效的版本标识。",
+                                tone = RavenStatusTone.WARNING,
+                                modifier = Modifier.testTag("webdav_auto_sync_conflict"),
+                            )
+                        }
+                    } else if (uiState.webDavAutoSyncEnabled && uiState.webDavAutoSyncRetryAfter > 0L) {
+                        item(key = "webdav_auto_sync_backoff") {
+                            SettingsNoticeBanner(
+                                title = "自动同步暂未完成",
+                                message = "下次自动重试时间不早于 ${SettingsFormatters.formatTimestamp(uiState.webDavAutoSyncRetryAfter)}。",
+                                tone = RavenStatusTone.WARNING,
+                            )
                         }
                     }
 

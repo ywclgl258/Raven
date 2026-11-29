@@ -646,6 +646,8 @@ class SerialComicSitesPluginTest {
             WnacgSitePlugin::class.java,
             JmcomicSitePlugin::class.java,
             MangacopySitePlugin::class.java,
+            CopyAppApiStrategy::class.java,
+            CopyDesktopHtmlStrategy::class.java,
             CopyHotApiSupport::class.java,
             RelamanhuaSitePlugin::class.java,
             GuazimanhuaSitePlugin::class.java,

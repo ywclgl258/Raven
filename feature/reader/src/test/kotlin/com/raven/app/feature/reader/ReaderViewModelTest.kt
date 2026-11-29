@@ -204,6 +204,15 @@ class ReaderViewModelTest {
         assertEquals(5, viewModel.uiState.value.preferences.cropPercent)
         assertFalse(viewModel.uiState.value.preferences.preferOriginalImages)
         assertNull(harness.readerPrefsDao.get(SiteId.EXHENTAI.value, "ex-book"))
+
+        harness.preferencesRepository.saveReaderPreferences(
+            ReaderPreferences(siteId = SiteId.GLOBAL, mode = ReaderMode.SPREAD, cropPercent = 8),
+        )
+        harness.preferencesRepository.resetSiteReaderPreferences(SiteId.EXHENTAI)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isPerBookOverride)
+        assertEquals(ReaderMode.SPREAD, viewModel.uiState.value.preferences.mode)
+        assertEquals(8, viewModel.uiState.value.preferences.cropPercent)
     }
 
     @Test

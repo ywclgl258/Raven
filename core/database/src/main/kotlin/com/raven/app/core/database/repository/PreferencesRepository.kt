@@ -9,6 +9,7 @@ import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.ExploreFilterState
+import com.raven.app.core.database.model.WebDavAutoSyncState
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.ReaderPreferences
@@ -173,8 +174,16 @@ class PreferencesRepository(
     suspend fun setIncognitoMode(enabled: Boolean) =
         settingsDataStore.setIncognitoMode(enabled)
 
-    suspend fun setWebDavLastSyncAt(epochMs: Long) =
-        settingsDataStore.setWebDavLastSyncAt(epochMs)
+    suspend fun setWebDavSyncCompleted(epochMs: Long, state: WebDavAutoSyncState) =
+        settingsDataStore.setWebDavSyncCompleted(epochMs, state)
+
+    suspend fun setUpdateNotificationsEnabled(enabled: Boolean) =
+        settingsDataStore.setUpdateNotificationsEnabled(enabled)
+
+    suspend fun setWebDavAutoSyncState(state: WebDavAutoSyncState) =
+        settingsDataStore.setWebDavAutoSyncState(state)
+
+    suspend fun clearWebDavSyncState() = settingsDataStore.clearWebDavSyncState()
 
     // ---- Room PlaybackPreferences (global "*" + per-site override) ----
 

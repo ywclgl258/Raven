@@ -13,8 +13,7 @@ import kotlinx.coroutines.launch
  * Owns the primary page buffer: decode window, memory budget, concurrency, prefetch depth and the
  * state collector that mirrors the buffer window into [ReaderUiState].
  *
- * Extracted from [ReaderViewModel]; the tuning fields are exposed as mutable properties because the
- * ViewModel's preference/rebuild paths compare and write them directly.
+ * [ReaderPreferenceController] applies reader settings to the buffer.
  */
 internal class ReaderPageBufferController(
     private val scope: CoroutineScope,

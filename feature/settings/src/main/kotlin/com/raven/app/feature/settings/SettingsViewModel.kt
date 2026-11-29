@@ -364,6 +364,12 @@ class SettingsViewModel(
         }
     }
 
+    fun setUpdateNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setUpdateNotificationsEnabled(enabled)
+        }
+    }
+
     fun refreshPinStatus() {
         viewModelScope.launch {
             val hasPin = withContext(dispatchers.io) {

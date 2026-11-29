@@ -42,6 +42,59 @@ jobs:
       - name: Assemble Debug APK & Compile AndroidTest Sources
         run: ./gradlew :app:assembleDebug :core:database:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin --no-daemon
 
+  static-gates:
+    name: Static Redlines, Detekt & Docs Baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify documentation and source baselines
+        shell: pwsh
+        run: ./scripts/audit-stats.ps1 -Verify
+
+      - name: Run Detekt with progressive baseline
+        run: ./gradlew detekt --no-daemon
+
+      - name: Enforce roadmap §6.1 static redlines
+        shell: pwsh
+        run: ./scripts/check-redlines.ps1
+
+  r8-preflight:
+    name: R8 Release Shrink Preflight (Unsigned)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run R8 release shrink without signing
+        run: |
+          set -euo pipefail
+          export RAVEN_SIGNING_HOME="$(mktemp -d "$RUNNER_TEMP/raven-r8-signing.XXXXXX")"
+          ./gradlew :app:minifyReleaseWithR8 --no-daemon
+
   device-tests:
     name: Compose Smoke & Room Migration Tests
     needs: verify

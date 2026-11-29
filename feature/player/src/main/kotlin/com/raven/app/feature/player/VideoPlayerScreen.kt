@@ -30,7 +30,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -58,7 +57,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -172,19 +170,6 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Flush watch progress & pause when backgrounded outside PiP
-    DisposableEffect(lifecycleOwner, viewModel) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                viewModel.onBackgrounded(isInPipMode = currentPipState)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
     // Collect one-shot ViewModel side effects (launch snackbars asynchronously so they never stall navigation)
     LaunchedEffect(viewModel, navigator) {
         var snackbarJob: Job? = null
@@ -201,7 +186,7 @@ fun VideoPlayerScreen(
                     }
                 }
                 is PlayerSideEffect.RequestAutoFullscreen -> {
-                    if (!currentPipState) {
+                    if (!currentPipState && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                         viewModel.setFullscreenState(true)
                         navigator.requestFullscreen(landscape = effect.landscape)
                     }

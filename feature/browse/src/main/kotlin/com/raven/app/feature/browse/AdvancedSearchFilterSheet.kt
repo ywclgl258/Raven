@@ -1,6 +1,5 @@
 package com.raven.app.feature.browse
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,15 +24,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,13 +46,19 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.common.MediaDateParser
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonRow
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.displayLabel
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
@@ -84,7 +84,6 @@ internal fun AdvancedSearchFilterSheet(
     onDismiss: () -> Unit,
     tagDictionary: TagDictionary = TagDictionary.default,
 ) {
-    val colors = LocalRavenColors.current
 
     var includeTags by remember(initialFilters) { mutableStateOf(initialFilters.includeTags) }
     var includeInput by remember { mutableStateOf("") }
@@ -112,7 +111,8 @@ internal fun AdvancedSearchFilterSheet(
         title = "高级筛选",
         subtitle = "${site.displayName} 支持的筛选条件",
         trailingAction = {
-            TextButton(
+            RavenTextButton(
+                text = "重置",
                 onClick = {
                     includeTags = emptyList()
                     includeInput = ""
@@ -133,13 +133,8 @@ internal fun AdvancedSearchFilterSheet(
                     onReset()
                 },
                 modifier = Modifier.testTag("advanced_filter_reset_button"),
-            ) {
-                Text(
-                    text = "重置",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.crimson,
-                )
-            }
+                size = RavenButtonSize.Small,
+            )
         },
         modifier = Modifier.testTag("advanced_search_filter_sheet"),
     ) {
@@ -401,80 +396,61 @@ internal fun AdvancedSearchFilterSheet(
 
             RavenGroupedDivider()
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shape = RavenShapes.PillShape,
-                    border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surface1,
-                        contentColor = colors.inkPrimary,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text(text = "取消", style = MaterialTheme.typography.labelLarge)
-                }
-
-                Button(
-                    onClick = {
-                        val finalInclude = if (includeInput.isNotBlank()) {
-                            (includeTags + includeInput.trim()).distinct()
-                        } else {
-                            includeTags
-                        }
-                        val finalExclude = if (excludeInput.isNotBlank()) {
-                            (excludeTags + excludeInput.trim().removePrefix("-")).distinct()
-                        } else {
-                            excludeTags
-                        }
-                        val cleanFrom = publishedFromInput.trim().takeIf {
-                            MediaDateParser.parseIsoDateToEpochDay(it) != null
-                        }
-                        val cleanTo = publishedToInput.trim().takeIf {
-                            MediaDateParser.parseIsoDateToEpochDay(it) != null
-                        }
-                        val filters = AdvancedSearchFilters(
-                            includeTags = finalInclude,
-                            excludeTags = finalExclude,
-                            category = selectedCategory?.takeIf { it.isNotBlank() },
-                            brand = brandInput.trim().takeIf { it.isNotBlank() },
-                            year = yearInput.toIntOrNull()?.takeIf { it in 1900..2200 },
-                            month = monthInput.toIntOrNull()?.takeIf { it in 1..12 },
-                            minDurationMinutes = minDurInput.toIntOrNull()?.takeIf { it > 0 },
-                            maxDurationMinutes = maxDurInput.toIntOrNull()?.takeIf { it > 0 },
-                            minPages = minPagesInput.toIntOrNull()?.takeIf { it > 0 },
-                            maxPages = maxPagesInput.toIntOrNull()?.takeIf { it > 0 },
-                            minRating = minRating?.takeIf { it in 1..5 },
-                            publishedFrom = cleanFrom,
-                            publishedTo = cleanTo,
-                        )
-                        onApply(filters, selectedLanguage)
-                        onDismiss()
-                    },
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
-                    modifier = Modifier
-                        .weight(1.4f)
-                        .heightIn(min = 48.dp)
-                        .ravenSpringPress()
-                        .testTag("advanced_filter_apply_button"),
-                ) {
-                    Text(
-                        text = "应用筛选",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            RavenButtonRow(
+                modifier = Modifier.padding(bottom = 8.dp),
+                secondary = { buttonModifier ->
+                    RavenSecondaryButton(
+                        text = "取消",
+                        onClick = onDismiss,
+                        modifier = buttonModifier,
+                        variant = RavenSecondaryButtonVariant.Surface1,
+                        maxLines = 2,
                     )
-                }
-            }
+                },
+                primary = { buttonModifier ->
+                    RavenPrimaryButton(
+                        text = "应用筛选",
+                        onClick = {
+                            val finalInclude = if (includeInput.isNotBlank()) {
+                                (includeTags + includeInput.trim()).distinct()
+                            } else {
+                                includeTags
+                            }
+                            val finalExclude = if (excludeInput.isNotBlank()) {
+                                (excludeTags + excludeInput.trim().removePrefix("-")).distinct()
+                            } else {
+                                excludeTags
+                            }
+                            val cleanFrom = publishedFromInput.trim().takeIf {
+                                MediaDateParser.parseIsoDateToEpochDay(it) != null
+                            }
+                            val cleanTo = publishedToInput.trim().takeIf {
+                                MediaDateParser.parseIsoDateToEpochDay(it) != null
+                            }
+                            val filters = AdvancedSearchFilters(
+                                includeTags = finalInclude,
+                                excludeTags = finalExclude,
+                                category = selectedCategory?.takeIf { it.isNotBlank() },
+                                brand = brandInput.trim().takeIf { it.isNotBlank() },
+                                year = yearInput.toIntOrNull()?.takeIf { it in 1900..2200 },
+                                month = monthInput.toIntOrNull()?.takeIf { it in 1..12 },
+                                minDurationMinutes = minDurInput.toIntOrNull()?.takeIf { it > 0 },
+                                maxDurationMinutes = maxDurInput.toIntOrNull()?.takeIf { it > 0 },
+                                minPages = minPagesInput.toIntOrNull()?.takeIf { it > 0 },
+                                maxPages = maxPagesInput.toIntOrNull()?.takeIf { it > 0 },
+                                minRating = minRating?.takeIf { it in 1..5 },
+                                publishedFrom = cleanFrom,
+                                publishedTo = cleanTo,
+                            )
+                            onApply(filters, selectedLanguage)
+                            onDismiss()
+                        },
+                        modifier = buttonModifier.testTag("advanced_filter_apply_button"),
+                        variant = RavenPrimaryButtonVariant.Cta,
+                        maxLines = 2,
+                    )
+                },
+            )
         }
     }
 }
@@ -648,7 +624,6 @@ internal fun SaveSearchSheet(
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     var name by remember(suggestedName) { mutableStateOf(suggestedName) }
 
     RavenBottomSheet(
@@ -676,47 +651,29 @@ internal fun SaveSearchSheet(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shape = RavenShapes.PillShape,
-                    border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surface1,
-                        contentColor = colors.inkPrimary,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text(text = "取消", style = MaterialTheme.typography.labelLarge)
-                }
-
-                Button(
-                    onClick = {
-                        onSave(name)
-                        onDismiss()
-                    },
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .heightIn(min = 48.dp)
-                        .ravenSpringPress()
-                        .testTag("save_search_confirm_button"),
-                ) {
-                    Text(
-                        text = "保存",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            RavenButtonRow(
+                secondary = { buttonModifier ->
+                    RavenSecondaryButton(
+                        text = "取消",
+                        onClick = onDismiss,
+                        modifier = buttonModifier,
+                        variant = RavenSecondaryButtonVariant.Surface1,
+                        maxLines = 2,
                     )
-                }
-            }
+                },
+                primary = { buttonModifier ->
+                    RavenPrimaryButton(
+                        text = "保存",
+                        onClick = {
+                            onSave(name)
+                            onDismiss()
+                        },
+                        modifier = buttonModifier.testTag("save_search_confirm_button"),
+                        variant = RavenPrimaryButtonVariant.Cta,
+                        maxLines = 2,
+                    )
+                },
+            )
         }
     }
 }
@@ -817,7 +774,6 @@ internal fun SearchDateRangeSheet(
     onApply: (String?, String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     var fromInput by remember(initialFrom) { mutableStateOf(initialFrom.orEmpty()) }
     var toInput by remember(initialTo) { mutableStateOf(initialTo.orEmpty()) }
 
@@ -826,7 +782,8 @@ internal fun SearchDateRangeSheet(
         title = "按发布日期筛选",
         subtitle = "仅展示发布日期落在选定区间内的作品",
         trailingAction = {
-            TextButton(
+            RavenTextButton(
+                text = "清空",
                 onClick = {
                     fromInput = ""
                     toInput = ""
@@ -834,13 +791,8 @@ internal fun SearchDateRangeSheet(
                     onDismiss()
                 },
                 modifier = Modifier.testTag("date_range_reset_button"),
-            ) {
-                Text(
-                    text = "清空",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.crimson,
-                )
-            }
+                size = RavenButtonSize.Small,
+            )
         },
         modifier = Modifier.testTag("search_date_range_sheet"),
     ) {
@@ -861,55 +813,36 @@ internal fun SearchDateRangeSheet(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shape = RavenShapes.PillShape,
-                    border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surface1,
-                        contentColor = colors.inkPrimary,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text(text = "取消", style = MaterialTheme.typography.labelLarge)
-                }
-
-                Button(
-                    onClick = {
-                        val cleanFrom = fromInput.trim().takeIf {
-                            MediaDateParser.parseIsoDateToEpochDay(it) != null
-                        }
-                        val cleanTo = toInput.trim().takeIf {
-                            MediaDateParser.parseIsoDateToEpochDay(it) != null
-                        }
-                        onApply(cleanFrom, cleanTo)
-                        onDismiss()
-                    },
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
-                    modifier = Modifier
-                        .weight(1.4f)
-                        .heightIn(min = 48.dp)
-                        .ravenSpringPress()
-                        .testTag("date_range_apply_button"),
-                ) {
-                    Text(
-                        text = "仅看该日期内作品",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            RavenButtonRow(
+                modifier = Modifier.padding(bottom = 8.dp),
+                secondary = { buttonModifier ->
+                    RavenSecondaryButton(
+                        text = "取消",
+                        onClick = onDismiss,
+                        modifier = buttonModifier,
+                        variant = RavenSecondaryButtonVariant.Surface1,
+                        maxLines = 2,
                     )
-                }
-            }
+                },
+                primary = { buttonModifier ->
+                    RavenPrimaryButton(
+                        text = "仅看该日期内作品",
+                        onClick = {
+                            val cleanFrom = fromInput.trim().takeIf {
+                                MediaDateParser.parseIsoDateToEpochDay(it) != null
+                            }
+                            val cleanTo = toInput.trim().takeIf {
+                                MediaDateParser.parseIsoDateToEpochDay(it) != null
+                            }
+                            onApply(cleanFrom, cleanTo)
+                            onDismiss()
+                        },
+                        modifier = buttonModifier.testTag("date_range_apply_button"),
+                        variant = RavenPrimaryButtonVariant.Cta,
+                        maxLines = 2,
+                    )
+                },
+            )
         }
     }
 }

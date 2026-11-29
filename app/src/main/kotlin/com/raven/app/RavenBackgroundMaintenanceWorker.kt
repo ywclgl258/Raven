@@ -1,25 +1,30 @@
 package com.raven.app
 
 import android.content.Context
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.security.WebDavCredentialStore
+import com.raven.app.feature.library.SeriesFollowSyncRunner
 import com.raven.app.feature.library.SubscriptionSyncRunner
+import com.raven.app.feature.settings.WebDavSyncClient
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
-/**
- * 12-hour background maintenance worker executing subscription inbox sync (when enabled),
- * inbox pruning (`<= 10_000` entries), and stale temporary cache cleanup without blocking
- * cold startup.
- */
+/** Checks for library updates, backs up opted-in libraries, and prunes stale data every 12 hours. */
 class RavenBackgroundMaintenanceWorker(
     appContext: Context,
     params: WorkerParameters,
@@ -28,18 +33,48 @@ class RavenBackgroundMaintenanceWorker(
     private val preferencesRepository: PreferencesRepository by inject()
     private val subscriptionSyncRunner: SubscriptionSyncRunner by inject()
     private val updateInboxDao: UpdateInboxDao by inject()
+    private val seriesFollowSyncRunner: SeriesFollowSyncRunner by inject()
+    private val webDavSyncClient: WebDavSyncClient by inject()
+    private val webDavCredentialStore: WebDavCredentialStore by inject()
+    private val dispatchers: AppDispatchers by inject()
 
-    override suspend fun doWork(): Result {
-        val settings = runCatching { preferencesRepository.currentSettings() }.getOrNull()
-        if (settings?.backgroundSubscriptionSync == true) {
-            runCatching { subscriptionSyncRunner.syncAll() }
-                .onFailure { RavenLog.w(TAG, "Background subscription sync failed", it) }
+    override suspend fun doWork(): Result = withContext(dispatchers.io) {
+        val settings = runStep("Settings read") { preferencesRepository.currentSettings() }
+        val discovered = if (settings?.backgroundSubscriptionSync == true) {
+            val subscriptions = runStep("Subscription sync") { subscriptionSyncRunner.syncAll() }
+            val series = runStep("Series follow sync") { seriesFollowSyncRunner.syncAll() }
+            (subscriptions?.newlyDiscoveredCount ?: 0) + (series?.newlyDiscoveredCount ?: 0)
+        } else {
+            0
         }
-        runCatching { updateInboxDao.prune(UpdateInboxDao.MAX_INBOX_ITEMS) }
-            .onFailure { RavenLog.w(TAG, "UpdateInbox prune failed", it) }
-        runCatching { pruneAppTempCaches(applicationContext) }
-            .onFailure { RavenLog.w(TAG, "Temp cache trim failed", it) }
-        return Result.success()
+
+        runStep("WebDAV auto-sync") { webDavSyncClient.runAutoSync(webDavCredentialStore) }
+        runStep("Update inbox prune") { updateInboxDao.prune(UpdateInboxDao.MAX_INBOX_ITEMS) }
+        runStep("Temp cache trim") { pruneAppTempCaches(applicationContext) }
+        if (discovered > 0) runStep("Update notification") { notifyAboutUpdates() }
+        Result.success()
+    }
+
+    private suspend fun notifyAboutUpdates() {
+        val settings = preferencesRepository.currentSettings()
+        if (!settings.updateNotificationsEnabled) return
+        val unread = updateInboxDao.observeUnreadCount().first()
+        if (unread > 0) {
+            RavenUpdateNotifications.post(
+                context = applicationContext,
+                unreadCount = unread,
+                redact = settings.appLockEnabled || settings.incognitoMode || settings.privacyScreenSecure,
+            )
+        }
+    }
+
+    private suspend fun <T> runStep(label: String, action: suspend () -> T): T? = try {
+        action()
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Exception) {
+        RavenLog.w(TAG, "$label failed")
+        null
     }
 
     companion object {
@@ -52,10 +87,12 @@ class RavenBackgroundMaintenanceWorker(
             val request = PeriodicWorkRequestBuilder<RavenBackgroundMaintenanceWorker>(
                 INTERVAL_HOURS,
                 TimeUnit.HOURS,
+            ).setConstraints(
+                Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build(),
             ).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request,
             )
         }

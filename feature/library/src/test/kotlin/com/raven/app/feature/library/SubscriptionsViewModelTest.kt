@@ -92,6 +92,49 @@ class SubscriptionsViewModelTest {
     }
 
     @Test
+    fun `background series sync limits catalog concurrency and reports only unseen chapters`() = runTest {
+        val site = SiteId.MANGACOPY
+        var active = 0
+        var peak = 0
+        val source = object : SeriesSource {
+            override suspend fun loadChapters(seriesId: String): List<MediaItem> {
+                active++
+                peak = maxOf(peak, active)
+                try {
+                    delay(100L)
+                    if (seriesId == "unavailable") error("Catalog unavailable")
+                    return listOf(sampleMedia(site, "$seriesId:2", MediaKind.SERIAL_COMIC))
+                } finally {
+                    active--
+                }
+            }
+        }
+        val plugin = FakeLibrarySitePlugin(
+            descriptor = SiteDescriptor(site, "Test Comic", defaultHost = "mangacopy.example", primaryKind = MediaKind.SERIAL_COMIC),
+            seriesSource = source,
+        )
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder(), plugins = listOf(plugin))
+        val repository = harness.subscriptionRepository
+        for (seriesId in listOf("first", "second", "third", "unavailable")) {
+            repository.followSeries(
+                SeriesFollow(site, seriesId, seriesId, "https://mangacopy.example/comic/$seriesId"),
+                listOf(sampleMedia(site, "$seriesId:1", MediaKind.SERIAL_COMIC)),
+            )
+        }
+        val runner = SeriesFollowSyncRunner(repository, harness.siteRegistry, harness.dispatchers)
+        val summary = runner.syncAll()
+
+        assertEquals(2, peak)
+        assertEquals(4, summary.totalSources)
+        assertEquals(3, summary.newlyDiscoveredCount)
+        assertEquals(1, summary.failedSourceCount)
+        val inbox = repository.observeUnreadInbox().first()
+        assertEquals(setOf("first:2", "second:2", "third:2"), inbox.map { it.item.id }.toSet())
+        assertTrue(inbox.all { it.sourceKind == InboxSourceKind.SERIES_FOLLOW })
+        assertEquals(0, runner.syncAll().newlyDiscoveredCount)
+    }
+
+    @Test
     fun `first check establishes baseline with zero unread and second check surfaces new items for tags and saved searches`() = runTest {
         val tagResponses = mutableMapOf<String, List<MediaItem>>(
             "cyberpunk" to listOf(

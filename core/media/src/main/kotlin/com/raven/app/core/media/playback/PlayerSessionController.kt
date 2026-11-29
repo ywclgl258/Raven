@@ -3,156 +3,49 @@
 package com.raven.app.core.media.playback
 
 import android.app.ActivityManager
+import android.app.PendingIntent
 import android.content.Context
 import android.net.Uri
-import android.util.Rational
-import androidx.core.net.toUri
-import com.raven.app.core.common.log.RavenLog
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
-import androidx.media3.common.Player.PositionInfo
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
-import androidx.media3.common.VideoSize
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
-import androidx.media3.exoplayer.hls.HlsMediaSource
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import androidx.media3.session.MediaSession
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.cast.LanCastSource
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoStream
 import java.io.File
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
- * Pure A-B loop range evaluator.
- *
- * A pending A point survives seeks; an active A-B range requires `endMs - startMs >= 1_000ms`
- * and is inclusive at A, exclusive at B.
- */
-data class VideoLoopRange(
-    val startMs: Long = -1L,
-    val endMs: Long = -1L,
-) {
-    val isActive: Boolean get() = startMs >= 0L && (endMs - startMs) >= MIN_RANGE_MS
-    val hasStart: Boolean get() = startMs >= 0L
-
-    fun withStart(positionMs: Long): VideoLoopRange = VideoLoopRange(startMs = positionMs.coerceAtLeast(0L), endMs = -1L)
-
-    fun withEnd(positionMs: Long): VideoLoopRange {
-        require(startMs >= 0L && (positionMs - startMs) >= MIN_RANGE_MS) {
-            "B 点需要比 A 点至少晚 1 秒"
-        }
-        return copy(endMs = positionMs)
-    }
-
-    fun isValidFor(durationMs: Long): Boolean =
-        startMs < 0L || (durationMs > startMs && (endMs < 0L || (isActive && endMs <= durationMs)))
-
-    fun contains(positionMs: Long): Boolean = !isActive || positionMs in startMs until endMs
-
-    fun shouldRepeat(positionMs: Long, isPlaying: Boolean): Boolean =
-        isActive && isPlaying && positionMs >= endMs
-
-    companion object {
-        const val MIN_RANGE_MS: Long = 1_000L
-        val NONE: VideoLoopRange = VideoLoopRange()
-    }
-}
-
-/**
- * Selectable audio or subtitle track option exposed by [PlayerSessionController].
- */
-data class MediaTrackOption(
-    val groupIndex: Int,
-    val trackIndex: Int,
-    val label: String,
-    val language: String?,
-    val selected: Boolean,
-)
-
-/**
- * Immutable playback engine state projected to `:feature:player` via [StateFlow].
- */
-data class PlayerEngineState(
-    val isInitialized: Boolean = false,
-    val isPlaying: Boolean = false,
-    val playWhenReady: Boolean = false,
-    val isBuffering: Boolean = false,
-    val playbackState: Int = Player.STATE_IDLE,
-    val positionMs: Long = 0L,
-    val bufferedPositionMs: Long = 0L,
-    val durationMs: Long = 0L,
-    val playbackSpeed: Float = 1.0f,
-    val videoWidth: Int = 0,
-    val videoHeight: Int = 0,
-    val isVideoFrameReady: Boolean = false,
-    val videoRecoveryGeneration: Long = 0L,
-    val siteId: SiteId? = null,
-    val mediaId: String? = null,
-    val title: String = "",
-    val sourceUrl: String = "",
-    val currentStream: VideoStream? = null,
-    val availableStreams: List<VideoStream> = emptyList(),
-    val audioTracks: List<MediaTrackOption> = emptyList(),
-    val subtitleTracks: List<MediaTrackOption> = emptyList(),
-    val subtitlesEnabled: Boolean = false,
-    val activeBufferPlan: BufferPlan? = null,
-    val loopRange: VideoLoopRange = VideoLoopRange.NONE,
-    val isOffline: Boolean = false,
-    val isLocal: Boolean = false,
-    val hasRefreshedExpiredStream: Boolean = false,
-    val autoDowngradeCount: Int = 0,
-    val lastNotice: String? = null,
-    val errorMessage: String? = null,
-    val errorCode: Int? = null,
-) {
-    val aspectRatio: Float?
-        get() = if (videoWidth > 0 && videoHeight > 0) videoWidth.toFloat() / videoHeight.toFloat() else null
-
-    val isEnded: Boolean get() = playbackState == Player.STATE_ENDED
-}
-
-/**
- * Lifecycle-aware ExoPlayer session controller managing stable quality selection, dynamic buffer-plan
- * rebuilds, media-transition video reset, 1-time expired stream refresh, A-B loop evaluation, PiP aspect
- * ratio calculation, track selection, [MediaSession], and local/offline MP4 seek previews.
+ * Owns one ExoPlayer and its playback state across video, PiP, and background audio.
+ * Media sources and track selection are delegated to their playback collaborators.
  */
 class PlayerSessionController(
-    private val context: Context,
+    context: Context,
     private val downloadCaches: DownloadCaches,
     private val linkSpeedEstimator: LinkSpeedEstimator,
-    private val transportFactory: MediaTransportDataSourceFactory,
+    transportFactory: MediaTransportDataSourceFactory,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     private val appContext = context.applicationContext
+    private val sources = PlayerMediaSourceAssembler(appContext, downloadCaches, transportFactory)
+    internal val backgroundPlayback = PlayerBackgroundPlayback(appContext)
     private val stallTracker = StallTracker(clockMs)
 
     private var player: ExoPlayer? = null
-    private var mediaSession: MediaSession? = null
-    private var currentTracks: Tracks? = null
-    private var activeBufferPlan: BufferPlan? = null
-    private var activeHlsSeekSession: HlsSeekSession? = null
     private var activeCacheKey: String? = null
     private var activeSourceRoot: String = ""
     private var activeLocalFilePath: String? = null
@@ -160,129 +53,51 @@ class PlayerSessionController(
     private var activeArtworkUrl: String = ""
     private var activeStreamCacheEnabled: Boolean = false
     private var activeSeekCacheEnabled: Boolean = true
-    private var lastObservedVideoPositionMs: Long = -1L
-    private var lastObservedVideoGeneration: Long = -1L
     private val attemptedFallbackUrls = LinkedHashSet<String>()
-    private var watchdogRecoveryAttempted: Boolean = false
-    private var noVideoFrameSinceMs: Long = -1L
     @Volatile
     private var loadGeneration: Long = 0L
 
     private val _state = MutableStateFlow(PlayerEngineState())
     val state: StateFlow<PlayerEngineState> = _state.asStateFlow()
 
-    private val playerListener = object : Player.Listener {
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            updateStallTrackerBuffering()
-            syncSnapshot(clearError = playbackState == Player.STATE_READY)
-        }
-
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            updateStallTrackerBuffering()
-            syncSnapshot()
-        }
-
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            syncSnapshot()
-        }
-
-        override fun onTracksChanged(tracks: Tracks) {
-            currentTracks = tracks
-            val disabledTypes = player?.trackSelectionParameters?.disabledTrackTypes ?: emptySet()
-            val (audio, subtitles, textDisabled) = extractTrackOptions(
-                tracks = tracks,
-                textTrackDisabled = C.TRACK_TYPE_TEXT in disabledTypes,
-            )
-            _state.update {
-                it.copy(
-                    audioTracks = audio,
-                    subtitleTracks = subtitles,
-                    subtitlesEnabled = !textDisabled && subtitles.any(MediaTrackOption::selected),
-                )
-            }
-            if (hasUnsupportedUnselectedVideoTrack(tracks, videoTrackDisabled = C.TRACK_TYPE_VIDEO in disabledTypes)) {
-                val snapshot = _state.value
-                RavenLog.w(
-                    "Player",
-                    "video track present but unselected for ${snapshot.siteId?.value}/${snapshot.mediaId} " +
-                        "stream=${snapshot.currentStream?.label}",
-                )
-                if (!tryFallbackToCompatibleStream("当前清晰度无法在本机解码")) {
-                    stallTracker.onBufferingChanged(false, clockMs())
-                    player?.pause()
-                    _state.update {
-                        it.copy(
-                            isPlaying = false,
-                            isBuffering = false,
-                            errorMessage = "当前设备无法解码该视频画面，请换一个清晰度或使用外部播放器",
-                            errorCode = PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-                        )
-                    }
-                }
-            }
-        }
-
-        override fun onVideoSizeChanged(videoSize: VideoSize) {
-            if (videoSize.width > 0 && videoSize.height > 0) {
-                noVideoFrameSinceMs = -1L
-                _state.update {
-                    it.copy(
-                        videoWidth = videoSize.width,
-                        videoHeight = videoSize.height,
-                        isVideoFrameReady = true,
-                    )
-                }
-            }
-        }
-
-        override fun onPositionDiscontinuity(
-            oldPosition: PositionInfo,
-            newPosition: PositionInfo,
-            reason: Int,
-        ) {
-            syncSnapshot()
-        }
-
-        override fun onRenderedFirstFrame() {
-            noVideoFrameSinceMs = -1L
-            _state.update { it.copy(isVideoFrameReady = true) }
-        }
-
-        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-            _state.update { it.copy(playbackSpeed = playbackParameters.speed) }
-        }
-
-        override fun onPlayerError(error: PlaybackException) {
-            RavenLog.e(
-                "Player",
-                "playback error code=${error.errorCodeName} (${error.errorCode}) " +
-                    "state=${_state.value.siteId?.value}/${_state.value.mediaId}",
-                error,
-            )
-            if (isDecoderErrorCode(error.errorCode) &&
-                tryFallbackToCompatibleStream("当前清晰度解码失败")
-            ) {
-                return
-            }
-            stallTracker.onBufferingChanged(false, clockMs())
-            _state.update {
-                it.copy(
-                    isPlaying = false,
-                    isBuffering = false,
-                    errorMessage = playbackErrorMessage(error),
-                    errorCode = error.errorCode,
-                )
-            }
-        }
-    }
-
-    private fun updateStallTrackerBuffering() {
-        val exo = player ?: return
-        val activeBuffering = exo.playbackState == Player.STATE_BUFFERING && exo.playWhenReady
-        stallTracker.onBufferingChanged(activeBuffering, clockMs())
-    }
+    private val presentation = PlayerVideoPresentation(_state, clockMs, ::tryFallbackToCompatibleStream)
+    private val playerListener = PlayerEngineListener(
+        state = _state,
+        player = { player },
+        presentation = presentation,
+        stallTracker = stallTracker,
+        clockMs = clockMs,
+        syncSnapshot = ::syncSnapshot,
+        fallback = ::tryFallbackToCompatibleStream,
+    )
 
     fun currentPlayer(): ExoPlayer? = player
+
+    fun currentLanCastSource(siteId: SiteId?, mediaId: String?): LanCastSource? {
+        val snapshot = state.value
+        if (!snapshot.isInitialized || snapshot.siteId != siteId || snapshot.mediaId != mediaId) return null
+        val stream = snapshot.currentStream ?: return null
+        return when {
+            snapshot.isLocal -> activeLocalFilePath?.let { LanCastSource.LocalFile(it, stream.mimeTypeHint) }
+            snapshot.isOffline -> activeCacheKey?.let {
+                LanCastSource.Cached(it, activeSourceRoot, stream.mimeTypeHint)
+            }
+            else -> LanCastSource.Remote(stream.url, siteId, stream.headers, stream.isHls, stream.mimeTypeHint)
+        }
+    }
+
+    fun beginBackgroundPlayback(
+        sessionActivity: PendingIntent,
+        title: String,
+        artworkUrl: String,
+    ): Boolean {
+        val exo = player ?: return false
+        return backgroundPlayback.start(exo, _state.value.isOffline, sessionActivity, title, artworkUrl)
+    }
+
+    fun setPlaybackHostVisible(visible: Boolean) {
+        backgroundPlayback.setHostVisible(visible)
+    }
 
     /**
      * Starts or switches to an online video session with bandwidth-aware quality selection and
@@ -307,6 +122,7 @@ class PlayerSessionController(
         val chosen = StreamSelector.pick(streams, preferredQuality, bandwidthKbps)
         val isNewMedia = _state.value.siteId != siteId || _state.value.mediaId != mediaId
         if (isNewMedia) {
+            backgroundPlayback.stop()
             stallTracker.reset()
             resetVideoPresentationForNewMedia()
         }
@@ -322,8 +138,8 @@ class PlayerSessionController(
 
         val plan = BufferPlanner.planFor(chosen, bandwidthKbps)
         val speed = _state.value.playbackSpeed
-        val exo = ensurePlayer(plan, speed)
-        val mediaSource = buildOnlineMediaSource(
+        val exo = ensurePlayer(speed)
+        val mediaSource = sources.online(
             siteId = siteId,
             mediaId = mediaId,
             stream = chosen,
@@ -335,7 +151,7 @@ class PlayerSessionController(
         )
 
         exo.setMediaSource(mediaSource, startPositionMs.coerceAtLeast(0L))
-        exo.playWhenReady = autoPlay
+        exo.playWhenReady = autoPlay && backgroundPlayback.hostVisible
         exo.prepare()
 
         _state.update {
@@ -444,8 +260,8 @@ class PlayerSessionController(
         preResolvedHlsUri: String?,
     ) {
         loadGeneration += 1L
+        backgroundPlayback.stop()
         stallTracker.reset()
-        closeActiveHlsSeekSession()
         resetVideoPresentationForNewMedia()
         activeLocalFilePath = null
         activeCacheKey = cacheKey
@@ -462,69 +278,14 @@ class PlayerSessionController(
             url = effectiveUri,
             isHls = isHls,
         )
-        val plan = BufferPlanner.STANDARD_720P_PLAN
-        val exo = ensurePlayer(plan, _state.value.playbackSpeed)
-        val metadata = buildMediaMetadata(siteId, mediaId, title, artworkUrl)
-
-        val mediaSource: MediaSource = if (isHls) {
-            val hlsFactory = downloadCaches.createHlsDataSourceFactory(
-                offline = true,
-                siteId = siteId,
-                sourceRoot = sourceRoot,
-                hlsKey = cacheKey,
-            )
-            val mediaItem = MediaItem.Builder()
-                .setUri(effectiveUri)
-                .setMediaId("${siteId.value}:$mediaId")
-                .setMediaMetadata(metadata)
-                .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-                .build()
-            HlsMediaSource.Factory(hlsFactory).createMediaSource(mediaItem)
-        } else {
-            val factory = downloadCaches.createPlaybackDataSourceFactory(
-                offline = true,
-                siteId = siteId,
-                sourceRoot = sourceRoot,
-            )
-            val mediaItem = MediaItem.Builder()
-                .setUri(effectiveUri)
-                .setMediaId("${siteId.value}:$mediaId")
-                .setMediaMetadata(metadata)
-                .setCustomCacheKey(cacheKey)
-                .build()
-            DefaultMediaSourceFactory(factory).createMediaSource(mediaItem)
-        }
+        val exo = ensurePlayer(_state.value.playbackSpeed)
+        val mediaSource = sources.offline(siteId, mediaId, stream, cacheKey, sourceRoot, title, artworkUrl)
 
         exo.setMediaSource(mediaSource, startPositionMs.coerceAtLeast(0L))
-        exo.playWhenReady = autoPlay
+        exo.playWhenReady = autoPlay && backgroundPlayback.hostVisible
         exo.prepare()
 
-        _state.update {
-            it.copy(
-                isInitialized = true,
-                siteId = siteId,
-                mediaId = mediaId,
-                title = title,
-                sourceUrl = sourceUrl,
-                currentStream = stream,
-                availableStreams = listOf(stream),
-                videoWidth = 0,
-                videoHeight = 0,
-                audioTracks = emptyList(),
-                subtitleTracks = emptyList(),
-                subtitlesEnabled = false,
-                activeBufferPlan = plan,
-                loopRange = VideoLoopRange.NONE,
-                isOffline = true,
-                isLocal = false,
-                hasRefreshedExpiredStream = false,
-                autoDowngradeCount = 0,
-                errorMessage = null,
-                errorCode = null,
-                lastNotice = null,
-            )
-        }
-        syncSnapshot()
+        publishOfflineMedia(siteId, mediaId, title, sourceUrl, stream, isLocal = false)
     }
 
     /**
@@ -542,8 +303,8 @@ class PlayerSessionController(
         val file = File(filePath)
         require(file.isFile && file.canRead()) { "本地视频文件不可用：$filePath" }
         loadGeneration += 1L
+        backgroundPlayback.stop()
         stallTracker.reset()
-        closeActiveHlsSeekSession()
         resetVideoPresentationForNewMedia()
         activeLocalFilePath = file.absolutePath
         activeCacheKey = null
@@ -551,40 +312,44 @@ class PlayerSessionController(
         activeTitle = title
         activeArtworkUrl = artworkUrl
 
-        val plan = BufferPlanner.STANDARD_720P_PLAN
-        val exo = ensurePlayer(plan, _state.value.playbackSpeed)
+        val exo = ensurePlayer(_state.value.playbackSpeed)
         val uri = Uri.fromFile(file)
-        val mediaItem = MediaItem.Builder()
-            .setUri(uri)
-            .setMediaId("${siteId.value}:$mediaId")
-            .setMediaMetadata(buildMediaMetadata(siteId, mediaId, title, artworkUrl))
-            .build()
-        val mediaSource = DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext))
-            .createMediaSource(mediaItem)
+        val mediaSource = sources.local(siteId, mediaId, file, title, artworkUrl)
 
         exo.setMediaSource(mediaSource, startPositionMs.coerceAtLeast(0L))
-        exo.playWhenReady = autoPlay
+        exo.playWhenReady = autoPlay && backgroundPlayback.hostVisible
         exo.prepare()
 
         val localStream = VideoStream(quality = "local", label = "本地视频", url = uri.toString())
+        publishOfflineMedia(siteId, mediaId, title, localStream.url, localStream, isLocal = true)
+    }
+
+    private fun publishOfflineMedia(
+        siteId: SiteId,
+        mediaId: String,
+        title: String,
+        sourceUrl: String,
+        stream: VideoStream,
+        isLocal: Boolean,
+    ) {
         _state.update {
             it.copy(
                 isInitialized = true,
                 siteId = siteId,
                 mediaId = mediaId,
                 title = title,
-                sourceUrl = uri.toString(),
-                currentStream = localStream,
-                availableStreams = listOf(localStream),
+                sourceUrl = sourceUrl,
+                currentStream = stream,
+                availableStreams = listOf(stream),
                 videoWidth = 0,
                 videoHeight = 0,
                 audioTracks = emptyList(),
                 subtitleTracks = emptyList(),
                 subtitlesEnabled = false,
-                activeBufferPlan = plan,
+                activeBufferPlan = BufferPlanner.STANDARD_720P_PLAN,
                 loopRange = VideoLoopRange.NONE,
                 isOffline = true,
-                isLocal = true,
+                isLocal = isLocal,
                 hasRefreshedExpiredStream = false,
                 autoDowngradeCount = 0,
                 errorMessage = null,
@@ -596,8 +361,7 @@ class PlayerSessionController(
     }
 
     /**
-     * Switches to another [VideoStream] for the current video, rebuilding ExoPlayer seamlessly
-     * ONLY if the [BufferPlan.signature] changes.
+     * Switches to another [VideoStream] for the current video using the attached ExoPlayer.
      */
     fun switchStream(
         stream: VideoStream,
@@ -614,18 +378,20 @@ class PlayerSessionController(
         val speed = player?.playbackParameters?.speed ?: snapshot.playbackSpeed
         val key = cacheKey(siteId, mediaId, stream.quality.ifBlank { stream.label })
         attemptedFallbackUrls.add(stream.url)
-        noVideoFrameSinceMs = -1L
+        presentation.resetWatchdog()
         activeCacheKey = key
 
         val plan = BufferPlanner.planFor(stream, linkSpeedEstimator.estimateKbps())
-        val exo = ensurePlayer(plan, speed)
-        val mediaSource = buildOnlineMediaSource(
+        val exo = ensurePlayer(speed)
+        val mediaSource = sources.online(
             siteId = siteId,
             mediaId = mediaId,
             stream = stream,
             cacheKey = key,
             streamCacheEnabled = activeStreamCacheEnabled,
             seekCacheEnabled = activeSeekCacheEnabled,
+            title = activeTitle,
+            artworkUrl = activeArtworkUrl,
         )
 
         exo.setMediaSource(mediaSource, resumePos)
@@ -778,34 +544,9 @@ class PlayerSessionController(
         return null
     }
 
-    /**
-     * Player errors are localized and actionable; raw ExoPlayer text ("Source error") tells a
-     * user nothing they can act on.
-     */
-    private fun playbackErrorMessage(error: PlaybackException): String = when (error.errorCode) {
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-        PlaybackException.ERROR_CODE_TIMEOUT -> "网络连接中断，请检查网络后重试"
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
-        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "视频地址已失效或需要登录，请刷新后重试"
-        PlaybackException.ERROR_CODE_DECODING_FAILED,
-        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-        PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
-        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "当前设备无法解码该清晰度，试试较低画质"
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED -> "视频格式不支持，可换一个清晰度"
-        else -> error.localizedMessage ?: "播放失败（${error.errorCodeName}）"
-    }
-
     private fun resetVideoPresentationForNewMedia() {
         attemptedFallbackUrls.clear()
-        watchdogRecoveryAttempted = false
-        noVideoFrameSinceMs = -1L
-        lastObservedVideoPositionMs = -1L
-        lastObservedVideoGeneration = -1L
-        _state.update { it.copy(isVideoFrameReady = false) }
+        presentation.reset()
     }
 
     private fun tryFallbackToCompatibleStream(reasonPrefix: String): Boolean {
@@ -831,14 +572,6 @@ class PlayerSessionController(
             notice = "$reasonPrefix，已自动切换至 $label",
         )
         return true
-    }
-
-    /**
-     * Computes a safe Android Picture-in-Picture aspect [Rational] clamped to `[1/2.39, 2.39/1]`.
-     */
-    fun pipAspectRatio(): Rational? {
-        val pair = computePipAspectRatio(_state.value.videoWidth, _state.value.videoHeight) ?: return null
-        return Rational(pair.first, pair.second)
     }
 
     /**
@@ -875,73 +608,16 @@ class PlayerSessionController(
 
     fun syncSnapshot(clearError: Boolean = false) {
         val exo = player ?: return
-        val duration = exo.duration.takeIf { it > 0L } ?: _state.value.durationMs
-        val videoPosition = exo.videoFormat?.let { exo.currentPosition.coerceAtLeast(0L) }
-        val recoveryGeneration = _state.value.videoRecoveryGeneration
-        val hasFreshVideoPosition = videoPosition != null &&
-            exo.playbackState == Player.STATE_READY &&
-            (lastObservedVideoGeneration != recoveryGeneration ||
-                videoPosition != lastObservedVideoPositionMs)
-        if (videoPosition != null) {
-            lastObservedVideoPositionMs = videoPosition
-            lastObservedVideoGeneration = recoveryGeneration
-        }
-        val snapshot = _state.value
-        val frameReady = snapshot.isVideoFrameReady || hasFreshVideoPosition
-        if (frameReady) {
-            noVideoFrameSinceMs = -1L
-        }
-        _state.update { current ->
-            current.copy(
-                isInitialized = true,
-                isPlaying = exo.isPlaying,
-                playWhenReady = exo.playWhenReady,
-                isBuffering = exo.playbackState == Player.STATE_BUFFERING,
-                playbackState = exo.playbackState,
-                positionMs = exo.currentPosition.coerceAtLeast(0L),
-                bufferedPositionMs = exo.bufferedPosition.coerceAtLeast(0L),
-                durationMs = duration,
-                playbackSpeed = exo.playbackParameters.speed,
-                isVideoFrameReady = current.isVideoFrameReady || hasFreshVideoPosition,
-                errorMessage = if (clearError) null else current.errorMessage,
-                errorCode = if (clearError) null else current.errorCode,
-            )
-        }
-
-        // Black-screen watchdog: audio/timeline progresses in READY state with no rendered frame.
-        if (!frameReady &&
-            exo.playbackState == Player.STATE_READY &&
-            exo.isPlaying &&
-            _state.value.videoWidth == 0
-        ) {
-            val now = clockMs()
-            if (noVideoFrameSinceMs < 0L) {
-                noVideoFrameSinceMs = now
-            } else if (now - noVideoFrameSinceMs >= NO_VIDEO_FRAME_WATCHDOG_MS) {
-                noVideoFrameSinceMs = now
-                if (!tryFallbackToCompatibleStream("当前画质长时间无画面") && !watchdogRecoveryAttempted) {
-                    watchdogRecoveryAttempted = true
-                    RavenLog.w(
-                        "Player",
-                        "black-screen watchdog triggering surface rebind for " +
-                            "${_state.value.siteId?.value}/${_state.value.mediaId}",
-                    )
-                    _state.update { it.copy(videoRecoveryGeneration = it.videoRecoveryGeneration + 1L) }
-                }
-            }
-        }
+        presentation.snapshot(exo, clearError, displayingVideo = backgroundPlayback.request == null)
     }
 
     fun release() {
         loadGeneration += 1L
-        closeActiveHlsSeekSession()
-        runCatching { mediaSession?.release() }
-        mediaSession = null
-        currentTracks = null
+        backgroundPlayback.release()
+        sources.close()
         player?.removeListener(playerListener)
         player?.release()
         player = null
-        activeBufferPlan = null
         activeCacheKey = null
         activeSourceRoot = ""
         activeLocalFilePath = null
@@ -952,52 +628,24 @@ class PlayerSessionController(
     }
 
     fun selectAudioTrack(groupIndex: Int, trackIndex: Int) {
-        val exo = player ?: return
-        val tracks = currentTracks ?: exo.currentTracks
-        val group = tracks.groups.getOrNull(groupIndex) ?: return
-        if (group.type != C.TRACK_TYPE_AUDIO || trackIndex !in 0 until group.length) return
-        exo.trackSelectionParameters = exo.trackSelectionParameters
-            .buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
-            .build()
+        player?.let { PlayerTrackSelectorBridge.select(it, C.TRACK_TYPE_AUDIO, groupIndex, trackIndex) }
     }
 
     fun selectSubtitleTrack(groupIndex: Int, trackIndex: Int) {
-        val exo = player ?: return
-        val tracks = currentTracks ?: exo.currentTracks
-        val group = tracks.groups.getOrNull(groupIndex) ?: return
-        if (group.type != C.TRACK_TYPE_TEXT || trackIndex !in 0 until group.length) return
-        exo.trackSelectionParameters = exo.trackSelectionParameters
-            .buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
-            .build()
+        player?.let { PlayerTrackSelectorBridge.select(it, C.TRACK_TYPE_TEXT, groupIndex, trackIndex) }
     }
 
     fun disableSubtitles() {
-        val exo = player ?: return
-        exo.trackSelectionParameters = exo.trackSelectionParameters
-            .buildUpon()
-            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            .build()
+        player?.let(PlayerTrackSelectorBridge::disableSubtitles)
     }
 
-    private fun ensurePlayer(plan: BufferPlan, speed: Float): ExoPlayer {
+    private fun ensurePlayer(speed: Float): ExoPlayer {
         val existing = player
         if (existing != null) {
-            // Quality switches (including Hanime1 2K) must reuse the player: recreating it detaches
-            // the video surface, so the screen stays black until the UI rebinds it.
-            activeBufferPlan = plan
+            // Reuse the attached video surface across quality switches.
             existing.setPlaybackSpeed(speed.coerceIn(MIN_SPEED, MAX_SPEED))
             return existing
         }
-        runCatching { mediaSession?.release() }
-        mediaSession = null
-        existing?.removeListener(playerListener)
-        existing?.clearVideoSurface()
-        existing?.release()
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -1010,12 +658,7 @@ class PlayerSessionController(
             ?: 256
         val renderersFactory = DefaultRenderersFactory(appContext)
             .setEnableDecoderFallback(true)
-        val trackSelector = DefaultTrackSelector(appContext).apply {
-            parameters = buildUponParameters()
-                .setExceedRendererCapabilitiesIfNecessary(true)
-                .setExceedVideoConstraintsIfNecessary(true)
-                .build()
-        }
+        val trackSelector = PlayerTrackSelectorBridge.createSelector(appContext)
 
         val created = ExoPlayer.Builder(appContext, renderersFactory)
             .setTrackSelector(trackSelector)
@@ -1031,94 +674,8 @@ class PlayerSessionController(
                 addListener(playerListener)
             }
         player = created
-        activeBufferPlan = plan
-        currentTracks = null
-        mediaSession = runCatching {
-            MediaSession.Builder(appContext, created)
-                .setId("raven_player_${System.identityHashCode(this)}")
-                .build()
-        }.getOrNull()
+        backgroundPlayback.attachPlayer(created)
         return created
-    }
-
-    private fun buildOnlineMediaSource(
-        siteId: SiteId,
-        mediaId: String,
-        stream: VideoStream,
-        cacheKey: String,
-        streamCacheEnabled: Boolean,
-        seekCacheEnabled: Boolean,
-        title: String = activeTitle,
-        artworkUrl: String = activeArtworkUrl,
-    ): MediaSource {
-        closeActiveHlsSeekSession()
-        val mimeHint = transportFactory.resolveMimeTypeHint(siteId, stream.url, stream.mimeTypeHint)
-        val isHls = stream.isHls || mimeHint == androidx.media3.common.MimeTypes.APPLICATION_M3U8
-
-        val itemBuilder = MediaItem.Builder()
-            .setUri(stream.url)
-            .setMediaId("${siteId.value}:$mediaId")
-            .setMediaMetadata(buildMediaMetadata(siteId, mediaId, title, artworkUrl))
-            .setCustomCacheKey(cacheKey)
-        if (mimeHint != null) {
-            itemBuilder.setMimeType(mimeHint)
-        }
-        val mediaItem = itemBuilder.build()
-
-        return if (isHls) {
-            val hlsSeek = if (seekCacheEnabled) {
-                downloadCaches.openHlsSeekSession().also { activeHlsSeekSession = it }
-            } else {
-                null
-            }
-            val hlsDataSourceFactory = downloadCaches.createHlsDataSourceFactory(
-                offline = false,
-                siteId = siteId,
-                hlsKey = cacheKey,
-                cacheStreaming = streamCacheEnabled,
-                hlsSeek = hlsSeek,
-                extraHeaders = stream.headers,
-            )
-            HlsMediaSource.Factory(hlsDataSourceFactory).apply {
-                setAllowChunklessPreparation(true)
-                if (hlsSeek != null) {
-                    setPlaylistParserFactory(hlsSeek.playlistParserFactory)
-                }
-            }.createMediaSource(mediaItem)
-        } else {
-            val sessionKey = if (seekCacheEnabled) seekSessionKey(cacheKey, stream.url) else null
-            val factory = downloadCaches.createPlaybackDataSourceFactory(
-                offline = false,
-                siteId = siteId,
-                cacheStreaming = streamCacheEnabled,
-                sessionKey = sessionKey,
-                extraHeaders = stream.headers,
-            )
-            DefaultMediaSourceFactory(factory).createMediaSource(mediaItem)
-        }
-    }
-
-    private fun closeActiveHlsSeekSession() {
-        activeHlsSeekSession?.let { runCatching { it.close() } }
-        activeHlsSeekSession = null
-    }
-
-    private fun buildMediaMetadata(
-        siteId: SiteId,
-        mediaId: String,
-        title: String,
-        artworkUrl: String,
-    ): MediaMetadata {
-        val builder = MediaMetadata.Builder()
-            .setTitle(title.ifBlank { mediaId })
-            .setArtist(siteId.value)
-        if (artworkUrl.startsWith("http://", ignoreCase = true) ||
-            artworkUrl.startsWith("https://", ignoreCase = true) ||
-            artworkUrl.startsWith("file://", ignoreCase = true)
-        ) {
-            runCatching { artworkUrl.toUri() }.getOrNull()?.let { builder.setArtworkUri(it) }
-        }
-        return builder.build()
     }
 
     companion object {
@@ -1131,27 +688,12 @@ class PlayerSessionController(
         fun cacheKey(siteId: SiteId, mediaId: String, quality: String): String =
             "${siteId.value}:$mediaId:$quality"
 
-        fun seekSessionKey(cacheKey: String, streamUrl: String): String {
-            val urlHash = streamUrl.hashCode().toUInt().toString(16)
-            return "$cacheKey#$urlHash"
-        }
-
         fun isDecoderErrorCode(errorCode: Int): Boolean =
             errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                 errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
                 errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
                 errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
                 errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
-
-        fun hasUnsupportedUnselectedVideoTrack(
-            tracks: Tracks,
-            videoTrackDisabled: Boolean = false,
-        ): Boolean {
-            if (videoTrackDisabled) return false
-            val videoGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
-            if (videoGroups.isEmpty()) return false
-            return videoGroups.none { it.isSelected }
-        }
 
         /**
          * Selects the best alternative [VideoStream] when the current stream fails to decode or
@@ -1178,51 +720,6 @@ class PlayerSessionController(
                 .filter { StreamSelector.extractHeight(it) in 1..1080 }
                 .maxByOrNull { StreamSelector.extractHeight(it) }
                 ?: candidates.firstOrNull()
-        }
-
-        internal fun extractTrackOptions(
-            tracks: Tracks,
-            textTrackDisabled: Boolean = false,
-        ): Triple<List<MediaTrackOption>, List<MediaTrackOption>, Boolean> {
-            val audio = mutableListOf<MediaTrackOption>()
-            val subtitles = mutableListOf<MediaTrackOption>()
-            tracks.groups.forEachIndexed { groupIdx, group ->
-                when (group.type) {
-                    C.TRACK_TYPE_AUDIO -> {
-                        for (trackIdx in 0 until group.length) {
-                            if (!group.isTrackSupported(trackIdx)) continue
-                            val fmt = group.getTrackFormat(trackIdx)
-                            val label = fmt.label?.takeIf(String::isNotBlank)
-                                ?: fmt.language?.takeIf(String::isNotBlank)
-                                ?: "音轨 ${audio.size + 1}"
-                            audio += MediaTrackOption(
-                                groupIndex = groupIdx,
-                                trackIndex = trackIdx,
-                                label = label,
-                                language = fmt.language,
-                                selected = group.isTrackSelected(trackIdx),
-                            )
-                        }
-                    }
-                    C.TRACK_TYPE_TEXT -> {
-                        for (trackIdx in 0 until group.length) {
-                            if (!group.isTrackSupported(trackIdx)) continue
-                            val fmt = group.getTrackFormat(trackIdx)
-                            val label = fmt.label?.takeIf(String::isNotBlank)
-                                ?: fmt.language?.takeIf(String::isNotBlank)
-                                ?: "字幕 ${subtitles.size + 1}"
-                            subtitles += MediaTrackOption(
-                                groupIndex = groupIdx,
-                                trackIndex = trackIdx,
-                                label = label,
-                                language = fmt.language,
-                                selected = !textTrackDisabled && group.isTrackSelected(trackIdx),
-                            )
-                        }
-                    }
-                }
-            }
-            return Triple(audio, subtitles, textTrackDisabled)
         }
 
         /**

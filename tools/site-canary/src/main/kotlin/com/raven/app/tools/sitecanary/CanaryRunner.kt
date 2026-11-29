@@ -1,0 +1,178 @@
+package com.raven.app.tools.sitecanary
+
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.SitePlugin
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
+
+@Serializable
+internal data class CanaryReport(val sites: List<SiteResult>)
+
+@Serializable
+internal data class SiteResult(val siteId: String, val durationMs: Long, val probes: List<ProbeResult>)
+
+@Serializable
+internal data class ProbeResult(
+    val stage: String,
+    val outcome: String,
+    val durationMs: Long,
+    val http: List<HttpObservation>,
+    val siteException: String? = null,
+    val reason: String? = null,
+)
+
+@Serializable
+internal data class HttpObservation(val host: String, val status: Int)
+
+internal class ProbeTrace(val descriptor: SiteDescriptor) : AbstractCoroutineContextElement(Key) {
+    private var requests = 0
+    private val responses = mutableListOf<HttpObservation>()
+
+    @Synchronized
+    fun reserveRequest() {
+        if (requests >= MAX_REQUESTS_PER_PROBE) {
+            throw SiteException.Network("Canary request budget exhausted", descriptor.id)
+        }
+        requests++
+    }
+
+    @Synchronized
+    fun record(host: String, status: Int) {
+        responses += HttpObservation(host, status)
+    }
+
+    @Synchronized
+    fun snapshot(): List<HttpObservation> = responses.toList()
+
+    companion object Key : CoroutineContext.Key<ProbeTrace> {
+        private const val MAX_REQUESTS_PER_PROBE = 24
+    }
+}
+
+internal class CanaryRunner(
+    private val plugins: List<SitePlugin>,
+    private val stageTimeoutMs: Long = 30_000L,
+    private val detailPlugin: (SitePlugin) -> SitePlugin = { it },
+) {
+    suspend fun run(): CanaryReport = coroutineScope {
+        val slots = Semaphore(3)
+        CanaryReport(plugins.map { plugin -> async { slots.withPermit { runSite(plugin) } } }.awaitAll())
+    }
+
+    private suspend fun runSite(plugin: SitePlugin): SiteResult {
+        val started = TimeSource.Monotonic.markNow()
+        val descriptor = plugin.descriptor
+        if (descriptor.networkProfile.requiresAuthGate || plugin.authProvider.requiresAuthGate) {
+            return SiteResult(plugin.id.value, 0, STAGES.map { skipped(it, "authentication-required", "AuthRequired") })
+        }
+
+        val home = measure("home", descriptor) {
+            val source = plugin.feedSource ?: throw SiteException.Unsupported("No home feed", plugin.id)
+            val feed = source.loadHome(descriptor.defaultLanguage)
+            val items = buildList {
+                addAll(feed.primaryFeedPage?.items.orEmpty())
+                feed.sections.forEach { addAll(it.items) }
+                addAll(feed.heroItems)
+            }
+            if (items.none { it.siteId == plugin.id && it.url.isNotBlank() }) {
+                throw SiteException.ParseError("Home feed had no usable items", plugin.id)
+            }
+            items
+        }
+        val search = measure("search", descriptor) {
+            val source = plugin.searchSource ?: throw SiteException.Unsupported("No search source", plugin.id)
+            val scope = SearchScope.ALL.takeIf(source.supportedScopes::contains) ?: source.supportedScopes.first()
+            val query = when (descriptor.primaryKind) {
+                MediaKind.VIDEO, MediaKind.COMIC -> "a"
+                MediaKind.SERIAL_COMIC -> "我"
+                MediaKind.PHOTO -> "cosplay"
+            }
+            val page = source.search(FeedRequest(plugin.id, language = descriptor.defaultLanguage, query = query, scope = scope))
+            if (page.items.isEmpty() && (page.totalCount ?: 0) > 0) {
+                throw SiteException.ParseError("Search reported hits without usable items", plugin.id)
+            }
+            page.items
+        }
+        val candidates = sequenceOf(home.value.orEmpty(), search.value.orEmpty()).flatten().filter {
+            val supported = if (it.kind.isVideo) plugin.videoSource != null else plugin.gallerySource != null
+            supported && it.siteId == plugin.id && it.url.isNotBlank()
+        }
+        val sample = candidates.firstOrNull { it.kind == descriptor.primaryKind } ?: candidates.firstOrNull()
+        val detail = if (sample == null) {
+            skipped("detail", "no-public-item")
+        } else {
+            measure("detail", descriptor) { loadDetail(detailPlugin(plugin), sample) }.result
+        }
+        return SiteResult(plugin.id.value, started.elapsedNow().inWholeMilliseconds, listOf(home.result, search.result, detail))
+    }
+
+    private suspend fun loadDetail(plugin: SitePlugin, sample: MediaItem) {
+        val item = if (sample.kind.isVideo) {
+            val source = plugin.videoSource ?: throw SiteException.Unsupported("No video detail source", plugin.id)
+            source.loadVideoDetail(sample.url).item
+        } else {
+            val source = plugin.gallerySource ?: throw SiteException.Unsupported("No gallery detail source", plugin.id)
+            source.loadGalleryDetail(sample.url).item
+        }
+        if (item.siteId != plugin.id || item.id.isBlank() || item.title.isBlank()) {
+            throw SiteException.ParseError("Detail did not identify a usable item", plugin.id)
+        }
+    }
+
+    private data class Measurement<T>(val result: ProbeResult, val value: T? = null)
+
+    private suspend fun <T : Any> measure(
+        stage: String,
+        descriptor: SiteDescriptor,
+        action: suspend () -> T,
+    ): Measurement<T> {
+        val trace = ProbeTrace(descriptor)
+        val started = TimeSource.Monotonic.markNow()
+        fun result(outcome: String, exception: SiteException? = null, reason: String? = null) = ProbeResult(
+            stage, outcome, started.elapsedNow().inWholeMilliseconds, trace.snapshot(), exception?.javaClass?.simpleName, reason,
+        )
+
+        return try {
+            val value = withTimeoutOrNull(stageTimeoutMs) { withContext(trace) { action() } }
+            if (value == null) {
+                Measurement(result("failed", SiteException.Network("Canary probe timed out", descriptor.id), "timeout"))
+            } else {
+                Measurement(result("passed"), value)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: SiteException) {
+            when {
+                stage == "detail" && error is SiteException.AuthRequired ->
+                    Measurement(result("skipped", error, "authentication-required"))
+                stage == "detail" && error is SiteException.Unsupported ->
+                    Measurement(result("skipped", error, "detail-unavailable"))
+                else -> Measurement(result("failed", error))
+            }
+        } catch (error: Exception) {
+            Measurement(result("failed", SiteException.ParseError("Plugin threw an unexpected exception", descriptor.id, error)))
+        }
+    }
+
+    private fun skipped(stage: String, reason: String, exception: String? = null) =
+        ProbeResult(stage, "skipped", 0, emptyList(), exception, reason)
+
+    private companion object {
+        val STAGES = listOf("home", "search", "detail")
+    }
+}

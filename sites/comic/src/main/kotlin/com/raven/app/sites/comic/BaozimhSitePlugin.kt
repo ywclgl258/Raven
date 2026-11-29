@@ -290,14 +290,16 @@ class BaozimhSitePlugin(
         }
     }
 
+    private fun matchesContentHost(host: String) = descriptor.matchesHost(host) || host in mirrorRouter.candidateHosts()
+
     override val linkResolver: LinkResolver = object : LinkResolver {
         override fun canHandle(url: String): Boolean {
             val parsed = ComicUrl.parse(url) ?: return false
-            return descriptor.matchesHost(parsed.host)
+            return matchesContentHost(parsed.host)
         }
 
         override fun canonicalize(url: String): String? {
-            val parsed = ComicUrl.parse(url)?.takeIf { descriptor.matchesHost(it.host) } ?: return null
+            val parsed = ComicUrl.parse(url)?.takeIf { matchesContentHost(it.host) } ?: return null
             parseChapterIdentity(parsed.toString())?.let { (comicId, slot) ->
                 return "${descriptor.baseUrl}/comic/chapter/$comicId/$slot.html"
             }
@@ -307,7 +309,7 @@ class BaozimhSitePlugin(
         }
 
         override fun resolve(url: String): ResolvedLink? {
-            val parsed = ComicUrl.parse(url)?.takeIf { descriptor.matchesHost(it.host) } ?: return null
+            val parsed = ComicUrl.parse(url)?.takeIf { matchesContentHost(it.host) } ?: return null
             parseChapterIdentity(parsed.toString())?.let { (comicId, slot) ->
                 return ResolvedLink.Gallery(
                     siteId = SiteId.BAOZIMH,
@@ -570,11 +572,12 @@ class BaozimhSitePlugin(
             chapterImageCache.get(cacheKey)?.let { return it }
         }
 
-        val activeHost = mirrorRouter.activeHost(httpClient.currentRouteKey(ALL_SITE_HOSTS.map { "https://$it" }))
+        val mirrors = mirrorRouter.candidateHosts()
+        val activeHost = mirrorRouter.activeHost(httpClient.currentRouteKey(mirrors.map { "https://$it" }))
         val candidateHosts = buildList {
             if (activeHost.isNotBlank()) add(activeHost)
             CHAPTER_FALLBACK_HOSTS.forEach { if (it !in this) add(it) }
-            ALL_SITE_HOSTS.forEach { if (it !in this) add(it) }
+            mirrors.forEach { if (it !in this) add(it) }
         }
 
         var lastError: Throwable? = null
@@ -629,7 +632,7 @@ class BaozimhSitePlugin(
                 ?.takeIf { it.isNotBlank() }
             val nextParsed = nextHref
                 ?.let { ComicUrl.parse(currentUrl)?.resolve(it) }
-                ?.takeIf { it.isHttps && descriptor.matchesHost(it.host) }
+                ?.takeIf { it.isHttps && matchesContentHost(it.host) }
             val resolvedNext = nextParsed?.toString()
             currentUrl = if (resolvedNext != null &&
                 (resolvedNext.contains("/comic/chapter/$comicId/${slot}.html") ||
@@ -683,11 +686,12 @@ class BaozimhSitePlugin(
     }
 
     private suspend fun <T> withMirror(block: suspend (host: String) -> T): T {
-        val routeKey = httpClient.currentRouteKey(ALL_SITE_HOSTS.map { "https://$it" })
+        val mirrors = mirrorRouter.candidateHosts()
+        val routeKey = httpClient.currentRouteKey(mirrors.map { "https://$it" })
         val preferred = mirrorRouter.activeHost(routeKey)
         val ordered = buildList {
             if (preferred.isNotBlank()) add(preferred)
-            ALL_SITE_HOSTS.forEach { if (it !in this) add(it) }
+            mirrors.forEach { if (it !in this) add(it) }
         }.take(MAX_MIRROR_ATTEMPTS)
 
         var lastError: Throwable? = null

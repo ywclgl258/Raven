@@ -139,3 +139,35 @@ python -m unittest discover -s deploy/update-server/tests -v
 `RealApkValidationTests` 直接用 Gradle 已产出的 `app-release.apk` / `app-debug.apk` 跑官方工具，
 覆盖正例、普通 ZIP、Debug 包、版本不符、版本名不符、异证书、篡改包与缺工具兜底；
 `StructureTests` 用桩校验器覆盖顺序、保留窗口、锁、幂等与单调性。所有用例都在临时目录内，不触碰线上。
+
+## 7. 签名镜像配置
+
+维护者在可信离线主机上单独保存镜像配置签名密钥。首次启用时创建专用 RSA 密钥、备份加密私钥，并将导出的 **DER 公钥** 放到 `app/src/main/assets/mirror-signing-public.der` 随 APK 打包。该公钥也供 VPS 上的发布器验签。未配置公钥的构建始终使用内置镜像。轮换公钥需要发新版客户端。
+
+```bash
+# 在仓库外的受保护目录操作，按 OpenSSL 提示输入保护口令。
+umask 077
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -aes-256-cbc -out mirror-private.pem
+openssl pkey -in mirror-private.pem -pubout -outform DER -out mirror-signing-public.der
+```
+
+清单采用 UTF-8 JSON。`schemaVersion` 为整数 `1`，`publishedAt` 为严格递增的 Unix 毫秒数。下例只演示字段结构。每个列表最多接受 16 个不同的小写 HTTPS 域名源，路径仅允许为空或 `/`。`missav`、`jmcomic`、`manwa2`、`baozimh` 使用 `hosts`，`mangacopy`、`relamanhua` 使用 `apiHosts`。省略站点或填写 `disabledReason` 会让该站恢复内置路由。更新只改变公开内容路由，登录域和凭据白名单由客户端内置描述符提供。
+
+```json
+{"schemaVersion":1,"publishedAt":1795910400000,"entries":{"missav":{"hosts":["https://missav.ws"]}}}
+```
+
+在离线主机对 **原始文件字节** 签名。将两个产物复制到发布机的暂存目录。签名后的 JSON 必须保留原换行及编码。
+
+```bash
+openssl dgst -sha256 -sign mirror-private.pem -out mirrors.json.sig mirrors.json
+```
+
+在 Linux 发布机上调用下列本地命令。发布器检查格式、使用预先安装的专用公钥验签，随后原子切换 nginx 使用的版本目录。
+
+```bash
+python3 deploy/update-server/publish_mirrors.py --manifest mirrors.json --signature mirrors.json.sig \
+  --public-key /etc/raven/mirror-signing-public.der --web-root /var/www/raven-update/public
+```
+
+部署本目录中的 nginx 配置后，`/raven/releases/mirrors.json` 和 `/raven/releases/mirrors.json.sig` 提供当前版本。客户端按内容 SHA-256 请求对应的不可变签名，避免两次 GET 之间切换版本而误报篡改。客户端在首帧后先重新验证本地缓存，再按 12 小时间隔使用 ETag 检查更新。网络暂时不可用或清单返回 HTTP 404 时保留已验签缓存。签名缺失、签名无效、格式或版本校验失败时删除覆盖配置。回滚时用新的 `publishedAt` 签发旧镜像列表或空 `entries`。

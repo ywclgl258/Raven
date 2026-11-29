@@ -1,81 +1,32 @@
 package com.raven.app.feature.player
 
 import android.graphics.Bitmap
-import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.ContentFilter
-import com.raven.app.core.common.DefaultAppDispatchers
-import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.model.AppSettings
-import com.raven.app.core.database.model.ShelfWithSummary
-import com.raven.app.core.database.repository.BlockedTermsRepository
-import com.raven.app.core.database.domain.LikeRecommendationEngine
-import com.raven.app.core.database.repository.BookmarkRepository
-import com.raven.app.core.database.repository.FavoriteRepository
-import com.raven.app.core.database.repository.HistoryRepository
-import com.raven.app.core.database.repository.LikeRepository
-import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
-import com.raven.app.core.database.repository.ShelfRepository
-import com.raven.app.core.database.repository.SubscriptionRepository
-import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.media.cast.LanCastDevice
 import com.raven.app.core.media.cast.LanCastManager
-import com.raven.app.core.media.download.OfflineMediaHandle
-import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.download.PlaybackQueueStore
-import com.raven.app.core.media.playback.LocalSeekPreviewDecoder
-import com.raven.app.core.media.playback.PlayerEngineState
 import com.raven.app.core.media.playback.PlayerSessionController
-import com.raven.app.core.media.storage.LocalLibraryImporter
-import com.raven.app.core.model.AuthorRef
-import com.raven.app.core.model.DownloadItem
-import com.raven.app.core.model.DownloadStatus
-import com.raven.app.core.model.FavoriteItem
-import com.raven.app.core.model.FavoriteKind
-import com.raven.app.core.model.LikedMedia
-import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PlaybackPreferences
-import com.raven.app.core.model.SearchScope
-import com.raven.app.core.model.Shelf
-import com.raven.app.core.model.ShelfItem
-import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
-import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.TimeBookmark
-import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
-import com.raven.app.core.model.WatchProgress
-import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -83,86 +34,31 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-internal data class PlayerLocalState(
-    val isLoadingDetail: Boolean = false,
-    val detail: VideoDetail? = null,
-    val loadError: String? = null,
-    val requiresAuth: Boolean = false,
-    val siteDisplayName: String = "",
-    val sessionUserSpeed: Float? = null,
-    val isTemporarySpeedActive: Boolean = false,
-    val temporarySpeedValue: Float = 2.0f,
-    val isLocked: Boolean = false,
-    val isFullscreen: Boolean = false,
-    val sleepTimerDeadlineElapsedMs: Long? = null,
-    val sleepTimerDurationMinutes: Int? = null,
-    val sleepTimerRemainingMs: Long = 0L,
-    val resumedFromMs: Long? = null,
-    val hasSeekPreview: Boolean = false,
-    val localNotice: String? = null,
-    val isRefreshingExpiredStream: Boolean = false,
-    val autoFullscreenTriggeredForKey: String? = null,
-    val autoContinueDeadlineElapsedMs: Long? = null,
-    val autoContinueRemainingMs: Long = 0L,
-    val castDevices: List<LanCastDevice> = emptyList(),
-    val isScanningCast: Boolean = false,
-    val activeCastDevice: LanCastDevice? = null,
-)
-
-private data class PlayerPersonalBindings(
-    val playbackPreferences: PlaybackPreferences = PlaybackPreferences(),
-    val inWatchLater: Boolean = false,
-    val shelves: List<ShelfWithSummary> = emptyList(),
-    val containingShelfIds: Set<String> = emptySet(),
-    val isFavorite: Boolean = false,
-    val isLiked: Boolean = false,
-    val subscribedTagSlugs: Set<String> = emptySet(),
-    val likedTagWeights: List<LikedTagWeight> = emptyList(),
-    val blockedTerms: Set<String> = emptySet(),
-    val cachedTagsByKey: Map<String, List<TagRef>> = emptyMap(),
-    val timeBookmarks: List<TimeBookmark> = emptyList(),
-    val downloads: List<DownloadItem> = emptyList(),
-    val dictRevision: Long = 0L,
-)
-
 /**
- * Reactive ViewModel orchestrating video detail resolution, offline/local fallback, watch-history
- * auto-resume & persistence, session speed precedence over per-site defaults, A-B loop, monotonic
- * sleep timer, stable-quality stall observation, 1-time expired stream refresh, bookmarks/tags/library
- * actions, and in-place related/sequential-queue switching.
+ * Reactive ViewModel orchestrating video playback. Media resolution, personal-library state and
+ * watch-progress persistence are delegated to [PlayerMediaLoader], [PlayerLibraryCoordinator] and
+ * [PlayerProgressPolicy]; this class owns the UI contract, transport controls, speed precedence,
+ * sleep timer/queue/cast delegation and the foreground ticker.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class PlayerViewModel(
+class PlayerViewModel internal constructor(
     initialArgs: PlayerLaunchArgs? = null,
-    private val siteRegistry: SiteRegistry,
     private val playback: PlayerPlaybackPort,
-    private val offline: PlayerOfflinePort,
     private val playbackQueueStore: PlaybackQueueStore,
-    private val historyRepository: HistoryRepository,
-    private val favoriteRepository: FavoriteRepository,
-    private val shelfRepository: ShelfRepository,
-    private val bookmarkRepository: BookmarkRepository,
-    private val blockedTermsRepository: BlockedTermsRepository,
+    private val mediaLoader: PlayerMediaLoader,
+    private val library: PlayerLibraryCoordinator,
+    private val progressPolicy: PlayerProgressPolicy,
     private val preferencesRepository: PreferencesRepository,
-    private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
-    private val tagDictionary: TagDictionary = TagDictionary.default,
-    private val clockMs: () -> Long = System::currentTimeMillis,
-    private val elapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() },
-    private val mediaTagCacheRepository: MediaTagCacheRepository? = null,
-    private val tagDictionaryRepository: TagDictionaryRepository? = null,
-    private val likeRepository: LikeRepository? = null,
-    private val subscriptionRepository: SubscriptionRepository? = null,
+    private val session: PlayerSessionState,
     private val lanCastManager: LanCastManager? = null,
-    private val applicationScope: CoroutineScope? = null,
 ) : ViewModel() {
 
-    private val activeTarget = MutableStateFlow<PlayerLaunchArgs?>(null)
-    private val localState = MutableStateFlow(PlayerLocalState())
-    private val effectivePlaybackPrefs = MutableStateFlow(PlaybackPreferences())
-    private val latestAppSettings = MutableStateFlow(AppSettings())
+    private val activeTarget = session.activeTarget
+    private val localState = session.localState
+    private val effectivePlaybackPrefs = session.effectivePlaybackPrefs
+    private val latestAppSettings = session.latestAppSettings
 
     /** LAN cast + external player handoff (see [PlayerCastController]). */
     private val castController = PlayerCastController(
@@ -175,21 +71,25 @@ class PlayerViewModel(
         },
         fallbackUrl = { activeTarget.value?.url?.takeIf { it.startsWith("http", ignoreCase = true) } },
         pausePlayback = { playback.pause() },
-        message = { text -> _sideEffects.tryEmit(PlayerSideEffect.ShowMessage(text)) },
+        message = { text -> session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage(text)) },
+        currentSource = {
+            val state = uiState.value
+            playback.currentLanCastSource(state.siteId, state.mediaId)
+        },
     )
 
     /** Sleep timer (see [PlayerSleepTimer]). */
     private val sleepTimer = PlayerSleepTimer(
         scope = viewModelScope,
-        backgroundScope = { applicationScope ?: fallbackFlushScope },
-        dispatchers = dispatchers,
-        elapsedRealtime = elapsedRealtimeMs,
+        backgroundScope = { session.backgroundScope },
+        dispatchers = session.dispatchers,
+        elapsedRealtime = session.elapsedRealtimeMs,
         localState = localState,
         activeTarget = { activeTarget.value },
         pausePlayback = { playback.pause() },
-        persistProgress = { target, force -> persistWatchProgressInternal(target, force = force) },
-        notice = ::postNotice,
-        emitSideEffect = { effect -> _sideEffects.tryEmit(effect) },
+        persistProgress = progressPolicy::persist,
+        notice = session::postNotice,
+        emitSideEffect = { effect -> session.sideEffects.tryEmit(effect) },
     )
 
     /** Queue switching + auto-continue countdown (see [PlayerQueueController]). */
@@ -200,113 +100,34 @@ class PlayerViewModel(
         localState = localState,
         settings = { latestAppSettings.value },
         engine = { playback.state.value },
-        elapsedRealtime = elapsedRealtimeMs,
+        elapsedRealtime = session.elapsedRealtimeMs,
         openArgs = { args, forceReload -> open(args, forceReload = forceReload) },
-        persistProgress = { target, force -> persistWatchProgressInternal(target, force = force) },
-        emitSideEffect = { effect -> _sideEffects.tryEmit(effect) },
-        notice = ::postNotice,
-    )
-    private val fallbackFlushScope by lazy { CoroutineScope(SupervisorJob() + dispatchers.io) }
-
-    private val _sideEffects = MutableSharedFlow<PlayerSideEffect>(extraBufferCapacity = 16)
-    val sideEffects: SharedFlow<PlayerSideEffect> = _sideEffects.asSharedFlow()
-
-    /** Tag chip subscribe/block/translation actions (see [PlayerTagActions]). */
-    private val tagActions = PlayerTagActions(
-        scope = viewModelScope,
-        dispatchers = dispatchers,
-        clock = clockMs,
-        activeSiteId = { activeTarget.value?.siteId },
-        subscriptions = subscriptionRepository,
-        preferences = preferencesRepository,
-        blockedTerms = blockedTermsRepository,
-        tagDictionaryRepository = tagDictionaryRepository,
-        dictionary = tagDictionary,
-        matchesBlockedTerm = ::isMatchingTermForTag,
-        message = { text -> _sideEffects.tryEmit(PlayerSideEffect.ShowMessage(text)) },
+        persistProgress = progressPolicy::persist,
+        emitSideEffect = { effect -> session.sideEffects.tryEmit(effect) },
+        notice = session::postNotice,
     )
 
-
-    private val _seekPreviewFrame = MutableStateFlow<Bitmap?>(null)
-    val seekPreviewFrame: StateFlow<Bitmap?> = _seekPreviewFrame.asStateFlow()
+    val sideEffects: SharedFlow<PlayerSideEffect> = session.sideEffects.asSharedFlow()
+    val seekPreviewFrame: StateFlow<Bitmap?> get() = mediaLoader.seekPreviewFrame
 
     private var loadJob: Job? = null
-    private var metadataEnrichJob: Job? = null
-    private var refreshStreamJob: Job? = null
-    private var seekPreviewJob: Job? = null
-    private var seekPreviewDecoder: LocalSeekPreviewDecoder? = null
 
-    private var lastSavedCompositeKey: String? = null
-    private var lastSavedPositionMs: Long = -1L
-    private var lastSavedCompleted: Boolean = false
-    private var lastHandledEndedKey: String? = null
-
-    private val dictRevisionFlow = tagDictionaryRepository?.observeRevision() ?: flowOf(0L)
-
-    private val personalBindings: Flow<PlayerPersonalBindings> = activeTarget.flatMapLatest { target ->
-        if (target == null) {
-            flowOf(PlayerPersonalBindings())
-        } else {
-            val subscribedTagsFlow: Flow<Set<String>> = subscriptionRepository?.observeSubscriptions(target.siteId)
-                ?.map { list -> list.mapTo(linkedSetOf()) { it.slug.trim().lowercase() } }
-                ?: flowOf(emptySet())
-            val isLikedFlow = likeRepository?.observeIsLiked(target.siteId, target.mediaId) ?: flowOf(false)
-            val likedWeightsFlow = likeRepository?.observeTagWeights() ?: flowOf(emptyList())
-            val prefsAndFlags = combine(
-                preferencesRepository.observeEffectivePlaybackPreferences(target.siteId),
-                shelfRepository.observeContainingShelfIds(target.siteId, target.mediaId),
-                shelfRepository.observeShelvesWithSummary(),
-                favoriteRepository.observeIsFavorite(target.siteId, FavoriteKind.VIDEO, target.mediaId),
-                subscribedTagsFlow,
-            ) { prefs, containingIds, allShelves, fav, subTags ->
-                PersonalLeftSlice(prefs, containingIds.toSet(), allShelves, fav, subTags)
-            }
-            val cachedTagsFlow = mediaTagCacheRepository?.observeTagsBySite(target.siteId) ?: flowOf(emptyMap())
-            val termsBookmarksDownloads = combine(
-                blockedTermsRepository.observeEffectiveTermsBySite(target.siteId).map { it.toSet() },
-                cachedTagsFlow,
-                bookmarkRepository.observeTimeBookmarks(target.siteId, target.mediaId),
-                offline.observeDownloadsByMedia(target.siteId, target.mediaId),
-            ) { blocked, cachedTags, bookmarks, downloads ->
-                Quad(blocked, cachedTags, bookmarks, downloads)
-            }
-            val likeAndDict = combine(isLikedFlow, likedWeightsFlow, dictRevisionFlow) { liked, weights, rev ->
-                Triple(liked, weights, rev)
-            }
-            combine(prefsAndFlags, termsBookmarksDownloads, likeAndDict) { left, right, (liked, weights, dictRevision) ->
-                PlayerPersonalBindings(
-                    playbackPreferences = left.prefs,
-                    inWatchLater = Shelf.WATCH_LATER_ID in left.containingShelfIds,
-                    shelves = left.shelves,
-                    containingShelfIds = left.containingShelfIds,
-                    isFavorite = left.isFavorite,
-                    isLiked = liked,
-                    subscribedTagSlugs = left.favoriteTagSlugs,
-                    likedTagWeights = weights,
-                    blockedTerms = right.first,
-                    cachedTagsByKey = right.second,
-                    timeBookmarks = right.third,
-                    downloads = right.fourth,
-                    dictRevision = dictRevision,
-                )
-            }
-        }
-    }
-
-    val uiState: StateFlow<PlayerUiState> = combine(
+    val uiState = combine(
         activeTarget,
         localState,
-        personalBindings,
+        library.bindings,
         preferencesRepository.settings,
         combine(playback.state, playbackQueueStore.currentSession) { engine, queue -> engine to queue },
     ) { target, local, personal, appSettings, (engine, queueSession) ->
-        buildUiState(
+        buildPlayerUiState(
             target = target,
             local = local,
             personal = personal,
             appSettings = appSettings,
             engine = engine,
             queueSession = queueSession,
+            tagDictionary = library.tagDictionary,
+            matchesBlockedTerm = library::matchesBlockedTerm,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -314,7 +135,7 @@ class PlayerViewModel(
         initialValue = PlayerUiState(),
     )
 
-    val progressState: StateFlow<PlayerProgressSnapshot> = playback.state
+    val progressState = playback.state
         .map { engine ->
             PlayerProgressSnapshot(
                 positionMs = engine.positionMs,
@@ -333,7 +154,7 @@ class PlayerViewModel(
      * Structural player state with high-frequency `positionMs` / `bufferedPositionMs` zeroed out
      * so playback ticks only update the active scrubber overlay and never recompose the screen.
      */
-    val structuralUiState: StateFlow<PlayerUiState> = uiState
+    val structuralUiState = uiState
         .map { state ->
             state.copy(
                 positionMs = 0L,
@@ -348,9 +169,10 @@ class PlayerViewModel(
         )
 
     init {
+        session.bindScope(viewModelScope)
+        mediaLoader.startEngineObservation(onEnded = queueController::maybeStartCountdown)
         observeAppSettingsSync()
         observeEffectiveSpeedSync()
-        observeEngineEvents()
         if (initialArgs != null) {
             open(initialArgs)
         }
@@ -377,28 +199,28 @@ class PlayerViewModel(
         // leaves the old video audible behind an error card for a different title.
         if (previousTarget != null && previousTarget.compositeKey != args.compositeKey) {
             playback.pause()
-            if (localState.value.activeCastDevice != null) {
-                castController.stop()
-            }
+            castController.stop(showMessage = false)
         }
         loadJob?.cancel()
-        metadataEnrichJob?.cancel()
-        refreshStreamJob?.cancel()
+        mediaLoader.cancelPendingWork()
 
         val pendingQueueSwitch = queueController.switchInFlightKey
 
         loadJob = viewModelScope.launch {
             if (previousTarget != null && previousTarget.compositeKey != args.compositeKey) {
-                runCatchingCancellable { persistWatchProgressInternal(previousTarget, force = true) }
+                try {
+                    progressPolicy.flush(previousTarget)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    // Progress persistence is best-effort during an in-place switch.
+                }
             }
-            closeSeekPreview()
-            lastSavedCompositeKey = null
-            lastSavedPositionMs = -1L
-            lastSavedCompleted = false
-            lastHandledEndedKey = null
+            mediaLoader.closeSeekPreview()
+            progressPolicy.reset()
 
-            val normalizedArgs = normalizeArgs(args)
-            val siteDisplay = resolveSiteDisplayName(normalizedArgs.siteId)
+            val normalizedArgs = mediaLoader.normalizeArgs(args)
+            val siteDisplay = mediaLoader.siteDisplayName(normalizedArgs.siteId)
             if (previousTarget?.siteId != normalizedArgs.siteId) {
                 effectivePlaybackPrefs.value = PlaybackPreferences(siteId = normalizedArgs.siteId)
             }
@@ -420,10 +242,10 @@ class PlayerViewModel(
                 )
             }
             if (previousTarget != null && previousTarget.compositeKey != normalizedArgs.compositeKey) {
-                _sideEffects.tryEmit(PlayerSideEffect.ActiveMediaChanged(normalizedArgs))
+                session.sideEffects.tryEmit(PlayerSideEffect.ActiveMediaChanged(normalizedArgs))
             }
             try {
-                resolveAndLoadMedia(normalizedArgs)
+                mediaLoader.load(normalizedArgs)
             } finally {
                 if (queueController.switchInFlightKey == pendingQueueSwitch) {
                     queueController.switchInFlightKey = null
@@ -485,7 +307,7 @@ class PlayerViewModel(
                 delay(PROGRESS_SAVE_INTERVAL_MS)
                 val target = activeTarget.value
                 if (target != null && playback.state.value.isPlaying) {
-                    runCatching { persistWatchProgressInternal(target, force = false) }
+                    runCatching { progressPolicy.persist(target, force = false) }
                 }
             }
         }
@@ -498,22 +320,30 @@ class PlayerViewModel(
     /**
      * Called on Activity `ON_STOP`. Flushes watch progress immediately and pauses playback when
      * backgrounded outside Picture-in-Picture mode.
+     *
+     * [keepBackgroundAudio] mirrors the app preference but callers may override it with the
+     * outcome of a foreground-service handoff. When audio continues in the background this also
+     * marks the auto-fullscreen trigger for the current target so returning to the player (or a
+     * later manual play) cannot pop a surprise fullscreen request.
      */
-    fun onBackgrounded(isInPipMode: Boolean) {
+    fun onBackgrounded(
+        isInPipMode: Boolean,
+        keepBackgroundAudio: Boolean = latestAppSettings.value.backgroundAudioPlayback,
+    ) {
         val target = activeTarget.value
-        val keepBackgroundAudio = latestAppSettings.value.backgroundAudioPlayback
         val playingWhenLeaving = playback.state.value.isPlaying
         val playbackIntentActive = playingWhenLeaving || playback.state.value.playWhenReady
         if (!isInPipMode && !keepBackgroundAudio) {
             playback.pause()
         }
+        if (!isInPipMode && keepBackgroundAudio && playbackIntentActive && target != null) {
+            localState.update { it.copy(autoFullscreenTriggeredForKey = target.compositeKey) }
+        }
         // With background audio (or PiP) the foreground ticker is cancelled by ON_STOP while
         // playback keeps running, so the sleep deadline needs its own armed job.
         sleepTimer.armBackground(playbackContinuesInBackground = isInPipMode || (keepBackgroundAudio && playbackIntentActive))
         if (target != null) {
-            (applicationScope ?: fallbackFlushScope).launch {
-                runCatching { persistWatchProgressInternal(target, force = true) }
-            }
+            progressPolicy.persistAsync(target)
         }
     }
 
@@ -536,9 +366,7 @@ class PlayerViewModel(
     fun pause() {
         playback.pause()
         val target = activeTarget.value ?: return
-        (applicationScope ?: fallbackFlushScope).launch {
-            runCatching { persistWatchProgressInternal(target, force = true) }
-        }
+        progressPolicy.persistAsync(target)
     }
 
     fun togglePlayPause() {
@@ -547,9 +375,7 @@ class PlayerViewModel(
         playback.togglePlayPause()
         if (wasPlaying) {
             val target = activeTarget.value ?: return
-            (applicationScope ?: fallbackFlushScope).launch {
-                runCatching { persistWatchProgressInternal(target, force = true) }
-            }
+            progressPolicy.persistAsync(target)
         }
     }
 
@@ -558,7 +384,7 @@ class PlayerViewModel(
         val hadActiveLoop = playback.state.value.loopRange.isActive
         playback.seekTo(positionMs)
         if (hadActiveLoop && !playback.state.value.loopRange.isActive) {
-            postNotice("已跳出循环区间，A-B 循环已自动清除")
+            session.postNotice("已跳出循环区间，A-B 循环已自动清除")
         }
     }
 
@@ -566,7 +392,7 @@ class PlayerViewModel(
         val hadActiveLoop = playback.state.value.loopRange.isActive
         playback.seekBy(deltaMs)
         if (hadActiveLoop && !playback.state.value.loopRange.isActive) {
-            postNotice("已跳出循环区间，A-B 循环已自动清除")
+            session.postNotice("已跳出循环区间，A-B 循环已自动清除")
         }
     }
 
@@ -637,38 +463,38 @@ class PlayerViewModel(
 
     fun selectAudioTrack(groupIndex: Int, trackIndex: Int) {
         playback.selectAudioTrack(groupIndex, trackIndex)
-        postNotice("已切换音轨")
+        session.postNotice("已切换音轨")
     }
 
     fun selectSubtitleTrack(groupIndex: Int, trackIndex: Int) {
         playback.selectSubtitleTrack(groupIndex, trackIndex)
-        postNotice("已开启字幕")
+        session.postNotice("已开启字幕")
     }
 
     fun disableSubtitles() {
         playback.disableSubtitles()
-        postNotice("已关闭字幕")
+        session.postNotice("已关闭字幕")
     }
 
     // ---- A-B Loop ----
 
     fun setLoopA(positionMs: Long = currentPlaybackPositionMs()) {
         val updated = playback.setLoopStart(positionMs)
-        postNotice("已设 A 点 ${RavenFormatters.formatDurationMs(updated.startMs)}")
+        session.postNotice("已设 A 点 ${RavenFormatters.formatDurationMs(updated.startMs)}")
     }
 
     fun setLoopB(positionMs: Long = currentPlaybackPositionMs()): Boolean {
         return try {
             val updated = playback.setLoopEnd(positionMs)
-            postNotice(
+            session.postNotice(
                 "A-B 循环已开启 (${RavenFormatters.formatDurationMs(updated.startMs)} - " +
                     "${RavenFormatters.formatDurationMs(updated.endMs)})",
             )
             true
         } catch (error: IllegalArgumentException) {
             val msg = error.message ?: "B 点需要比 A 点至少晚 1 秒"
-            postNotice(msg)
-            _sideEffects.tryEmit(PlayerSideEffect.ShowMessage(msg))
+            session.postNotice(msg)
+            session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage(msg))
             false
         }
     }
@@ -676,7 +502,7 @@ class PlayerViewModel(
     fun clearLoop() {
         if (!playback.state.value.loopRange.hasStart) return
         playback.clearLoop()
-        postNotice("已清除 A-B 循环")
+        session.postNotice("已清除 A-B 循环")
     }
 
     fun jumpToLoopStart() {
@@ -693,7 +519,7 @@ class PlayerViewModel(
     fun cancelSleepTimer() = sleepTimer.cancel()
 
     /** Evaluates the monotonic sleep timer against [nowElapsedMs]. */
-    fun evaluateSleepTimerTick(nowElapsedMs: Long = elapsedRealtimeMs()): Boolean =
+    fun evaluateSleepTimerTick(nowElapsedMs: Long = session.elapsedRealtimeMs()): Boolean =
         sleepTimer.evaluateTick(nowElapsedMs)
 
     fun setLocked(locked: Boolean) {
@@ -715,99 +541,17 @@ class PlayerViewModel(
 
     // ---- Seek Preview Decoding (Local & Complete Offline MP4) ----
 
-    fun requestSeekPreviewFrame(positionMs: Long) {
-        val decoder = seekPreviewDecoder ?: return
-        val durationMs = currentEffectiveDurationMs()
-        seekPreviewJob?.cancel()
-        seekPreviewJob = viewModelScope.launch {
-            val bitmap = runCatching {
-                decoder.frameAt(
-                    positionMs = positionMs,
-                    durationMs = if (durationMs > 0L) durationMs else Long.MAX_VALUE,
-                )
-            }.getOrNull()
-            _seekPreviewFrame.value = bitmap
-        }
-    }
+    fun requestSeekPreviewFrame(positionMs: Long) = mediaLoader.requestSeekPreviewFrame(positionMs)
 
-    fun clearSeekPreviewFrame() {
-        seekPreviewJob?.cancel()
-        seekPreviewJob = null
-        _seekPreviewFrame.value = null
-    }
+    fun clearSeekPreviewFrame() = mediaLoader.clearSeekPreviewFrame()
 
-    // ---- Personal Library Actions: Watch Later, Favorite, Download ----
+    // ---- Personal Library Actions (delegated to PlayerLibraryCoordinator) ----
 
-    fun toggleWatchLater() {
-        val item = currentMediaItem() ?: return
-        viewModelScope.launch {
-            val added = shelfRepository.toggleItem(
-                shelfId = Shelf.WATCH_LATER_ID,
-                item = ShelfItem(
-                    shelfId = Shelf.WATCH_LATER_ID,
-                    siteId = item.siteId,
-                    mediaId = item.id,
-                    url = item.url,
-                    kind = MediaKind.VIDEO,
-                    title = item.title,
-                    coverUrl = item.coverUrl,
-                    durationSeconds = item.durationSeconds,
-                    addedAt = clockMs(),
-                ),
-            )
-            _sideEffects.tryEmit(
-                PlayerSideEffect.ShowMessage(if (added) "已加入稍后看" else "已移出稍后看"),
-            )
-        }
-    }
+    fun toggleWatchLater() = library.toggleWatchLater()
 
-    fun setShelfMembership(shelfId: String, add: Boolean) {
-        val item = currentMediaItem() ?: return
-        viewModelScope.launch(dispatchers.io) {
-            if (add) {
-                shelfRepository.addItem(
-                    shelfId = shelfId,
-                    item = ShelfItem(
-                        shelfId = shelfId,
-                        siteId = item.siteId,
-                        mediaId = item.id,
-                        url = item.url,
-                        kind = MediaKind.VIDEO,
-                        title = item.title,
-                        coverUrl = item.coverUrl,
-                        durationSeconds = item.durationSeconds,
-                        addedAt = clockMs(),
-                    ),
-                )
-            } else {
-                shelfRepository.removeItem(shelfId, item.siteId, item.id)
-            }
-        }
-    }
+    fun setShelfMembership(shelfId: String, add: Boolean) = library.setShelfMembership(shelfId, add)
 
-    fun createShelfAndAdd(name: String) {
-        val trimmed = name.trim()
-        val item = currentMediaItem() ?: return
-        if (trimmed.isEmpty()) return
-        viewModelScope.launch(dispatchers.io) {
-            val created = shelfRepository.createShelf(name = trimmed)
-            shelfRepository.addItem(
-                shelfId = created.id,
-                item = ShelfItem(
-                    shelfId = created.id,
-                    siteId = item.siteId,
-                    mediaId = item.id,
-                    url = item.url,
-                    kind = MediaKind.VIDEO,
-                    title = item.title,
-                    coverUrl = item.coverUrl,
-                    durationSeconds = item.durationSeconds,
-                    addedAt = clockMs(),
-                ),
-            )
-            _sideEffects.tryEmit(PlayerSideEffect.ShowMessage("已加入片单「${created.name}」"))
-        }
-    }
+    fun createShelfAndAdd(name: String) = library.createShelfAndAdd(name)
 
     fun discoverCastDevices() = castController.discover()
 
@@ -815,54 +559,15 @@ class PlayerViewModel(
 
     fun stopCast() = castController.stop()
 
+    /** Synchronous relay teardown for Activity `onDestroy` (the VM survives config changes). */
+    fun releaseLanCast() = castController.release()
+
     fun launchSystemExternalPlayer(): Boolean = castController.launchExternalPlayer()
 
-    fun toggleFavorite() {
-        val item = currentMediaItem() ?: return
-        viewModelScope.launch {
-            val added = favoriteRepository.toggle(
-                FavoriteItem(
-                    siteId = item.siteId,
-                    targetId = item.id,
-                    kind = FavoriteKind.VIDEO,
-                    title = item.title,
-                    url = item.url,
-                    coverUrl = item.coverUrl,
-                    addedAt = clockMs(),
-                ),
-            )
-            _sideEffects.tryEmit(
-                PlayerSideEffect.ShowMessage(if (added) "已收藏视频" else "已取消收藏"),
-            )
-        }
-    }
+    fun toggleFavorite() = library.toggleFavorite()
 
-    fun enqueueDownload(stream: VideoStream? = null, groupName: String = "") {
-        val item = currentMediaItem() ?: return
-        if (item.siteId.isLocal) {
-            _sideEffects.tryEmit(PlayerSideEffect.ShowMessage("本地视频已在设备中"))
-            return
-        }
-        viewModelScope.launch {
-            runCatching {
-                val chosen = stream
-                    ?: localState.value.detail?.downloadStreams?.firstOrNull()
-                    ?: playback.state.value.currentStream
-                    ?: localState.value.detail?.streams?.firstOrNull()
-                if (chosen != null) {
-                    offline.enqueueVideo(item, chosen, groupName = groupName.trim())
-                } else {
-                    offline.enqueueVideoWithPreferredQuality(item, groupName = groupName.trim())
-                }
-            }.onSuccess {
-                _sideEffects.tryEmit(PlayerSideEffect.ShowMessage("已加入下载队列"))
-            }.onFailure { error ->
-                _sideEffects.tryEmit(
-                    PlayerSideEffect.ShowMessage(error.message ?: "无法加入下载队列"),
-                )
-            }
-        }
-    }
+    fun enqueueDownload(stream: VideoStream? = null, groupName: String = "") =
+        library.enqueueDownload(stream, groupName)
 
     // ---- Time Bookmarks CRUD ----
 
@@ -871,58 +576,21 @@ class PlayerViewModel(
         groupName: String = "",
         positionMs: Long = currentPlaybackPositionMs(),
     ) {
-        val item = currentMediaItem() ?: return
-        val durationMs = currentEffectiveDurationMs()
-        val cleanLabel = label.trim().take(BookmarkRepository.MAX_TIME_BOOKMARK_LABEL_LENGTH)
-        val cleanGroup = groupName.trim().take(BookmarkRepository.MAX_TIME_BOOKMARK_GROUP_LENGTH)
-        viewModelScope.launch {
-            bookmarkRepository.saveTimeBookmark(
-                TimeBookmark(
-                    id = "",
-                    siteId = item.siteId,
-                    mediaId = item.id,
-                    url = item.url,
-                    title = item.title,
-                    coverUrl = item.coverUrl,
-                    positionMs = positionMs.coerceAtLeast(0L),
-                    durationMs = durationMs,
-                    label = cleanLabel,
-                    groupName = cleanGroup,
-                    createdAt = clockMs(),
-                ),
-            )
-            _sideEffects.tryEmit(
-                PlayerSideEffect.ShowMessage(
-                    "已添加书签 ${RavenFormatters.formatDurationMs(positionMs.coerceAtLeast(0L))}",
-                ),
-            )
-        }
+        library.addTimeBookmark(
+            label = label,
+            groupName = groupName,
+            positionMs = positionMs,
+            durationMs = progressPolicy.currentEffectiveDurationMs(),
+        )
     }
 
     fun updateTimeBookmark(
         bookmark: TimeBookmark,
         label: String,
         groupName: String,
-    ) {
-        val cleanLabel = label.trim().take(BookmarkRepository.MAX_TIME_BOOKMARK_LABEL_LENGTH)
-        val cleanGroup = groupName.trim().take(BookmarkRepository.MAX_TIME_BOOKMARK_GROUP_LENGTH)
-        viewModelScope.launch {
-            bookmarkRepository.saveTimeBookmark(
-                bookmark.copy(
-                    label = cleanLabel,
-                    groupName = cleanGroup,
-                ),
-            )
-            _sideEffects.tryEmit(PlayerSideEffect.ShowMessage("书签已更新"))
-        }
-    }
+    ) = library.updateTimeBookmark(bookmark, label, groupName)
 
-    fun deleteTimeBookmark(bookmarkId: String) {
-        viewModelScope.launch {
-            bookmarkRepository.deleteTimeBookmark(bookmarkId)
-            _sideEffects.tryEmit(PlayerSideEffect.ShowMessage("书签已删除"))
-        }
-    }
+    fun deleteTimeBookmark(bookmarkId: String) = library.deleteTimeBookmark(bookmarkId)
 
     fun jumpToTimeBookmark(bookmark: TimeBookmark) {
         seekTo(bookmark.positionMs)
@@ -930,58 +598,18 @@ class PlayerViewModel(
 
     // ---- Local Like & Tag Subscription / Block ----
 
-    fun toggleLike() {
-        val repo = likeRepository ?: return
-        val target = activeTarget.value ?: return
-        val detail = localState.value.detail
-        val item = detail?.item
-        val title = item?.title?.takeIf { it.isNotBlank() } ?: target.title.ifBlank { target.mediaId }
-        val url = item?.url?.takeIf { it.isNotBlank() } ?: target.url
-        val cover = item?.coverUrl?.takeIf { it.isNotBlank() } ?: target.coverUrl
-        val authorName = (detail?.authors?.firstOrNull() ?: item?.author)?.name.orEmpty()
-        val allTags = buildList {
-            detail?.tags?.let(::addAll)
-            detail?.characters?.let(::addAll)
-            detail?.categories?.let(::addAll)
-            item?.tags?.let(::addAll)
-        }.distinctBy { LikeRecommendationEngine.canonicalTagKey(it) }
-
-        viewModelScope.launch {
-            val liked = repo.toggle(
-                LikedMedia(
-                    siteId = target.siteId,
-                    mediaId = target.mediaId,
-                    kind = MediaKind.VIDEO,
-                    title = title,
-                    url = url,
-                    coverUrl = cover,
-                    authorName = authorName,
-                    tags = allTags,
-                    likedAt = clockMs(),
-                ),
-            )
-            _sideEffects.tryEmit(
-                PlayerSideEffect.ShowMessage(
-                    if (liked) {
-                        if (allTags.isNotEmpty()) "已点赞 · 已记录 ${allTags.size} 个标签偏好" else "已点赞"
-                    } else {
-                        "已取消点赞"
-                    },
-                ),
-            )
-        }
-    }
+    fun toggleLike() = library.toggleLike()
 
     // ---- Tag chip actions（实现见 PlayerTagActions）----
 
-    fun toggleTagSubscription(tag: TagRef) = tagActions.toggleSubscription(tag)
+    fun toggleTagSubscription(tag: TagRef) = library.toggleTagSubscription(tag)
 
-    fun toggleTagFavorite(tag: TagRef) = tagActions.toggleFavorite(tag)
+    fun toggleTagFavorite(tag: TagRef) = library.toggleTagFavorite(tag)
 
-    fun toggleTagBlocked(tag: TagRef) = tagActions.toggleBlocked(tag)
+    fun toggleTagBlocked(tag: TagRef) = library.toggleTagBlocked(tag)
 
     fun saveCustomTagTranslation(tag: TagRef, chineseName: String) =
-        tagActions.saveCustomTranslation(tag, chineseName)
+        library.saveCustomTagTranslation(tag, chineseName)
 
     // ---- Per-Site Playback Preferences ----
 
@@ -1013,7 +641,7 @@ class PlayerViewModel(
         val siteId = activeTarget.value?.siteId ?: return
         viewModelScope.launch {
             preferencesRepository.resetSitePlaybackPreferences(siteId)
-            _sideEffects.tryEmit(PlayerSideEffect.ShowMessage("已恢复该站点默认播放设置"))
+            session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage("已恢复该站点默认播放设置"))
         }
     }
 
@@ -1056,7 +684,7 @@ class PlayerViewModel(
     fun cancelAutoContinueCountdown() = queueController.cancelCountdown()
 
     /** Evaluated only by [runForegroundTicker]; no background countdown coroutine is created. */
-    fun evaluateAutoContinueTick(nowElapsedMs: Long = elapsedRealtimeMs()): Boolean =
+    fun evaluateAutoContinueTick(nowElapsedMs: Long = session.elapsedRealtimeMs()): Boolean =
         queueController.evaluateTick(nowElapsedMs)
 
     fun endQueue() = queueController.end()
@@ -1066,8 +694,10 @@ class PlayerViewModel(
      */
     suspend fun flushWatchProgress() {
         val target = activeTarget.value ?: return
-        persistWatchProgressInternal(target, force = true)
+        progressPolicy.flush(target)
     }
+
+    fun currentPlaybackPositionMs(): Long = progressPolicy.currentPlaybackPositionMs()
 
     // ---- Internal Orchestration ----
 
@@ -1111,481 +741,6 @@ class PlayerViewModel(
         }
     }
 
-    private fun observeEngineEvents() {
-        viewModelScope.launch {
-            playback.state.collect { engine ->
-                val target = activeTarget.value ?: return@collect
-
-                // 1. 1-time automatic expired stream URL refresh on non-decoder online playback errors
-                val isDecoderError = engine.errorCode?.let(PlayerSessionController::isDecoderErrorCode) == true
-                if (engine.errorMessage != null &&
-                    !isDecoderError &&
-                    !engine.isOffline &&
-                    !engine.isLocal &&
-                    !engine.hasRefreshedExpiredStream &&
-                    !localState.value.isRefreshingExpiredStream
-                ) {
-                    triggerExpiredStreamRefresh(target)
-                }
-
-                // 2. Persist completed state cleanly when playback reaches STATE_ENDED
-                if (engine.isEnded &&
-                    engine.siteId == target.siteId &&
-                    engine.mediaId == target.mediaId &&
-                    lastHandledEndedKey != target.compositeKey
-                ) {
-                    lastHandledEndedKey = target.compositeKey
-                    runCatchingCancellable { persistWatchProgressInternal(target, force = true) }
-                    queueController.maybeStartCountdown()
-                }
-
-                // 3. One-shot auto-fullscreen matching video aspect ratio (never on autoplay)
-                val local = localState.value
-                val startedByAutoplay = target.autoplay && latestAppSettings.value.autoplayVideo
-                if (!startedByAutoplay &&
-                    engine.isInitialized &&
-                    engine.isPlaying &&
-                    engine.videoWidth > 0 &&
-                    engine.videoHeight > 0 &&
-                    engine.siteId == target.siteId &&
-                    engine.mediaId == target.mediaId &&
-                    !local.isFullscreen &&
-                    local.autoFullscreenTriggeredForKey != target.compositeKey
-                ) {
-                    val prefs = effectivePlaybackPrefs.value
-                    if (prefs.autoFullscreen) {
-                        localState.update { it.copy(autoFullscreenTriggeredForKey = target.compositeKey) }
-                        _sideEffects.tryEmit(
-                            PlayerSideEffect.RequestAutoFullscreen(
-                                landscape = engine.videoWidth >= engine.videoHeight,
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    private suspend fun resolveAndLoadMedia(args: PlayerLaunchArgs) {
-        val savedProgress = runCatchingCancellable {
-            historyRepository.getWatchProgress(args.siteId, args.mediaId)
-        }.getOrNull()
-        val resumePositionMs = if (savedProgress != null && CompletionPolicy.isWatchResumable(savedProgress)) {
-            savedProgress.positionMs
-        } else {
-            0L
-        }
-
-        val appSettings = runCatchingCancellable { preferencesRepository.currentSettings() }.getOrDefault(AppSettings())
-        latestAppSettings.value = appSettings
-        val effectiveArgs = args.copy(autoplay = args.autoplay && appSettings.autoplayVideo)
-        val effectivePrefs = runCatchingCancellable {
-            preferencesRepository.observeEffectivePlaybackPreferences(args.siteId).first()
-        }.getOrDefault(
-            PlaybackPreferences(
-                siteId = args.siteId,
-                defaultSpeed = appSettings.defaultPlaybackSpeed,
-                preferredQuality = appSettings.preferredQuality,
-                autoFullscreen = appSettings.autoFullscreen,
-            ),
-        )
-        effectivePlaybackPrefs.value = effectivePrefs
-
-        val initialSpeed = (localState.value.sessionUserSpeed ?: effectivePrefs.defaultSpeed)
-            .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
-        playback.setPlaybackSpeed(initialSpeed)
-
-        // Branch 1: Locally imported video (`SiteId.LOCAL` or `ravenlocal://` / `r34local://`)
-        val parsedLocalId = LocalLibraryImporter.parseLocalBookId(args.url)
-        if (args.siteId.isLocal || parsedLocalId != null) {
-            val bookId = parsedLocalId ?: args.mediaId
-            loadLocalVideo(effectiveArgs, bookId, resumePositionMs)
-            return
-        }
-
-        // Branch 2: Check offline downloaded video handle first
-        val offlineHandle = runCatchingCancellable {
-            offline.findOfflineHandle(args.siteId, args.mediaId, MediaKind.VIDEO)
-        }.getOrNull()
-
-        when (offlineHandle) {
-            is OfflineMediaHandle.LocalVideo -> {
-                loadLocalVideo(effectiveArgs, offlineHandle.bookId, resumePositionMs, explicitPath = offlineHandle.filePath)
-                return
-            }
-            is OfflineMediaHandle.OfflineVideo -> {
-                loadOfflineVideo(effectiveArgs, offlineHandle, resumePositionMs)
-                return
-            }
-            else -> {
-                if (args.offlineOnly) {
-                    localState.update {
-                        it.copy(
-                            isLoadingDetail = false,
-                            loadError = "该视频尚未完成离线下载，无法在纯离线模式下播放",
-                        )
-                    }
-                    return
-                }
-            }
-        }
-
-        // Branch 3: Online video detail + stream playback
-        val plugin = siteRegistry.get(args.siteId)
-        val videoSource = plugin?.videoSource
-        if (videoSource == null) {
-            localState.update {
-                it.copy(
-                    isLoadingDetail = false,
-                    loadError = "当前站点暂不支持视频播放",
-                )
-            }
-            return
-        }
-
-        val detail = try {
-            withContext(dispatchers.io) {
-                videoSource.loadVideoDetail(args.url)
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (auth: SiteException.AuthRequired) {
-            localState.update {
-                it.copy(
-                    isLoadingDetail = false,
-                    requiresAuth = true,
-                    loadError = auth.message.ifBlank { "该视频需要登录后观看" },
-                )
-            }
-            return
-        } catch (error: Throwable) {
-            localState.update {
-                it.copy(
-                    isLoadingDetail = false,
-                    loadError = error.message?.takeIf { it.isNotBlank() } ?: "加载视频详情失败",
-                )
-            }
-            return
-        }
-
-        currentCoroutineContext().ensureActive()
-        val resolvedMediaId = detail.item.id.ifBlank { args.mediaId }
-        val resolvedUrl = detail.item.url.ifBlank { args.url }
-        var effectiveResumeMs = resumePositionMs
-        if (resolvedMediaId != args.mediaId && savedProgress == null) {
-            val resolvedProgress = runCatchingCancellable {
-                historyRepository.getWatchProgress(args.siteId, resolvedMediaId)
-            }.getOrNull()
-            if (resolvedProgress != null && CompletionPolicy.isWatchResumable(resolvedProgress)) {
-                effectiveResumeMs = resolvedProgress.positionMs
-            }
-        }
-        val normalizedTarget = if (resolvedMediaId != args.mediaId || resolvedUrl != args.url) {
-            effectiveArgs.copy(mediaId = resolvedMediaId, url = resolvedUrl)
-        } else {
-            effectiveArgs
-        }
-        if (normalizedTarget != activeTarget.value) {
-            activeTarget.value = normalizedTarget
-            _sideEffects.tryEmit(PlayerSideEffect.ActiveMediaChanged(normalizedTarget))
-        }
-
-        cacheDetailTags(args.siteId, resolvedMediaId, detail)
-        val resumeNotice = if (effectiveResumeMs > 0L) {
-            "已从 ${RavenFormatters.formatDurationMs(effectiveResumeMs)} 续播"
-        } else {
-            null
-        }
-
-        localState.update {
-            it.copy(
-                isLoadingDetail = false,
-                detail = detail,
-                loadError = null,
-                requiresAuth = false,
-                resumedFromMs = effectiveResumeMs.takeIf { pos -> pos > 0L },
-                localNotice = resumeNotice,
-            )
-        }
-
-        if (detail.streams.isEmpty()) {
-            if (detail.externalPlayers.isEmpty()) {
-                localState.update { it.copy(loadError = "未找到可播放的视频流") }
-            } else {
-                postNotice("当前视频仅支持站外播放器打开")
-            }
-            return
-        }
-
-        val preferredQuality = effectivePrefs.preferredQuality.ifBlank { appSettings.preferredQuality }
-        try {
-            currentCoroutineContext().ensureActive()
-            playback.loadOnline(
-                siteId = normalizedTarget.siteId,
-                mediaId = resolvedMediaId,
-                sourceUrl = resolvedUrl,
-                streams = detail.streams,
-                preferredQuality = preferredQuality,
-                startPositionMs = effectiveResumeMs,
-                autoPlay = normalizedTarget.autoplay,
-                streamCacheEnabled = appSettings.streamCacheEnabled,
-                seekCacheEnabled = appSettings.seekCacheEnabled,
-            )
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (error: Throwable) {
-            localState.update {
-                it.copy(loadError = error.message?.takeIf { it.isNotBlank() } ?: "视频初始化失败")
-            }
-        }
-    }
-
-    private suspend fun loadLocalVideo(
-        args: PlayerLaunchArgs,
-        bookId: String,
-        resumePositionMs: Long,
-        explicitPath: String? = null,
-    ) {
-        val filePath = explicitPath ?: offline.getLocalVideoFile(bookId)?.absolutePath
-        if (filePath.isNullOrBlank()) {
-            localState.update {
-                it.copy(
-                    isLoadingDetail = false,
-                    loadError = "本地视频文件不存在或已被移除",
-                )
-            }
-            return
-        }
-
-        val localBook = offline.getLocalBook(bookId)
-        val item = localBook?.let(offline::localBookToMediaItem) ?: MediaItem(
-            siteId = SiteId.LOCAL,
-            id = bookId,
-            url = args.url.ifBlank { LocalLibraryImporter.buildLocalUri(bookId) },
-            kind = MediaKind.VIDEO,
-            title = args.title.ifBlank { "本地视频" },
-            coverUrl = args.coverUrl,
-        )
-        val syntheticDetail = VideoDetail(item = item)
-
-        try {
-            playback.loadLocalFile(
-                siteId = SiteId.LOCAL,
-                mediaId = bookId,
-                filePath = filePath,
-                startPositionMs = resumePositionMs,
-                autoPlay = args.autoplay,
-            )
-            attachSeekPreviewDecoder()
-            localState.update {
-                it.copy(
-                    isLoadingDetail = false,
-                    detail = syntheticDetail,
-                    loadError = null,
-                    resumedFromMs = resumePositionMs.takeIf { pos -> pos > 0L },
-                    localNotice = if (resumePositionMs > 0L) {
-                        "已从 ${RavenFormatters.formatDurationMs(resumePositionMs)} 续播"
-                    } else {
-                        null
-                    },
-                )
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (error: Throwable) {
-            localState.update {
-                it.copy(
-                    isLoadingDetail = false,
-                    loadError = error.message?.takeIf { it.isNotBlank() } ?: "无法打开本地视频文件",
-                )
-            }
-        }
-    }
-
-    private suspend fun loadOfflineVideo(
-        args: PlayerLaunchArgs,
-        handle: OfflineMediaHandle.OfflineVideo,
-        resumePositionMs: Long,
-    ) {
-        val placeholderItem = MediaItem(
-            siteId = args.siteId,
-            id = args.mediaId,
-            url = args.url,
-            kind = MediaKind.VIDEO,
-            title = args.title.ifBlank { args.mediaId },
-            coverUrl = args.coverUrl,
-        )
-        try {
-            playback.loadOffline(
-                siteId = args.siteId,
-                mediaId = args.mediaId,
-                sourceUrl = args.url,
-                cacheKey = handle.cacheKey,
-                sourceRoot = handle.sourceRoot,
-                qualityLabel = handle.quality,
-                startPositionMs = resumePositionMs,
-                autoPlay = args.autoplay,
-            )
-            attachSeekPreviewDecoder()
-            localState.update {
-                it.copy(
-                    isLoadingDetail = false,
-                    detail = VideoDetail(item = placeholderItem),
-                    loadError = null,
-                    resumedFromMs = resumePositionMs.takeIf { pos -> pos > 0L },
-                    localNotice = if (resumePositionMs > 0L) {
-                        "离线播放 · 已从 ${RavenFormatters.formatDurationMs(resumePositionMs)} 续播"
-                    } else {
-                        "正在使用离线缓存播放"
-                    },
-                )
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (error: Throwable) {
-            localState.update {
-                it.copy(
-                    isLoadingDetail = false,
-                    loadError = error.message?.takeIf { it.isNotBlank() } ?: "离线视频加载失败",
-                )
-            }
-            return
-        }
-
-        // Best-effort metadata enrichment when online mode is allowed (never interrupts offline playback)
-        if (!args.offlineOnly) {
-            val videoSource = siteRegistry.get(args.siteId)?.videoSource ?: return
-            metadataEnrichJob = viewModelScope.launch {
-                val enriched = runCatchingCancellable {
-                    withContext(dispatchers.io) { videoSource.loadVideoDetail(args.url) }
-                }.getOrNull() ?: return@launch
-                if (activeTarget.value?.compositeKey == args.compositeKey) {
-                    localState.update { it.copy(detail = enriched) }
-                    cacheDetailTags(args.siteId, enriched.item.id.ifBlank { args.mediaId }, enriched)
-                }
-            }
-        }
-    }
-
-    private fun triggerExpiredStreamRefresh(target: PlayerLaunchArgs) {
-        val videoSource = siteRegistry.get(target.siteId)?.videoSource ?: return
-        localState.update { it.copy(isRefreshingExpiredStream = true) }
-        refreshStreamJob?.cancel()
-        refreshStreamJob = viewModelScope.launch {
-            try {
-                var refreshedStreams: List<VideoStream> = emptyList()
-                val refreshed = playback.refreshExpiredStream {
-                    withContext(dispatchers.io) {
-                        videoSource.refreshStreams(target.url).also { refreshedStreams = it }
-                    }
-                }
-                if (refreshed && refreshedStreams.isNotEmpty() && activeTarget.value?.compositeKey == target.compositeKey) {
-                    localState.update { current ->
-                        current.copy(
-                            detail = current.detail?.copy(streams = refreshedStreams),
-                            localNotice = "播放地址已自动刷新",
-                        )
-                    }
-                }
-            } finally {
-                localState.update { it.copy(isRefreshingExpiredStream = false) }
-            }
-        }
-    }
-
-    private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
-        try {
-            Result.success(block())
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            Result.failure(t)
-        }
-
-    private fun buildWatchProgressSnapshot(target: PlayerLaunchArgs, force: Boolean): WatchProgress? {
-        val engine = playback.state.value
-        if (!engine.isInitialized) return null
-        if (engine.siteId != target.siteId || engine.mediaId != target.mediaId) return null
-
-        val detail = localState.value.detail
-        val rawPos = readPlayerPositionMs()
-        val durationMs = engine.durationMs.takeIf { it > 0L }
-            ?: detail?.item?.durationSeconds?.takeIf { it > 0 }?.let { it * 1_000L }
-            ?: 0L
-        val completed = engine.isEnded
-        val effectivePos = if (completed && durationMs > 0L) durationMs else rawPos
-
-        if (!force && !completed && effectivePos <= 0L) return null
-        if (!force &&
-            !completed &&
-            lastSavedCompositeKey == target.compositeKey &&
-            lastSavedCompleted == completed &&
-            abs(effectivePos - lastSavedPositionMs) < PROGRESS_SAVE_DELTA_MS
-        ) {
-            return null
-        }
-
-        val title = detail?.item?.title?.takeIf { it.isNotBlank() }
-            ?: target.title.ifBlank { target.mediaId }
-        val coverUrl = detail?.item?.coverUrl?.takeIf { it.isNotBlank() } ?: target.coverUrl
-        val url = detail?.item?.url?.takeIf { it.isNotBlank() } ?: target.url
-
-        return WatchProgress(
-            siteId = target.siteId,
-            mediaId = target.mediaId,
-            url = url,
-            title = title,
-            coverUrl = coverUrl,
-            positionMs = effectivePos,
-            durationMs = durationMs,
-            updatedAt = clockMs(),
-            completed = completed,
-            quality = engine.currentStream?.quality?.ifBlank { engine.currentStream?.label },
-        )
-    }
-
-    private suspend fun persistWatchProgressInternal(target: PlayerLaunchArgs, force: Boolean) {
-        val incognito = latestAppSettings.value.incognitoMode ||
-            runCatching { preferencesRepository.currentSettings().incognitoMode }.getOrDefault(false)
-        if (incognito) return
-
-        // ExoPlayer only allows position reads from its application thread (main looper). Every
-        // flush here can arrive from `applicationScope` / the fallback IO scope (pause, ON_STOP,
-        // sleep expiry), so the snapshot is always built on main first.
-        val snapshot = withContext(dispatchers.main) {
-            buildWatchProgressSnapshot(target, force)
-        } ?: return
-        withContext(NonCancellable) {
-            withContext(dispatchers.io) {
-                historyRepository.saveWatchProgress(snapshot)
-            }
-        }
-        withContext(dispatchers.main) {
-            lastSavedCompositeKey = target.compositeKey
-            lastSavedPositionMs = snapshot.positionMs
-            lastSavedCompleted = snapshot.completed
-        }
-    }
-
-    /**
-     * Authoritative player position for UI actions that capture a timestamp (time bookmark,
-     * scrubbing start, A-B loop label). [progressState] is a `WhileSubscribed` flow: once the
-     * controls overlay leaves composition its value freezes, so it must never be used to stamp UI
-     * state. Callers are Compose click handlers, i.e. already on the application thread.
-     */
-    fun currentPlaybackPositionMs(): Long = readPlayerPositionMs()
-
-    /**
-     * Reads the live position, falling back to the last engine snapshot when the direct read is
-     * unavailable (player released / not yet attached). Returning a stale-but-real position beats
-     * dropping the save entirely, which is what the previous swallowed-exception path did.
-     */
-    private fun readPlayerPositionMs(): Long {
-        val direct = runCatching { playback.currentPositionMs() }.getOrNull()
-        val fallback = playback.state.value.positionMs
-        return (direct ?: fallback).coerceAtLeast(0L)
-    }
-
     private fun updateSitePlaybackPreferences(transform: (PlaybackPreferences) -> PlaybackPreferences) {
         val siteId = activeTarget.value?.siteId ?: return
         val current = effectivePlaybackPrefs.value.copy(siteId = siteId)
@@ -1596,307 +751,15 @@ class PlayerViewModel(
         }
     }
 
-    private fun currentEffectiveDurationMs(): Long =
-        playback.state.value.durationMs.takeIf { it > 0L }
-            ?: localState.value.detail?.item?.durationSeconds?.takeIf { it > 0 }?.let { it * 1_000L }
-            ?: 0L
-
-    private fun attachSeekPreviewDecoder() {
-        val decoder = runCatching { playback.openSeekPreview() }.getOrNull()
-        seekPreviewDecoder = decoder
-        localState.update { it.copy(hasSeekPreview = decoder != null) }
-    }
-
-    private suspend fun closeSeekPreview() {
-        clearSeekPreviewFrame()
-        val existing = seekPreviewDecoder
-        seekPreviewDecoder = null
-        localState.update { it.copy(hasSeekPreview = false) }
-        if (existing != null) {
-            withContext(NonCancellable) {
-                runCatching { existing.close() }
-            }
-        }
-    }
-
-    private fun normalizeArgs(args: PlayerLaunchArgs): PlayerLaunchArgs {
-        val parsedLocalId = LocalLibraryImporter.parseLocalBookId(args.url)
-        return if (parsedLocalId != null) {
-            args.copy(siteId = SiteId.LOCAL, mediaId = parsedLocalId)
-        } else {
-            args
-        }
-    }
-
-    private fun resolveSiteDisplayName(siteId: SiteId): String = when {
-        siteId.isLocal -> "本地内容"
-        else -> siteRegistry.get(siteId)?.descriptor?.displayName ?: siteId.value
-    }
-
-    private fun currentMediaItem(): MediaItem? {
-        val target = activeTarget.value ?: return null
-        val detailItem = localState.value.detail?.item
-        return detailItem ?: MediaItem(
-            siteId = target.siteId,
-            id = target.mediaId,
-            url = target.url,
-            kind = MediaKind.VIDEO,
-            title = target.title.ifBlank { target.mediaId },
-            coverUrl = target.coverUrl,
-        )
-    }
-
-    private fun cacheDetailTags(siteId: SiteId, mediaId: String, detail: VideoDetail) {
-        val repo = mediaTagCacheRepository ?: return
-        if (siteId.isLocal || mediaId.isBlank()) return
-        val allTags = detail.tags + detail.characters + detail.categories + detail.item.tags
-        if (allTags.isEmpty()) return
-        viewModelScope.launch(dispatchers.io) {
-            runCatching { repo.upsertTags(siteId, mediaId, allTags) }
-        }
-    }
-
-    private fun isMatchingTermForTag(tag: TagRef, blockedTerm: String): Boolean {
-        val slugOrLabel = tag.slug.ifBlank { tag.label }
-        val tagCandidates = buildSet {
-            val norm = ContentFilter.normalizeTerm(slugOrLabel)
-            if (norm.isNotEmpty()) add(norm)
-            val bare = ContentFilter.canonicalizeForMatching(slugOrLabel)
-            if (bare.isNotEmpty()) add(bare)
-            addAll(tagDictionary.expandSynonyms(slugOrLabel))
-            if (tag.label.isNotBlank() && tag.label != slugOrLabel) {
-                addAll(tagDictionary.expandSynonyms(tag.label))
-            }
-        }
-        val bNorm = ContentFilter.normalizeTerm(blockedTerm)
-        val bBare = ContentFilter.canonicalizeForMatching(blockedTerm)
-        if (bNorm in tagCandidates || bBare in tagCandidates) return true
-        return tagDictionary.expandSynonyms(blockedTerm).any { it in tagCandidates }
-    }
-
-    private fun postNotice(message: String) {
-        localState.update { it.copy(localNotice = message) }
-    }
-
-    private fun buildUiState(
-        target: PlayerLaunchArgs?,
-        local: PlayerLocalState,
-        personal: PlayerPersonalBindings,
-        appSettings: AppSettings,
-        engine: PlayerEngineState,
-        queueSession: PlaybackQueueSession?,
-    ): PlayerUiState {
-        val detail = local.detail
-        val detailItem = detail?.item
-        val title = detailItem?.title?.takeIf { it.isNotBlank() }
-            ?: target?.title?.takeIf { it.isNotBlank() }
-            ?: target?.mediaId.orEmpty()
-        val coverUrl = detailItem?.coverUrl?.takeIf { it.isNotBlank() }
-            ?: target?.coverUrl.orEmpty()
-        val url = detailItem?.url?.takeIf { it.isNotBlank() }
-            ?: target?.url.orEmpty()
-
-        val activePrefs = personal.playbackPreferences
-        val effectiveSpeed = (local.sessionUserSpeed ?: activePrefs.defaultSpeed)
-            .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
-
-        val authors: List<AuthorRef> = buildList {
-            detail?.authors?.forEach { add(it) }
-            detailItem?.author?.let { single ->
-                if (none { it.id == single.id && it.name == single.name }) add(single)
-            }
-        }
-
-        val mapTags: (List<TagRef>) -> List<PlayerTagDisplay> = { source ->
-            source.map { tag ->
-                val slug = tag.slug.trim().lowercase()
-                val translated = if (appSettings.translateTags) {
-                    tagDictionary.translate(tag.slug, tag.namespace)
-                        ?: tagDictionary.translate(tag.label, tag.namespace)
-                } else {
-                    null
-                }
-                val fallback = tag.label.ifBlank { tag.slug }
-                PlayerTagDisplay(
-                    tag = tag,
-                    displayLabel = translated ?: fallback,
-                    translatedLabel = translated,
-                    isSubscribed = slug in personal.subscribedTagSlugs,
-                    isBlocked = personal.blockedTerms.any { isMatchingTermForTag(tag, it) },
-                )
-            }
-        }
-
-        val primaryDownload = personal.downloads
-            .sortedByDescending { it.updatedAt }
-            .firstOrNull { it.status != DownloadStatus.CANCELLED }
-        val isDownloaded = personal.downloads.any { it.status == DownloadStatus.COMPLETED }
-
-        val activeQueue = if (target != null && !target.queueToken.isNullOrBlank()) {
-            val matched = queueSession?.takeIf { session ->
-                session.token == target.queueToken &&
-                    session.currentItem?.siteId == target.siteId &&
-                    session.currentItem?.id == target.mediaId
-            }
-            matched?.let { session ->
-                PlayerQueueUiState(
-                    token = session.token,
-                    title = session.title,
-                    currentIndex = session.currentIndex,
-                    items = session.items,
-                    totalCount = session.items.size,
-                    nextItem = session.nextItem,
-                    remainingCount = session.remainingCount,
-                    offlineOnly = session.offlineOnly,
-                    autoContinueEnabled = appSettings.autoContinueQueue,
-                    autoContinueCountdownActive = local.autoContinueDeadlineElapsedMs != null,
-                    autoContinueRemainingMs = local.autoContinueRemainingMs,
-                )
-            }
-        } else {
-            null
-        }
-
-        val allowedRelated = detail?.related.orEmpty().filter { related ->
-            ContentFilter.isAllowed(
-                item = related,
-                blockedTerms = personal.blockedTerms,
-                tagDictionary = tagDictionary,
-                extraTags = personal.cachedTagsByKey[related.compositeKey].orEmpty(),
-            )
-        }
-        val filteredRelated = if (detail != null && allowedRelated.size > 1) {
-            LikeRecommendationEngine.rankSimilarWorks(
-                sourceTitle = title,
-                sourceAuthors = authors.map { it.name },
-                sourceTags = detail.tags + detail.characters + detail.categories + detail.item.tags,
-                sourceCompositeKey = detail.item.compositeKey,
-                sourceMediaId = detail.item.id,
-                candidates = allowedRelated,
-                likedTagWeights = personal.likedTagWeights,
-                cachedTagsByKey = personal.cachedTagsByKey,
-                limit = 20,
-            )
-        } else {
-            allowedRelated
-        }
-
-        val combinedNotice = engine.lastNotice ?: local.localNotice
-
-        return PlayerUiState(
-            launchArgs = target,
-            siteId = target?.siteId,
-            siteDisplayName = local.siteDisplayName,
-            mediaId = target?.mediaId.orEmpty(),
-            url = url,
-            title = title,
-            coverUrl = coverUrl,
-            isLoadingDetail = local.isLoadingDetail,
-            detail = detail,
-            loadError = local.loadError,
-            requiresAuth = local.requiresAuth,
-            isInitialized = engine.isInitialized,
-            isPlaying = engine.isPlaying,
-            playWhenReady = engine.playWhenReady,
-            isBuffering = engine.isBuffering,
-            isEnded = engine.isEnded,
-            positionMs = engine.positionMs,
-            bufferedPositionMs = engine.bufferedPositionMs,
-            durationMs = engine.durationMs,
-            videoWidth = engine.videoWidth,
-            videoHeight = engine.videoHeight,
-            isVideoFrameReady = engine.isVideoFrameReady,
-            videoRecoveryGeneration = engine.videoRecoveryGeneration,
-            currentStream = engine.currentStream,
-            availableStreams = engine.availableStreams.ifEmpty { detail?.streams.orEmpty() },
-            isOffline = engine.isOffline,
-            isLocal = engine.isLocal,
-            hasSeekPreview = local.hasSeekPreview,
-            playbackError = engine.errorMessage,
-            isRefreshingExpiredStream = local.isRefreshingExpiredStream,
-            hasRefreshedExpiredStream = engine.hasRefreshedExpiredStream,
-            autoDowngradeCount = engine.autoDowngradeCount,
-            playbackPreferences = activePrefs,
-            sessionUserSpeed = local.sessionUserSpeed,
-            effectivePlaybackSpeed = effectiveSpeed,
-            isTemporarySpeedActive = local.isTemporarySpeedActive,
-            temporarySpeedValue = local.temporarySpeedValue,
-            translateTags = appSettings.translateTags,
-            blockTagsGlobally = appSettings.blockTagsGlobally,
-            reduceTransparency = appSettings.reduceTransparency,
-            backgroundAudioPlayback = appSettings.backgroundAudioPlayback,
-            audioTracks = engine.audioTracks,
-            subtitleTracks = engine.subtitleTracks,
-            subtitlesEnabled = engine.subtitlesEnabled,
-            shelves = personal.shelves,
-            containingShelfIds = personal.containingShelfIds,
-            castDevices = local.castDevices,
-            isScanningCast = local.isScanningCast,
-            activeCastDevice = local.activeCastDevice,
-            loopRange = engine.loopRange,
-            sleepTimer = PlayerSleepTimerState(
-                isActive = local.sleepTimerDeadlineElapsedMs != null,
-                durationMinutes = local.sleepTimerDurationMinutes ?: 0,
-                remainingMs = local.sleepTimerRemainingMs,
-            ),
-            isLocked = local.isLocked,
-            isFullscreen = local.isFullscreen,
-            resumedFromMs = local.resumedFromMs,
-            noticeMessage = combinedNotice,
-            inWatchLater = personal.inWatchLater,
-            isFavorite = personal.isFavorite,
-            isLiked = personal.isLiked,
-            downloadStatus = primaryDownload?.status,
-            downloadProgress = primaryDownload?.progressFraction ?: 0f,
-            isOfflineDownloaded = isDownloaded || engine.isOffline,
-            authors = authors,
-            tags = mapTags(detail?.tags.orEmpty()),
-            characters = mapTags(detail?.characters.orEmpty()),
-            categories = mapTags(detail?.categories.orEmpty()),
-            comments = detail?.comments.orEmpty(),
-            timeBookmarks = personal.timeBookmarks,
-            relatedItems = filteredRelated,
-            externalPlayers = detail?.externalPlayers.orEmpty(),
-            queue = activeQueue,
-        )
-    }
-
     override fun onCleared() {
         sleepTimer.disarm()
+        castController.release()
         val target = activeTarget.value
-        val snapshot = if (target != null && !latestAppSettings.value.incognitoMode) {
-            buildWatchProgressSnapshot(target, force = true)
-        } else {
-            null
+        if (target != null) {
+            progressPolicy.persistFinal(target)
         }
         loadJob?.cancel()
-        metadataEnrichJob?.cancel()
-        refreshStreamJob?.cancel()
-        seekPreviewJob?.cancel()
-        if (snapshot != null) {
-            (applicationScope ?: fallbackFlushScope).launch {
-                withContext(NonCancellable) {
-                    // The StateFlow default is `false`, so always confirm the persisted setting
-                    // before writing final progress for an incognito session.
-                    val incognito = latestAppSettings.value.incognitoMode ||
-                        runCatching { preferencesRepository.currentSettings().incognitoMode }
-                            .getOrDefault(false)
-                    if (!incognito) {
-                        runCatching { historyRepository.saveWatchProgress(snapshot) }
-                    }
-                }
-            }
-        }
-        val decoder = seekPreviewDecoder
-        seekPreviewDecoder = null
-        if (decoder != null) {
-            // Release decoder resources asynchronously via NonCancellable or clean shutdown
-            (applicationScope ?: fallbackFlushScope).launch {
-                withContext(NonCancellable) {
-                    runCatching { decoder.close() }
-                }
-            }
-        }
+        mediaLoader.dispose()
         playback.release()
         super.onCleared()
     }
@@ -1920,18 +783,3 @@ class PlayerViewModel(
         val SPEED_PRESETS: List<Float> = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f)
     }
 }
-
-private data class PersonalLeftSlice(
-    val prefs: PlaybackPreferences,
-    val containingShelfIds: Set<String>,
-    val shelves: List<ShelfWithSummary>,
-    val isFavorite: Boolean,
-    val favoriteTagSlugs: Set<String>,
-)
-
-private data class Quad<A, B, C, D>(
-    val first: A,
-    val second: B,
-    val third: C,
-    val fourth: D,
-)

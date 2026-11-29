@@ -1,0 +1,48 @@
+# New findings fail the check. The baseline records findings already present at adoption.
+# Use ./gradlew detektBaseline only when intentionally updating that list.
+# Detekt 2.0.0-alpha.3 uses Kotlin 2.3.21, matching Raven.
+
+config:
+  validation: true
+  warningsAsErrors: true
+
+complexity:
+  active: true
+  LongMethod:
+    active: true
+    allowedLines: 150
+  LongParameterList:
+    active: true
+    allowedFunctionParameters: 10
+    allowedConstructorParameters: 12
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 30
+  NestedBlockDepth:
+    active: true
+    allowedDepth: 6
+  TooManyFunctions:
+    active: true
+    allowedFunctionsPerFile: 40
+    allowedFunctionsPerClass: 30
+
+style:
+  active: true
+  ForbiddenComment:
+    active: true
+    severity: error
+    comments:
+      - value: 'FIXME:'
+      - value: 'STOPSHIP:'
+
+coroutines:
+  active: true
+  severity: error
+  GlobalCoroutineUsage:
+    active: true
+
+potential-bugs:
+  active: true
+  severity: error
+  ExplicitGarbageCollectionCall:
+    active: true

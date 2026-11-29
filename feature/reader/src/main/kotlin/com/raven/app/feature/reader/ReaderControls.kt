@@ -8,7 +8,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,12 +35,9 @@ import androidx.compose.material.icons.outlined.List
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -67,6 +63,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -323,17 +323,14 @@ internal fun ReaderChapterButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalRavenColors.current
-    OutlinedButton(
+    RavenSecondaryButton(
+        text = label,
         onClick = onClick,
+        modifier = modifier,
         enabled = enabled,
+        size = RavenButtonSize.Large,
         shape = RavenShapes.ControlShape,
-        colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = colors.inkPrimary,
-            disabledContentColor = colors.inkTertiary,
-        ),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
-        modifier = modifier.heightIn(min = 52.dp),
     ) {
         Icon(
             imageVector = icon,
@@ -482,41 +479,17 @@ internal fun ReaderAuthGateCard(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
+            RavenPrimaryButton(
+                text = "前往账号登录",
                 onClick = onOpenAccount,
-                shape = RavenShapes.PillShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primaryCtaContainer,
-                    contentColor = colors.primaryCtaInk,
-                ),
+                variant = RavenPrimaryButtonVariant.Cta,
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .ravenSpringPress(),
-            ) {
-                Text(
-                    text = "前往账号登录",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                )
-            }
-            OutlinedButton(
+            )
+            RavenSecondaryButton(
+                text = "重试",
                 onClick = onRetry,
-                shape = RavenShapes.PillShape,
-                border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.surface2,
-                    contentColor = colors.inkPrimary,
-                ),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .ravenSpringPress(),
-            ) {
-                Text(
-                    text = "重试",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
+            )
         }
     }
 }

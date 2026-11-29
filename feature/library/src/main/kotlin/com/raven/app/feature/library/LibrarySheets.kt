@@ -1,18 +1,14 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,14 +17,10 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,18 +30,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
@@ -105,26 +101,13 @@ internal fun ShelfPickerBottomSheet(
             }
 
             if (!creatingNew) {
-                OutlinedButton(
+                RavenSecondaryButton(
+                    text = "新建片单并加入",
                     onClick = { creatingNew = true },
-                    shape = RavenShapes.PillShape,
-                    border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surface1,
-                        contentColor = colors.inkPrimary,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("新建片单并加入", style = MaterialTheme.typography.labelLarge)
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    variant = RavenSecondaryButtonVariant.Surface1,
+                    leadingIcon = Icons.Outlined.Add,
+                )
             } else {
                 RavenGroupedSection(title = "新建片单") {
                     Column(
@@ -146,10 +129,14 @@ internal fun ShelfPickerBottomSheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         ) {
-                            TextButton(onClick = { creatingNew = false }) {
-                                Text("取消", color = colors.inkSecondary)
-                            }
-                            Button(
+                            RavenTextButton(
+                                text = "取消",
+                                onClick = { creatingNew = false },
+                                size = RavenButtonSize.Small,
+                                tone = RavenTextButtonTone.Neutral,
+                            )
+                            RavenPrimaryButton(
+                                text = "创建并加入",
                                 onClick = {
                                     val trimmed = newName.trim()
                                     if (trimmed.isNotEmpty()) {
@@ -158,14 +145,8 @@ internal fun ShelfPickerBottomSheet(
                                     }
                                 },
                                 enabled = newName.trim().isNotEmpty(),
-                                shape = RavenShapes.PillShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.primaryCtaContainer,
-                                    contentColor = colors.primaryCtaInk,
-                                ),
-                            ) {
-                                Text("创建并加入")
-                            }
+                                variant = RavenPrimaryButtonVariant.Cta,
+                            )
                         }
                     }
                 }
@@ -185,7 +166,6 @@ internal fun ShelfEditorBottomSheet(
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
-    val colors = LocalRavenColors.current
     val isSystem = editingShelf?.isSystem == true || editingShelf?.id == Shelf.WATCH_LATER_ID
     var name by rememberSaveable(editingShelf?.id) { mutableStateOf(editingShelf?.name.orEmpty()) }
     var note by rememberSaveable(editingShelf?.id) { mutableStateOf(editingShelf?.note.orEmpty()) }
@@ -259,45 +239,29 @@ internal fun ShelfEditorBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedButton(
+                RavenSecondaryButton(
+                    text = "取消",
                     onClick = onDismiss,
-                    shape = RavenShapes.PillShape,
-                    border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surface1,
-                        contentColor = colors.inkPrimary,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text("取消")
-                }
+                    modifier = Modifier.weight(1f),
+                    variant = RavenSecondaryButtonVariant.Surface1,
+                    maxLines = 2,
+                )
 
-                Button(
+                RavenPrimaryButton(
+                    text = if (editingShelf == null) "创建片单" else "保存修改",
                     onClick = {
                         if (canSave) {
                             onSave(trimmedName, note.trim(), isPinned)
                             onDismiss()
                         }
                     },
-                    enabled = canSave,
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .ravenSpringPress()
                         .testTag("shelf_editor_save_button"),
-                ) {
-                    Text(
-                        text = if (editingShelf == null) "创建片单" else "保存修改",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
+                    enabled = canSave,
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    maxLines = 2,
+                )
             }
         }
     }
@@ -460,22 +424,16 @@ internal fun SmartShelfEditorBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedButton(
+                RavenSecondaryButton(
+                    text = "取消",
                     onClick = onDismiss,
-                    shape = RavenShapes.PillShape,
-                    border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surface1,
-                        contentColor = colors.inkPrimary,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text("取消")
-                }
+                    modifier = Modifier.weight(1f),
+                    variant = RavenSecondaryButtonVariant.Surface1,
+                    maxLines = 2,
+                )
 
-                Button(
+                RavenPrimaryButton(
+                    text = if (editingShelf == null) "创建智能片单" else "保存修改",
                     onClick = {
                         onSave(
                             effectiveName,
@@ -486,22 +444,12 @@ internal fun SmartShelfEditorBottomSheet(
                         )
                         onDismiss()
                     },
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .ravenSpringPress()
                         .testTag("smart_shelf_editor_save_button"),
-                ) {
-                    Text(
-                        text = if (editingShelf == null) "创建智能片单" else "保存修改",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    maxLines = 2,
+                )
             }
         }
     }

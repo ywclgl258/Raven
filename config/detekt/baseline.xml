@@ -1,0 +1,185 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:AdvancedSearchFilterSheet.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable internal fun AdvancedSearchFilterSheet</ID>
+    <ID>CyclomaticComplexMethod:BackupMerger.kt:BackupMerger$private fun mergeShelvesAndItems: Pair&lt;List&lt;Shelf&gt;, List&lt;ShelfItem&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:BackupRestoreScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun BackupRestoreScreenContent</ID>
+    <ID>CyclomaticComplexMethod:BackupValidator.kt:BackupValidator$fun validate: BackupSummary</ID>
+    <ID>CyclomaticComplexMethod:Base62Packer.kt:Base62Packer$fun unpack: String</ID>
+    <ID>CyclomaticComplexMethod:BrowserHeaders.kt:SiteRequestHeaderInterceptor$override fun intercept: Response</ID>
+    <ID>CyclomaticComplexMethod:DownloadCaches.kt:DownloadCaches$fun copyPrivateDownloadsToShared</ID>
+    <ID>CyclomaticComplexMethod:DualLanguageMerger.kt:DualLanguageMerger$suspend fun &lt;T&gt; merge: MergedPage&lt;T&gt;</ID>
+    <ID>CyclomaticComplexMethod:ExploreScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun ExploreScreenContent</ID>
+    <ID>CyclomaticComplexMethod:GalleryDetailHero.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun GalleryHeroHeader</ID>
+    <ID>CyclomaticComplexMethod:GalleryDetailScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun GalleryDetailScreen</ID>
+    <ID>CyclomaticComplexMethod:GalleryPageRepository.kt:GalleryPageRepository$private suspend fun fetchImageBytes: ByteArray</ID>
+    <ID>CyclomaticComplexMethod:HanimeSitePlugin.kt:HanimeSitePlugin.Companion$fun resolveFeedUrl: String</ID>
+    <ID>CyclomaticComplexMethod:HipmhSitePlugin.kt:HipmhSitePlugin$private suspend fun loadChapters: List&lt;ChapterEntry&gt;</ID>
+    <ID>CyclomaticComplexMethod:HomeCinema.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun CinemaVideoHome</ID>
+    <ID>CyclomaticComplexMethod:HomeMasonry.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun GalleryMasonryHome</ID>
+    <ID>CyclomaticComplexMethod:LanSyncEngine.kt:LanSyncClient$private suspend fun executeSync: LanSyncOutcome</ID>
+    <ID>CyclomaticComplexMethod:LanSyncEngine.kt:LanSyncServer$private suspend fun handleConnection</ID>
+    <ID>CyclomaticComplexMethod:LanSyncScreen.kt:@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class) @Composable fun LanSyncScreenContent</ID>
+    <ID>CyclomaticComplexMethod:LegacyR34vBackupAdapter.kt:LegacyR34vBackupAdapter$fun decodeToRavenPayload: RavenBackupPayload</ID>
+    <ID>CyclomaticComplexMethod:LibraryHubScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun LibraryHubScreenContent</ID>
+    <ID>CyclomaticComplexMethod:MorphIconEngine.kt:MorphIconEngine$private fun flattenPieces: List&lt;FlattenedPiece&gt;</ID>
+    <ID>CyclomaticComplexMethod:PlayerControlsOverlay.kt:@Composable internal fun PlayerControlsOverlay</ID>
+    <ID>CyclomaticComplexMethod:PlayerGestures.kt:@Composable internal fun PlayerGestureLayer</ID>
+    <ID>CyclomaticComplexMethod:R34vSitePlugin.kt:R34vSitePlugin.Companion$fun parseDetail: VideoDetail</ID>
+    <ID>CyclomaticComplexMethod:RavenAppLockOverlay.kt:@Composable fun RavenAppLockOverlay</ID>
+    <ID>CyclomaticComplexMethod:RavenBloubPresence.kt:@Composable fun RavenBloubPresence</ID>
+    <ID>CyclomaticComplexMethod:RavenImageLoaderFactory.kt:SiteImageHeadersInterceptor$override suspend fun intercept: ImageResult</ID>
+    <ID>CyclomaticComplexMethod:RavenNavHost.kt:@Composable fun RavenAppShell</ID>
+    <ID>CyclomaticComplexMethod:RavenOkHttpPool.kt:RavenOkHttpPool$fun clientFor: OkHttpClient</ID>
+    <ID>CyclomaticComplexMethod:ReaderAutoPageLoop.kt:ReaderAutoPageLoop$fun restart</ID>
+    <ID>CyclomaticComplexMethod:ReaderChapterPrefetcher.kt:ReaderChapterPrefetcher$fun preloadNextSerialChapterIfNeeded</ID>
+    <ID>CyclomaticComplexMethod:ReaderGalleryLoader.kt:ReaderGalleryLoader$fun load</ID>
+    <ID>CyclomaticComplexMethod:ReaderPageCanvas.kt:@Composable internal fun PagedReaderCanvas</ID>
+    <ID>CyclomaticComplexMethod:ReaderScreen.kt:@Composable fun ReaderScreen</ID>
+    <ID>CyclomaticComplexMethod:ReaderSettingsSheets.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable internal fun ReaderSettingsSheet</ID>
+    <ID>CyclomaticComplexMethod:ReaderViewports.kt:@Composable internal fun StripReaderViewport</ID>
+    <ID>CyclomaticComplexMethod:SearchScreen.kt:@Composable fun SearchScreenContent</ID>
+    <ID>CyclomaticComplexMethod:SettingsDataStore.kt:SettingsDataStore$private fun mapPreferences: AppSettings</ID>
+    <ID>CyclomaticComplexMethod:SettingsScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun SettingsScreenContent</ID>
+    <ID>CyclomaticComplexMethod:ShelfDetailScreen.kt:@Composable internal fun ShelfDetailScreenBody</ID>
+    <ID>CyclomaticComplexMethod:ShelfDetailViewModel.kt:ShelfDetailViewModel$private fun buildUiState: ShelfDetailUiState</ID>
+    <ID>CyclomaticComplexMethod:SiteAccountScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun SiteAccountScreenContent</ID>
+    <ID>CyclomaticComplexMethod:SiteFeedScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun SiteFeedScreenContent</ID>
+    <ID>CyclomaticComplexMethod:SiteFunctionsScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun SiteFunctionsScreenContent</ID>
+    <ID>CyclomaticComplexMethod:SiteSwitcherSheet.kt:@Composable fun SiteSwitcherDrawerContent</ID>
+    <ID>CyclomaticComplexMethod:SiteSwitcherSheet.kt:@Composable private fun SiteSwitcherTile</ID>
+    <ID>CyclomaticComplexMethod:StorageMigrationScreen.kt:@Composable fun StorageMigrationScreenContent</ID>
+    <ID>CyclomaticComplexMethod:StorageRootManager.kt:StorageRootManager$suspend fun migratePrivateToShared: StorageMigrationResult</ID>
+    <ID>CyclomaticComplexMethod:TagDictionary.kt:TagDictionary$fun suggest: List&lt;TagSuggestion&gt;</ID>
+    <ID>CyclomaticComplexMethod:TagDictionarySyncer.kt:EhTagTranslationSyncer$suspend fun syncNow: TagSyncResult</ID>
+    <ID>CyclomaticComplexMethod:VideoPlayerScreen.kt:@Composable fun VideoPlayerScreen</ID>
+    <ID>CyclomaticComplexMethod:WordPressPhotoEngine.kt:WordPressPhotoEngine$fun resolveFeedUrl: String</ID>
+    <ID>CyclomaticComplexMethod:WordPressPhotoEngine.kt:WordPressPhotoEngine$private fun resolveNonPostLink: ResolvedLink?</ID>
+    <ID>LongMethod:AdvancedSearchFilterSheet.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable internal fun AdvancedSearchFilterSheet</ID>
+    <ID>LongMethod:BackupRestoreScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun BackupRestoreScreenContent</ID>
+    <ID>LongMethod:BackupValidator.kt:BackupValidator$fun validate: BackupSummary</ID>
+    <ID>LongMethod:BlockedTermsScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun BlockedTermsScreenContent</ID>
+    <ID>LongMethod:DownloadsCards.kt:@Composable internal fun DownloadItemCard</ID>
+    <ID>LongMethod:DownloadsCards.kt:@Composable internal fun DownloadPosterCard</ID>
+    <ID>LongMethod:DownloadsScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun DownloadsScreen</ID>
+    <ID>LongMethod:DuplicateScannerScreen.kt:@Composable private fun DuplicateGroupCard</ID>
+    <ID>LongMethod:DuplicateScannerScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun DuplicateScannerScreenContent</ID>
+    <ID>LongMethod:ExploreScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun ExploreScreenContent</ID>
+    <ID>LongMethod:FavoritesScreen.kt:@Composable private fun ColumnScope.FavoritesListContent</ID>
+    <ID>LongMethod:GalleryChapterPicker.kt:@Composable internal fun GalleryChapterPickerSection</ID>
+    <ID>LongMethod:GalleryDetailHero.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun GalleryHeroHeader</ID>
+    <ID>LongMethod:GalleryDetailScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun GalleryDetailContent</ID>
+    <ID>LongMethod:GalleryDetailScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun GalleryDetailScreen</ID>
+    <ID>LongMethod:GalleryDetailSheets.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun TagActionBottomSheet</ID>
+    <ID>LongMethod:GalleryDetailViewModel.kt:GalleryDetailViewModel$@OptIn(ExperimentalCoroutinesApi::class) private fun observeLocalPersonalState</ID>
+    <ID>LongMethod:GalleryDownloadEngine.kt:GalleryDownloadEngine$private suspend fun executeTask</ID>
+    <ID>LongMethod:GlobalInboxScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun GlobalInboxScreen</ID>
+    <ID>LongMethod:HanimeSitePlugin.kt:HanimeSitePlugin.Companion$fun parseDetail: VideoDetail</ID>
+    <ID>LongMethod:HistoryScreen.kt:@Composable fun HistoryScreen</ID>
+    <ID>LongMethod:HomeCinema.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun CinemaVideoHome</ID>
+    <ID>LongMethod:HomeMasonry.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun GalleryMasonryHome</ID>
+    <ID>LongMethod:ImageFavoritesScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun ImageFavoritesScreen</ID>
+    <ID>LongMethod:LanSyncEngine.kt:LanSyncClient$private suspend fun executeSync: LanSyncOutcome</ID>
+    <ID>LongMethod:LanSyncEngine.kt:LanSyncServer$private suspend fun handleConnection</ID>
+    <ID>LongMethod:LanSyncScreen.kt:@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class) @Composable fun LanSyncScreenContent</ID>
+    <ID>LongMethod:LegacyR34vBackupAdapter.kt:LegacyR34vBackupAdapter$fun decodeToRavenPayload: RavenBackupPayload</ID>
+    <ID>LongMethod:LibraryHubScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun LibraryHubScreenContent</ID>
+    <ID>LongMethod:LibraryHubViewModel.kt:LibraryHubViewModel$fun refreshSmartRecommendations</ID>
+    <ID>LongMethod:LibrarySheets.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable internal fun SmartShelfEditorBottomSheet</ID>
+    <ID>LongMethod:LocalLibraryScreen.kt:@Composable fun LocalLibraryScreen</ID>
+    <ID>LongMethod:PlayerControlsOverlay.kt:@Composable internal fun PlayerAbScrubber</ID>
+    <ID>LongMethod:PlayerControlsOverlay.kt:@Composable internal fun PlayerControlsOverlay</ID>
+    <ID>LongMethod:PlayerDetailPane.kt:@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class) @Composable internal fun PlayerDetailPane</ID>
+    <ID>LongMethod:PlayerGestures.kt:@Composable internal fun PlayerGestureLayer</ID>
+    <ID>LongMethod:PlayerSheets.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun PlayerSettingsSheet</ID>
+    <ID>LongMethod:PlayerSheets.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun PlayerSheetHost</ID>
+    <ID>LongMethod:PlayerUiStateAssembler.kt:internal fun buildPlayerUiState: PlayerUiState</ID>
+    <ID>LongMethod:ProfileScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun ProfileScreenContent</ID>
+    <ID>LongMethod:R34vSitePlugin.kt:R34vSitePlugin.Companion$fun parseDetail: VideoDetail</ID>
+    <ID>LongMethod:RavenAdaptiveScaffold.kt:@Composable fun RavenAdaptiveScaffold</ID>
+    <ID>LongMethod:RavenAppLockOverlay.kt:@Composable fun RavenAppLockOverlay</ID>
+    <ID>LongMethod:RavenBloubPresence.kt:@Composable fun RavenBloubPresence</ID>
+    <ID>LongMethod:RavenBottomSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun RavenBottomSheet</ID>
+    <ID>LongMethod:RavenHeroBanner.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun RavenHeroBanner</ID>
+    <ID>LongMethod:RavenNavHost.kt:@Composable fun RavenAppShell</ID>
+    <ID>LongMethod:RavenSearchField.kt:@Composable fun RavenSearchField</ID>
+    <ID>LongMethod:RavenShelfPickerSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun RavenShelfPickerSheet</ID>
+    <ID>LongMethod:RavenTutorialOverlay.kt:@Composable fun RavenFeatureTutorialDialog</ID>
+    <ID>LongMethod:ReaderControls.kt:@Composable internal fun ReaderBottomControlBar</ID>
+    <ID>LongMethod:ReaderPageCanvas.kt:@Composable internal fun PagedReaderCanvas</ID>
+    <ID>LongMethod:ReaderPageCanvas.kt:@Composable internal fun SpreadSheetCanvas</ID>
+    <ID>LongMethod:ReaderScreen.kt:@Composable fun ReaderScreen</ID>
+    <ID>LongMethod:ReaderSettingsSheets.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable internal fun ReaderSettingsSheet</ID>
+    <ID>LongMethod:ReaderViewports.kt:@Composable internal fun StripReaderViewport</ID>
+    <ID>LongMethod:SearchDiscovery.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun SearchDiscoveryPanel</ID>
+    <ID>LongMethod:SearchResults.kt:@Composable internal fun CrossSiteResultsBody</ID>
+    <ID>LongMethod:SearchScreen.kt:@Composable fun SearchScreenContent</ID>
+    <ID>LongMethod:SettingsScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun SettingsScreenContent</ID>
+    <ID>LongMethod:SettingsSheets.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun NetworkDiagnosticsSheet</ID>
+    <ID>LongMethod:ShelfDetailScreen.kt:@Composable internal fun ShelfDetailScreenBody</ID>
+    <ID>LongMethod:ShelfDetailScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable private fun ShelfMetadataEditBottomSheet</ID>
+    <ID>LongMethod:SiteAccountScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun SiteAccountScreenContent</ID>
+    <ID>LongMethod:SiteDirectoryScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun SiteDirectoryScreenContent</ID>
+    <ID>LongMethod:SiteFeedScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun SiteFeedScreenContent</ID>
+    <ID>LongMethod:SiteFunctionsScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun SiteFunctionsScreenContent</ID>
+    <ID>LongMethod:SiteSwitcherSheet.kt:@Composable fun SiteSwitcherDrawerContent</ID>
+    <ID>LongMethod:StatsScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun StatsScreen</ID>
+    <ID>LongMethod:StorageMigrationScreen.kt:@Composable fun StorageMigrationScreenContent</ID>
+    <ID>LongMethod:SubscriptionsScreen.kt:@Composable fun SubscriptionsScreen</ID>
+    <ID>LongMethod:SubscriptionsScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable private fun SubscriptionEditorSheet</ID>
+    <ID>LongMethod:TagDictionaryScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun TagDictionaryScreenContent</ID>
+    <ID>LongMethod:VideoPlayerScreen.kt:@Composable fun VideoPlayerScreen</ID>
+    <ID>TooManyFunctions:BackupMerger.kt:BackupMerger</ID>
+    <ID>TooManyFunctions:BackupRestoreViewModel.kt:BackupRestoreViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:BrowseNavigator.kt:BrowseNavigator</ID>
+    <ID>TooManyFunctions:CopyHotApiSupport.kt:CopyHotApiSupport</ID>
+    <ID>TooManyFunctions:DiscoveryDaos.kt:TagSubscriptionDao</ID>
+    <ID>TooManyFunctions:DiscoveryDaos.kt:UpdateInboxDao</ID>
+    <ID>TooManyFunctions:DownloadsViewModel.kt:DownloadsViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:EhSharedEngine.kt:EhSharedEngine : FeedSourceGallerySourceSearchSourceAuthProviderLinkResolver</ID>
+    <ID>TooManyFunctions:EntityMappers.kt:com.raven.app.core.database.mapper.EntityMappers.kt</ID>
+    <ID>TooManyFunctions:GalleryDetailViewModel.kt:GalleryDetailViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:GalleryPageRepository.kt:GalleryPageRepository</ID>
+    <ID>TooManyFunctions:GalleryUrlUtils.kt:GalleryUrlUtils</ID>
+    <ID>TooManyFunctions:ImageStructureValidator.kt:ImageStructureValidator</ID>
+    <ID>TooManyFunctions:IwaraSitePlugin.kt:IwaraSitePlugin$Companion</ID>
+    <ID>TooManyFunctions:JmcomicSitePlugin.kt:JmcomicSitePlugin : SitePlugin</ID>
+    <ID>TooManyFunctions:LanSyncCrypto.kt:LanSyncCrypto</ID>
+    <ID>TooManyFunctions:LegacyR34vBackupAdapter.kt:LegacyR34vBackupAdapter</ID>
+    <ID>TooManyFunctions:LibraryDaos.kt:FavoriteDao</ID>
+    <ID>TooManyFunctions:LibraryDaos.kt:ShelfItemDao</ID>
+    <ID>TooManyFunctions:LibraryDownloadGateway.kt:LibraryDownloadGateway</ID>
+    <ID>TooManyFunctions:LibraryNavigator.kt:LibraryNavigator</ID>
+    <ID>TooManyFunctions:MorphIconEngine.kt:MorphIconEngine</ID>
+    <ID>TooManyFunctions:PlayerContracts.kt:PlayerPlaybackPort</ID>
+    <ID>TooManyFunctions:PlayerSessionController.kt:PlayerSessionController</ID>
+    <ID>TooManyFunctions:PlayerViewModel.kt:PlayerViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:PornhubSitePlugin.kt:PornhubSitePlugin$Companion</ID>
+    <ID>TooManyFunctions:PreferencesRepository.kt:PreferencesRepository</ID>
+    <ID>TooManyFunctions:ProgressDaos.kt:ReadingProgressDao</ID>
+    <ID>TooManyFunctions:ProgressDaos.kt:WatchProgressDao</ID>
+    <ID>TooManyFunctions:R34vSitePlugin.kt:R34vSitePlugin$Companion</ID>
+    <ID>TooManyFunctions:RavenDiagnostics.kt:RavenDiagnostics : FeedbackDiagnosticSource</ID>
+    <ID>TooManyFunctions:RavenLog.kt:RavenLog</ID>
+    <ID>TooManyFunctions:RavenMotion.kt:RavenMotion</ID>
+    <ID>TooManyFunctions:RavenTypeConverters.kt:RavenTypeConverters</ID>
+    <ID>TooManyFunctions:ReaderNavigator.kt:ReaderNavigator</ID>
+    <ID>TooManyFunctions:ReaderViewModel.kt:ReaderViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:RouPngProtocol.kt:RouPngProtocol</ID>
+    <ID>TooManyFunctions:SearchViewModel.kt:SearchViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:SessionVault.kt:SessionVault : SiteSessionStore</ID>
+    <ID>TooManyFunctions:SettingsDataStore.kt:SettingsDataStore</ID>
+    <ID>TooManyFunctions:SettingsDataStore.kt:SettingsDataStore$Companion</ID>
+    <ID>TooManyFunctions:SettingsNavigator.kt:SettingsNavigator</ID>
+    <ID>TooManyFunctions:SettingsViewModel.kt:SettingsViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:SiteSessionStore.kt:SiteSessionStore</ID>
+    <ID>TooManyFunctions:StorageRootManager.kt:StorageRootManager</ID>
+    <ID>TooManyFunctions:SubscriptionRepository.kt:SubscriptionRepository</ID>
+    <ID>TooManyFunctions:SystemDaos.kt:DownloadItemDao</ID>
+    <ID>TooManyFunctions:VideoDownloadEngine.kt:VideoDownloadEngine</ID>
+    <ID>TooManyFunctions:VideoSiteSupport.kt:VideoSiteSupport</ID>
+    <ID>TooManyFunctions:WebDavSyncClient.kt:WebDavSyncClient</ID>
+    <ID>TooManyFunctions:WordPressPhotoEngine.kt:WordPressPhotoEngine : FeedSourceGallerySourceSearchSourceLinkResolver</ID>
+  </CurrentIssues>
+</SmellBaseline>

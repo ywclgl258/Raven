@@ -10,6 +10,7 @@ import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.security.BackupCodec
 import com.raven.app.core.security.BackupValidator
+import com.raven.app.core.security.InMemoryVaultStorage
 import com.raven.app.core.security.VaultCipher
 import com.raven.app.core.security.VaultStorage
 import com.raven.app.core.security.WebDavConfig
@@ -644,6 +645,118 @@ class WebDavSyncClientTest {
         assertTrue(vm.uiState.value.webDavPassword.isNotEmpty())
     }
 
+    @Test
+    fun `auto sync only uploads changes and resumes after the user merges a newer remote copy`() = runTest {
+        val db = FakeDatabaseBundle()
+        val registry = createTestSiteRegistry()
+        val validator = BackupValidator(registry)
+        val codec = BackupCodec(validator, registry)
+        val store = WebDavCredentialStore(passthroughCipher(), InMemoryVaultStorage())
+        val remote = TestDavResource()
+        val webDav = newClient(db, codec, validator, remote.client)
+
+        webDav.runAutoSync(store)
+        store.save(baseConfig)
+        webDav.runAutoSync(store)
+        assertEquals(0, remote.requests)
+
+        store.save(baseConfig.copy(autoSyncEnabled = true))
+        webDav.runAutoSync(store)
+        assertEquals(listOf("*"), remote.preconditions)
+        webDav.runAutoSync(store)
+        assertEquals(1, remote.preconditions.size)
+
+        val initialEtag = remote.etag
+        db.favoriteDao.upsert(sampleFavorite("801"))
+        webDav.runAutoSync(store)
+        assertEquals(listOf("*", initialEtag), remote.preconditions)
+
+        remote.etag = "\"external\""
+        webDav.runAutoSync(store)
+        assertTrue(db.preferencesRepository.currentSettings().webDavAutoSync.hasConflict)
+        assertEquals(2, remote.preconditions.size)
+        assertTrue(webDav.pushBackup(baseConfig) is WebDavSyncOutcome.Error)
+        assertEquals(2, remote.preconditions.size)
+        val preview = webDav.pullPreview(baseConfig) as WebDavSyncOutcome.PullPreviewReady
+        assertTrue(db.preferencesRepository.currentSettings().webDavAutoSync.hasConflict)
+        assertTrue(webDav.applyConfirmedPull(preview) is WebDavSyncOutcome.PullCompleted)
+        assertFalse(db.preferencesRepository.currentSettings().webDavAutoSync.hasConflict)
+
+        db.favoriteDao.upsert(sampleFavorite("802"))
+        webDav.runAutoSync(store)
+        assertEquals("\"external\"", remote.preconditions.last())
+        assertEquals(3, remote.preconditions.size)
+    }
+
+    @Test
+    fun `auto sync backs off after failure then reports a concurrent remote revision as conflict`() = runTest {
+        val db = FakeDatabaseBundle()
+        val registry = createTestSiteRegistry()
+        val validator = BackupValidator(registry)
+        val codec = BackupCodec(validator, registry)
+        val store = WebDavCredentialStore(passthroughCipher(), InMemoryVaultStorage())
+        store.save(baseConfig.copy(autoSyncEnabled = true))
+        val remote = TestDavResource()
+        var now = 1_730_000_000_000L
+        val webDav = newClient(db, codec, validator, remote.client, clockMs = { now })
+        remote.headStatus = 503
+
+        webDav.runAutoSync(store)
+        val failed = db.preferencesRepository.currentSettings().webDavAutoSync
+        assertEquals(1, failed.failureCount)
+        assertTrue(failed.retryAfter > now)
+        webDav.runAutoSync(store)
+        assertEquals(1, remote.requests)
+
+        now = failed.retryAfter
+        remote.headStatus = null
+        remote.putStatus = 412
+        webDav.runAutoSync(store)
+        assertEquals(listOf("*"), remote.preconditions)
+        val conflict = db.preferencesRepository.currentSettings().webDavAutoSync
+        assertTrue(conflict.hasConflict)
+        assertEquals(0, conflict.failureCount)
+        assertEquals(0L, db.preferencesRepository.currentSettings().webDavLastSyncAt)
+    }
+
+    private inner class TestDavResource {
+        private var bytes: ByteArray? = null
+        var etag: String? = null
+        var headStatus: Int? = null
+        var putStatus: Int? = null
+        var requests = 0
+            private set
+        val preconditions = mutableListOf<String?>()
+
+        val client = OkHttpClient.Builder().dispatcher(directDispatcher()).addInterceptor { chain ->
+            val request = chain.request()
+            requests++
+            when (request.method) {
+                "HEAD" -> {
+                    val status = headStatus ?: if (bytes == null) 404 else 200
+                    emptyResponse(request, status, "HEAD").newBuilder().apply {
+                        etag?.let { header("ETag", it) }
+                    }.build()
+                }
+                "GET" -> bytesResponse(request, requireNotNull(bytes)).newBuilder()
+                    .header("ETag", requireNotNull(etag)).build()
+                "PUT" -> {
+                    val expected = if (bytes == null) request.header("If-None-Match") else request.header("If-Match")
+                    preconditions += expected
+                    val status = putStatus ?: if (expected == (etag ?: "*")) 201 else 412
+                    if (status != 201) return@addInterceptor emptyResponse(request, status, "PUT")
+                    val body = Buffer()
+                    requireNotNull(request.body).writeTo(body)
+                    bytes = body.readByteArray()
+                    val nextEtag = "\"revision-${preconditions.size}\""
+                    etag = nextEtag
+                    emptyResponse(request, 201, "Created").newBuilder().header("ETag", nextEtag).build()
+                }
+                else -> error("Unexpected method ${request.method}")
+            }
+        }.build()
+    }
+
     // ---- helpers ---------------------------------------------------------------------------
 
     private val testAppInfo = RavenAppInfo("1.0.0", 1L, isDebug = false, packageName = "com.raven.app")
@@ -653,6 +766,7 @@ class WebDavSyncClientTest {
         codec: BackupCodec,
         validator: BackupValidator,
         http: OkHttpClient,
+        clockMs: () -> Long = System::currentTimeMillis,
     ): WebDavSyncClient = WebDavSyncClient(
         apiClient = http,
         backupDataRepository = db.backupDataRepository,
@@ -661,6 +775,7 @@ class WebDavSyncClientTest {
         preferencesRepository = db.preferencesRepository,
         appInfo = testAppInfo,
         dispatchers = mainDispatcherRule.appDispatchers,
+        clockMs = clockMs,
     )
 
     private fun createViewModel(

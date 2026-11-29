@@ -3,7 +3,6 @@ package com.raven.app.feature.browse
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,20 +34,16 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,13 +60,14 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.ShelfWithSummary
 import kotlinx.coroutines.delay
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonRow
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -79,10 +75,15 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -164,55 +165,28 @@ internal fun BrowseAuthGateCard(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Button(
-                onClick = onOpenAccount,
-                shape = RavenShapes.PillShape,
-                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primaryCtaContainer,
-                    contentColor = colors.primaryCtaInk,
-                ),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .ravenSpringPress()
-                    .testTag("auth_gate_login_button"),
-            ) {
-                Text(
+        RavenButtonRow(
+            secondary = { buttonModifier ->
+                RavenPrimaryButton(
                     text = "前往登录",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    onClick = onOpenAccount,
+                    modifier = buttonModifier.testTag("auth_gate_login_button"),
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
+                    maxLines = 2,
                 )
-            }
-
-            OutlinedButton(
-                onClick = onRefreshStatus,
-                shape = RavenShapes.PillShape,
-                border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.surface2,
-                    contentColor = colors.inkPrimary,
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .ravenSpringPress()
-                    .testTag("auth_gate_refresh_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(17.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
+            },
+            primary = { buttonModifier ->
+                RavenSecondaryButton(
                     text = "重新检测",
-                    style = MaterialTheme.typography.labelLarge,
+                    onClick = onRefreshStatus,
+                    modifier = buttonModifier.testTag("auth_gate_refresh_button"),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    leadingIcon = Icons.Rounded.Refresh,
+                    maxLines = 2,
                 )
-            }
-        }
+            },
+        )
     }
 }
 
@@ -287,43 +261,29 @@ internal fun SiteSwitchTutorialCard(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .heightIn(min = 40.dp)
-                    .testTag("tutorial_dismiss_button"),
-            ) {
-                Text(
+        RavenButtonRow(
+            secondary = { buttonModifier ->
+                RavenTextButton(
                     text = "知道了",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.inkSecondary,
+                    onClick = onDismiss,
+                    modifier = buttonModifier.testTag("tutorial_dismiss_button"),
+                    size = RavenButtonSize.Small,
+                    tone = RavenTextButtonTone.Neutral,
+                    maxLines = 2,
                 )
-            }
-
-            Button(
-                onClick = onOpenSwitcher,
-                shape = RavenShapes.PillShape,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primaryCtaContainer,
-                    contentColor = colors.primaryCtaInk,
-                ),
-                modifier = Modifier
-                    .heightIn(min = 40.dp)
-                    .ravenSpringPress()
-                    .testTag("tutorial_open_switcher_button"),
-            ) {
-                Text(
+            },
+            primary = { buttonModifier ->
+                RavenPrimaryButton(
                     text = "打开站点列表",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    onClick = onOpenSwitcher,
+                    modifier = buttonModifier.testTag("tutorial_open_switcher_button"),
+                    size = RavenButtonSize.Small,
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    maxLines = 2,
                 )
-            }
-        }
+            },
+        )
     }
 }
 
@@ -484,16 +444,7 @@ internal fun BrowsePaginationFooter(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    TextButton(
-                        onClick = onRetry,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(
-                            text = "重试",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.crimson,
-                        )
-                    }
+                    RavenTextButton(text = "重试", onClick = onRetry)
                 }
             }
             !hasMore -> {
@@ -965,28 +916,19 @@ internal fun RestoredAnchorBanner(
                 .padding(start = 4.dp),
         )
         if (onJump != null) {
-            TextButton(
+            RavenTextButton(
+                text = "定位",
                 onClick = onJump,
+                size = RavenButtonSize.Small,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = "定位",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.crimson,
-                )
-            }
-        }
-        TextButton(
-            onClick = onDismiss,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-            modifier = Modifier.heightIn(min = 48.dp),
-        ) {
-            Text(
-                text = "隐藏",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.inkTertiary,
             )
         }
+        RavenTextButton(
+            text = "隐藏",
+            onClick = onDismiss,
+            size = RavenButtonSize.Small,
+            tone = RavenTextButtonTone.Subtle,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+        )
     }
 }

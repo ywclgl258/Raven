@@ -1,7 +1,6 @@
 package com.raven.app.feature.reader
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -29,7 +28,6 @@ import androidx.compose.material.icons.outlined.List
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -55,10 +53,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.media.reader.PanOffset
 import com.raven.app.core.media.reader.ReaderGeometry
 import com.raven.app.core.media.reader.SpreadNavigator
@@ -537,17 +535,11 @@ internal fun StripReaderViewport(
                                 }
                             }
                             !uiState.appendNextChapterError.isNullOrBlank() -> {
-                                OutlinedButton(
+                                RavenSecondaryButton(
+                                    text = "${uiState.appendNextChapterError} · 点此重试",
                                     onClick = onRetryAppendChapter,
-                                    shape = RavenShapes.PillShape,
-                                    border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                                ) {
-                                    Text(
-                                        text = "${uiState.appendNextChapterError} · 点此重试",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.inkPrimary,
-                                    )
-                                }
+                                    maxLines = Int.MAX_VALUE,
+                                )
                             }
                             uiState.hasReachedFinalSerialChapter -> {
                                 Text(

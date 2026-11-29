@@ -22,8 +22,7 @@ internal enum class SerialChapterDirection {
  * Serial chapter list + next-chapter prefetch for the continuous STRIP reader.
  *
  * Owns the chapter-list job, the "adjacent chapters are prepared" flag and the append job that
- * loads the next chapter's detail and hands it to [ReaderAppendedChapterCache]. The ViewModel keeps
- * the navigation decision (`requestChapter`) and the reading-progress pipeline.
+ * loads the next chapter detail into [ReaderAppendedChapterCache].
  */
 internal class ReaderChapterPrefetcher(
     private val scope: CoroutineScope,

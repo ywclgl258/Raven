@@ -50,8 +50,6 @@ import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,7 +57,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,11 +71,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.common.PageSelectionParser
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -87,6 +84,10 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -99,7 +100,6 @@ import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenFrostedSurface
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.reader.ExportMode
 import com.raven.app.core.model.PageBookmark
@@ -130,7 +130,12 @@ internal fun ReaderBookmarksSheet(
         title = "页码书签",
         subtitle = "当前位于第 $currentPage 页",
         trailingAction = {
-            TextButton(onClick = onToggleCurrentPageBookmark) {
+            RavenTextButton(
+                text = if (isCurrentPageBookmarked) "取消本页" else "添加本页",
+                onClick = onToggleCurrentPageBookmark,
+                size = RavenButtonSize.Small,
+                tone = RavenTextButtonTone.Primary,
+            ) {
                 RavenMorphIcon(
                     glyph = if (isCurrentPageBookmarked) RavenMorphIcons.BookmarkFilled else RavenMorphIcons.BookmarkOutline,
                     contentDescription = null,
@@ -654,27 +659,17 @@ internal fun ReaderSettingsSheet(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        Button(
+                        RavenPrimaryButton(
+                            text = if (cbzRangeAll) "立即导出整本 CBZ" else "导出选定页码 CBZ",
                             onClick = {
                                 onDismiss()
                                 onExportCbz(if (cbzRangeAll) null else cbzRangeInput)
                             },
+                            modifier = Modifier.fillMaxWidth(),
                             enabled = !uiState.isExporting && (cbzRangeAll || cbzValidationError == null),
-                            shape = RavenShapes.PillShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.primaryCtaContainer,
-                                contentColor = colors.primaryCtaInk,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .ravenSpringPress(),
-                        ) {
-                            Text(
-                                text = if (cbzRangeAll) "立即导出整本 CBZ" else "导出选定页码 CBZ",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            )
-                        }
+                            variant = RavenPrimaryButtonVariant.Cta,
+                            maxLines = 2,
+                        )
                     }
                 }
             }

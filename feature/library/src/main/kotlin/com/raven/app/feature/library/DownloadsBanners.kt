@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -21,6 +20,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
@@ -79,9 +81,12 @@ internal fun DownloadsBatchProgressBanner(
                 color = colors.inkPrimary,
             )
             if (progress.isRunning) {
-                TextButton(onClick = onCancel) {
-                    Text("取消", color = colors.error)
-                }
+                RavenTextButton(
+                    text = "取消",
+                    onClick = onCancel,
+                    size = RavenButtonSize.Small,
+                    tone = RavenTextButtonTone.Error,
+                )
             }
         }
         if (progress.total > 0) {

@@ -94,7 +94,11 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        (application as RavenApplication).observeFirstFrame(window.decorView)
         pendingInstallApk = savedInstanceState?.getString(STATE_INSTALL_APK)?.let(::File)
+        if (savedInstanceState?.getBoolean(STATE_OPEN_UPDATE_INBOX) == true) {
+            pendingNavigationRoute = RavenRoute.GlobalInbox
+        }
         DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
 
         if (savedInstanceState == null) {
@@ -165,6 +169,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_INSTALL_APK, pendingInstallApk?.absolutePath)
+        outState.putBoolean(STATE_OPEN_UPDATE_INBOX, pendingNavigationRoute == RavenRoute.GlobalInbox)
         super.onSaveInstanceState(outState)
     }
 
@@ -228,6 +233,11 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.action == RavenUpdateNotifications.ACTION_OPEN_INBOX) {
+            intent.action = null
+            pendingNavigationRoute = RavenRoute.GlobalInbox
+            return
+        }
 
         // 1. Return-from-PlayerActivity route handoff (tag / author / gallery / site account)
         val targetRoute = MainActivityIntentContract.parseNavigateRoute(intent)
@@ -426,5 +436,6 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
 
     private companion object {
         const val STATE_INSTALL_APK = "pending_install_apk"
+        const val STATE_OPEN_UPDATE_INBOX = "pending_open_update_inbox"
     }
 }

@@ -1,0 +1,115 @@
+package com.raven.app.tools.sitecanary
+
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
+import java.net.URI
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CanaryRunnerTest {
+    @Test
+    fun `production modules register all 24 plugins and honor the anonymous auth gate`() = runTest {
+        val registry = productionRegistry(FixtureHttp { error("A gated site requested a page") })
+        assertEquals(SiteId.ALL_LIVE, registry.allPlugins().map { it.id })
+
+        val site = CanaryRunner(listOf(registry.require(SiteId.EXHENTAI))).run().sites.single()
+        assertEquals(listOf("home", "search", "detail"), site.probes.map { it.stage })
+        assertTrue(site.probes.all { it.outcome == "skipped" && it.siteException == "AuthRequired" && it.http.isEmpty() })
+    }
+
+    @Test
+    fun `real feed search and detail record statuses without logging URLs or content`() = runTest {
+        val paths = mutableListOf<String>()
+        val registry = productionRegistry(FixtureHttp { request ->
+            val path = URI(request.url).path
+            paths += path
+            SiteHttpResponse(200, request.url, body = FEED_HTML.toByteArray())
+        })
+        val detailRegistry = productionRegistry(FixtureHttp { request ->
+            val path = URI(request.url).path
+            paths += path
+            SiteHttpResponse(200, request.url, body = DETAIL_HTML.toByteArray())
+        })
+        val report = CanaryRunner(
+            listOf(registry.require(SiteId.R34V)),
+            detailPlugin = { detailRegistry.require(it.id) },
+        ).run()
+        val site = report.sites.single()
+        assertEquals(listOf("passed", "passed", "passed"), site.probes.map { it.outcome })
+        assertTrue(paths.any { it.startsWith("/latest-updates/") })
+        assertTrue(paths.any { it.startsWith("/search/a/") })
+        assertEquals(listOf("/video/1001/sample/"), paths.filter { it.startsWith("/video/") })
+        assertTrue(site.probes.all { it.http.isNotEmpty() && it.http.all { hop -> hop.status == 200 } })
+        val json = Json.encodeToString(report)
+        assertFalse(json.contains("/video/"))
+        assertFalse(json.contains("/search/"))
+        assertFalse(json.contains("Fixture title"))
+    }
+
+    @Test
+    fun `failed home and search preserve stage-specific status and skip unsampled detail`() = runTest {
+        val registry = productionRegistry(FixtureHttp { request ->
+            val code = if (URI(request.url).path.startsWith("/search/")) 403 else 503
+            SiteHttpResponse(code, request.url)
+        })
+
+        val site = CanaryRunner(listOf(registry.require(SiteId.R34V))).run().sites.single()
+        assertEquals(listOf("failed", "failed", "skipped"), site.probes.map { it.outcome })
+        assertEquals(listOf(503), site.probes[0].http.map { it.status })
+        assertEquals(listOf(403), site.probes[1].http.map { it.status })
+        assertEquals(listOf("Network", "Forbidden", null), site.probes.map { it.siteException })
+    }
+
+    @Test
+    fun `stage timeout still lets the site search and sample one detail`() = runTest {
+        val registry = productionRegistry(FixtureHttp { request ->
+            val path = URI(request.url).path
+            if (path.startsWith("/latest-updates/")) delay(10_000L)
+            val html = if (path.startsWith("/video/")) DETAIL_HTML else FEED_HTML
+            SiteHttpResponse(200, request.url, body = html.toByteArray())
+        })
+
+        val site = CanaryRunner(listOf(registry.require(SiteId.R34V)), stageTimeoutMs = 500L).run().sites.single()
+        assertEquals(listOf("failed", "passed", "passed"), site.probes.map { it.outcome })
+        assertEquals("timeout", site.probes.first().reason)
+    }
+
+    private class FixtureHttp(
+        private val exchange: suspend (SiteHttpRequest) -> SiteHttpResponse,
+    ) : HttpClientAdapter {
+        override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+            val response = exchange(request)
+            currentCoroutineContext()[ProbeTrace]?.record(URI(request.url).host, response.code)
+            return response
+        }
+    }
+
+    private companion object {
+        val FEED_HTML = """
+            <div class="thumbs">
+              <div data-video-card-id="1001" class="item thumb">
+                <a class="th" href="/video/1001/sample/"><img class="thumb" src="/sample.jpg" /></a>
+                <div class="thumb_title">Fixture title</div>
+              </div>
+            </div>
+        """.trimIndent()
+        val DETAIL_HTML = """
+            <h1>Fixture title</h1>
+            <script>
+              var flashvars = {
+                video_id: '1001', video_title: 'Fixture title',
+                video_url: 'https://rule34video.com/get_file/1/1001.mp4', video_url_text: '720p'
+              };
+            </script>
+        """.trimIndent()
+    }
+}

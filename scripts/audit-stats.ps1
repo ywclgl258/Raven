@@ -1,6 +1,11 @@
 ﻿# Raven 源码静态基线统计（只读：不构建、不运行测试、不改文件）
 # 用法：pwsh -File .\scripts\audit-stats.ps1
+# CI 用法：pwsh -File .\scripts\audit-stats.ps1 -Verify
 # 目的：README / docs 中的模块、表、路由、Key、测试数量必须与源码一致；改代码后先跑本脚本再改文档。
+
+param(
+    [switch]$Verify
+)
 
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
@@ -69,6 +74,13 @@ $koinModules = Get-MatchCount $mainFiles 'val \w+Module\s*:\s*Module\s*=\s*modul
 $plugins = @($mainFiles | Where-Object {
         $_.FullName -match '[\\/]sites[\\/]' -and $_.Name -like '*SitePlugin.kt'
     }).Count
+$siteModel = Get-Content -Raw -LiteralPath "core/model/src/main/kotlin/com/raven/app/core/model/SiteModels.kt"
+$siteGroups = [regex]::Match($siteModel, '(?m)^\s*val ALL_LIVE:\s*List<SiteId>\s*=\s*([^\r\n]+)').Groups[1].Value
+$liveSites = 0
+foreach ($group in ($siteGroups -split '\s*\+\s*')) {
+    $members = [regex]::Match($siteModel, "\bval $([regex]::Escape($group.Trim())):\s*List<SiteId>\s*=\s*listOf\(([^)]*)\)")
+    $liveSites += [regex]::Matches($members.Groups[1].Value, '\b[A-Z][A-Z_0-9]*\b').Count
+}
 $repositories = @($allKt | Where-Object {
         $_.FullName -match '[\\/]core[\\/]database[\\/]' -and $_.Name -like '*Repository.kt'
     }).Count
@@ -80,6 +92,7 @@ Write-Host "模块数              : $($moduleRows.Count)" -ForegroundColor Gree
 Write-Host "Kotlin 文件/行数    : $($allKt.Count) / $(Get-GroupLines $allKt)"
 Write-Host "Koin 模块           : $koinModules"
 Write-Host "站点插件            : $plugins"
+Write-Host "SiteId.ALL_LIVE      : $liveSites"
 Write-Host "Room 实体/DAO       : $entities"
 Write-Host "Room Schema 版本    : v$schemaVersion（迁移 $migrations 段，导出 JSON $exportedSchemas 个）"
 Write-Host "领域仓储            : $repositories"
@@ -101,3 +114,56 @@ if ($big) {
 }
 Write-Host ""
 Write-Host "把以上数字与 README.md / docs/*.md 中的声明逐项核对。" -ForegroundColor Yellow
+
+if ($Verify) {
+    $failures = New-Object System.Collections.Generic.List[string]
+
+    function Assert-DocPattern([string]$Doc, [string]$Pattern, [string]$Label) {
+        $docPath = Join-Path $root $Doc
+        if (-not (Test-Path -LiteralPath $docPath)) {
+            $failures.Add("$Label：缺少 $Doc")
+            return
+        }
+        $docText = Get-Content -Raw -LiteralPath $docPath
+        if (-not [regex]::IsMatch($docText, $Pattern)) {
+            $failures.Add("$Label：$Doc 未匹配 /$Pattern/")
+        }
+    }
+
+    $releaseProperties = ConvertFrom-StringData (Get-Content -Raw -LiteralPath "release.properties")
+    $versionName = $releaseProperties.versionName.Trim()
+    $versionCode = $releaseProperties.versionCode.Trim()
+    $escapedVersionName = [regex]::Escape($versionName)
+
+    $versionFields = '`{0}`[^\r\n]*`versionCode\s*=\s*{1}`' -f $escapedVersionName, [regex]::Escape($versionCode)
+    Assert-DocPattern "AGENTS.md" "当前源码为[^\r\n]*$versionFields" "AGENTS.md 版本元数据"
+    Assert-DocPattern "README.md" "当前版本[^\r\n]*$versionFields" "README.md 版本元数据"
+    if ($liveSites -eq 0 -or $liveSites -ne $plugins) {
+        $failures.Add("SiteId.ALL_LIVE 有 $liveSites 个站点，站点插件清单有 $plugins 个")
+    }
+    Assert-DocPattern "README.md" "\b$($moduleRows.Count)\s*模块" "README.md 模块数"
+    Assert-DocPattern "README.md" "(?m)^## 支持的\s*$liveSites\s*个在线站点" "README.md 站点数"
+    Assert-DocPattern "README.md" "Room\s*$entities\s*表" "README.md 表数"
+    Assert-DocPattern "AGENTS.md" "\b$($moduleRows.Count)\s*模块" "AGENTS.md 模块数"
+    Assert-DocPattern "docs/ARCHITECTURE.md" "\b$($moduleRows.Count)-Module" "ARCHITECTURE.md 模块数"
+    Assert-DocPattern "docs/ARCHITECTURE.md" "\b$entities\s*Room\s+entities[^\r\n]*schema\s+v$schemaVersion\b" "ARCHITECTURE.md Room 基线"
+    Assert-DocPattern "docs/ARCHITECTURE.md" "\b$repositories\s+repositories" "ARCHITECTURE.md 仓储数"
+    Assert-DocPattern "docs/SITE_PLUGIN_GUIDE.md" "(?m)^## \d+\. 全部\s*$liveSites\s*个在线站点" "SITE_PLUGIN_GUIDE.md 站点数"
+    Assert-DocPattern "docs/DATA_MEDIA_SECURITY.md" "(?m)^### 1\.1 .*全部\s*$entities\s*张表" "DATA_MEDIA_SECURITY.md 表数"
+    Assert-DocPattern "docs/DATA_MEDIA_SECURITY.md" "(?m)^### 1\.4 .*Schema\s+v$schemaVersion\b" "DATA_MEDIA_SECURITY.md Schema 版本"
+    Assert-DocPattern "docs/DATA_MEDIA_SECURITY.md" "(?m)^### 1\.2 $repositories\s*个\s*Domain\s+Repository" "DATA_MEDIA_SECURITY.md 仓储数"
+    Assert-DocPattern "docs/ONBOARDING.md" "\b$($moduleRows.Count)\s*模块" "ONBOARDING.md 模块数"
+    Assert-DocPattern "docs/ONBOARDING.md" "\b$entities\s*表\s*/\s*Schema\s+v$schemaVersion\b" "ONBOARDING.md Room 基线"
+    Assert-DocPattern "docs/ONBOARDING.md" "\b$liveSites\s*个在线站点" "ONBOARDING.md 站点数"
+    Assert-DocPattern "docs/ONBOARDING.md" "$repositories\s*仓储" "ONBOARDING.md 仓储数"
+
+    if ($failures.Count -gt 0) {
+        Write-Host ""
+        Write-Host "文档基线校验失败（$($failures.Count) 项）：" -ForegroundColor Red
+        foreach ($failure in $failures) {
+            Write-Host "  [FAIL] $failure" -ForegroundColor Red
+        }
+        exit 1
+    }
+    Write-Host "文档基线校验通过：模块 $($moduleRows.Count) · 表 $entities（Schema v$schemaVersion）· 站点 $plugins · 仓储 $repositories · 版本 $versionName/$versionCode" -ForegroundColor Green
+}

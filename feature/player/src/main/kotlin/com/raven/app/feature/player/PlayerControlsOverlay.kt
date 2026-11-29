@@ -44,12 +44,9 @@ import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -79,8 +76,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.component.RavenBloubLoadingIndicator
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -1034,44 +1036,23 @@ private fun PlayerSurfaceErrorOverlay(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(
+                RavenPrimaryButton(
+                    text = if (requiresAuth) "前往登录" else "重试",
                     onClick = if (requiresAuth) onOpenSiteAccount else onRetry,
-                    shape = RavenShapes.PillShape,
+                    size = RavenButtonSize.Small,
+                    variant = RavenPrimaryButtonVariant.Cta,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
-                ) {
-                    if (!requiresAuth) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
-                    Text(
-                        text = if (requiresAuth) "前往登录" else "重试",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
+                    leadingIcon = if (requiresAuth) null else Icons.Rounded.Refresh,
+                    maxLines = 2,
+                )
 
                 if (hasExternalPlayers) {
-                    OutlinedButton(
+                    RavenSecondaryButton(
+                        text = "站外播放",
                         onClick = onOpenExternalPlayers,
-                        shape = RavenShapes.PillShape,
+                        size = RavenButtonSize.Small,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = colors.surface2,
-                            contentColor = colors.inkPrimary,
-                        ),
-                    ) {
-                        Text(
-                            text = "站外播放",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -1117,65 +1098,33 @@ private fun PlayerQueueEndedOverlay(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(
-                    onClick = onConfirmNext,
-                    shape = RavenShapes.PillShape,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (queue.autoContinueCountdownActive) {
+                RavenPrimaryButton(
+                    text = if (queue.autoContinueCountdownActive) {
                             "立即播放 (${queue.autoContinueRemainingSeconds}s)"
                         } else {
                             "立即播放"
                         },
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-                OutlinedButton(
+                    onClick = onConfirmNext,
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    leadingIcon = Icons.Rounded.SkipNext,
+                    maxLines = 2,
+                )
+                RavenSecondaryButton(
+                    text = if (queue.autoContinueCountdownActive) "取消连播" else "结束队列",
                     onClick = if (queue.autoContinueCountdownActive) onCancelAutoContinue else onEndQueue,
-                    shape = RavenShapes.PillShape,
+                    variant = RavenSecondaryButtonVariant.Muted,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surface2,
-                        contentColor = colors.inkSecondary,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (queue.autoContinueCountdownActive) "取消连播" else "结束队列",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-            }
-            OutlinedButton(
-                onClick = onOpenQueue,
-                shape = RavenShapes.PillShape,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.surface2,
-                    contentColor = colors.inkPrimary,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "播放队列 · ${queue.currentIndex + 1}/${queue.totalCount} · 剩余 ${queue.remainingCount} 项",
-                    style = MaterialTheme.typography.labelMedium,
+                    leadingIcon = Icons.Rounded.Close,
+                    maxLines = 2,
                 )
             }
+            RavenSecondaryButton(
+                text = "播放队列 · ${queue.currentIndex + 1}/${queue.totalCount} · 剩余 ${queue.remainingCount} 项",
+                onClick = onOpenQueue,
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 2,
+            )
         }
     }
 }

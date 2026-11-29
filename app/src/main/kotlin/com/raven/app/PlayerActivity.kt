@@ -1,5 +1,6 @@
 package com.raven.app
 
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -33,6 +34,7 @@ import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
 import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
@@ -67,6 +69,7 @@ class PlayerActivity : ComponentActivity() {
     private val siteRegistry: SiteRegistry by inject()
     private val preferencesRepository: PreferencesRepository by inject()
     private val appLockCoordinator: AppLockSessionCoordinator by inject()
+    private val playbackController: PlayerSessionController by inject()
 
     private var initialLaunchArgs: PlayerLaunchArgs? = null
     private val playerDelegate = viewModel<PlayerViewModel> {
@@ -186,6 +189,7 @@ class PlayerActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        (application as RavenApplication).observeFirstFrame(window.decorView)
         DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             if (DisplayRefreshRateController.isSystemMotionReduced(this)) {
@@ -295,6 +299,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == ACTION_SHOW_ACTIVE_PLAYBACK) return
         setIntent(intent)
         val nextArgs = PlayerLaunchArgs.fromIntent(intent) ?: return
         if (playerDelegate.isInitialized()) deferredLaunchArgs = nextArgs else initialLaunchArgs = nextArgs
@@ -311,6 +316,37 @@ class PlayerActivity : ComponentActivity() {
                 overridePendingTransition(R.anim.raven_host_resume, R.anim.raven_player_exit)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        playbackController.setPlaybackHostVisible(true)
+    }
+
+    override fun onStop() {
+        if (playerDelegate.isInitialized() && !isChangingConfigurations) {
+            val inPip = isInPipMode ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode)
+            playbackController.setPlaybackHostVisible(inPip && !isFinishing)
+            val keepBackgroundAudio = !isFinishing && !inPip && latestAppSettings.backgroundAudioPlayback &&
+                !appLockCoordinator.state.value.isLocked && startBackgroundPlayback()
+            playerViewModel.onBackgrounded(isInPipMode = inPip && !isFinishing, keepBackgroundAudio = keepBackgroundAudio)
+        }
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (playerDelegate.isInitialized()) playerViewModel.releaseLanCast()
+        super.onDestroy()
+    }
+
+    private fun startBackgroundPlayback(): Boolean {
+        val state = playerViewModel.uiState.value
+        val activityIntent = Intent(this, PlayerActivity::class.java)
+            .setAction(ACTION_SHOW_ACTIVE_PLAYBACK)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val sessionActivity = PendingIntent.getActivity(this, 0, activityIntent, PendingIntent.FLAG_IMMUTABLE)
+        return playbackController.beginBackgroundPlayback(sessionActivity, state.title, state.coverUrl)
     }
 
     override fun onResume() {
@@ -364,6 +400,7 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         if (isInPictureInPictureMode) {
+            playbackController.setPlaybackHostVisible(true)
             // PiP activities stay started, so the process-wide lifecycle callback never sees a
             // background transition. Arm the lock timeout explicitly while the video is floating.
             appLockCoordinator.onAppBackgrounded()
@@ -425,7 +462,7 @@ class PlayerActivity : ComponentActivity() {
             builder.setSourceRectHint(hint)
         }
         runCatching {
-            enterPictureInPictureMode(builder.build())
+            if (enterPictureInPictureMode(builder.build())) isInPipMode = true
         }
     }
 
@@ -447,6 +484,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val ACTION_SHOW_ACTIVE_PLAYBACK = "com.raven.app.action.SHOW_ACTIVE_PLAYBACK"
         private const val MIN_PIP_RATIO: Float = 0.42f
         private const val MAX_PIP_RATIO: Float = 2.38f
 

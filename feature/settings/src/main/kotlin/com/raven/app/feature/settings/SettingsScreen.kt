@@ -1,5 +1,13 @@
 package com.raven.app.feature.settings
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -49,6 +57,7 @@ import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Memory
@@ -72,7 +81,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -88,14 +96,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenExpandableSection
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
@@ -108,6 +120,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -139,8 +152,17 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
+    var notificationsAllowed by remember(context) {
+        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+    }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshOverview()
+        notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
     SettingsScreenContent(
@@ -161,6 +183,24 @@ fun SettingsScreen(
         onClearAllCaches = viewModel::clearAllCaches,
         onToggleDownloadUnmeteredOnly = viewModel::setDownloadUnmeteredOnly,
         onToggleBackgroundSync = viewModel::setBackgroundSubscriptionSync,
+        onToggleUpdateNotifications = { enabled ->
+            viewModel.setUpdateNotificationsEnabled(enabled)
+            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        },
+        onOpenNotificationSettings = if (notificationsAllowed) null else ({
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+            }
+            context.startActivity(intent)
+        }),
         onToggleBlockTagsGlobally = viewModel::setBlockTagsGlobally,
         onToggleAutoplayVideo = viewModel::setAutoplayVideo,
         onToggleBackgroundAudio = viewModel::setBackgroundAudioPlayback,
@@ -218,6 +258,8 @@ fun SettingsScreenContent(
     onClearImageCache: () -> Unit = {},
     onClearAllCaches: () -> Unit = {},
     onToggleBackgroundSync: (Boolean) -> Unit = {},
+    onToggleUpdateNotifications: (Boolean) -> Unit = {},
+    onOpenNotificationSettings: (() -> Unit)? = null,
     onToggleBlockTagsGlobally: (Boolean) -> Unit = {},
     onToggleAutoplayVideo: (Boolean) -> Unit = {},
     onToggleBackgroundAudio: (Boolean) -> Unit = {},
@@ -532,17 +574,13 @@ fun SettingsScreenContent(
                         },
                         trailingContent = {
                             if (uiState.readingCache.totalPages > 0 || uiState.readingCache.totalBytes > 0L) {
-                                TextButton(
+                                RavenTextButton(
+                                    text = "清理",
                                     onClick = onClearReadingCache,
-                                    enabled = !uiState.readingCache.isClearing,
                                     modifier = Modifier.testTag("settings_clear_reading_cache"),
-                                ) {
-                                    Text(
-                                        text = "清理",
-                                        color = colors.crimson,
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                }
+                                    enabled = !uiState.readingCache.isClearing,
+                                    size = RavenButtonSize.Small,
+                                )
                             }
                         },
                         modifier = Modifier.testTag("settings_reading_cache_row"),
@@ -556,13 +594,13 @@ fun SettingsScreenContent(
                         enabled = !uiState.mediaCache.isClearing,
                         trailingContent = {
                             if (uiState.mediaCache.streamBytes + uiState.mediaCache.seekBytes > 0L) {
-                                TextButton(
+                                RavenTextButton(
+                                    text = "清理",
                                     onClick = onClearStreamingAndSeekCaches,
-                                    enabled = !uiState.mediaCache.isClearing,
                                     modifier = Modifier.testTag("settings_clear_media_cache"),
-                                ) {
-                                    Text("清理", color = colors.crimson, style = MaterialTheme.typography.labelLarge)
-                                }
+                                    enabled = !uiState.mediaCache.isClearing,
+                                    size = RavenButtonSize.Small,
+                                )
                             }
                         },
                     )
@@ -575,13 +613,13 @@ fun SettingsScreenContent(
                         enabled = !uiState.mediaCache.isClearing,
                         trailingContent = {
                             if (uiState.mediaCache.imageBytes > 0L) {
-                                TextButton(
+                                RavenTextButton(
+                                    text = "清理",
                                     onClick = onClearImageCache,
-                                    enabled = !uiState.mediaCache.isClearing,
                                     modifier = Modifier.testTag("settings_clear_image_cache"),
-                                ) {
-                                    Text("清理", color = colors.crimson, style = MaterialTheme.typography.labelLarge)
-                                }
+                                    enabled = !uiState.mediaCache.isClearing,
+                                    size = RavenButtonSize.Small,
+                                )
                             }
                         },
                     )
@@ -594,13 +632,13 @@ fun SettingsScreenContent(
                         enabled = !uiState.readingCache.isClearing && !uiState.mediaCache.isClearing,
                         trailingContent = {
                             if (uiState.totalCacheBytes > 0L) {
-                                TextButton(
+                                RavenTextButton(
+                                    text = "一键全部清理",
                                     onClick = onClearAllCaches,
-                                    enabled = !uiState.readingCache.isClearing && !uiState.mediaCache.isClearing,
                                     modifier = Modifier.testTag("settings_clear_all_caches"),
-                                ) {
-                                    Text("一键全部清理", color = colors.crimson, style = MaterialTheme.typography.labelLarge)
-                                }
+                                    enabled = !uiState.readingCache.isClearing && !uiState.mediaCache.isClearing,
+                                    size = RavenButtonSize.Small,
+                                )
                             }
                         },
                     )
@@ -648,12 +686,30 @@ fun SettingsScreenContent(
                     RavenGroupedDivider(insetWithIcon = true)
                     RavenGroupedSwitchRow(
                         title = "后台检查订阅更新",
-                        subtitle = "每 12 小时通过 WorkManager 低功耗拉取已订阅标签与作者上新",
+                        subtitle = "联网时约每 12 小时检查标签、保存的搜索和追更作品",
                         icon = Icons.Outlined.Sync,
                         checked = uiState.settings.backgroundSubscriptionSync,
                         onCheckedChange = onToggleBackgroundSync,
                         modifier = Modifier.testTag("settings_background_sync_switch"),
                     )
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedSwitchRow(
+                        title = "收件箱更新通知",
+                        subtitle = "后台发现新内容时发送摘要",
+                        icon = Icons.Outlined.Notifications,
+                        checked = uiState.settings.updateNotificationsEnabled,
+                        onCheckedChange = onToggleUpdateNotifications,
+                        modifier = Modifier.testTag("settings_update_notifications_switch"),
+                    )
+                    if (uiState.settings.updateNotificationsEnabled && onOpenNotificationSettings != null) {
+                        RavenGroupedDivider(insetWithIcon = true)
+                        RavenGroupedRow(
+                            title = "开启系统通知权限",
+                            icon = Icons.Outlined.Notifications,
+                            showChevron = true,
+                            onClick = onOpenNotificationSettings,
+                        )
+                    }
                 }
             }
 

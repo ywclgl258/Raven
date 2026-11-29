@@ -30,6 +30,23 @@ import org.koin.dsl.module
  * [BackupRestoreViewModel], [StorageMigrationViewModel], and [DuplicateScannerViewModel].
  */
 val settingsFeatureModule: Module = module {
+    single {
+        val assets = androidContext().assets
+        RemoteMirrorConfigSyncer(
+            client = get<RavenOkHttpPool>().externalApiClient,
+            pacer = get(),
+            store = get(),
+            registry = get(),
+            publicKey = {
+                try {
+                    assets.open("mirror-signing-public.der").use { it.readBytes() }
+                } catch (_: java.io.FileNotFoundException) {
+                    null
+                }
+            },
+        )
+    }
+
     single<BackupSafBridge> {
         AndroidBackupSafBridge(
             context = androidContext(),

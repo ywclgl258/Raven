@@ -3,7 +3,6 @@ package com.raven.app.feature.reader
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,14 +41,10 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -74,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.component.RavenFormatters
@@ -82,6 +78,10 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -306,41 +306,17 @@ internal fun GalleryAuthGateCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Button(
+            RavenPrimaryButton(
+                text = "前往账号登录",
                 onClick = onOpenAccount,
-                shape = RavenShapes.PillShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primaryCtaContainer,
-                    contentColor = colors.primaryCtaInk,
-                ),
+                variant = RavenPrimaryButtonVariant.Cta,
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .ravenSpringPress(),
-            ) {
-                Text(
-                    text = "前往账号登录",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                )
-            }
-            OutlinedButton(
+            )
+            RavenSecondaryButton(
+                text = "刷新状态",
                 onClick = onRetry,
-                shape = RavenShapes.PillShape,
-                border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.surface2,
-                    contentColor = colors.inkPrimary,
-                ),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .ravenSpringPress(),
-            ) {
-                Text(
-                    text = "刷新状态",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
+            )
         }
     }
 }
@@ -455,38 +431,22 @@ internal fun SelectiveDownloadBottomSheet(
                 }
             }
 
-            Button(
+            RavenPrimaryButton(
+                text = if (sheetState.downloadAll) {
+                    "开始下载整本 ($totalPages 页)"
+                } else {
+                    "下载已选 ${sheetState.parsedPages.size} 页"
+                },
                 onClick = onConfirm,
-                enabled = !sheetState.isSubmitting &&
-                    (sheetState.downloadAll || (sheetState.validationError == null && sheetState.parsedPages.isNotEmpty())),
-                shape = RavenShapes.PillShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primaryCtaContainer,
-                    contentColor = colors.primaryCtaInk,
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 50.dp)
-                    .ravenSpringPress(),
-            ) {
-                if (sheetState.isSubmitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.primaryCtaInk,
-                    )
-                } else {
-                    val label = if (sheetState.downloadAll) {
-                        "开始下载整本 ($totalPages 页)"
-                    } else {
-                        "下载已选 ${sheetState.parsedPages.size} 页"
-                    }
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge.tabular().copy(fontWeight = FontWeight.Bold),
-                    )
-                }
-            }
+                    .heightIn(min = 50.dp),
+                enabled = !sheetState.isSubmitting &&
+                    (sheetState.downloadAll || (sheetState.validationError == null && sheetState.parsedPages.isNotEmpty())),
+                loading = sheetState.isSubmitting,
+                variant = RavenPrimaryButtonVariant.Cta,
+                maxLines = 2,
+            )
         }
     }
 }
@@ -688,41 +648,28 @@ internal fun TagActionBottomSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedButton(
+                        RavenSecondaryButton(
+                            text = "取消",
                             onClick = { isEditingTranslation = false },
-                            shape = RavenShapes.PillShape,
-                            border = BorderStroke(0.5.dp, colors.outlineSubtle),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = colors.surface2,
-                                contentColor = colors.inkSecondary,
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 44.dp),
-                        ) {
-                            Text("取消")
-                        }
-                        Button(
+                            modifier = Modifier.weight(1f),
+                            size = RavenButtonSize.Small,
+                            variant = RavenSecondaryButtonVariant.Muted,
+                            maxLines = 2,
+                        )
+                        RavenPrimaryButton(
+                            text = "保存译名",
                             onClick = {
                                 onSaveCustomTranslation(editedChineseName)
                                 isEditingTranslation = false
                             },
-                            enabled = editedChineseName.trim().isNotEmpty(),
-                            shape = RavenShapes.PillShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.primaryCtaContainer,
-                                contentColor = colors.primaryCtaInk,
-                            ),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp)
                                 .testTag("gallery_tag_edit_translation_save"),
-                        ) {
-                            Text(
-                                text = "保存译名",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            )
-                        }
+                            enabled = editedChineseName.trim().isNotEmpty(),
+                            size = RavenButtonSize.Small,
+                            variant = RavenPrimaryButtonVariant.Cta,
+                            maxLines = 2,
+                        )
                     }
                 }
             }

@@ -7,6 +7,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.ManwaImageAesProtocol
+import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -456,9 +457,21 @@ class NewSerialComicSitesPluginTest {
         val chDetail = plugin.gallerySource.loadGalleryDetail("https://www.hotmangasd.com/comic/hot-work/chapter/rela-ch-1")
         assertEquals(listOf("https://relaimg.example.com/0.webp"), chDetail.pages.map { it.imageUrl })
 
+        (plugin.hostRouter as MirrorLeaseRouter).replaceRemoteHosts(listOf("public-mirror.example"))
+        plugin.feedSource.loadFeed(FeedRequest(siteId = SiteId.RELAMANHUA, section = "latest"))
+        val mirrored = http.recordedRequests.last()
+        assertTrue(mirrored.url.startsWith("https://public-mirror.example/"))
+        assertFalse(mirrored.headers.keys.any { it.equals("Authorization", ignoreCase = true) })
+        assertTrue(plugin.authProvider.decorateRequestHeaders(mirrored, "public-mirror.example").isEmpty())
         val auth = plugin.authProvider.loginWithCredentials("rela_user", "pass")
         assertTrue(auth.isAuthenticated)
         assertEquals("hot-jwt-99", store.getBearerToken(SiteId.RELAMANHUA))
+        val login = http.recordedRequests.last { it.url.endsWith("/api/v3/login") }
+        assertTrue(CopyHotApiSupport.HOTMANGA_API_HOSTS.any { login.url.startsWith("https://$it/") })
+        plugin.feedSource.loadFeed(FeedRequest(siteId = SiteId.RELAMANHUA, section = "latest"))
+        val authenticated = http.recordedRequests.last()
+        assertTrue(CopyHotApiSupport.HOTMANGA_API_HOSTS.any { authenticated.url.startsWith("https://$it/") })
+        assertNotNull(authenticated.headers["Authorization"])
 
         assertTrue(plugin.linkResolver.resolve("https://www.relamanhua.com/comic/hot-work") is ResolvedLink.Gallery)
     }

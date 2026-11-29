@@ -26,6 +26,7 @@ import com.raven.app.core.sitespi.HostRouter
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
+import com.raven.app.core.sitespi.MirrorHostGroup
 import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
@@ -59,6 +60,7 @@ class RelamanhuaSitePlugin(
 
     private val apiRouter = MirrorLeaseRouter(
         hosts = CopyHotApiSupport.HOTMANGA_API_HOSTS,
+        remoteHostGroup = MirrorHostGroup.API,
         clockMs = clockMs,
     )
 
@@ -676,18 +678,19 @@ class RelamanhuaSitePlugin(
     }
 
     private suspend fun api(path: String, query: List<Pair<String, String>> = emptyList()): JsonObject {
-        val routeKey = httpClient.currentRouteKey(
-            CopyHotApiSupport.HOTMANGA_API_HOSTS.map { "https://$it/api/v3/comics" },
-        )
-        val preferred = apiRouter.activeHost(routeKey)
-        val ordered = buildList {
-            if (preferred.isNotBlank()) add(preferred)
-            CopyHotApiSupport.HOTMANGA_API_HOSTS.forEach { if (it !in this) add(it) }
-        }.take(MAX_HOST_ATTEMPTS)
-
         val epoch = sessionStore?.authEpoch(SiteId.RELAMANHUA)
         val token = sessionStore?.getBearerToken(SiteId.RELAMANHUA)?.takeIf { it.isNotBlank() }
         val authEpoch = if (token != null) epoch else null
+        val candidates = if (token == null) apiRouter.candidateHosts() else CopyHotApiSupport.HOTMANGA_API_HOSTS
+        val routeKey = httpClient.currentRouteKey(
+            candidates.map { "https://$it/api/v3/comics" },
+        )
+        val preferred = apiRouter.activeHost(routeKey)
+        val ordered = buildList {
+            if (preferred in candidates) add(preferred)
+            candidates.forEach { if (it !in this) add(it) }
+        }.take(MAX_HOST_ATTEMPTS)
+
         val headers = CopyHotApiSupport.buildHotmangaHeaders(token)
         var lastError: Throwable? = null
 

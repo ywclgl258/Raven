@@ -34,8 +34,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.ThumbUp
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,6 +60,8 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
@@ -292,9 +292,9 @@ internal fun GalleryHeroHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (detail.pageCount > 0 || detail.pages.isNotEmpty()) {
-                Button(
+                RavenPrimaryButton(
+                    text = uiState.primaryCtaLabel,
                     onClick = {
-                        feedback.perform(RavenFeedbackEffect.TAP)
                         val target = uiState.resumeTarget
                         if (target != null) {
                             onOpenResumeTarget(target)
@@ -302,17 +302,12 @@ internal fun GalleryHeroHeader(
                             onOpenReader(uiState.resumeStartPage, uiState.isLocal)
                         }
                     },
-                    shape = RavenShapes.PillShape,
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 13.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 50.dp)
-                        .ravenSpringPress()
                         .testTag(ReaderTestTags.GALLERY_DETAIL_PRIMARY_CTA),
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 13.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,

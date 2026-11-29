@@ -26,10 +26,10 @@ flowchart LR
 
 ## 1. 数据持久化层（`:core:database`）
 
-### 1.1 `RavenDatabase` 与全部 21 张表结构
+### 1.1 `RavenDatabase` 与全部 24 张表结构
 
 - **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/RavenDatabase.kt`
-- `raven.db` 使用 Room schema v7，`build()` 注册从 v1 到 v7 的逐版迁移。
+- `raven.db` 使用 Room schema v8，`build()` 注册从 v1 到 v8 的逐版迁移。
 - **建库种子回调**：`watchLaterSeedCallback` 在 `onCreate` 时通过 `INSERT OR IGNORE` 预置内置系统片单 `id = "watch-later"`（`Shelf.WATCH_LATER_ID`，名称 `"稍后看"`，`is_system = 1`）。该片单受业务层保护，禁止重命名或删除。
 
 | # | 表名 (`tableName`) | Entity 类 | 主键 (PK) | 外键 (FK) | 索引 (Indices) | 容量上限 / 语义备注 |
@@ -55,8 +55,11 @@ flowchart LR
 | 19 | `tag_translations` | `TagTranslationEntity` | `(source, namespace, raw_slug)` | 无 | `(raw_slug)`, `(chinese_name)`, `(source)` | 中文标签词典；由 `MIGRATION_1_2` 引入 |
 | 20 | `media_tag_cache` | `MediaTagCacheEntity` | `(site_id, media_id)` | 无 | `(updated_at DESC)` | 作品标签缓存，用于本地过滤与屏蔽；由 `MIGRATION_1_2` 引入 |
 | 21 | `media_likes` | `MediaLikeEntity` | `(site_id, media_id)` | 无 | `(liked_at DESC)` | 点赞作品与时间 |
+| 22 | `backup_restore_journal` | `BackupRestoreJournalEntity` | `id`（单例行固定为 `1`） | 无 | 无 | 单行恢复日志：在替换片库行的同一 Room 事务内绑定待写入 `SettingsDataStore` 的设置快照，进程崩溃后幂等重放；由 `MIGRATION_4_5` 引入 |
+| 23 | `series_follows` | `SeriesFollowEntity` | `(site_id, series_id)` | 无 | `(site_id)` | 连载追更记录与已见章节 ID；由 `MIGRATION_5_6` 引入 |
+| 24 | `inbox_dismissed` | `InboxDismissedEntity` | `entry_key` | 无 | `(source_kind, source_id)` | 收件箱墓碑：已忽略条目在同步后不再复活；由 `MIGRATION_7_8` 引入 |
 
-### 1.2 13 个 Domain Repository 与 Koin 装配
+### 1.2 14 个 Domain Repository 与 Koin 装配
 
 全部由 `coreDatabaseModule`（`core/database/src/main/kotlin/com/raven/app/core/database/CoreDatabaseModule.kt`）注册为单例，通过 `DatabaseTransactionRunner`（生产实现 `RoomTransactionRunner`）抽象事务边界，便于 JVM 单元测试注入假实现。
 
@@ -73,14 +76,15 @@ flowchart LR
 | `BrowsePositionRepository` | `browse_positions` | 持久化最近 32 个列表滚动位置与页码锚点 |
 | `TagDictionaryRepository` | `tag_translations` | 合并远程/用户标签翻译并维护本地词典运行时快照 |
 | `MediaTagCacheRepository` | `media_tag_cache` | 按作品读写标签 JSON 缓存，供本地筛选与屏蔽使用 |
+| `LikeRepository` | `media_likes` | 本地点赞/取消点赞（`toggle` 在 `DatabaseTransactionRunner` 内原子读写）、按站点/全库订阅点赞流，并通过 `LikeRecommendationEngine` 计算加权标签偏好供智能与相似推荐 |
 | `PreferencesRepository` | `SettingsDataStore`, `playback_preferences`, `reader_preferences` | 偏好统一门面：负责解析 2 级播放偏好（全局 → 站点）与 3 级阅读偏好（全局 → 站点 → 单本）合并生效值 |
 | `BackupDataRepository` | 除 `download_items`、`browse_positions`、`media_tag_cache`、`media_likes`、`inbox_dismissed`、`backup_restore_journal` 外的 18 张表 + `SettingsDataStore` | 同一互斥锁串行化导出与恢复，避免 Room / DataStore 快照跨代；单一 Room 事务内导出/合并快照（调用 `BackupMerger`）；严格排除凭证、密钥、本地存储路径与下载队列；导出 `LOCAL` 单图收藏前剥离本地磁盘路径；Room 事务失败时全量回滚且**绝不修改 `SettingsDataStore`** |
 
-### 1.3 `SettingsDataStore` 43 个固定 Key + 2 类动态站点 Key
+### 1.3 `SettingsDataStore` 45 个固定 Key + 2 类动态站点 Key
 
 - **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/datastore/SettingsDataStore.kt`
 - **持久化文件**：`raven_settings.preferences_pb`（真正的文件损坏由 `ReplaceFileCorruptionHandler` 替换为空偏好；界面与策略读取采用有上限退避重试，避免崩溃或静默停止；存储根切换与备份快照使用严格读取，普通 `IOException` 直接向上传递，绝不把瞬时故障伪装成默认设置）。
-- **WebDAV 边界**：DataStore 只保存 `webdav_last_sync_at`；服务器地址、账号、密码、备份口令、远端文件名与自动同步开关由 `WebDavCredentialStore` 使用 AndroidKeyStore AES-256-GCM 加密保存。
+- **WebDAV 边界**：DataStore 保存 `webdav_last_sync_at` 和 `webdav_auto_sync_state` 两项本地同步元数据。服务器地址、账号、密码、备份口令、远端文件名与自动同步开关由 `WebDavCredentialStore` 使用 AndroidKeyStore AES-256-GCM 加密保存。
 
 | # | Key 名称 | 值类型 | 默认值 | 可跨设备备份 (`PORTABLE_BACKUP_KEYS`) | 说明与约束 |
 | :-: | :--- | :--- | :--- | :-: | :--- |
@@ -127,6 +131,8 @@ flowchart LR
 | 41 | `seen_tutorials` | `String` (JSON 数组) | `"[]"` | 否 | 已读引导 ID 集合；严格单次消费 |
 | 42 | `auto_continue_queue` | `Boolean` | `false` | 否 | 播放结束后是否自动续播队列 |
 | 43 | `legacy_portable_settings` | `String` (JSON) | 键缺失 = 无 | 否 | 旧版便携设置快照，仅用于一次性迁移合并 |
+| 44 | `update_notifications_enabled` | `Boolean` | `false` | 否 | 是否启用后台更新通知 |
+| 45 | `webdav_auto_sync_state` | `String` (JSON) | 键缺失 = `WebDavAutoSyncState()` | 否 | 记录自动同步目标、远端资源标识与 ETag、本地快照指纹、冲突状态、失败次数及重试时间 |
 | D1 | `site_language_<siteId>` | `String`（动态前缀） | 键缺失 = `ALL` | 是（经 `siteLanguages` 字段） | 按站点语言偏好；设为 `ALL` 时移除该键 |
 | D2 | `site_explore_filter_<siteId>` | `String`（JSON，动态前缀） | 键缺失 = 空筛选 | 否 | 按站点保存 `ExploreFilterState`；为空时移除 |
 
@@ -139,7 +145,7 @@ flowchart LR
 | 1 → 2 | 创建标签译名、作品标签缓存及索引。 |
 | 2 → 3 | 为片单条目和订阅更新增加查询索引。 |
 | 3 → 4 | 创建 `media_likes` 并按点赞时间建立索引。 |
-| 4 → 5 | 为 `shelf_items` 增加可空的 `completion_changed_at`。旧条目继续根据原完成标志和观看、阅读历史判断。手动标记后，该条目按用户的选择显示。 |
+| 4 → 5 | 为 `shelf_items` 增加可空的 `completion_changed_at`；创建 `backup_restore_journal` 单行恢复日志表。旧条目继续根据原完成标志和观看、阅读历史判断。手动标记后，该条目按用户的选择显示。 |
 | 5 → 6 | 增加 `series_follows` 以保存追更记录。 |
 | 6 → 7 | 阅读进度增加作品 ID、标题和地址。旧连载的复合章节 ID 可直接恢复作品归属，仅含独立章节 ID 的记录在加载该作品目录时补全。 |
 | 7 → 8 | 创建 `inbox_dismissed` 收件箱墓碑表，避免同步时已忽略条目重新出现。 |
@@ -246,8 +252,8 @@ AsyncImage(
 ### 3.1 `PlayerSessionController` 核心职责
 
 - **实现路径**：`core/media/src/main/kotlin/com/raven/app/core/media/playback/PlayerSessionController.kt`
-- **职责边界**：封装 Media3 `ExoPlayer` 实例生命周期、在线/离线/本地媒体源组装、A-B 循环（`VideoLoopRange`，最小区间 `MIN_RANGE_MS = 1_000L`，用户手动拖出 `[startMs, endMs]` 区间时自动清除循环）、播放倍速（`MIN_SPEED = 0.25f .. MAX_SPEED = 4.0f`）、卡顿追踪与过期直链单次自动刷新（`refreshExpiredStream`）。
-- **动态缓冲重建**：仅当 `BufferPlan.signature` 发生变化时才重建底层 `LoadControl` / 播放器实例，避免高频无意义重载。
+- **职责边界**：`PlayerSessionController` 管理 `ExoPlayer` 生命周期、A-B 循环、播放倍速、卡顿追踪与过期直链单次刷新。`PlayerMediaSourceAssembler` 负责在线 MP4/HLS、离线和本地媒体源与 Seek 缓存。`PlayerTrackSelectorBridge` 负责音轨和字幕选项及切换。
+- **换流与缓冲**：切换清晰度时复用同一 `ExoPlayer` 和视频表面。`BufferPlan` 记录选流使用的缓冲档位，内核使用统一的 `LoadControl`。
 
 ### 3.2 4 重 `SimpleCache` 严格隔离策略（`DownloadCaches`）
 
@@ -293,7 +299,7 @@ flowchart TB
 
 - **自动播放绝不自动全屏**：
   - `PlaybackPreferences.autoFullscreen`、`AppSettings.autoFullscreen`、`SettingsDataStore` 默认值均为 **`false`**。
-  - 在 `feature/player/src/main/kotlin/com/raven/app/feature/player/PlayerViewModel.kt`（`observeEngineEvents()`）中，自动全屏的触发条件被严格限定为：
+  - 在 `feature/player/src/main/kotlin/com/raven/app/feature/player/PlayerMediaLoader.kt` 的播放状态监听中，自动全屏的触发条件被严格限定为：
     ```kotlin
     !target.autoplay && engine.isInitialized && engine.isPlaying && ... && prefs.autoFullscreen
     ```
@@ -304,6 +310,12 @@ flowchart TB
   - 播放态自动维护 `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON`。
   - `onUserLeaveHint()` 仅在**正在播放且 `!suppressAutoPipOnce`** 时自动进入 PiP；点击返回主界面或打开外部链接前会置位 `suppressAutoPipOnce` 防止误入 PiP。
   - PiP 宽高比经 `clampPipDimensions` 钳制在 `0.42f..2.38f`（`PlayerSessionController.computePipAspectRatio` 为 `[1/2.39, 2.39]`），满足 Android `Rational` 硬约束；退出 PiP 若仍处于全屏态则自动重新隐藏系统栏。
+
+### 3.6 后台音频与系统媒体控制
+
+- 开启 `background_audio_playback` 后，退出前台时若已有待继续播放的媒体且播放器不在 PiP，会将同一播放会话交给非导出的 `RavenPlaybackService`。Media3 以 `mediaPlayback` 类型启动前台服务，并提供通知、锁屏和耳机播放控制。后台只解码音频，返回播放器时恢复视频轨道和当前进度。
+- 通知和系统媒体会话在应用锁或无痕模式下显示“正在播放媒体”和默认图标。通知回到当前 `PlayerActivity`，继续现有会话且不触发自动全屏。
+- 瞬时音频焦点丢失或耳机断开时暂停。关闭后台音频、结束播放或从最近任务中移除播放器会终止后台会话。未开启后台音频时，退出播放器前台仍按原规则处理 PiP 或暂停。
 
 ---
 
@@ -458,7 +470,7 @@ flowchart LR
   - **每站独立 AAD**：`raven-session-vault:v1:<siteId>`，防止跨站密文拷贝重放。
   - **零明文降级**：任何 KeyStore 不可用、密文截断、Tag 篡改或 AAD 不匹配均直接抛出 `SessionVaultException`（`SecurityException` 子类），绝不回退明文落盘；加解密结束在 `finally` 中 `fill(0)` 擦零临时明文字节数组。
 - **保护范围与测试双替身**：保护全部 5 个认证站点（`r34v`、`hanime1`、`iwara`、`ehentai`、`exhentai`）及未来新站点的 Cookie、Bearer JWT、用户名与扩展 Secret；纯 JVM 单元测试可直接注入真实 JCA 加密的 `SoftwareAesGcmVaultCipher` + `InMemoryVaultStorage` 验证篡改拦截。
-- **WebDAV 独立凭据金库**：`WebDavCredentialStore` 以同一 AndroidKeyStore AES-256-GCM 机制加密完整 `WebDavConfig`（`endpointUrl`、用户名、密码、备份口令、远端文件名、自动同步开关），密文落在独立的 `raven_webdav_vault_v1` SharedPreferences。Preferences DataStore 不保存这些配置，只保存非敏感的 `webdav_last_sync_at` 时间戳；WebDAV 配置也不进入加密备份载荷。
+- **WebDAV 独立凭据金库**：`WebDavCredentialStore` 以同一 AndroidKeyStore AES-256-GCM 机制加密完整 `WebDavConfig`（`endpointUrl`、用户名、密码、备份口令、远端文件名、自动同步开关），密文落在独立的 `raven_webdav_vault_v1` SharedPreferences。Preferences DataStore 保存最后同步时间和本地自动同步状态。WebDAV 配置及同步元数据均排除在加密备份载荷外。
 
 ### 6.2 隔离 WebView 登录安全红线与 7 状态机（`SiteAuthActivity` & `SiteAuthFsm`）
 
