@@ -23,18 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.LibraryAdd
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +56,7 @@ import kotlinx.coroutines.delay
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonRow
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -85,6 +74,7 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -142,7 +132,7 @@ internal fun BrowseAuthGateCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Outlined.Lock,
+                imageVector = RavenIcons.Outlined.Lock,
                 contentDescription = null,
                 tint = colors.crimson,
                 modifier = Modifier.size(26.dp),
@@ -172,7 +162,7 @@ internal fun BrowseAuthGateCard(
                     onClick = onRefreshStatus,
                     modifier = buttonModifier.testTag("auth_gate_refresh_button"),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    leadingIcon = Icons.Rounded.Refresh,
+                    leadingIcon = RavenIcons.Outlined.Refresh,
                     maxLines = 2,
                 )
             },
@@ -225,7 +215,7 @@ internal fun SiteSwitchTutorialCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.SwapHoriz,
+                    imageVector = RavenIcons.Outlined.SwapHoriz,
                     contentDescription = null,
                     tint = colors.crimson,
                     modifier = Modifier.size(18.dp),
@@ -253,7 +243,7 @@ internal fun SiteSwitchTutorialCard(
                 modifier = Modifier.size(48.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = RavenIcons.Outlined.Close,
                     contentDescription = "关闭提示",
                     tint = colors.inkTertiary,
                     modifier = Modifier.size(18.dp),
@@ -372,7 +362,7 @@ internal fun CompactResumeReadingCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    imageVector = RavenIcons.Filled.PlayArrow,
                     contentDescription = "继续阅读",
                     tint = colors.primaryCtaInk,
                     modifier = Modifier.size(22.dp),
@@ -412,8 +402,8 @@ internal fun BrowsePaginationFooter(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
+                    RavenCircularProgress(
+                        size = 18.dp,
                         strokeWidth = 2.dp,
                         color = colors.crimson,
                     )
@@ -607,7 +597,7 @@ internal fun MediaCardActionSheet(
         RavenGroupedSection {
             RavenGroupedRow(
                 title = if (item.kind.isVideo) "立即播放" else "查看作品详情",
-                icon = Icons.Outlined.Info,
+                icon = RavenIcons.Outlined.Info,
                 showChevron = true,
                 onClick = {
                     onDismiss()
@@ -672,7 +662,7 @@ internal fun MediaCardActionSheet(
                 RavenGroupedRow(
                     title = downloadLabel,
                     subtitle = downloadSubtitle,
-                    icon = Icons.Outlined.Download,
+                    icon = RavenIcons.Outlined.Download,
                     enabled = !downloadIsActive,
                     onClick = {
                         onDownload()
@@ -685,7 +675,7 @@ internal fun MediaCardActionSheet(
                 RavenGroupedRow(
                     title = "加入自定义片单",
                     subtitle = "添加到自定义片单 / 书架或新建分组",
-                    icon = Icons.Outlined.LibraryAdd,
+                    icon = RavenIcons.Outlined.LibraryAdd,
                     showChevron = true,
                     onClick = {
                         onDismiss()
@@ -698,7 +688,7 @@ internal fun MediaCardActionSheet(
                 RavenGroupedRow(
                     title = "搜索标签：${firstTag.label}",
                     subtitle = firstTag.slug,
-                    icon = Icons.Outlined.Search,
+                    icon = RavenIcons.Outlined.Search,
                     showChevron = true,
                     onClick = {
                         onDismiss()
@@ -832,7 +822,7 @@ internal fun BrowseActionMessageBanner(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = Icons.Outlined.Info,
+            imageVector = RavenIcons.Outlined.Info,
             contentDescription = null,
             tint = colors.crimson,
             modifier = Modifier.size(16.dp),
@@ -850,7 +840,7 @@ internal fun BrowseActionMessageBanner(
             modifier = Modifier.size(36.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.Close,
+                imageVector = RavenIcons.Outlined.Close,
                 contentDescription = "关闭提示",
                 tint = colors.inkTertiary,
                 modifier = Modifier.size(15.dp),
@@ -902,7 +892,7 @@ internal fun RestoredAnchorBanner(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(
-            imageVector = Icons.Rounded.AutoAwesome,
+            imageVector = RavenIcons.Outlined.AutoAwesome,
             contentDescription = null,
             tint = colors.crimson,
             modifier = Modifier.size(16.dp),

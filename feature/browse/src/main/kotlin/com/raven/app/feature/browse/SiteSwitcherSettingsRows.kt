@@ -13,14 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -35,7 +29,9 @@ import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenSwitch
 import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -87,7 +83,7 @@ internal fun SiteOrderingModeRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
-            imageVector = Icons.Rounded.SwapVert,
+            imageVector = RavenIcons.Outlined.SwapVert,
             contentDescription = null,
             tint = colors.inkSecondary,
             modifier = Modifier.size(18.dp),
@@ -117,17 +113,10 @@ internal fun SiteOrderingModeRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Switch(
+        RavenSwitch(
             checked = dynamicSiteSorting,
             onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.inkPrimary,
-                checkedTrackColor = colors.crimson,
-                checkedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                uncheckedThumbColor = colors.inkSecondary,
-                uncheckedTrackColor = colors.surface3,
-                uncheckedBorderColor = colors.outlineSubtle,
-            ),
+            interactionSource = interactionSource,
         )
     }
 }
@@ -263,7 +252,7 @@ internal fun SafeCoverModeSwitcherRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
-            imageVector = if (safeCoverMode) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+            imageVector = if (safeCoverMode) RavenIcons.Filled.VisibilityOff else RavenIcons.Outlined.Visibility,
             contentDescription = null,
             tint = if (safeCoverMode) colors.crimson else colors.inkSecondary,
             modifier = Modifier.size(18.dp),
@@ -287,17 +276,10 @@ internal fun SafeCoverModeSwitcherRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Switch(
+        RavenSwitch(
             checked = safeCoverMode,
             onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.inkPrimary,
-                checkedTrackColor = colors.crimson,
-                checkedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                uncheckedThumbColor = colors.inkSecondary,
-                uncheckedTrackColor = colors.surface3,
-                uncheckedBorderColor = colors.outlineSubtle,
-            ),
+            interactionSource = interactionSource,
         )
     }
 }

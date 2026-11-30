@@ -22,17 +22,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.RemoveCircleOutline
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +47,8 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTriStateCheckbox
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -113,7 +108,7 @@ internal fun SearchSortPickerSheet(
                             trailingContent = if (selected) {
                                 {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = RavenIcons.Outlined.Check,
                                         contentDescription = "已选中",
                                         tint = colors.crimson,
                                     )
@@ -141,7 +136,7 @@ internal fun SearchSortPickerSheet(
                             trailingContent = if (selected) {
                                 {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = RavenIcons.Outlined.Check,
                                         contentDescription = "已选中",
                                         tint = colors.crimson,
                                     )
@@ -299,7 +294,7 @@ internal fun CrossSiteSourceSelectorBar(
             RavenFilterChip(
                 label = "排序：${sort.displayLabel()}",
                 selected = isCustomSort,
-                leadingIcon = Icons.AutoMirrored.Rounded.Sort,
+                leadingIcon = RavenIcons.AutoMirrored.Sort,
                 onClick = onOpenSortSheet,
                 modifier = Modifier.testTag("search_sort_chip"),
             )
@@ -308,7 +303,7 @@ internal fun CrossSiteSourceSelectorBar(
             RavenFilterChip(
                 label = dateChipLabel,
                 selected = hasDateFilter,
-                leadingIcon = Icons.Outlined.DateRange,
+                leadingIcon = RavenIcons.Outlined.DateRange,
                 onClick = onOpenDateRangeSheet,
                 modifier = Modifier.testTag("search_date_chip"),
             )
@@ -318,7 +313,7 @@ internal fun CrossSiteSourceSelectorBar(
                 RavenFilterChip(
                     label = "-排除",
                     selected = false,
-                    leadingIcon = Icons.Outlined.RemoveCircleOutline,
+                    leadingIcon = RavenIcons.Outlined.RemoveCircleOutline,
                     onClick = onInsertExcludeSyntax,
                     modifier = Modifier.testTag("search_exclude_syntax_chip"),
                 )
@@ -336,7 +331,7 @@ internal fun CrossSiteSourceSelectorBar(
             RavenFilterChip(
                 label = sourceLabel,
                 selected = !allSelected,
-                leadingIcon = Icons.Outlined.Tune,
+                leadingIcon = RavenIcons.Outlined.Tune,
                 onClick = onOpenSourceSheet,
                 modifier = Modifier.testTag("cross_site_source_chip"),
             )
@@ -410,7 +405,7 @@ internal fun CrossSiteSourceSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        TriStateCheckbox(
+                        RavenTriStateCheckbox(
                             state = when (selectedCount) {
                                 0 -> ToggleableState.Off
                                 kindIds.size -> ToggleableState.On

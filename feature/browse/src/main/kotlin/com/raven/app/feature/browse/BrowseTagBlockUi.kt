@@ -9,12 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +25,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
@@ -59,7 +54,7 @@ internal fun LimitedTagBlockNoticeBanner(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = Icons.Outlined.Info,
+            imageVector = RavenIcons.Outlined.Info,
             contentDescription = null,
             tint = colors.inkSecondary,
             modifier = Modifier.size(16.dp),
@@ -77,7 +72,7 @@ internal fun LimitedTagBlockNoticeBanner(
             modifier = Modifier.size(36.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.Close,
+                imageVector = RavenIcons.Outlined.Close,
                 contentDescription = "关闭提示",
                 tint = colors.inkTertiary,
                 modifier = Modifier.size(15.dp),
@@ -112,7 +107,7 @@ internal fun FilteredEmptyWithMoreState(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(
-            imageVector = Icons.Outlined.Block,
+            imageVector = RavenIcons.Outlined.Block,
             contentDescription = null,
             tint = colors.crimson,
             modifier = Modifier.size(30.dp),
@@ -187,7 +182,7 @@ internal fun BossKeyTopBarButton(
         modifier = modifier.testTag("boss_key_toggle_button"),
     ) {
         Icon(
-            imageVector = if (safeCoverMode) Icons.Rounded.VisibilityOff else Icons.Outlined.Visibility,
+            imageVector = if (safeCoverMode) RavenIcons.Filled.VisibilityOff else RavenIcons.Outlined.Visibility,
             contentDescription = if (safeCoverMode) "关闭封面模糊" else "一键封面模糊",
             tint = if (safeCoverMode) colors.crimson else colors.inkPrimary,
             modifier = Modifier.size(21.dp),

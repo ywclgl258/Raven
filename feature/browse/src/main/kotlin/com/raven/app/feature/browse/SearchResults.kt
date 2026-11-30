@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,10 +23,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,11 +48,13 @@ import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenGalleryCard
+import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.component.RavenShimmerText
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.BloubMood
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.MediaItem
@@ -138,7 +136,7 @@ internal fun SingleSiteResultsBody(
                         RavenEmptyState(
                             title = "没有找到匹配结果",
                             message = "可尝试更换关键词、放宽高级筛选或切换到跨站搜索。",
-                            icon = Icons.Outlined.Search,
+                            icon = RavenIcons.Outlined.Search,
                         )
                     }
                 }
@@ -348,13 +346,13 @@ internal fun CrossSiteResultsBody(
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (uiState.isCrossSiteSearching && totalBuckets > 0) {
-            LinearProgressIndicator(
+            RavenLinearProgress(
                 progress = { (completedBuckets.toFloat() / totalBuckets.toFloat()).coerceIn(0.08f, 1f) },
                 color = colors.crimson,
                 trackColor = colors.surface2,
+                height = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp)
                     .testTag("cross_site_progress_bar"),
             )
         }
@@ -467,7 +465,7 @@ internal fun CrossSiteResultsBody(
                 RavenEmptyState(
                     title = "跨站搜索暂无结果",
                     message = "上方可点击失败站点胶囊单独重试，或切换更多来源站点。",
-                    icon = Icons.Outlined.Search,
+                    icon = RavenIcons.Outlined.Search,
                 )
             }
             else -> {

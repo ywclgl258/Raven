@@ -18,12 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,9 +32,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -86,8 +82,8 @@ internal fun CrossSitePaginationFooter(
                 overflow = TextOverflow.Ellipsis,
             )
             if (isLoadingAny) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
+                RavenCircularProgress(
+                    size = 14.dp,
                     strokeWidth = 1.8.dp,
                     color = colors.crimson,
                 )
@@ -145,8 +141,8 @@ internal fun CrossSitePaginationFooter(
                         maxLines = 1,
                     )
                     when {
-                        bucket.isLoadingMore -> CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
+                        bucket.isLoadingMore -> RavenCircularProgress(
+                            size = 12.dp,
                             strokeWidth = 1.6.dp,
                             color = colors.crimson,
                         )
@@ -234,8 +230,8 @@ internal fun CrossSiteStatusChip(
 
         when (bucket.status) {
             CrossSiteStatus.LOADING -> {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(12.dp),
+                RavenCircularProgress(
+                    size = 12.dp,
                     strokeWidth = 1.6.dp,
                     color = colors.crimson,
                 )
@@ -248,8 +244,8 @@ internal fun CrossSiteStatusChip(
                 )
                 if (bucket.hasMore) {
                     if (bucket.isLoadingMore) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
+                        RavenCircularProgress(
+                            size = 12.dp,
                             strokeWidth = 1.6.dp,
                             color = colors.crimson,
                         )
@@ -279,7 +275,7 @@ internal fun CrossSiteStatusChip(
             }
             CrossSiteStatus.ERROR -> {
                 Icon(
-                    imageVector = Icons.Rounded.Refresh,
+                    imageVector = RavenIcons.Outlined.Refresh,
                     contentDescription = "重试 ${bucket.site.shortName}",
                     tint = colors.error,
                     modifier = Modifier.size(14.dp),
@@ -292,7 +288,7 @@ internal fun CrossSiteStatusChip(
             }
             CrossSiteStatus.AUTH_REQUIRED -> {
                 Icon(
-                    imageVector = Icons.Outlined.Lock,
+                    imageVector = RavenIcons.Outlined.Lock,
                     contentDescription = "需登录",
                     tint = colors.warning,
                     modifier = Modifier.size(13.dp),
@@ -338,7 +334,7 @@ internal fun DirectoryJumpCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Outlined.FolderOpen,
+                imageVector = RavenIcons.Outlined.FolderOpen,
                 contentDescription = null,
                 tint = colors.crimson,
                 modifier = Modifier.size(18.dp),
@@ -368,7 +364,7 @@ internal fun DirectoryJumpCard(
         RavenStatusPill(text = "直达", tone = RavenStatusTone.NEUTRAL)
 
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
             contentDescription = null,
             tint = colors.inkTertiary,
             modifier = Modifier.size(18.dp),

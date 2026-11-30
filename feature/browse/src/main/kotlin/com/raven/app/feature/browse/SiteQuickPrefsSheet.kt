@@ -11,16 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.ManageAccounts
-import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +35,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.displayLabel
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.model.ComicLanguage
@@ -147,7 +138,7 @@ fun SiteQuickPrefsSheet(
                     RavenGroupedRow(
                         title = "切换为当前浏览站点",
                         subtitle = "立即切换首页与发现的默认站点",
-                        icon = Icons.Rounded.Public,
+                        icon = RavenIcons.Outlined.Public,
                         showChevron = true,
                         onClick = {
                             onActivateSite()
@@ -159,7 +150,7 @@ fun SiteQuickPrefsSheet(
                 RavenGroupedRow(
                     title = "设为启动默认站点",
                     subtitle = "每次冷启动进入首页时应用",
-                    icon = Icons.Outlined.Home,
+                    icon = RavenIcons.Outlined.Home,
                     showChevron = true,
                     onClick = {
                         onSetStartupDefaultSite()
@@ -172,7 +163,7 @@ fun SiteQuickPrefsSheet(
                     RavenGroupedRow(
                         title = "漫画语言筛选",
                         value = uiState.comicLanguage.displayLabel(),
-                        icon = Icons.Outlined.Translate,
+                        icon = RavenIcons.Outlined.Translate,
                         showChevron = true,
                         onClick = { activeSheet = SiteQuickPrefsSheetKind.LANGUAGE },
                     )
@@ -182,7 +173,7 @@ fun SiteQuickPrefsSheet(
                     RavenGroupedRow(
                         title = "默认阅读模式",
                         value = uiState.readerMode.displayLabel(),
-                        icon = Icons.AutoMirrored.Outlined.MenuBook,
+                        icon = RavenIcons.AutoMirrored.MenuBook,
                         showChevron = true,
                         onClick = { activeSheet = SiteQuickPrefsSheetKind.READER_MODE },
                     )
@@ -191,7 +182,7 @@ fun SiteQuickPrefsSheet(
                 RavenGroupedSwitchRow(
                     title = "本站点始终无痕",
                     subtitle = "开启后不记录该站的观看/阅读进度、搜索历史与标签缓存",
-                    icon = Icons.Outlined.VisibilityOff,
+                    icon = RavenIcons.Outlined.VisibilityOff,
                     checked = uiState.isSiteIncognito,
                     onCheckedChange = onToggleSiteIncognito,
                     modifier = Modifier.testTag("site_quick_prefs_incognito"),
@@ -200,7 +191,7 @@ fun SiteQuickPrefsSheet(
                 RavenGroupedSwitchRow(
                     title = "全局标签中文翻译",
                     subtitle = "与主设置共用同一偏好，对所有站点生效",
-                    icon = Icons.Outlined.Translate,
+                    icon = RavenIcons.Outlined.Translate,
                     checked = uiState.translateTags,
                     onCheckedChange = onToggleTranslateTags,
                 )
@@ -214,7 +205,7 @@ fun SiteQuickPrefsSheet(
                             "登录账号或导入加密 Cookie"
                         },
                         value = if (uiState.authState.isAuthenticated) "已登录" else "未登录",
-                        icon = Icons.Outlined.ManageAccounts,
+                        icon = RavenIcons.Outlined.ManageAccounts,
                         iconTint = if (uiState.authState.isAuthenticated) colors.success else colors.crimson,
                         showChevron = true,
                         onClick = onOpenSiteAccount,
@@ -225,7 +216,7 @@ fun SiteQuickPrefsSheet(
                 RavenGroupedRow(
                     title = "本站屏蔽词",
                     value = "${uiState.blockedTermCount} 条",
-                    icon = Icons.Outlined.Block,
+                    icon = RavenIcons.Outlined.Block,
                     showChevron = true,
                     onClick = onOpenBlockedTerms,
                     modifier = Modifier.testTag("site_quick_prefs_blocked_terms"),
@@ -279,7 +270,7 @@ private fun <T> SitePreferencePicker(
                 RavenGroupedRow(
                     title = label(option),
                     trailingContent = if (selected == option) {
-                        { Icon(Icons.Rounded.Check, contentDescription = "已选中", tint = colors.crimson) }
+                        { Icon(RavenIcons.Outlined.Check, contentDescription = "已选中", tint = colors.crimson) }
                     } else null,
                     onClick = {
                         onSelect(option)
@@ -307,7 +298,7 @@ private fun SiteQuickStatus(site: SiteDescriptor, uiState: SiteFunctionsUiState)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Rounded.Public,
+            imageVector = RavenIcons.Outlined.Public,
             contentDescription = null,
             tint = colors.crimson,
             modifier = Modifier.size(16.dp),
@@ -337,7 +328,7 @@ private fun SiteQuickStatus(site: SiteDescriptor, uiState: SiteFunctionsUiState)
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Outlined.Info,
+                imageVector = RavenIcons.Outlined.Info,
                 contentDescription = null,
                 tint = colors.warning,
                 modifier = Modifier.size(16.dp),

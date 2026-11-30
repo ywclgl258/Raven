@@ -26,17 +26,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.outlined.Category
-import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,9 +33,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +55,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenListDetailItem
 import com.raven.app.core.designsystem.component.RavenListDetailLayout
+import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenStatusPill
@@ -78,6 +65,7 @@ import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.displayLabel
 import com.raven.app.core.database.model.ShelfWithSummary
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
@@ -216,7 +204,6 @@ fun ExploreScreenContent(
     onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
-    val pullState = rememberPullToRefreshState()
     var showSiteSwitcher by rememberSaveable { mutableStateOf(false) }
     var activeSheet by rememberSaveable { mutableStateOf(ExploreSheetKind.NONE) }
     var actionTargetItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -283,7 +270,7 @@ fun ExploreScreenContent(
                     modifier = Modifier.testTag("explore_refresh_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Refresh,
+                        imageVector = RavenIcons.Outlined.Refresh,
                         contentDescription = "刷新",
                         tint = colors.inkPrimary,
                         modifier = Modifier.size(22.dp),
@@ -295,7 +282,7 @@ fun ExploreScreenContent(
                     modifier = Modifier.testTag("explore_reset_filters_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.RestartAlt,
+                        imageVector = RavenIcons.Outlined.RestartAlt,
                         contentDescription = "重置筛选",
                         tint = if (uiState.hasActiveFilter) colors.inkPrimary else colors.inkTertiary,
                         modifier = Modifier.size(22.dp),
@@ -324,7 +311,7 @@ fun ExploreScreenContent(
                         RavenFilterChip(
                             label = sectionLabel,
                             selected = uiState.selectedSectionSpec != null,
-                            leadingIcon = Icons.Outlined.Category,
+                            leadingIcon = RavenIcons.Outlined.Category,
                             onClick = { activeSheet = ExploreSheetKind.CATEGORY },
                             modifier = Modifier.testTag("explore_category_chip"),
                         )
@@ -342,7 +329,7 @@ fun ExploreScreenContent(
                         RavenFilterChip(
                             label = sortLabel,
                             selected = sortSelected,
-                            leadingIcon = Icons.AutoMirrored.Rounded.Sort,
+                            leadingIcon = RavenIcons.AutoMirrored.Sort,
                             onClick = { activeSheet = ExploreSheetKind.SORT },
                             modifier = Modifier.testTag("explore_sort_chip"),
                         )
@@ -354,7 +341,7 @@ fun ExploreScreenContent(
                         RavenFilterChip(
                             label = if (advancedFilterCount > 0) "高级 · $advancedFilterCount" else "高级",
                             selected = advancedFilterCount > 0,
-                            leadingIcon = Icons.Outlined.Tune,
+                            leadingIcon = RavenIcons.Outlined.Tune,
                             onClick = { activeSheet = ExploreSheetKind.ADVANCED },
                             modifier = Modifier.testTag("explore_advanced_chip"),
                         )
@@ -365,7 +352,7 @@ fun ExploreScreenContent(
                     RavenFilterChip(
                         label = dateChipLabel,
                         selected = hasDateFilter,
-                        leadingIcon = Icons.Outlined.DateRange,
+                        leadingIcon = RavenIcons.Outlined.DateRange,
                         onClick = { activeSheet = ExploreSheetKind.DATE },
                         modifier = Modifier.testTag("explore_date_chip"),
                     )
@@ -377,7 +364,7 @@ fun ExploreScreenContent(
                         RavenFilterChip(
                             label = if (langSelected) uiState.filter.language.displayLabel() else "语言",
                             selected = langSelected,
-                            leadingIcon = Icons.Outlined.Translate,
+                            leadingIcon = RavenIcons.Outlined.Translate,
                             onClick = { activeSheet = ExploreSheetKind.LANGUAGE },
                             modifier = Modifier.testTag("explore_language_chip"),
                         )
@@ -389,7 +376,7 @@ fun ExploreScreenContent(
                         RavenFilterChip(
                             label = "目录索引",
                             selected = false,
-                            leadingIcon = Icons.Outlined.FolderOpen,
+                            leadingIcon = RavenIcons.Outlined.FolderOpen,
                             onClick = {
                                 if (uiState.directorySections.size == 1) {
                                     navigator.openSiteDirectory(
@@ -452,7 +439,7 @@ fun ExploreScreenContent(
                         size = RavenButtonSize.Small,
                         tone = RavenTextButtonTone.Neutral,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        leadingIcon = Icons.Rounded.Close,
+                        leadingIcon = RavenIcons.Outlined.Close,
                     )
                 }
             }
@@ -466,19 +453,9 @@ fun ExploreScreenContent(
             }
         }
 
-        PullToRefreshBox(
+        RavenPullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefresh,
-            state = pullState,
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = pullState,
-                    isRefreshing = uiState.isRefreshing,
-                    containerColor = colors.surface2,
-                    color = colors.crimson,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-            },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -685,7 +662,7 @@ fun ExploreScreenContent(
                             trailingContent = if (isDefault) {
                                 {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = RavenIcons.Outlined.Check,
                                         contentDescription = "已选中",
                                         tint = colors.crimson,
                                     )
@@ -707,7 +684,7 @@ fun ExploreScreenContent(
                                 trailingContent = if (selected) {
                                     {
                                         Icon(
-                                            imageVector = Icons.Rounded.Check,
+                                            imageVector = RavenIcons.Outlined.Check,
                                             contentDescription = "已选中",
                                             tint = colors.crimson,
                                         )
@@ -740,7 +717,7 @@ fun ExploreScreenContent(
                             trailingContent = if (selected) {
                                 {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = RavenIcons.Outlined.Check,
                                         contentDescription = "已选中",
                                         tint = colors.crimson,
                                     )
@@ -772,7 +749,7 @@ fun ExploreScreenContent(
                             trailingContent = if (selected) {
                                 {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = RavenIcons.Outlined.Check,
                                         contentDescription = "已选中",
                                         tint = colors.crimson,
                                     )

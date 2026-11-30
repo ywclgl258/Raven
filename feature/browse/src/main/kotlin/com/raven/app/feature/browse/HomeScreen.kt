@@ -34,17 +34,11 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -87,6 +81,7 @@ import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.component.RavenVideoCardSkeleton
 import com.raven.app.core.designsystem.component.rememberRavenShimmerProgress
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -335,13 +330,13 @@ fun HomeScreenContent(
                     badge = "多站切换",
                     title = "左上角快速切换站点",
                     description = "点击顶部站点胶囊可在 $siteCount 个视频、漫画、写真与音声站点间即时切换，并支持常用站点置顶与自定义启动默认站。",
-                    icon = Icons.Rounded.GridView,
+                    icon = RavenIcons.Outlined.GridView,
                 ),
                 RavenTutorialStep(
                     badge = "顺滑浏览",
                     title = "下滑自动弹出回顶按钮",
                     description = "任意长列表向下滑动时，右下角会弹性弹出「回到顶部」按钮，一键平滑回到页首，回到顶部后自动隐藏。",
-                    icon = Icons.Rounded.VerticalAlignTop,
+                    icon = RavenIcons.Outlined.VerticalAlignTop,
                 ),
             ),
             onComplete = {

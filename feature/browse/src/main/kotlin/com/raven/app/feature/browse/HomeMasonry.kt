@@ -25,16 +25,10 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,9 +52,11 @@ import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.designsystem.component.RavenLanguageBar
+import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -99,7 +95,6 @@ internal fun GalleryMasonryHome(
     val feedback = LocalRavenFeedback.current
     val gridState = key(activeSite.id, uiState.comicLanguage) { rememberLazyStaggeredGridState() }
     val coroutineScope = rememberCoroutineScope()
-    val pullState = rememberPullToRefreshState()
     val restoredHost = snackbarHostState
     var showQuickPrefsSheet by rememberSaveable { mutableStateOf(false) }
     var isRestoringPosition by remember(activeSite.id, uiState.comicLanguage) { mutableStateOf(false) }
@@ -208,7 +203,7 @@ internal fun GalleryMasonryHome(
                     modifier = Modifier.testTag("home_site_functions_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Tune,
+                        imageVector = RavenIcons.Outlined.Tune,
                         contentDescription = "站点快捷偏好",
                         tint = colors.inkPrimary,
                         modifier = Modifier.size(22.dp),
@@ -222,7 +217,7 @@ internal fun GalleryMasonryHome(
                     modifier = Modifier.testTag("home_search_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Search,
+                        imageVector = RavenIcons.Outlined.Search,
                         contentDescription = "搜索",
                         tint = colors.inkPrimary,
                         modifier = Modifier.size(22.dp),
@@ -270,19 +265,9 @@ internal fun GalleryMasonryHome(
             )
         }
 
-        PullToRefreshBox(
+        RavenPullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefresh,
-            state = pullState,
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = pullState,
-                    isRefreshing = uiState.isRefreshing,
-                    containerColor = colors.surface2,
-                    color = colors.crimson,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-            },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),

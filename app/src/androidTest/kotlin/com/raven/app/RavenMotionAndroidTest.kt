@@ -2,8 +2,6 @@ package com.raven.app
 
 import android.Manifest
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,6 +36,7 @@ import com.raven.app.core.designsystem.component.RavenAnimatedLabel
 import com.raven.app.core.designsystem.component.RavenExpandableSection
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -174,7 +173,7 @@ class RavenMotionAndroidTest {
                 RavenPrimaryButton(
                     text = "导出",
                     onClick = {},
-                    leadingIcon = Icons.Outlined.Download,
+                    leadingIcon = RavenIcons.Outlined.Download,
                     loading = stage.intValue == 1,
                     success = stage.intValue == 2,
                     failure = stage.intValue == 3,

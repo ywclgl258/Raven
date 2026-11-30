@@ -21,16 +21,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -59,12 +53,14 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenHeroBanner
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
+import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
 import com.raven.app.core.designsystem.component.RavenRankedVideoCard
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -110,7 +106,6 @@ internal fun CinemaVideoHome(
     val imageDecorator = LocalRavenImageRequestDecorator.current
     val listState = key(activeSite.id) { rememberLazyListState() }
     val coroutineScope = rememberCoroutineScope()
-    val pullState = rememberPullToRefreshState()
     val restoredHost = snackbarHostState
     var showQuickPrefsSheet by rememberSaveable { mutableStateOf(false) }
     var isRestoringPosition by remember(activeSite.id) { mutableStateOf(false) }
@@ -208,22 +203,11 @@ internal fun CinemaVideoHome(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        PullToRefreshBox(
+        RavenPullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefresh,
-            state = pullState,
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = pullState,
-                    isRefreshing = uiState.isRefreshing,
-                    containerColor = colors.surface2,
-                    color = colors.crimson,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 56.dp),
-                )
-            },
+            applyStatusBarsPadding = true,
+            indicatorTopPadding = 56.dp,
             modifier = Modifier.fillMaxSize(),
         ) {
             val streamStage = when {
@@ -586,7 +570,7 @@ internal fun CinemaVideoHome(
                     modifier = Modifier.testTag("home_site_functions_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Tune,
+                        imageVector = RavenIcons.Outlined.Tune,
                         contentDescription = "站点快捷偏好",
                         tint = colors.inkPrimary,
                         modifier = Modifier.size(22.dp),
@@ -600,7 +584,7 @@ internal fun CinemaVideoHome(
                     modifier = Modifier.testTag("home_search_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Search,
+                        imageVector = RavenIcons.Outlined.Search,
                         contentDescription = "搜索",
                         tint = colors.inkPrimary,
                         modifier = Modifier.size(22.dp),

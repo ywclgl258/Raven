@@ -23,13 +23,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,6 +52,7 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
@@ -107,7 +101,7 @@ internal fun SearchDiscoveryPanel(
         RavenEmptyState(
             title = "开始探索与检索",
             message = "输入关键词、英文或中文标签开始搜索；可随时切换单站高级筛选或跨站并发搜索。",
-            icon = Icons.Outlined.Search,
+            icon = RavenIcons.Outlined.Search,
         )
         return
     }
@@ -145,7 +139,7 @@ internal fun SearchDiscoveryPanel(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.BookmarkAdded,
+                            imageVector = RavenIcons.Outlined.BookmarkAdded,
                             contentDescription = null,
                             tint = colors.crimson,
                             modifier = Modifier.size(16.dp),
@@ -201,7 +195,7 @@ internal fun SearchDiscoveryPanel(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
+                                        imageVector = RavenIcons.Outlined.Close,
                                         contentDescription = "删除 ${saved.name}",
                                         tint = colors.inkTertiary,
                                         modifier = Modifier.size(16.dp),
@@ -230,7 +224,7 @@ internal fun SearchDiscoveryPanel(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.History,
+                                imageVector = RavenIcons.Outlined.History,
                                 contentDescription = null,
                                 tint = colors.inkSecondary,
                                 modifier = Modifier.size(16.dp),
@@ -247,7 +241,7 @@ internal fun SearchDiscoveryPanel(
                             size = RavenButtonSize.Small,
                             tone = RavenTextButtonTone.Subtle,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            leadingIcon = Icons.Outlined.DeleteOutline,
+                            leadingIcon = RavenIcons.Outlined.DeleteOutline,
                         )
                     }
 
@@ -307,7 +301,7 @@ internal fun SearchDiscoveryPanel(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
+                                        imageVector = RavenIcons.Outlined.Close,
                                         contentDescription = "删除历史记录",
                                         tint = colors.inkTertiary,
                                         modifier = Modifier.size(16.dp),
@@ -334,7 +328,7 @@ internal fun SearchDiscoveryPanel(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.LocalFireDepartment,
+                            imageVector = RavenIcons.Filled.LocalFireDepartment,
                             contentDescription = null,
                             tint = colors.crimson,
                             modifier = Modifier.size(16.dp),
