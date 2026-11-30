@@ -1,5 +1,6 @@
 package com.raven.app.feature.player
 
+import androidx.media3.common.Player
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -27,12 +28,26 @@ internal class PlayerProgressPolicy(
     private var lastSavedCompositeKey: String? = null
     private var lastSavedPositionMs: Long = -1L
     private var lastSavedCompleted: Boolean = false
+    @Volatile
+    private var readyMediaKey: String? = null
+    @Volatile
+    private var userSeekedMediaKey: String? = null
 
     /** Clears throttling markers when the player switches to a different media target. */
     fun reset() {
         lastSavedCompositeKey = null
         lastSavedPositionMs = -1L
         lastSavedCompleted = false
+        readyMediaKey = null
+        userSeekedMediaKey = null
+    }
+
+    fun markPlaybackReady(compositeKey: String) {
+        readyMediaKey = compositeKey
+    }
+
+    fun markUserSeeked(compositeKey: String) {
+        userSeekedMediaKey = compositeKey
     }
 
     suspend fun progressFor(siteId: SiteId, mediaId: String): WatchProgress? =
@@ -63,14 +78,14 @@ internal class PlayerProgressPolicy(
 
     /** Persists the final snapshot on ViewModel clear (incognito re-check included). */
     fun persistFinal(target: PlayerLaunchArgs) {
-        if (session.latestAppSettings.value.incognitoMode) return
+        if (session.latestAppSettings.value.isIncognitoForSite(target.siteId)) return
         val snapshot = buildSnapshot(target, force = true) ?: return
         session.backgroundScope.launch {
             withContext(NonCancellable) {
                 // The StateFlow default is `false`, so always confirm the persisted setting
                 // before writing final progress for an incognito session.
-                val incognito = session.latestAppSettings.value.incognitoMode ||
-                    runCatching { preferencesRepository.currentSettings().incognitoMode }
+                val incognito = session.latestAppSettings.value.isIncognitoForSite(target.siteId) ||
+                    runCatching { preferencesRepository.currentSettings().isIncognitoForSite(target.siteId) }
                         .getOrDefault(false)
                 if (!incognito) {
                     runCatching { historyRepository.saveWatchProgress(snapshot) }
@@ -84,8 +99,8 @@ internal class PlayerProgressPolicy(
     }
 
     suspend fun persist(target: PlayerLaunchArgs, force: Boolean) {
-        val incognito = session.latestAppSettings.value.incognitoMode ||
-            runCatching { preferencesRepository.currentSettings().incognitoMode }.getOrDefault(false)
+        val incognito = session.latestAppSettings.value.isIncognitoForSite(target.siteId) ||
+            runCatching { preferencesRepository.currentSettings().isIncognitoForSite(target.siteId) }.getOrDefault(false)
         if (incognito) return
 
         // ExoPlayer only allows position reads from its application thread (main looper). Every
@@ -111,7 +126,8 @@ internal class PlayerProgressPolicy(
         if (!engine.isInitialized) return null
         if (engine.siteId != target.siteId || engine.mediaId != target.mediaId) return null
 
-        val detail = session.localState.value.detail
+        val local = session.localState.value
+        val detail = local.detail
         val rawPos = currentPlaybackPositionMs()
         val durationMs = engine.durationMs.takeIf { it > 0L }
             ?: detail?.item?.durationSeconds?.takeIf { it > 0 }?.let { it * 1_000L }
@@ -119,7 +135,24 @@ internal class PlayerProgressPolicy(
         val completed = engine.isEnded
         val effectivePos = if (completed && durationMs > 0L) durationMs else rawPos
 
-        if (!force && !completed && effectivePos <= 0L) return null
+        if (!completed && effectivePos <= 0L) {
+            if (!force) return null
+            val key = target.compositeKey
+            val userSeeked = userSeekedMediaKey == key
+            val reachedReady = engine.playbackState == Player.STATE_READY ||
+                engine.isVideoFrameReady ||
+                engine.isPlaying ||
+                readyMediaKey == key
+            // P0-13: Never overwrite an existing resume point with 0ms before playback actually
+            // reaches STATE_READY / renders a frame or the user explicitly scrubbed to 0ms.
+            if (!reachedReady && !userSeeked) return null
+            val resumedFromMs = local.resumedFromMs
+            if (resumedFromMs != null && resumedFromMs > 0L && !userSeeked &&
+                !engine.isVideoFrameReady && !engine.isPlaying
+            ) {
+                return null
+            }
+        }
         if (!force &&
             !completed &&
             lastSavedCompositeKey == target.compositeKey &&

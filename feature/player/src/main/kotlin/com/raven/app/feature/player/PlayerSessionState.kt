@@ -7,6 +7,7 @@ import com.raven.app.core.media.cast.LanCastDevice
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PlaybackPreferences
+import com.raven.app.core.model.SeriesSkipRule
 import com.raven.app.core.model.VideoDetail
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +30,7 @@ internal data class PlayerLocalState(
     val siteDisplayName: String = "",
     val sessionUserSpeed: Float? = null,
     val isTemporarySpeedActive: Boolean = false,
+    val isTemporarySpeedLocked: Boolean = false,
     val temporarySpeedValue: Float = 2.0f,
     val isLocked: Boolean = false,
     val isFullscreen: Boolean = false,
@@ -45,6 +47,12 @@ internal data class PlayerLocalState(
     val castDevices: List<LanCastDevice> = emptyList(),
     val isScanningCast: Boolean = false,
     val activeCastDevice: LanCastDevice? = null,
+    val activeSkipRule: SeriesSkipRule? = null,
+    val activeSkipSeriesKey: String = "",
+    val activeSkipPrompt: ActiveSkipPrompt? = null,
+    val dismissedIntroForKey: String? = null,
+    val dismissedOutroForKey: String? = null,
+    val autoSkippedIntroForKey: String? = null,
 )
 
 /**
@@ -63,6 +71,8 @@ internal class PlayerSessionState(
     val localState = MutableStateFlow(PlayerLocalState())
     val effectivePlaybackPrefs = MutableStateFlow(PlaybackPreferences())
     val latestAppSettings = MutableStateFlow(AppSettings())
+    /** True while a modal sheet (settings/speed/tracks/etc.) is open; prevents surprise auto-fullscreen. */
+    val activeSheetOpen = MutableStateFlow(false)
 
     val sideEffects = MutableSharedFlow<PlayerSideEffect>(extraBufferCapacity = 16)
 

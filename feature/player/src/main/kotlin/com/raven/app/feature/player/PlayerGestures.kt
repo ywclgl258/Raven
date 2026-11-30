@@ -49,11 +49,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,6 +64,8 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenVisualHud
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
@@ -132,6 +137,95 @@ fun formatSignedSecondsDelta(deltaMs: Long): String {
     }
 }
 
+internal const val EDGE_DEAD_ZONE_DP: Float = 24f
+internal const val LONG_PRESS_LOCK_UP_DRAG_DP: Float = 56f
+internal const val LONG_PRESS_SPEED_STEP_DRAG_DP: Float = 54f
+internal const val DOUBLE_TAP_CHAIN_WINDOW_MS: Long = 700L
+internal val LONG_PRESS_SPEED_LADDER: List<Float> = listOf(1.5f, 2.0f, 3.0f)
+
+/**
+ * Returns `true` when `(x, y)` falls inside the four-edge dead-zone so system edge-back gestures
+ * and notification shade pulls are never hijacked by seek/brightness/volume swipes.
+ */
+fun isInEdgeDeadZone(
+    x: Float,
+    y: Float,
+    widthPx: Float,
+    heightPx: Float,
+    edgeInsetPx: Float,
+): Boolean {
+    if (!x.isFinite() || !y.isFinite() || widthPx <= 0f || heightPx <= 0f || edgeInsetPx <= 0f) return false
+    val inset = minOf(edgeInsetPx, minOf(widthPx, heightPx) * 0.20f)
+    return x < inset || x > widthPx - inset || y < inset || y > heightPx - inset
+}
+
+/** Returns `true` when an upward drag during long-press exceeds the lock threshold (`dy < -56dp`). */
+fun shouldLockLongPressSpeed(deltaY: Float, lockThresholdPx: Float): Boolean =
+    deltaY.isFinite() && lockThresholdPx > 0f && deltaY < -lockThresholdPx
+
+/**
+ * Steps through `1.5x / 2.0x / 3.0x` based on horizontal drag displacement during long-press speed.
+ */
+fun resolveLongPressSpeedStep(
+    baseSpeed: Float,
+    deltaX: Float,
+    stepWidthPx: Float,
+    ladder: List<Float> = LONG_PRESS_SPEED_LADDER,
+): Float {
+    if (ladder.isEmpty()) return baseSpeed
+    val baseIndex = ladder.indices.minByOrNull { abs(ladder[it] - baseSpeed) } ?: 1
+    if (!deltaX.isFinite() || stepWidthPx <= 0f) return ladder[baseIndex]
+    val stepShift = (deltaX / stepWidthPx).toInt()
+    val targetIndex = (baseIndex + stepShift).coerceIn(0, ladder.lastIndex)
+    return ladder[targetIndex]
+}
+
+/**
+ * Pure accumulator for consecutive left/right double-tap skips within a `700ms` chain window
+ * (`+10s -> +20s -> +30s`).
+ */
+class DoubleTapSkipAccumulator(
+    private val windowMs: Long = DOUBLE_TAP_CHAIN_WINDOW_MS,
+) {
+    private var lastZone: PlayerTapZone? = null
+    private var lastEventTimeMs: Long = Long.MIN_VALUE
+    private var accumulatedSeconds: Int = 0
+    private var pulseCount: Int = 0
+
+    data class SkipResult(
+        val forward: Boolean,
+        val totalSeconds: Int,
+        val pulseKey: Int,
+    )
+
+    fun recordSkip(zone: PlayerTapZone, stepSeconds: Int, nowMs: Long): SkipResult {
+        val safeStep = stepSeconds.coerceAtLeast(1)
+        val withinWindow = lastZone == zone &&
+            lastEventTimeMs != Long.MIN_VALUE &&
+            (nowMs - lastEventTimeMs) in 0L..windowMs
+        accumulatedSeconds = if (withinWindow) accumulatedSeconds + safeStep else safeStep
+        lastZone = zone
+        lastEventTimeMs = nowMs
+        pulseCount += 1
+        return SkipResult(
+            forward = zone == PlayerTapZone.RIGHT_FORWARD,
+            totalSeconds = accumulatedSeconds,
+            pulseKey = pulseCount,
+        )
+    }
+
+    fun isChainActive(zone: PlayerTapZone, nowMs: Long): Boolean =
+        lastZone == zone &&
+            lastEventTimeMs != Long.MIN_VALUE &&
+            (nowMs - lastEventTimeMs) in 0L..windowMs
+
+    fun reset() {
+        lastZone = null
+        lastEventTimeMs = Long.MIN_VALUE
+        accumulatedSeconds = 0
+    }
+}
+
 @Immutable
 sealed interface PlayerGestureHudState {
     data object Hidden : PlayerGestureHudState
@@ -149,6 +243,7 @@ sealed interface PlayerGestureHudState {
     data class DoubleTapSkip(
         val forward: Boolean,
         val stepSeconds: Int,
+        val pulseKey: Int = 0,
     ) : PlayerGestureHudState
 }
 
@@ -188,19 +283,32 @@ internal fun PlayerGestureLayer(
     onVerticalDragEnd: () -> Unit,
     modifier: Modifier = Modifier,
     currentPositionMsProvider: () -> Long = { currentPositionMs },
+    longPressBaseSpeed: Float = 2.0f,
+    onLongPressSpeedChange: (Float) -> Unit = {},
+    onLongPressLock: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val feedback = LocalRavenFeedback.current
+    val edgeDeadZonePx = with(density) { EDGE_DEAD_ZONE_DP.dp.toPx() }
+    val lockUpDragPx = with(density) { LONG_PRESS_LOCK_UP_DRAG_DP.dp.toPx() }
+    val speedStepDragPx = with(density) { LONG_PRESS_SPEED_STEP_DRAG_DP.dp.toPx() }
+
     val lockedState by rememberUpdatedState(isLocked)
     val durationState by rememberUpdatedState(durationMs)
     val positionProvider by rememberUpdatedState(currentPositionMsProvider)
     val sensitivityState by rememberUpdatedState(sensitivitySeconds)
     val brightnessProvider by rememberUpdatedState(currentBrightnessProvider)
     val volumeProvider by rememberUpdatedState(currentVolumeRatioProvider)
+    val baseSpeedState by rememberUpdatedState(longPressBaseSpeed)
     val singleTapCb by rememberUpdatedState(onSingleTap)
     val lockedTapCb by rememberUpdatedState(onLockedTap)
     val doubleTapCb by rememberUpdatedState(onDoubleTapZone)
     val longPressStartCb by rememberUpdatedState(onLongPressStart)
     val longPressEndCb by rememberUpdatedState(onLongPressEnd)
+    val longPressSpeedCb by rememberUpdatedState(onLongPressSpeedChange)
+    val longPressLockCb by rememberUpdatedState(onLongPressLock)
     val seekPreviewCb by rememberUpdatedState(onSeekDragPreview)
     val seekCommitCb by rememberUpdatedState(onSeekDragCommit)
     val seekCancelCb by rememberUpdatedState(onSeekDragCancel)
@@ -212,6 +320,8 @@ internal fun PlayerGestureLayer(
         object {
             var lastTapTimeMs: Long = 0L
             var lastTapPos: Offset = Offset.Zero
+            var lastSkipZone: PlayerTapZone? = null
+            var lastSkipTimeMs: Long = 0L
             var pendingSingleTapJob: Job? = null
         }
     }
@@ -220,7 +330,7 @@ internal fun PlayerGestureLayer(
         modifier = modifier
             .fillMaxSize()
             .testTag(PlayerTestTags.PLAYER_GESTURE_LAYER)
-            .pointerInput(Unit) {
+            .pointerInput(edgeDeadZonePx, lockUpDragPx, speedStepDragPx) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (down.isConsumed) return@awaitEachGesture
@@ -231,6 +341,11 @@ internal fun PlayerGestureLayer(
                     val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis
                     val widthPx = size.width.toFloat().coerceAtLeast(1f)
                     val heightPx = size.height.toFloat().coerceAtLeast(1f)
+
+                    // Four-edge 24dp dead-zone: yield to Android edge-back & notification shade.
+                    if (!lockedState && isInEdgeDeadZone(downPos.x, downPos.y, widthPx, heightPx, edgeDeadZonePx)) {
+                        return@awaitEachGesture
+                    }
 
                     if (lockedState) {
                         var moved = false
@@ -257,6 +372,7 @@ internal fun PlayerGestureLayer(
                     var longPressTriggered = false
                     var pointerReleased = false
                     var gestureCancelled = false
+                    var longPressAnchor = downPos
 
                     // Phase 1: classify tap vs long-press vs horizontal/vertical drag
                     while (!pointerReleased && dragMode == ActiveDragMode.NONE && !longPressTriggered) {
@@ -266,6 +382,7 @@ internal fun PlayerGestureLayer(
                             tapMemory.pendingSingleTapJob?.cancel()
                             tapMemory.pendingSingleTapJob = null
                             tapMemory.lastTapTimeMs = 0L
+                            tapMemory.lastSkipZone = null
                             longPressTriggered = true
                             break
                         }
@@ -276,7 +393,12 @@ internal fun PlayerGestureLayer(
                             tapMemory.pendingSingleTapJob?.cancel()
                             tapMemory.pendingSingleTapJob = null
                             tapMemory.lastTapTimeMs = 0L
+                            tapMemory.lastSkipZone = null
                             longPressTriggered = true
+                            break
+                        }
+                        if (event.changes.count { it.pressed } >= 2) {
+                            gestureCancelled = true
                             break
                         }
                         val change = event.changes.firstOrNull { it.id == down.id }
@@ -288,6 +410,7 @@ internal fun PlayerGestureLayer(
                             gestureCancelled = true
                             break
                         }
+                        longPressAnchor = change.position
                         if (!change.pressed || change.changedToUpIgnoreConsumed()) {
                             pointerReleased = true
                             break
@@ -299,6 +422,7 @@ internal fun PlayerGestureLayer(
                             tapMemory.pendingSingleTapJob?.cancel()
                             tapMemory.pendingSingleTapJob = null
                             tapMemory.lastTapTimeMs = 0L
+                            tapMemory.lastSkipZone = null
                             dragMode = when {
                                 abs(dx) >= abs(dy) -> {
                                     if (durationState > 0L) {
@@ -353,18 +477,45 @@ internal fun PlayerGestureLayer(
                         }
                     }
 
-                    // Phase 2A: Long press temporary playback speed (guaranteed restore in finally)
+                    // Phase 2A: Long press temporary playback speed with upward lock (-56dp) and
+                    // horizontal 1.5x / 2.0x / 3.0x speed stepping.
                     if (longPressTriggered) {
+                        var lockedByUpDrag = false
+                        val baseSpeed = baseSpeedState
+                        var currentSteppedSpeed = baseSpeed
                         longPressStartCb()
                         try {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Main)
+                                val primary = event.changes.firstOrNull { it.id == down.id }
+                                if (primary != null && primary.pressed) {
+                                    val lpDx = primary.position.x - longPressAnchor.x
+                                    val lpDy = primary.position.y - longPressAnchor.y
+                                    if (!lockedByUpDrag && shouldLockLongPressSpeed(lpDy, lockUpDragPx)) {
+                                        lockedByUpDrag = true
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        feedback.perform(RavenFeedbackEffect.TOGGLE_ON)
+                                        longPressLockCb()
+                                    }
+                                    val nextSpeed = resolveLongPressSpeedStep(
+                                        baseSpeed = baseSpeed,
+                                        deltaX = lpDx,
+                                        stepWidthPx = speedStepDragPx,
+                                    )
+                                    if (abs(nextSpeed - currentSteppedSpeed) > 0.01f) {
+                                        currentSteppedSpeed = nextSpeed
+                                        feedback.perform(RavenFeedbackEffect.TAP)
+                                        longPressSpeedCb(nextSpeed)
+                                    }
+                                }
                                 val anyPressed = event.changes.any { it.pressed }
                                 event.changes.forEach { it.consume() }
                                 if (!anyPressed) break
                             }
                         } finally {
-                            longPressEndCb()
+                            if (!lockedByUpDrag) {
+                                longPressEndCb()
+                            }
                         }
                         return@awaitEachGesture
                     }
@@ -374,6 +525,10 @@ internal fun PlayerGestureLayer(
                         try {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Main)
+                                if (event.changes.count { it.pressed } >= 2) {
+                                    gestureCancelled = true
+                                    break
+                                }
                                 val change = event.changes.firstOrNull { it.id == down.id }
                                 if (change == null || change.isConsumed) {
                                     gestureCancelled = true
@@ -440,9 +595,13 @@ internal fun PlayerGestureLayer(
                         return@awaitEachGesture
                     }
 
-                    // Phase 2C: Single tap vs double tap
+                    // Phase 2C: Single tap vs double tap vs 700ms continuous skip chain
                     if (pointerReleased && !gestureCancelled) {
                         val now = SystemClock.uptimeMillis()
+                        val zone = classifyTapZone(downPos.x / widthPx)
+                        val isContinuationSkip = zone != PlayerTapZone.CENTER_FULLSCREEN &&
+                            tapMemory.lastSkipZone == zone &&
+                            (now - tapMemory.lastSkipTimeMs) <= DOUBLE_TAP_CHAIN_WINDOW_MS
                         val isDoubleTap = tapMemory.lastTapTimeMs > 0L &&
                             (now - tapMemory.lastTapTimeMs) <= doubleTapTimeout &&
                             hypot(
@@ -450,12 +609,21 @@ internal fun PlayerGestureLayer(
                                 downPos.y - tapMemory.lastTapPos.y,
                             ) <= touchSlop * 6f
 
-                        if (isDoubleTap) {
+                        if (isContinuationSkip || isDoubleTap) {
                             tapMemory.pendingSingleTapJob?.cancel()
                             tapMemory.pendingSingleTapJob = null
                             tapMemory.lastTapTimeMs = 0L
-                            doubleTapCb(classifyTapZone(downPos.x / widthPx))
+                            if (zone != PlayerTapZone.CENTER_FULLSCREEN) {
+                                tapMemory.lastSkipZone = zone
+                                tapMemory.lastSkipTimeMs = now
+                            } else {
+                                tapMemory.lastSkipZone = null
+                                tapMemory.lastSkipTimeMs = 0L
+                            }
+                            doubleTapCb(zone)
                         } else {
+                            tapMemory.lastSkipZone = null
+                            tapMemory.lastSkipTimeMs = 0L
                             tapMemory.lastTapTimeMs = now
                             tapMemory.lastTapPos = downPos
                             tapMemory.pendingSingleTapJob?.cancel()

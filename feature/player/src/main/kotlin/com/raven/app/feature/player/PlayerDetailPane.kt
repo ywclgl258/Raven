@@ -53,6 +53,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -199,11 +200,15 @@ internal fun PlayerDetailPane(
     modifier: Modifier = Modifier,
     onToggleLike: () -> Unit = {},
     onOpenCast: () -> Unit = {},
+    onOpenShelfPicker: () -> Unit = {},
     onCrossSiteWorkSearch: (String) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val listState = rememberLazyListState()
+    LaunchedEffect(uiState.siteId, uiState.mediaId) {
+        listState.scrollToItem(0)
+    }
     var descriptionExpanded by remember(uiState.mediaId) { mutableStateOf(false) }
     var commentsExpanded by remember(uiState.mediaId) { mutableStateOf(false) }
     val maxDurationForLinks = uiState.effectiveDurationMs.takeIf { it > 0L }
@@ -310,8 +315,10 @@ internal fun PlayerDetailPane(
             }
         }
 
-        // 3. Action Bar (稍后看 / 收藏 / 点赞 / 下载 / 时间书签 / 分享 / 投屏 / 站外播放)
+        // 3. Action Bar (稍后看 / 收藏 / 加入片单 / 点赞 / 下载 / 书签 / 跨站搜同作 / 投屏 / 分享 / 站外)
         item(key = "action_bar") {
+            val crossSiteQuery = crossSiteWorkQuery(uiState.title.takeUnless { it == uiState.mediaId }.orEmpty())
+                .ifBlank { uiState.authors.firstOrNull()?.name?.trim().orEmpty() }
             PlayerActionStrip(
                 uiState = uiState,
                 onToggleWatchLater = onToggleWatchLater,
@@ -322,6 +329,12 @@ internal fun PlayerDetailPane(
                 onShareClick = onShareClick,
                 onOpenExternalPlayers = onOpenExternalPlayers,
                 onOpenCast = onOpenCast,
+                onOpenShelfPicker = onOpenShelfPicker,
+                onCrossSiteWorkSearch = if (!uiState.isLoadingDetail && crossSiteQuery.isNotBlank()) {
+                    { onCrossSiteWorkSearch(crossSiteQuery) }
+                } else {
+                    null
+                },
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,12 +31,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.RavenShelfOption
+import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -72,6 +83,7 @@ private val WIDE_AUDIO_BREAKPOINT = 600.dp
  * 平板/宽屏采用左右双栏直出播放列表，手机采用紧凑头部 + 首屏音轨列表，
  * 底部播放栏同时提供「播放列表」弹窗快捷入口。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioWorkScreen(
     viewModel: AudioWorkViewModel,
@@ -82,88 +94,134 @@ fun AudioWorkScreen(
     val colors = LocalRavenColors.current
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     var showPlaylistSheet by remember { mutableStateOf(false) }
+    var showShelfPicker by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    Column(
+    LaunchedEffect(viewModel) {
+        viewModel.messages.collect { message ->
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
     ) {
-        RavenTopBar(
-            title = ui.detail?.item?.title ?: ui.route.title.ifBlank { "音声" },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkSecondary,
+        Column(modifier = Modifier.fillMaxSize()) {
+            RavenTopBar(
+                title = ui.detail?.item?.title ?: ui.route.title.ifBlank { "音声" },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "返回",
+                            tint = colors.inkSecondary,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = viewModel::toggleFavorite) {
+                        RavenMorphIcon(
+                            glyph = if (ui.isFavorite) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,
+                            contentDescription = if (ui.isFavorite) "取消收藏" else "收藏",
+                            tint = if (ui.isFavorite) colors.crimson else colors.inkPrimary,
+                            size = 20.dp,
+                            springPreset = MorphSpringPreset.BOUNCY,
+                        )
+                    }
+                    IconButton(onClick = { showShelfPicker = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.CollectionsBookmark,
+                            contentDescription = "加入片单",
+                            tint = if (ui.containingShelfIds.isNotEmpty()) colors.crimson else colors.inkPrimary,
+                        )
+                    }
+                    if (ui.tracks.isNotEmpty()) {
+                        IconButton(onClick = { showPlaylistSheet = true }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                contentDescription = "打开播放列表",
+                                tint = colors.inkPrimary,
+                            )
+                        }
+                    }
+                },
+            )
+            when {
+                ui.isLoading -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(color = colors.crimson)
+                }
+                ui.loadError != null && ui.detail == null -> AudioWorkErrorPane(
+                    message = ui.loadError.orEmpty(),
+                    onRetry = viewModel::reload,
+                )
+                else -> Column(modifier = Modifier.fillMaxSize()) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    ) {
+                        val tagClickHandler: (TagRef) -> Unit = { tag ->
+                            onOpenSearch(tag.slug.ifBlank { tag.label })
+                        }
+                        if (maxWidth >= WIDE_AUDIO_BREAKPOINT) {
+                            AudioWorkWideBody(
+                                ui = ui,
+                                onToggleCover = {
+                                    if (ui.isLoadedWorkActive) viewModel.togglePlayPause() else viewModel.startPlayback()
+                                },
+                                onSelectTrack = viewModel::selectTrack,
+                                onTagClick = tagClickHandler,
+                                onOpenMedia = onOpenMedia,
+                            )
+                        } else {
+                            AudioWorkCompactBody(
+                                ui = ui,
+                                onToggleCover = {
+                                    if (ui.isLoadedWorkActive) viewModel.togglePlayPause() else viewModel.startPlayback()
+                                },
+                                onSelectTrack = viewModel::selectTrack,
+                                onTagClick = tagClickHandler,
+                                onOpenMedia = onOpenMedia,
+                            )
+                        }
+                    }
+                    AudioPlaybackPanel(
+                        ui = ui,
+                        onToggle = viewModel::togglePlayPause,
+                        onStartWork = { viewModel.startPlayback() },
+                        onSeekTo = viewModel::seekTo,
+                        onSeekBy = viewModel::seekBy,
+                        onSelectTrack = viewModel::selectTrack,
+                        onOpenPlaylist = { showPlaylistSheet = true },
+                        onSpeed = { current ->
+                            val idx = AUDIO_SPEED_STEPS.indexOfFirst { kotlin.math.abs(it - current) < 0.01f }
+                            viewModel.setSpeed(AUDIO_SPEED_STEPS[(idx + 1).mod(AUDIO_SPEED_STEPS.size)])
+                        },
                     )
                 }
-            },
-            actions = {
-                if (ui.tracks.isNotEmpty()) {
-                    IconButton(onClick = { showPlaylistSheet = true }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = "打开播放列表",
-                            tint = colors.inkPrimary,
-                        )
-                    }
-                }
-            },
-        )
-        when {
-            ui.isLoading -> Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(color = colors.crimson)
             }
-            ui.loadError != null && ui.detail == null -> AudioWorkErrorPane(
-                message = ui.loadError.orEmpty(),
-                onRetry = viewModel::reload,
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                shape = RavenShapes.CardShape,
+                containerColor = colors.surface2,
+                contentColor = colors.inkPrimary,
+                actionColor = colors.crimson,
             )
-            else -> Column(modifier = Modifier.fillMaxSize()) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                ) {
-                    if (maxWidth >= WIDE_AUDIO_BREAKPOINT) {
-                        AudioWorkWideBody(
-                            ui = ui,
-                            onToggleCover = {
-                                if (ui.isLoadedWorkActive) viewModel.togglePlayPause() else viewModel.startPlayback()
-                            },
-                            onSelectTrack = viewModel::selectTrack,
-                            onTagClick = { onOpenSearch(it.label) },
-                            onOpenMedia = onOpenMedia,
-                        )
-                    } else {
-                        AudioWorkCompactBody(
-                            ui = ui,
-                            onToggleCover = {
-                                if (ui.isLoadedWorkActive) viewModel.togglePlayPause() else viewModel.startPlayback()
-                            },
-                            onSelectTrack = viewModel::selectTrack,
-                            onTagClick = { onOpenSearch(it.label) },
-                            onOpenMedia = onOpenMedia,
-                        )
-                    }
-                }
-                AudioPlaybackPanel(
-                    ui = ui,
-                    onToggle = viewModel::togglePlayPause,
-                    onStartWork = { viewModel.startPlayback() },
-                    onSeekTo = viewModel::seekTo,
-                    onSeekBy = viewModel::seekBy,
-                    onSelectTrack = viewModel::selectTrack,
-                    onOpenPlaylist = { showPlaylistSheet = true },
-                    onSpeed = { current ->
-                        val idx = AUDIO_SPEED_STEPS.indexOfFirst { kotlin.math.abs(it - current) < 0.01f }
-                        viewModel.setSpeed(AUDIO_SPEED_STEPS[(idx + 1).mod(AUDIO_SPEED_STEPS.size)])
-                    },
-                )
-            }
         }
     }
 
@@ -177,6 +235,24 @@ fun AudioWorkScreen(
                 showPlaylistSheet = false
             },
             onDismiss = { showPlaylistSheet = false },
+        )
+    }
+
+    if (showShelfPicker) {
+        RavenShelfPickerSheet(
+            title = ui.detail?.item?.title ?: ui.route.title.ifBlank { "音声作品" },
+            shelves = ui.shelves.map { summary ->
+                RavenShelfOption(
+                    id = summary.shelf.id,
+                    name = summary.shelf.name,
+                    itemCount = summary.itemCount,
+                    selected = summary.shelf.id in ui.containingShelfIds,
+                    isSystem = summary.shelf.isSystem,
+                )
+            },
+            onToggleShelf = viewModel::setShelfMembership,
+            onCreateShelf = viewModel::createShelfAndAdd,
+            onDismiss = { showShelfPicker = false },
         )
     }
 }
@@ -216,7 +292,7 @@ private fun AudioWorkWideBody(
                 Spacer(modifier = Modifier.height(12.dp))
                 AudioWorkDescription(description)
             }
-            ui.detail?.related?.takeIf { it.isNotEmpty() }?.let { related ->
+            ui.filteredRelated.takeIf { it.isNotEmpty() }?.let { related ->
                 Spacer(modifier = Modifier.height(16.dp))
                 AudioRelatedRow(items = related, onOpen = onOpenMedia)
             }
@@ -320,7 +396,7 @@ private fun AudioWorkCompactBody(
                 AudioWorkDescription(description)
             }
         }
-        ui.detail?.related?.takeIf { it.isNotEmpty() }?.let { related ->
+        ui.filteredRelated.takeIf { it.isNotEmpty() }?.let { related ->
             item(key = "related") {
                 Spacer(modifier = Modifier.height(6.dp))
                 AudioRelatedRow(items = related, onOpen = onOpenMedia)

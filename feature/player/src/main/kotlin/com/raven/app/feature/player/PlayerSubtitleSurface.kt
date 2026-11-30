@@ -2,6 +2,7 @@
 
 package com.raven.app.feature.player
 
+import android.graphics.Color as AndroidColor
 import android.util.TypedValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,7 +17,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.text.Cue
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
+import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.playback.PlayerExternalSubtitle
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
@@ -24,7 +27,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-internal data class PlayerSubtitleAppearance(val sizePercent: Int = 100, val bottomPercent: Int = 8)
+internal data class PlayerSubtitleAppearance(
+    val sizePercent: Int = 100,
+    val bottomPercent: Int = 8,
+    val strokeAlpha: Float = AppSettings.DEFAULT_SUBTITLE_STROKE_ALPHA,
+)
 
 /** Draws captions separately from video zoom and mirroring. Timed wakeups only run for a visible subtitle track. */
 @Composable
@@ -103,6 +110,19 @@ internal fun PlayerSubtitleSurface(
                     if (height <= 0) return
                     val fontScale = resources.configuration.fontScale
                     val sizePx = height * SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * appearance.sizePercent / 100f * fontScale
+                    val clampedAlpha = appearance.strokeAlpha.coerceIn(0f, 1f)
+                    val bgAlphaInt = (clampedAlpha * 185f).roundToInt().coerceIn(0, 255)
+                    val edgeAlphaInt = ((0.45f + clampedAlpha * 0.55f).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+                    subtitles.setStyle(
+                        CaptionStyleCompat(
+                            AndroidColor.WHITE,
+                            AndroidColor.argb(bgAlphaInt, 9, 9, 11),
+                            AndroidColor.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                            AndroidColor.argb(edgeAlphaInt, 0, 0, 0),
+                            null,
+                        ),
+                    )
                     subtitles.setApplyEmbeddedFontSizes(appearance.sizePercent == 100)
                     subtitles.setFixedTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx)
                     setPadding(0, 0, 0, (height * appearance.bottomPercent / 100f).roundToInt())

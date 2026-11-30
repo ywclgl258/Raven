@@ -21,6 +21,7 @@ internal class PlayerCastController(
     private val pausePlayback: () -> Unit,
     private val message: (String) -> Unit,
     private val currentSource: () -> LanCastSource?,
+    private val onBeforeExternalLaunch: () -> Unit = {},
 ) {
     private var castJob: Job? = null
     private var stopJob: Job? = null
@@ -104,6 +105,10 @@ internal class PlayerCastController(
         val streamUrl = currentStreamUrl()?.takeIf { it.startsWith("http", ignoreCase = true) }
             ?: fallbackUrl()?.takeIf { it.isNotBlank() }
             ?: return false
+        // P1-V4: Pause in-app playback and suppress auto-PiP/background audio before handing off
+        // to an external player so the two players never emit dual audio or pop PiP over each other.
+        pausePlayback()
+        onBeforeExternalLaunch()
         return manager.launchExternalPlayer(streamUrl)
     }
 }

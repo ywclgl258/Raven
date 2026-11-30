@@ -15,6 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BookmarkAdd
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Swipe
@@ -128,6 +131,12 @@ internal fun PlayerSheetHost(
     onCastToDevice: (LanCastDevice) -> Unit = {},
     onStopCast: () -> Unit = {},
     onLaunchSystemExternalPlayer: () -> Boolean = { false },
+    onTogglePlayPause: () -> Unit = {},
+    onSeekBy: (Long) -> Unit = {},
+    onAdjustSubtitleOffsetMs: (Int) -> Unit = {},
+    onUpdateVolumeBoostPercent: (Int) -> Unit = {},
+    onSaveSkipRule: (Int, Int, Int, Boolean) -> Unit = { _, _, _, _ -> },
+    onClearSkipRule: () -> Unit = {},
     /**
      * Authoritative live playback position. [uiState] is the structural state whose
      * `positionMs` is intentionally zeroed; anything that stamps a timestamp (bookmark capture,
@@ -154,6 +163,8 @@ internal fun PlayerSheetHost(
             },
             onOpenAbLoop = { onSwitchSheet(PlayerSheet.AbLoop) },
             onOpenSleepTimer = { onSwitchSheet(PlayerSheet.SleepTimer) },
+            onOpenQueue = { onSwitchSheet(PlayerSheet.Queue) },
+            onOpenSkipRule = { onSwitchSheet(PlayerSheet.SkipRule) },
             onLockScreen = {
                 onDismiss()
                 onLockScreen()
@@ -173,6 +184,7 @@ internal fun PlayerSheetHost(
             onUpdateSeekStepSeconds = onUpdateSeekStepSeconds,
             onUpdateGestureSensitivitySeconds = onUpdateGestureSensitivitySeconds,
             onUpdateAutoFullscreen = onUpdateAutoFullscreen,
+            onUpdateVolumeBoostPercent = onUpdateVolumeBoostPercent,
             onResetSitePreferences = onResetSitePreferences,
         )
 
@@ -207,6 +219,8 @@ internal fun PlayerSheetHost(
             onSetLoopA = onSetLoopA,
             onSetLoopB = onSetLoopB,
             onJumpToLoopA = onJumpToLoopA,
+            onTogglePlayPause = onTogglePlayPause,
+            onSeekBy = onSeekBy,
             onSaveSegment = {
                 val loop = uiState.loopRange
                 if (loop.isActive) {
@@ -219,6 +233,20 @@ internal fun PlayerSheetHost(
                 }
             },
             onClearLoop = onClearLoop,
+        )
+
+        PlayerSheet.SkipRule -> PlayerSkipRuleSheet(
+            uiState = uiState,
+            currentPositionMsProvider = currentPositionMsProvider,
+            onDismiss = onDismiss,
+            onSave = { introStartSec, introEndSec, outroSec, autoSkip ->
+                onSaveSkipRule(introStartSec, introEndSec, outroSec, autoSkip)
+                onDismiss()
+            },
+            onClear = {
+                onClearSkipRule()
+                onDismiss()
+            },
         )
 
         PlayerSheet.SleepTimer -> PlayerSleepTimerSheet(
@@ -263,23 +291,30 @@ internal fun PlayerSheetHost(
             },
         )
 
-        is PlayerSheet.TagActions -> PlayerTagActionsSheet(
-            tag = uiState.tags.firstOrNull { it.tag.slug == activeSheet.tag.tag.slug }
-                ?: uiState.characters.firstOrNull { it.tag.slug == activeSheet.tag.tag.slug }
-                ?: uiState.categories.firstOrNull { it.tag.slug == activeSheet.tag.tag.slug }
-                ?: activeSheet.tag,
-            blockTagsGlobally = uiState.blockTagsGlobally,
-            onDismiss = onDismiss,
-            onOpenTagFeed = {
-                onDismiss()
-                onOpenTagFeed(activeSheet.tag.tag)
-            },
-            onToggleFavorite = { onToggleTagFavorite(activeSheet.tag.tag) },
-            onToggleBlocked = { onToggleTagBlocked(activeSheet.tag.tag) },
-            onSaveCustomTranslation = { chineseName ->
-                onSaveTagTranslation(activeSheet.tag.tag, chineseName)
-            },
-        )
+        is PlayerSheet.TagActions -> {
+            val targetTag = activeSheet.tag.tag
+            val matchesTag: (PlayerTagDisplay) -> Boolean = { candidate ->
+                candidate.tag.slug == targetTag.slug &&
+                    candidate.tag.namespace.equals(targetTag.namespace, ignoreCase = true)
+            }
+            PlayerTagActionsSheet(
+                tag = uiState.tags.firstOrNull(matchesTag)
+                    ?: uiState.characters.firstOrNull(matchesTag)
+                    ?: uiState.categories.firstOrNull(matchesTag)
+                    ?: activeSheet.tag,
+                blockTagsGlobally = uiState.blockTagsGlobally,
+                onDismiss = onDismiss,
+                onOpenTagFeed = {
+                    onDismiss()
+                    onOpenTagFeed(targetTag)
+                },
+                onToggleFavorite = { onToggleTagFavorite(targetTag) },
+                onToggleBlocked = { onToggleTagBlocked(targetTag) },
+                onSaveCustomTranslation = { chineseName ->
+                    onSaveTagTranslation(targetTag, chineseName)
+                },
+            )
+        }
 
         PlayerSheet.Download -> PlayerDownloadSheet(
             uiState = uiState,
@@ -312,6 +347,7 @@ internal fun PlayerSheetHost(
             onSubtitleAppearanceChanged = onSubtitleAppearanceChanged,
             subtitleOffsetMs = subtitleOffsetMs,
             onSubtitleOffsetChanged = onSubtitleOffsetChanged,
+            onAdjustSubtitleOffsetMs = onAdjustSubtitleOffsetMs,
         )
 
         PlayerSheet.ShelfPicker -> RavenShelfPickerSheet(
@@ -353,6 +389,8 @@ internal fun PlayerSettingsSheet(
     onOpenCast: () -> Unit,
     onOpenAbLoop: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenSkipRule: () -> Unit,
     onLockScreen: () -> Unit,
     onRequestPip: () -> Unit,
     onOpenAddBookmark: () -> Unit,
@@ -364,6 +402,7 @@ internal fun PlayerSettingsSheet(
     onUpdateSeekStepSeconds: (Int) -> Unit,
     onUpdateGestureSensitivitySeconds: (Int) -> Unit,
     onUpdateAutoFullscreen: (Boolean) -> Unit,
+    onUpdateVolumeBoostPercent: (Int) -> Unit,
     onResetSitePreferences: () -> Unit,
 ) {
     val prefs = uiState.playbackPreferences
@@ -492,6 +531,56 @@ internal fun PlayerSettingsSheet(
                         modifier = Modifier.weight(1f),
                     )
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val skipBadge = uiState.activeSkipRule?.let { r ->
+                        when {
+                            r.introEndMs > r.introStartMs -> "片头 ${(r.introEndMs - r.introStartMs) / 1_000L}s"
+                            r.outroStartMs > 0L -> "片尾 ${r.outroStartMs / 1_000L}s"
+                            else -> null
+                        }
+                    }
+                    QuickActionTile(
+                        icon = Icons.Rounded.SkipNext,
+                        label = "跳过片头尾",
+                        badge = skipBadge,
+                        highlighted = uiState.activeSkipRule != null,
+                        onClick = onOpenSkipRule,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (uiState.queue != null) {
+                        QuickActionTile(
+                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                            label = "播放队列",
+                            badge = "${uiState.queue.currentIndex + 1}/${uiState.queue.totalCount}",
+                            highlighted = true,
+                            onClick = onOpenQueue,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            // Audio loudness boost (native Android LoudnessEnhancer 100%-200%)
+            RavenGroupedSection(
+                title = "音频增强",
+                footer = "通过系统 LoudnessEnhancer 实时放大音量，适用于底噪低或混音偏小的视频。",
+            ) {
+                RavenGroupedSliderRow(
+                    title = "音量放大增益",
+                    value = uiState.volumeBoostPercent.toFloat(),
+                    onValueChange = { raw ->
+                        val snapped = ((raw / 10f).roundToInt() * 10).coerceIn(100, 200)
+                        onUpdateVolumeBoostPercent(snapped)
+                    },
+                    valueLabel = "${uiState.volumeBoostPercent}%",
+                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                    valueRange = 100f..200f,
+                    steps = 9,
+                )
             }
 
             // Grouped Per-Site Playback Preferences

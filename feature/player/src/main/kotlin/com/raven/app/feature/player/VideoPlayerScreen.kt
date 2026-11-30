@@ -4,32 +4,51 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ZoomOutMap
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +73,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -64,11 +85,16 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private const val CONTROLS_AUTO_HIDE_MS: Long = 4_500L
@@ -106,9 +132,11 @@ fun VideoPlayerScreen(
     val seekPreviewFrame by viewModel.seekPreviewFrame.collectAsStateWithLifecycle()
     val externalSubtitle by viewModel.externalSubtitle.collectAsStateWithLifecycle()
     val subtitleOffsetMs by viewModel.subtitleOffsetMs.collectAsStateWithLifecycle()
-    var subtitleSizePercent by rememberSaveable { mutableIntStateOf(100) }
-    var subtitleBottomPercent by rememberSaveable { mutableIntStateOf(8) }
-    val subtitleAppearance = PlayerSubtitleAppearance(subtitleSizePercent, subtitleBottomPercent)
+    val subtitleAppearance = PlayerSubtitleAppearance(
+        sizePercent = (uiState.subtitleFontScale * 100f).roundToInt().coerceIn(50, 200),
+        bottomPercent = (uiState.subtitleBottomMarginFraction * 100f).roundToInt().coerceIn(0, 30),
+        strokeAlpha = uiState.subtitleStrokeAlpha.coerceIn(0f, 1f),
+    )
     var subtitlePickerMediaKey by rememberSaveable { mutableStateOf<String?>(null) }
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val targetKey = subtitlePickerMediaKey
@@ -123,9 +151,16 @@ fun VideoPlayerScreen(
     var activeSheet by remember { mutableStateOf<PlayerSheet?>(null) }
     var gestureHudState by remember { mutableStateOf<PlayerGestureHudState>(PlayerGestureHudState.Hidden) }
     var doubleTapHudJob by remember { mutableStateOf<Job?>(null) }
+    val doubleTapAccumulator = remember { DoubleTapSkipAccumulator() }
     var unlockPillVisible by remember { mutableStateOf(true) }
     var unlockPillTick by remember { mutableIntStateOf(0) }
     val currentOverlayCallback by rememberUpdatedState(onInteractiveOverlayChanged)
+    val adaptiveInfo = currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true)
+    val isTabletopPosture = adaptiveInfo.windowPosture.isTabletop
+
+    LaunchedEffect(activeSheet) {
+        viewModel.setActiveSheetOpen(activeSheet != null)
+    }
 
     LaunchedEffect(controlsVisible, activeSheet, isScrubbing, gestureHudState) {
         currentOverlayCallback(
@@ -145,7 +180,7 @@ fun VideoPlayerScreen(
 
     val currentPipState by rememberUpdatedState(isInPipMode)
     val effectiveFullscreen = isFullscreen ?: uiState.isFullscreen
-    var resizeMode by rememberSaveable { mutableStateOf(VideoResizeMode.FIT) }
+    val resizeMode = VideoResizeMode.fromName(uiState.defaultResizeMode)
     var mirrored by rememberSaveable { mutableStateOf(false) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
@@ -217,6 +252,9 @@ fun VideoPlayerScreen(
                 }
                 is PlayerSideEffect.ActiveMediaChanged -> {
                     navigator.onActiveMediaChanged(effect.args)
+                }
+                PlayerSideEffect.SuppressAutoPipOnce -> {
+                    navigator.suppressAutoPipAndBackgroundOnce()
                 }
             }
         }
@@ -406,6 +444,35 @@ fun VideoPlayerScreen(
         return
     }
 
+    val resetZoomAction: () -> Unit = {
+        zoomSnapJob?.cancel()
+        val startScale = zoomScale
+        val startPan = panOffset
+        if (motionReduced || startScale <= 1.005f) {
+            zoomScale = 1f
+            panOffset = Offset.Zero
+        } else {
+            zoomSnapJob = scope.launch {
+                val anim = Animatable(0f)
+                anim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = RavenMotion.interactiveSpringSpec(),
+                ) {
+                    val t = value
+                    zoomScale = startScale + (1f - startScale) * t
+                    panOffset = Offset(
+                        x = startPan.x * (1f - t),
+                        y = startPan.y * (1f - t),
+                    )
+                }
+                zoomScale = 1f
+                panOffset = Offset.Zero
+            }
+        }
+    }
+
+    val reduceTransparency = LocalReduceTransparency.current
+
     val playerViewportContent: @Composable (Modifier) -> Unit = { viewportModifier ->
         Box(
             modifier = viewportModifier
@@ -417,11 +484,16 @@ fun VideoPlayerScreen(
                     awaitEachGesture {
                         zoomSnapJob?.cancel()
                         var zoomDetected = false
+                        var singleFingerPanning = false
+                        var downPos: Offset? = null
+                        val touchSlop = viewConfiguration.touchSlop
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val pressedCount = event.changes.count { it.pressed }
+                            val pressedChanges = event.changes.filter { it.pressed }
+                            val pressedCount = pressedChanges.size
                             if (pressedCount >= 2) {
                                 zoomDetected = true
+                                singleFingerPanning = false
                                 val zoomChange = event.calculateZoom()
                                 val panChange = event.calculatePan()
                                 val nextScale = (zoomScale * zoomChange).coerceIn(1f, 3f)
@@ -437,31 +509,31 @@ fun VideoPlayerScreen(
                                     )
                                 }
                                 event.changes.forEach { it.consume() }
+                            } else if (pressedCount == 1 && !zoomDetected && zoomScale > 1.01f) {
+                                // Phase 3: When zoomed in (> 1.01x), take over single-finger drag for panning
+                                // so it never conflicts with seek/brightness/volume gestures below.
+                                val single = pressedChanges.first()
+                                val anchor = downPos ?: single.position.also { downPos = it }
+                                if (!singleFingerPanning) {
+                                    val dx = single.position.x - anchor.x
+                                    val dy = single.position.y - anchor.y
+                                    if (hypot(dx, dy) > touchSlop) {
+                                        singleFingerPanning = true
+                                    }
+                                }
+                                if (singleFingerPanning) {
+                                    val panChange = event.calculatePan()
+                                    val maxOffsetX = (viewportSize.width * (zoomScale - 1f)) * 0.5f
+                                    val maxOffsetY = (viewportSize.height * (zoomScale - 1f)) * 0.5f
+                                    panOffset = Offset(
+                                        x = (panOffset.x + panChange.x).coerceIn(-maxOffsetX, maxOffsetX),
+                                        y = (panOffset.y + panChange.y).coerceIn(-maxOffsetY, maxOffsetY),
+                                    )
+                                    single.consume()
+                                }
                             } else if (zoomDetected && pressedCount == 0) {
                                 if (zoomScale < 1.05f) {
-                                    val startScale = zoomScale
-                                    val startPan = panOffset
-                                    if (motionReduced) {
-                                        zoomScale = 1f
-                                        panOffset = Offset.Zero
-                                    } else {
-                                        zoomSnapJob = scope.launch {
-                                            val anim = Animatable(0f)
-                                            anim.animateTo(
-                                                targetValue = 1f,
-                                                animationSpec = RavenMotion.interactiveSpringSpec(),
-                                            ) {
-                                                val t = value
-                                                zoomScale = startScale + (1f - startScale) * t
-                                                panOffset = Offset(
-                                                    x = startPan.x * (1f - t),
-                                                    y = startPan.y * (1f - t),
-                                                )
-                                            }
-                                            zoomScale = 1f
-                                            panOffset = Offset.Zero
-                                        }
-                                    }
+                                    resetZoomAction()
                                 }
                                 break
                             } else if (pressedCount == 0) {
@@ -483,6 +555,7 @@ fun VideoPlayerScreen(
                 // gesture start must read the live player position instead.
                 currentPositionMsProvider = { viewModel.currentPlaybackPositionMs() },
                 sensitivitySeconds = uiState.playbackPreferences.gestureSensitivitySeconds,
+                longPressBaseSpeed = uiState.playbackPreferences.longPressSpeed,
                 currentBrightnessProvider = { currentBrightness },
                 currentVolumeRatioProvider = { readMediaVolumeRatio(audioManager) },
                 onSingleTap = { controlsVisible = !controlsVisible },
@@ -492,12 +565,21 @@ fun VideoPlayerScreen(
                 },
                 onDoubleTapZone = { zone ->
                     when (zone) {
-                        PlayerTapZone.LEFT_REWIND -> {
-                            viewModel.seekByConfiguredStep(forward = false)
+                        PlayerTapZone.LEFT_REWIND,
+                        PlayerTapZone.RIGHT_FORWARD,
+                        -> {
+                            val forward = zone == PlayerTapZone.RIGHT_FORWARD
+                            viewModel.seekByConfiguredStep(forward = forward)
+                            val skip = doubleTapAccumulator.recordSkip(
+                                zone = zone,
+                                stepSeconds = uiState.playbackPreferences.seekStepSeconds,
+                                nowMs = SystemClock.uptimeMillis(),
+                            )
                             doubleTapHudJob?.cancel()
                             gestureHudState = PlayerGestureHudState.DoubleTapSkip(
-                                forward = false,
-                                stepSeconds = uiState.playbackPreferences.seekStepSeconds,
+                                forward = skip.forward,
+                                stepSeconds = skip.totalSeconds,
+                                pulseKey = skip.pulseKey,
                             )
                             doubleTapHudJob = scope.launch {
                                 delay(DOUBLE_TAP_HUD_MS)
@@ -506,24 +588,15 @@ fun VideoPlayerScreen(
                                 }
                             }
                         }
-                        PlayerTapZone.RIGHT_FORWARD -> {
-                            viewModel.seekByConfiguredStep(forward = true)
-                            doubleTapHudJob?.cancel()
-                            gestureHudState = PlayerGestureHudState.DoubleTapSkip(
-                                forward = true,
-                                stepSeconds = uiState.playbackPreferences.seekStepSeconds,
-                            )
-                            doubleTapHudJob = scope.launch {
-                                delay(DOUBLE_TAP_HUD_MS)
-                                if (gestureHudState is PlayerGestureHudState.DoubleTapSkip) {
-                                    gestureHudState = PlayerGestureHudState.Hidden
-                                }
-                            }
+                        PlayerTapZone.CENTER_FULLSCREEN -> {
+                            doubleTapAccumulator.reset()
+                            toggleFullscreenAction()
                         }
-                        PlayerTapZone.CENTER_FULLSCREEN -> toggleFullscreenAction()
                     }
                 },
                 onLongPressStart = { viewModel.startTemporarySpeed() },
+                onLongPressSpeedChange = { speed -> viewModel.updateTemporarySpeed(speed) },
+                onLongPressLock = { viewModel.lockTemporarySpeed() },
                 onLongPressEnd = { viewModel.stopTemporarySpeed() },
                 onSeekDragPreview = { targetMs, deltaMs ->
                     doubleTapHudJob?.cancel()
@@ -551,8 +624,8 @@ fun VideoPlayerScreen(
                 },
                 onVolumeChange = { fraction ->
                     doubleTapHudJob?.cancel()
-                    applyMediaVolumeRatio(audioManager, fraction)
-                    gestureHudState = PlayerGestureHudState.Volume(fraction)
+                    val quantized = applyMediaVolumeRatio(audioManager, fraction)
+                    gestureHudState = PlayerGestureHudState.Volume(quantized)
                 },
                 onVerticalDragEnd = {
                     gestureHudState = PlayerGestureHudState.Hidden
@@ -582,6 +655,11 @@ fun VideoPlayerScreen(
                     viewModel.clearSeekPreviewFrame()
                     viewModel.seekTo(posMs)
                 },
+                onScrubCancel = {
+                    isScrubbing = false
+                    viewModel.clearSeekPreviewFrame()
+                },
+                onOpenAbLoopSheet = { activeSheet = PlayerSheet.AbLoop },
                 onOpenSpeedSheet = { activeSheet = PlayerSheet.Speed },
                 onOpenQualitySheet = {
                     if (uiState.canChooseQuality) {
@@ -613,7 +691,51 @@ fun VideoPlayerScreen(
                 onOpenQueue = { activeSheet = PlayerSheet.Queue },
                 onCancelAutoContinue = { viewModel.cancelAutoContinueCountdown() },
                 onDismissNotice = { viewModel.clearNotice() },
+                onUnlockTempSpeed = { viewModel.unlockTemporarySpeed() },
+                onExecuteSkipPrompt = { viewModel.executeSkipPrompt() },
+                onDismissSkipPrompt = { viewModel.dismissSkipPrompt() },
+                onStopCast = { viewModel.stopCast() },
             )
+
+            // Phase 3: Corner zoom reset pill (`2.0× 重置`) when zoomed in
+            AnimatedVisibility(
+                visible = zoomScale > 1.01f && !uiState.isLocked,
+                enter = if (motionReduced) EnterTransition.None else fadeIn(tween(150)),
+                exit = if (motionReduced) ExitTransition.None else fadeOut(tween(120)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .then(if (effectiveFullscreen) Modifier.displayCutoutPadding().statusBarsPadding() else Modifier)
+                    .padding(top = if (controlsVisible) 60.dp else 14.dp, end = 14.dp),
+            ) {
+                RavenFrostedBox(
+                    shape = RavenShapes.PillShape,
+                    reduceTransparency = reduceTransparency,
+                    borderColor = colors.crimson.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .clickable(role = Role.Button, onClick = resetZoomAction)
+                        .testTag(PlayerTestTags.PLAYER_ZOOM_RESET_PILL),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 36.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ZoomOutMap,
+                            contentDescription = null,
+                            tint = colors.crimson,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = String.format(Locale.US, "%.1f× 重置", zoomScale),
+                            style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.inkPrimary,
+                        )
+                    }
+                }
+            }
 
             PlayerGestureHudOverlay(
                 hudState = gestureHudState,
@@ -671,6 +793,7 @@ fun VideoPlayerScreen(
                 viewModel.discoverCastDevices()
                 activeSheet = PlayerSheet.Cast
             },
+            onOpenShelfPicker = { activeSheet = PlayerSheet.ShelfPicker },
             modifier = paneModifier,
         )
     }
@@ -681,7 +804,57 @@ fun VideoPlayerScreen(
             .background(colors.canvas)
             .testTag(PlayerTestTags.PLAYER_SCREEN),
     ) {
-        if (effectiveFullscreen) {
+        if (isTabletopPosture) {
+            // Phase 4: Foldable Tabletop Posture — upper half video, lower half interactive deck.
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+            ) {
+                playerViewportContent(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(colors.hairline),
+                )
+                PlayerTabletopControlDeck(
+                    uiState = uiState,
+                    progressStateFlow = viewModel.progressState,
+                    onTogglePlayPause = { viewModel.togglePlayPause() },
+                    onSeekByStep = { forward -> viewModel.seekByConfiguredStep(forward) },
+                    onScrubStart = { isScrubbing = true },
+                    onScrubPositionChange = { posMs -> viewModel.requestSeekPreviewFrame(posMs) },
+                    onScrubCommit = { posMs ->
+                        isScrubbing = false
+                        viewModel.clearSeekPreviewFrame()
+                        viewModel.seekTo(posMs)
+                    },
+                    onScrubCancel = {
+                        isScrubbing = false
+                        viewModel.clearSeekPreviewFrame()
+                    },
+                    onOpenSpeedSheet = { activeSheet = PlayerSheet.Speed },
+                    onOpenQualitySheet = { if (uiState.canChooseQuality) activeSheet = PlayerSheet.Quality },
+                    onOpenSettingsSheet = { activeSheet = PlayerSheet.Settings },
+                    onOpenQueueSheet = { activeSheet = PlayerSheet.Queue },
+                    onOpenAddBookmark = {
+                        activeSheet = PlayerSheet.BookmarkEditor(
+                            initialPositionMs = viewModel.currentPlaybackPositionMs(),
+                        )
+                    },
+                    onJumpBookmark = { bm -> viewModel.jumpToTimeBookmark(bm) },
+                    onExecuteSkipPrompt = { viewModel.executeSkipPrompt() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
+            }
+        } else if (effectiveFullscreen) {
             playerViewportContent(Modifier.fillMaxSize())
         } else {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -692,17 +865,18 @@ fun VideoPlayerScreen(
                             .fillMaxSize()
                             .statusBarsPadding(),
                     ) {
-                        Box(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .weight(1.35f)
                                 .fillMaxHeight()
                                 .background(colors.canvas),
                             contentAlignment = Alignment.Center,
                         ) {
+                            val ratio = RavenFormatters.VIDEO_ASPECT_RATIO
+                            val fittedWidth = minOf(maxWidth, maxHeight * ratio)
+                            val fittedHeight = fittedWidth / ratio
                             playerViewportContent(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(RavenFormatters.VIDEO_ASPECT_RATIO),
+                                Modifier.size(width = fittedWidth, height = fittedHeight),
                             )
                         }
                         Box(
@@ -740,11 +914,12 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Raven Obsidian SnackbarHost
+        // Raven Obsidian SnackbarHost (P1-V5: clears system navigation bar / gesture bar)
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
         ) { data ->
             Snackbar(
@@ -809,7 +984,7 @@ fun VideoPlayerScreen(
             onSelectResizeMode = { mode ->
                 if (resizeMode != mode) {
                     zoomSnapJob?.cancel()
-                    resizeMode = mode
+                    viewModel.updateDefaultResizeMode(mode)
                     zoomScale = 1f
                     panOffset = Offset.Zero
                 }
@@ -835,17 +1010,28 @@ fun VideoPlayerScreen(
             onRemoveExternalSubtitle = viewModel::removeExternalSubtitle,
             subtitleAppearance = subtitleAppearance,
             onSubtitleAppearanceChanged = { appearance ->
-                subtitleSizePercent = appearance.sizePercent
-                subtitleBottomPercent = appearance.bottomPercent
+                viewModel.updateSubtitleAppearance(
+                    sizePercent = appearance.sizePercent,
+                    bottomPercent = appearance.bottomPercent,
+                    strokeAlpha = appearance.strokeAlpha,
+                )
             },
             subtitleOffsetMs = subtitleOffsetMs,
             onSubtitleOffsetChanged = viewModel::setSubtitleOffsetSeconds,
+            onAdjustSubtitleOffsetMs = viewModel::adjustSubtitleOffsetMs,
             onToggleShelfMembership = { shelfId, add -> viewModel.setShelfMembership(shelfId, add) },
             onCreateShelfAndAdd = { name -> viewModel.createShelfAndAdd(name) },
             onDiscoverCast = { viewModel.discoverCastDevices() },
             onCastToDevice = { device -> viewModel.castCurrentVideo(device) },
             onStopCast = { viewModel.stopCast() },
             onLaunchSystemExternalPlayer = { viewModel.launchSystemExternalPlayer() },
+            onTogglePlayPause = { viewModel.togglePlayPause() },
+            onSeekBy = { deltaMs -> viewModel.seekBy(deltaMs) },
+            onUpdateVolumeBoostPercent = { percent -> viewModel.setVolumeBoostPercent(percent) },
+            onSaveSkipRule = { introStart, introEnd, outro, autoSkip ->
+                viewModel.saveSkipRule(introStart, introEnd, outro, autoSkip)
+            },
+            onClearSkipRule = { viewModel.clearSkipRule() },
             currentPositionMsProvider = { viewModel.currentPlaybackPositionMs() },
         )
     }
@@ -863,13 +1049,14 @@ private fun readMediaVolumeRatio(audioManager: AudioManager?): Float {
     return current.toFloat() / max.toFloat()
 }
 
-private fun applyMediaVolumeRatio(audioManager: AudioManager?, fraction: Float) {
-    if (audioManager == null) return
+private fun applyMediaVolumeRatio(audioManager: AudioManager?, fraction: Float): Float {
+    if (audioManager == null) return fraction.coerceIn(0f, 1f)
     val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
     val target = (fraction.coerceIn(0f, 1f) * max).roundToInt().coerceIn(0, max)
     runCatching {
         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
     }
+    return target.toFloat() / max.toFloat()
 }
 
 private fun shareVideoText(context: Context, title: String, url: String) {

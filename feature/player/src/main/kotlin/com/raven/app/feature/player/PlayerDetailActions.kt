@@ -13,17 +13,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Icon
@@ -71,6 +76,8 @@ internal fun PlayerActionStrip(
     modifier: Modifier = Modifier,
     onToggleLike: () -> Unit = {},
     onOpenCast: () -> Unit = {},
+    onOpenShelfPicker: () -> Unit = {},
+    onCrossSiteWorkSearch: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val downloadLabel = when {
@@ -81,126 +88,154 @@ internal fun PlayerActionStrip(
         uiState.downloadStatus == DownloadStatus.QUEUED -> "队列中"
         else -> "下载"
     }
+    val hasCustomShelf = uiState.containingShelfIds.any { it != com.raven.app.core.model.Shelf.WATCH_LATER_ID }
+    val itemModifier = Modifier.widthIn(min = 64.dp)
 
-    Row(
+    // P1-V6: Horizontally scrollable pill strip (>= 64dp per item) so narrow screens never crush
+    // touch targets or truncate labels, while surfacing Shelf Picker & Cross-Site Work Search directly.
+    LazyRow(
         modifier = modifier
             .fillMaxWidth()
             .clip(RavenShapes.CardShape)
             .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+            .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DetailActionButton(
-            label = "稍后看",
-            active = uiState.inWatchLater,
-            feedbackEffect = if (uiState.inWatchLater) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.TOGGLE_ON,
-            onClick = onToggleWatchLater,
-            modifier = Modifier
-                .weight(1f)
-                .ravenBurstFeedback(trigger = uiState.inWatchLater)
-                .testTag(PlayerTestTags.PLAYER_ACTION_WATCH_LATER),
-        ) { tint, iconModifier ->
-            RavenMorphIcon(
-                glyph = if (uiState.inWatchLater) RavenMorphIcons.Check else RavenMorphIcons.Plus,
-                contentDescription = "稍后看",
-                tint = tint,
-                size = 20.dp,
-                springPreset = MorphSpringPreset.SNAPPY,
-                modifier = iconModifier,
+        item(key = "watch_later") {
+            DetailActionButton(
+                label = "稍后看",
+                active = uiState.inWatchLater,
+                feedbackEffect = if (uiState.inWatchLater) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.TOGGLE_ON,
+                onClick = onToggleWatchLater,
+                modifier = itemModifier
+                    .ravenBurstFeedback(trigger = uiState.inWatchLater)
+                    .testTag(PlayerTestTags.PLAYER_ACTION_WATCH_LATER),
+            ) { tint, iconModifier ->
+                RavenMorphIcon(
+                    glyph = if (uiState.inWatchLater) RavenMorphIcons.Check else RavenMorphIcons.Plus,
+                    contentDescription = "稍后看",
+                    tint = tint,
+                    size = 20.dp,
+                    springPreset = MorphSpringPreset.SNAPPY,
+                    modifier = iconModifier,
+                )
+            }
+        }
+        item(key = "favorite") {
+            DetailActionButton(
+                label = if (uiState.isFavorite) "已收藏" else "收藏",
+                active = uiState.isFavorite,
+                feedbackEffect = if (uiState.isFavorite) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
+                onClick = onToggleFavorite,
+                modifier = itemModifier
+                    .ravenBurstFeedback(trigger = uiState.isFavorite)
+                    .testTag(PlayerTestTags.PLAYER_ACTION_FAVORITE),
+            ) { tint, iconModifier ->
+                RavenMorphIcon(
+                    glyph = if (uiState.isFavorite) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,
+                    contentDescription = if (uiState.isFavorite) "已收藏" else "收藏",
+                    tint = tint,
+                    size = 20.dp,
+                    springPreset = MorphSpringPreset.BOUNCY,
+                    modifier = iconModifier,
+                )
+            }
+        }
+        item(key = "shelf") {
+            DetailActionButton(
+                icon = Icons.Rounded.CollectionsBookmark,
+                label = if (hasCustomShelf) "已入片单" else "加入片单",
+                active = hasCustomShelf,
+                onClick = onOpenShelfPicker,
+                modifier = itemModifier.testTag(PlayerTestTags.PLAYER_ACTION_SHELF),
             )
         }
-        DetailActionButton(
-            label = if (uiState.isFavorite) "已收藏" else "收藏",
-            active = uiState.isFavorite,
-            feedbackEffect = if (uiState.isFavorite) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
-            onClick = onToggleFavorite,
-            modifier = Modifier
-                .weight(1f)
-                .ravenBurstFeedback(trigger = uiState.isFavorite)
-                .testTag(PlayerTestTags.PLAYER_ACTION_FAVORITE),
-        ) { tint, iconModifier ->
-            RavenMorphIcon(
-                glyph = if (uiState.isFavorite) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,
-                contentDescription = if (uiState.isFavorite) "已收藏" else "收藏",
-                tint = tint,
-                size = 20.dp,
-                springPreset = MorphSpringPreset.BOUNCY,
-                modifier = iconModifier,
+        item(key = "like") {
+            DetailActionButton(
+                icon = if (uiState.isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                label = if (uiState.isLiked) "已点赞" else "点赞",
+                active = uiState.isLiked,
+                feedbackEffect = if (uiState.isLiked) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
+                onClick = onToggleLike,
+                modifier = itemModifier
+                    .ravenBurstFeedback(trigger = uiState.isLiked)
+                    .testTag("player_action_like"),
             )
         }
-        DetailActionButton(
-            label = downloadLabel,
-            active = uiState.isOfflineDownloaded,
-            enabled = !uiState.isLocal,
-            onClick = onOpenDownloadSheet,
-            modifier = Modifier
-                .weight(1f)
-                .testTag(PlayerTestTags.PLAYER_ACTION_DOWNLOAD),
-        ) { tint, iconModifier ->
-            RavenMorphIcon(
-                glyph = if (uiState.isOfflineDownloaded) RavenMorphIcons.DownloadDone else RavenMorphIcons.Download,
-                contentDescription = downloadLabel,
-                tint = tint,
-                size = 20.dp,
-                springPreset = MorphSpringPreset.SNAPPY,
-                modifier = iconModifier,
+        item(key = "download") {
+            DetailActionButton(
+                label = downloadLabel,
+                active = uiState.isOfflineDownloaded,
+                enabled = !uiState.isLocal,
+                onClick = onOpenDownloadSheet,
+                modifier = itemModifier.testTag(PlayerTestTags.PLAYER_ACTION_DOWNLOAD),
+            ) { tint, iconModifier ->
+                RavenMorphIcon(
+                    glyph = if (uiState.isOfflineDownloaded) RavenMorphIcons.DownloadDone else RavenMorphIcons.Download,
+                    contentDescription = downloadLabel,
+                    tint = tint,
+                    size = 20.dp,
+                    springPreset = MorphSpringPreset.SNAPPY,
+                    modifier = iconModifier,
+                )
+            }
+        }
+        item(key = "bookmark") {
+            DetailActionButton(
+                label = "书签",
+                active = uiState.timeBookmarks.isNotEmpty(),
+                onClick = onOpenAddBookmark,
+                modifier = itemModifier.testTag(PlayerTestTags.PLAYER_ACTION_BOOKMARK),
+            ) { tint, iconModifier ->
+                RavenMorphIcon(
+                    glyph = if (uiState.timeBookmarks.isNotEmpty()) RavenMorphIcons.BookmarkFilled else RavenMorphIcons.BookmarkOutline,
+                    contentDescription = "书签",
+                    tint = tint,
+                    size = 20.dp,
+                    springPreset = MorphSpringPreset.SNAPPY,
+                    modifier = iconModifier,
+                )
+            }
+        }
+        if (onCrossSiteWorkSearch != null) {
+            item(key = "cross_site_search") {
+                DetailActionButton(
+                    icon = Icons.Rounded.Search,
+                    label = "跨站搜同作",
+                    onClick = onCrossSiteWorkSearch,
+                    modifier = itemModifier.testTag(PlayerTestTags.PLAYER_ACTION_CROSS_SITE),
+                )
+            }
+        }
+        item(key = "cast") {
+            DetailActionButton(
+                icon = Icons.Rounded.Cast,
+                label = if (uiState.activeCastDevice != null) "投屏中" else "投屏",
+                active = uiState.activeCastDevice != null,
+                onClick = onOpenCast,
+                modifier = itemModifier,
             )
         }
-        DetailActionButton(
-            label = "书签",
-            active = uiState.timeBookmarks.isNotEmpty(),
-            onClick = onOpenAddBookmark,
-            modifier = Modifier
-                .weight(1f)
-                .testTag(PlayerTestTags.PLAYER_ACTION_BOOKMARK),
-        ) { tint, iconModifier ->
-            RavenMorphIcon(
-                glyph = if (uiState.timeBookmarks.isNotEmpty()) RavenMorphIcons.BookmarkFilled else RavenMorphIcons.BookmarkOutline,
-                contentDescription = "书签",
-                tint = tint,
-                size = 20.dp,
-                springPreset = MorphSpringPreset.SNAPPY,
-                modifier = iconModifier,
+        item(key = "share") {
+            DetailActionButton(
+                icon = Icons.Rounded.Share,
+                label = "分享",
+                enabled = uiState.url.isNotBlank(),
+                onClick = onShareClick,
+                modifier = itemModifier.testTag(PlayerTestTags.PLAYER_ACTION_SHARE),
             )
         }
-        DetailActionButton(
-            icon = Icons.Rounded.Share,
-            label = "分享",
-            enabled = uiState.url.isNotBlank(),
-            onClick = onShareClick,
-            modifier = Modifier
-                .weight(1f)
-                .testTag(PlayerTestTags.PLAYER_ACTION_SHARE),
-        )
-        DetailActionButton(
-            icon = if (uiState.isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
-            label = if (uiState.isLiked) "已点赞" else "点赞",
-            active = uiState.isLiked,
-            feedbackEffect = if (uiState.isLiked) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
-            onClick = onToggleLike,
-            modifier = Modifier
-                .weight(1f)
-                .ravenBurstFeedback(trigger = uiState.isLiked)
-                .testTag("player_action_like"),
-        )
-        DetailActionButton(
-            icon = Icons.Rounded.Cast,
-            label = if (uiState.activeCastDevice != null) "投屏中" else "投屏",
-            active = uiState.activeCastDevice != null,
-            onClick = onOpenCast,
-            modifier = Modifier.weight(1f),
-        )
-        DetailActionButton(
-            icon = Icons.AutoMirrored.Rounded.OpenInNew,
-            label = "站外",
-            enabled = uiState.externalPlayers.isNotEmpty() || uiState.url.startsWith("http"),
-            onClick = onOpenExternalPlayers,
-            modifier = Modifier
-                .weight(1f)
-                .testTag(PlayerTestTags.PLAYER_ACTION_EXTERNAL),
-        )
+        item(key = "external") {
+            DetailActionButton(
+                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                label = "站外",
+                enabled = uiState.externalPlayers.isNotEmpty() || uiState.url.startsWith("http"),
+                onClick = onOpenExternalPlayers,
+                modifier = itemModifier.testTag(PlayerTestTags.PLAYER_ACTION_EXTERNAL),
+            )
+        }
     }
 }
 

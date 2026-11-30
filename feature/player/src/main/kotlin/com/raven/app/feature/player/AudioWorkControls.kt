@@ -57,6 +57,7 @@ import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.tabular
 
 @Composable
 internal fun AudioTrackListPane(
@@ -293,17 +294,27 @@ internal fun AudioPlaybackPanel(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        val durationMs = if (active) playback.durationMs else 0L
+        val positionMs = if (active) playback.positionMs else 0L
+        val isEnded = active && !playback.isPlaying && !playback.isBuffering &&
+            durationMs > 0L && positionMs >= (durationMs - 500L).coerceAtLeast(0L) &&
+            currentIndex >= tracks.lastIndex.coerceAtLeast(0)
+        val canSeekBack = active && (durationMs > 0L || positionMs > 0L)
+        val canSeekForward = active && durationMs > 0L
         AudioProgressBar(
             active = active,
-            positionMs = if (active) playback.positionMs else 0L,
-            durationMs = if (active) playback.durationMs else 0L,
+            positionMs = positionMs,
+            durationMs = durationMs,
             onSeekTo = onSeekTo,
         )
         Spacer(modifier = Modifier.height(4.dp))
         AudioTransportRow(
             active = active,
             isPlaying = active && playback.isPlaying,
+            isEnded = isEnded,
             hasStreams = hasStreams,
+            canSeekBack = canSeekBack,
+            canSeekForward = canSeekForward,
             multiTrack = tracks.size > 1,
             canPrev = active && currentIndex > 0,
             canNext = tracks.size > 1 && (!active || currentIndex < tracks.lastIndex),
@@ -362,16 +373,21 @@ private fun AudioProgressBar(
             .fillMaxWidth()
             .semantics { contentDescription = "播放进度" },
     )
+    val displayedPositionMs = if (dragging && durationMs > 0L) {
+        (dragPosition * durationMs).toLong().coerceIn(0L, durationMs)
+    } else {
+        positionMs
+    }
     Row(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = RavenFormatters.formatDurationMs(positionMs),
-            style = MaterialTheme.typography.labelSmall,
+            text = RavenFormatters.formatDurationMs(displayedPositionMs),
+            style = MaterialTheme.typography.labelSmall.tabular(),
             color = colors.inkTertiary,
         )
         Spacer(modifier = Modifier.weight(1f))
         Text(
             text = RavenFormatters.formatDurationMs(if (durationMs > 0L) durationMs else 0L),
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.tabular(),
             color = colors.inkTertiary,
         )
     }
@@ -381,7 +397,10 @@ private fun AudioProgressBar(
 private fun AudioTransportRow(
     active: Boolean,
     isPlaying: Boolean,
+    isEnded: Boolean,
     hasStreams: Boolean,
+    canSeekBack: Boolean,
+    canSeekForward: Boolean,
     multiTrack: Boolean,
     canPrev: Boolean,
     canNext: Boolean,
@@ -400,7 +419,7 @@ private fun AudioTransportRow(
         AudioControlIcon(
             imageVector = Icons.Filled.Replay10,
             label = "后退10秒",
-            enabled = active,
+            enabled = canSeekBack,
             onClick = { onSeekBy(-10_000L) },
         )
         if (multiTrack) {
@@ -416,14 +435,24 @@ private fun AudioTransportRow(
                 .size(58.dp)
                 .clip(CircleShape)
                 .background(if (active || hasStreams) colors.crimson else colors.surface2)
-                .semantics { contentDescription = if (isPlaying) "暂停" else "播放" }
+                .semantics {
+                    contentDescription = when {
+                        isEnded -> "重播"
+                        isPlaying -> "暂停"
+                        else -> "播放"
+                    }
+                }
                 .clickable(enabled = active || hasStreams, role = Role.Button) {
                     if (active) onToggle() else onStartWork()
                 },
             contentAlignment = Alignment.Center,
         ) {
             RavenMorphIcon(
-                glyph = if (isPlaying) RavenMorphIcons.Pause else RavenMorphIcons.Play,
+                glyph = when {
+                    isEnded -> RavenMorphIcons.Replay
+                    isPlaying -> RavenMorphIcons.Pause
+                    else -> RavenMorphIcons.Play
+                },
                 size = 24.dp,
                 tint = colors.inkPrimary,
             )
@@ -439,7 +468,7 @@ private fun AudioTransportRow(
         AudioControlIcon(
             imageVector = Icons.Filled.Forward30,
             label = "前进30秒",
-            enabled = active,
+            enabled = canSeekForward,
             onClick = { onSeekBy(30_000L) },
         )
     }

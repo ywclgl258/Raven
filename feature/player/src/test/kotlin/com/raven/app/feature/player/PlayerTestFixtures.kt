@@ -19,6 +19,7 @@ import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.SavedSearchDao
+import com.raven.app.core.database.dao.SeriesSkipRuleDao
 import com.raven.app.core.database.dao.ShelfDao
 import com.raven.app.core.database.dao.ShelfItemDao
 import com.raven.app.core.database.dao.SmartShelfDao
@@ -39,6 +40,7 @@ import com.raven.app.core.database.entity.PlaybackPreferencesEntity
 import com.raven.app.core.database.entity.ReaderPreferencesEntity
 import com.raven.app.core.database.entity.ReadingProgressEntity
 import com.raven.app.core.database.entity.SavedSearchEntity
+import com.raven.app.core.database.entity.SeriesSkipRuleEntity
 import com.raven.app.core.database.entity.ShelfEntity
 import com.raven.app.core.database.entity.ShelfItemEntity
 import com.raven.app.core.database.entity.SmartShelfEntity
@@ -54,6 +56,7 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.database.repository.SeriesSkipRuleRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
@@ -209,10 +212,11 @@ internal class FakePlayerPlaybackPort(
         _state.update {
             it.copy(
                 isInitialized = true,
-                isPlaying = autoPlay,
-                isBuffering = false,
-                playbackState = Player.STATE_READY,
-                positionMs = startPositionMs.coerceAtLeast(0L),
+                isPlaying = autoPlay && !simulateBufferingOnLoad,
+                playWhenReady = autoPlay,
+                isBuffering = simulateBufferingOnLoad,
+                playbackState = if (simulateBufferingOnLoad) Player.STATE_BUFFERING else Player.STATE_READY,
+                positionMs = if (simulateBufferingOnLoad) 0L else startPositionMs.coerceAtLeast(0L),
                 durationMs = defaultDurationMs,
                 siteId = siteId,
                 mediaId = mediaId,
@@ -360,6 +364,14 @@ internal class FakePlayerPlaybackPort(
 
     override fun seekBy(deltaMs: Long) {
         seekTo(_state.value.positionMs + deltaMs)
+    }
+
+    var lastVolumeBoostPercent: Int = 100
+    var simulateBufferingOnLoad: Boolean = false
+
+    override fun setVolumeBoostPercent(percent: Int) {
+        lastVolumeBoostPercent = percent
+        _state.update { it.copy(volumeBoostPercent = percent) }
     }
 
     override fun setPlaybackSpeed(speed: Float) {
@@ -573,9 +585,11 @@ internal class PlayerTestHarness(
     val tagSubscriptionDao = InMemoryTagSubscriptionDao()
     val savedSearchDao = InMemorySavedSearchDao()
     val updateInboxDao = InMemoryUpdateInboxDao()
+    val seriesSkipRuleDao = InMemorySeriesSkipRuleDao()
 
     val settingsDataStore = SettingsDataStore(InMemoryPreferencesDataStore())
     val preferencesRepository = PreferencesRepository(settingsDataStore, playbackPrefsDao, readerPrefsDao)
+    val seriesSkipRuleRepository = SeriesSkipRuleRepository(seriesSkipRuleDao, clock)
     val historyRepository = HistoryRepository(watchDao, readingDao, transactionRunner)
     val favoriteRepository = FavoriteRepository(favoriteDao, transactionRunner, clock)
     val shelfRepository = ShelfRepository(
@@ -684,6 +698,7 @@ internal class PlayerTestHarness(
             progressPolicy = progressPolicy,
             preferencesRepository = preferencesRepository,
             session = session,
+            seriesSkipRuleRepository = seriesSkipRuleRepository,
         )
     }
 }
@@ -1218,4 +1233,32 @@ internal class InMemoryMediaTagCacheDao : MediaTagCacheDao {
     override suspend fun prune(limit: Int) {
         rows.update { list -> list.sortedByDescending { it.updatedAt }.take(limit) }
     }
+}
+
+internal class InMemorySeriesSkipRuleDao : SeriesSkipRuleDao {
+    private val rows = MutableStateFlow<List<SeriesSkipRuleEntity>>(emptyList())
+    override fun observeOne(siteId: String, seriesKey: String): Flow<SeriesSkipRuleEntity?> =
+        rows.map { list -> list.firstOrNull { it.siteId == siteId && it.seriesKey == seriesKey } }
+    override fun observeBySite(siteId: String): Flow<List<SeriesSkipRuleEntity>> =
+        rows.map { list -> list.filter { it.siteId == siteId } }
+    override fun observeAll(): Flow<List<SeriesSkipRuleEntity>> = rows
+    override suspend fun getOne(siteId: String, seriesKey: String): SeriesSkipRuleEntity? =
+        rows.value.firstOrNull { it.siteId == siteId && it.seriesKey == seriesKey }
+    override suspend fun getAll(): List<SeriesSkipRuleEntity> = rows.value
+    override suspend fun upsert(entity: SeriesSkipRuleEntity) = upsertAll(listOf(entity))
+    override suspend fun upsertAll(entities: List<SeriesSkipRuleEntity>) {
+        rows.update { current ->
+            val map = LinkedHashMap<Pair<String, String>, SeriesSkipRuleEntity>()
+            current.forEach { map[it.siteId to it.seriesKey] = it }
+            entities.forEach { map[it.siteId to it.seriesKey] = it }
+            map.values.sortedByDescending { it.updatedAt }
+        }
+    }
+    override suspend fun delete(siteId: String, seriesKey: String) {
+        rows.update { list -> list.filterNot { it.siteId == siteId && it.seriesKey == seriesKey } }
+    }
+    override suspend fun deleteBySite(siteId: String) {
+        rows.update { list -> list.filterNot { it.siteId == siteId } }
+    }
+    override suspend fun deleteAll() { rows.value = emptyList() }
 }

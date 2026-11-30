@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.database.repository.SeriesSkipRuleRepository
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.media.cast.LanCastDevice
 import com.raven.app.core.media.cast.LanCastManager
@@ -16,6 +17,7 @@ import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.media.playback.VideoLoopRange
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.PlaybackPreferences
+import com.raven.app.core.model.SeriesSkipRule
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TimeBookmark
@@ -61,6 +63,7 @@ class PlayerViewModel internal constructor(
     private val session: PlayerSessionState,
     private val lanCastManager: LanCastManager? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
+    private val seriesSkipRuleRepository: SeriesSkipRuleRepository? = null,
 ) : ViewModel() {
 
     private val activeTarget = session.activeTarget
@@ -83,6 +86,9 @@ class PlayerViewModel internal constructor(
         currentSource = {
             val state = uiState.value
             playback.currentLanCastSource(state.siteId, state.mediaId)
+        },
+        onBeforeExternalLaunch = {
+            session.sideEffects.tryEmit(PlayerSideEffect.SuppressAutoPipOnce)
         },
     )
 
@@ -148,14 +154,19 @@ class PlayerViewModel internal constructor(
         initialValue = PlayerUiState(),
     )
 
-    val progressState = playback.state
-        .map { engine ->
+    val progressState = combine(activeTarget, playback.state) { target, engine ->
+        val matches = engine.isInitialized && target != null &&
+            engine.siteId == target.siteId && engine.mediaId == target.mediaId
+        if (matches) {
             PlayerProgressSnapshot(
                 positionMs = engine.positionMs,
                 bufferedPositionMs = engine.bufferedPositionMs,
                 durationMs = engine.durationMs,
             )
+        } else {
+            PlayerProgressSnapshot()
         }
+    }
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
@@ -186,6 +197,7 @@ class PlayerViewModel internal constructor(
         mediaLoader.startEngineObservation(onEnded = queueController::maybeStartCountdown)
         observeAppSettingsSync()
         observeEffectiveSpeedSync()
+        observeSkipRuleSync()
         if (initialArgs != null) {
             open(initialArgs)
         }
@@ -204,6 +216,14 @@ class PlayerViewModel internal constructor(
      * any session-level [PlayerUiState.sessionUserSpeed] override.
      */
     fun open(args: PlayerLaunchArgs, forceReload: Boolean = false) {
+        openInternal(args = args, forceReload = forceReload, flushSameTargetFirst = false)
+    }
+
+    private fun openInternal(
+        args: PlayerLaunchArgs,
+        forceReload: Boolean,
+        flushSameTargetFirst: Boolean,
+    ) {
         if (!canOpenMedia(args.siteId, args.mediaId)) {
             queueController.switchInFlightKey = null
             session.postNotice("请先解锁私密空间")
@@ -216,11 +236,13 @@ class PlayerViewModel internal constructor(
 
         queueController.clearCountdown()
         val previousTarget = current
-        // Switching in place must stop the old source immediately; otherwise a failed new load
-        // leaves the old video audible behind an error card for a different title.
-        if (previousTarget != null && previousTarget.compositeKey != args.compositeKey) {
+        val switchingMedia = previousTarget != null && previousTarget.compositeKey != args.compositeKey
+        // Switching in place must stop the old source and clear stale errors immediately; otherwise
+        // a failed old video pollutes the new loading card or triggers an expired-stream race.
+        if (switchingMedia) {
             playback.pause()
             playback.clearLoop()
+            playback.clearPlaybackError()
             _subtitleOffsetMs.value = 0
             castController.stop(showMessage = false)
         }
@@ -231,13 +253,13 @@ class PlayerViewModel internal constructor(
         val pendingQueueSwitch = queueController.switchInFlightKey
 
         loadJob = viewModelScope.launch {
-            if (previousTarget != null && previousTarget.compositeKey != args.compositeKey) {
+            if (previousTarget != null && (switchingMedia || flushSameTargetFirst)) {
                 try {
                     progressPolicy.flush(previousTarget)
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (_: Throwable) {
-                    // Progress persistence is best-effort during an in-place switch.
+                    // Progress persistence is best-effort during an in-place switch or retry.
                 }
             }
             mediaLoader.closeSeekPreview()
@@ -262,12 +284,19 @@ class PlayerViewModel internal constructor(
                     requiresAuth = false,
                     siteDisplayName = siteDisplay,
                     isTemporarySpeedActive = false,
+                    isTemporarySpeedLocked = false,
                     resumedFromMs = null,
                     hasSeekPreview = false,
                     localNotice = null,
                     isRefreshingExpiredStream = false,
                     autoFullscreenTriggeredForKey = null,
                     activeCastDevice = null,
+                    activeSkipRule = if (switchingMedia) null else state.activeSkipRule,
+                    activeSkipSeriesKey = if (switchingMedia) "" else state.activeSkipSeriesKey,
+                    activeSkipPrompt = null,
+                    dismissedIntroForKey = if (switchingMedia) null else state.dismissedIntroForKey,
+                    dismissedOutroForKey = if (switchingMedia) null else state.dismissedOutroForKey,
+                    autoSkippedIntroForKey = if (switchingMedia) null else state.autoSkippedIntroForKey,
                 )
             }
             if (previousTarget != null && previousTarget.compositeKey != normalizedArgs.compositeKey) {
@@ -275,7 +304,7 @@ class PlayerViewModel internal constructor(
             }
             try {
                 mediaLoader.load(normalizedArgs)
-                if (!latestAppSettings.value.incognitoMode && localState.value.loadError == null) {
+                if (!latestAppSettings.value.isIncognitoForSite(normalizedArgs.siteId) && localState.value.loadError == null) {
                     activeTarget.value?.let { loadExternalSubtitle(it, null) }
                 }
             } finally {
@@ -290,11 +319,12 @@ class PlayerViewModel internal constructor(
         val target = activeTarget.value ?: return
         // The previous failure must stop looking like the current state while the retry loads.
         playback.clearPlaybackError()
-        viewModelScope.launch {
-            // Persist the exact failure position first; otherwise resume may fall back seconds.
-            flushWatchProgress()
-            open(target.copy(startPositionMs = null), forceReload = true)
-        }
+        // P1-V8: Route retry through the single active loadJob to prevent concurrent open() races.
+        openInternal(
+            args = target.copy(startPositionMs = null),
+            forceReload = true,
+            flushSameTargetFirst = true,
+        )
     }
 
     // ---- Foreground Lifecycle Ticker (strictly bound to repeatOnLifecycle(STARTED)) ----
@@ -331,6 +361,7 @@ class PlayerViewModel internal constructor(
                 }
                 evaluateSleepTimerTick()
                 evaluateAutoContinueTick()
+                evaluateSkipRuleTick()
             }
         }
 
@@ -413,19 +444,23 @@ class PlayerViewModel internal constructor(
 
     fun seekTo(positionMs: Long) {
         if (playback.state.value.isEnded) queueController.clearCountdown()
+        activeTarget.value?.compositeKey?.let(progressPolicy::markUserSeeked)
         val hadActiveLoop = playback.state.value.loopRange.isActive
         playback.seekTo(positionMs)
         if (hadActiveLoop && !playback.state.value.loopRange.isActive) {
             session.postNotice("已跳出循环区间，A-B 循环已自动清除")
         }
+        evaluateSkipRuleTick()
     }
 
     fun seekBy(deltaMs: Long) {
+        activeTarget.value?.compositeKey?.let(progressPolicy::markUserSeeked)
         val hadActiveLoop = playback.state.value.loopRange.isActive
         playback.seekBy(deltaMs)
         if (hadActiveLoop && !playback.state.value.loopRange.isActive) {
             session.postNotice("已跳出循环区间，A-B 循环已自动清除")
         }
+        evaluateSkipRuleTick()
     }
 
     fun seekByConfiguredStep(forward: Boolean) {
@@ -442,6 +477,7 @@ class PlayerViewModel internal constructor(
             it.copy(
                 sessionUserSpeed = clamped,
                 isTemporarySpeedActive = false,
+                isTemporarySpeedLocked = false,
             )
         }
         playback.setPlaybackSpeed(clamped)
@@ -454,6 +490,7 @@ class PlayerViewModel internal constructor(
             it.copy(
                 sessionUserSpeed = null,
                 isTemporarySpeedActive = false,
+                isTemporarySpeedLocked = false,
             )
         }
         playback.setPlaybackSpeed(fallback)
@@ -465,19 +502,100 @@ class PlayerViewModel internal constructor(
         localState.update {
             it.copy(
                 isTemporarySpeedActive = true,
+                isTemporarySpeedLocked = false,
                 temporarySpeedValue = tempSpeed,
             )
         }
         playback.setPlaybackSpeed(tempSpeed)
     }
 
-    fun stopTemporarySpeed() {
+    fun updateTemporarySpeed(speed: Float) {
         val local = localState.value
         if (!local.isTemporarySpeedActive) return
+        val clamped = speed.coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
+        if (abs(local.temporarySpeedValue - clamped) < 0.01f) return
+        localState.update { it.copy(temporarySpeedValue = clamped) }
+        playback.setPlaybackSpeed(clamped)
+    }
+
+    fun lockTemporarySpeed() {
+        val local = localState.value
+        if (!local.isTemporarySpeedActive || local.isTemporarySpeedLocked) return
+        localState.update { it.copy(isTemporarySpeedLocked = true) }
+    }
+
+    fun unlockTemporarySpeed() {
+        val local = localState.value
+        if (!local.isTemporarySpeedActive && !local.isTemporarySpeedLocked) return
+        val restored = (local.sessionUserSpeed ?: effectivePlaybackPrefs.value.defaultSpeed)
+            .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
+        localState.update {
+            it.copy(
+                isTemporarySpeedActive = false,
+                isTemporarySpeedLocked = false,
+            )
+        }
+        playback.setPlaybackSpeed(restored)
+    }
+
+    fun stopTemporarySpeed() {
+        val local = localState.value
+        if (!local.isTemporarySpeedActive || local.isTemporarySpeedLocked) return
         val restored = (local.sessionUserSpeed ?: effectivePlaybackPrefs.value.defaultSpeed)
             .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
         localState.update { it.copy(isTemporarySpeedActive = false) }
         playback.setPlaybackSpeed(restored)
+    }
+
+    fun setVolumeBoostPercent(percent: Int) {
+        val clamped = percent.coerceIn(AppSettings.MIN_VOLUME_BOOST_PERCENT, AppSettings.MAX_VOLUME_BOOST_PERCENT)
+        latestAppSettings.update { it.copy(volumeBoostPercent = clamped) }
+        playback.setVolumeBoostPercent(clamped)
+        viewModelScope.launch {
+            preferencesRepository.setVolumeBoostPercent(clamped)
+        }
+    }
+
+    fun updateSubtitleAppearance(
+        sizePercent: Int,
+        bottomPercent: Int,
+        strokeAlpha: Float = latestAppSettings.value.subtitleStrokeAlpha,
+    ) {
+        val fontScale = (sizePercent / 100f).coerceIn(
+            AppSettings.MIN_SUBTITLE_FONT_SCALE,
+            AppSettings.MAX_SUBTITLE_FONT_SCALE,
+        )
+        val bottomFraction = (bottomPercent / 100f).coerceIn(
+            AppSettings.MIN_SUBTITLE_BOTTOM_MARGIN_FRACTION,
+            AppSettings.MAX_SUBTITLE_BOTTOM_MARGIN_FRACTION,
+        )
+        val alpha = strokeAlpha.coerceIn(
+            AppSettings.MIN_SUBTITLE_STROKE_ALPHA,
+            AppSettings.MAX_SUBTITLE_STROKE_ALPHA,
+        )
+        latestAppSettings.update {
+            it.copy(
+                subtitleFontScale = fontScale,
+                subtitleBottomMarginFraction = bottomFraction,
+                subtitleStrokeAlpha = alpha,
+            )
+        }
+        viewModelScope.launch {
+            preferencesRepository.setSubtitleFontScale(fontScale)
+            preferencesRepository.setSubtitleBottomMarginFraction(bottomFraction)
+            preferencesRepository.setSubtitleStrokeAlpha(alpha)
+        }
+    }
+
+    fun updateDefaultResizeMode(mode: VideoResizeMode) {
+        latestAppSettings.update { it.copy(defaultResizeMode = mode.name) }
+        viewModelScope.launch {
+            preferencesRepository.setDefaultResizeMode(mode.name)
+        }
+    }
+
+    fun setActiveSheetOpen(open: Boolean) {
+        session.activeSheetOpen.value = open
     }
 
     // ---- Stream Selection ----
@@ -511,8 +629,13 @@ class PlayerViewModel internal constructor(
     fun selectExternalSubtitle() = playback.selectExternalSubtitle()
 
     fun setSubtitleOffsetSeconds(seconds: Float) {
-        val steps = (seconds * 5f).roundToInt().coerceIn(-50, 50)
-        _subtitleOffsetMs.value = steps * 200
+        val steps = (seconds * 20f).roundToInt().coerceIn(-200, 200)
+        _subtitleOffsetMs.value = steps * 50
+    }
+
+    fun adjustSubtitleOffsetMs(deltaMs: Int) {
+        val next = (_subtitleOffsetMs.value + deltaMs).coerceIn(-10_000, 10_000)
+        _subtitleOffsetMs.value = next
     }
 
     fun loadPickedSubtitle(targetKey: String, uri: Uri) {
@@ -797,12 +920,195 @@ class PlayerViewModel internal constructor(
 
     fun currentPlaybackPositionMs(): Long = progressPolicy.currentPlaybackPositionMs()
 
+    // ---- Local Offline Intro/Outro Skip Rule Engine ----
+
+    fun saveSkipRule(
+        introStartSeconds: Int,
+        introEndSeconds: Int,
+        outroDurationSeconds: Int,
+        autoSkip: Boolean,
+    ) {
+        val repo = seriesSkipRuleRepository ?: return
+        val target = activeTarget.value ?: return
+        val seriesKey = localState.value.activeSkipSeriesKey.ifBlank {
+            PlayerSkipRuleEngine.resolveSeriesKey(target.mediaId, target.title, localState.value.detail)
+        }
+        val introStartMs = (introStartSeconds.coerceAtLeast(0)) * 1_000L
+        val introEndMs = if (introEndSeconds > introStartSeconds) introEndSeconds * 1_000L else 0L
+        val outroMs = (outroDurationSeconds.coerceAtLeast(0)) * 1_000L
+
+        if (introEndMs == 0L && outroMs == 0L) {
+            clearSkipRule()
+            return
+        }
+        val rule = SeriesSkipRule(
+            siteId = target.siteId,
+            seriesKey = seriesKey,
+            introStartMs = introStartMs,
+            introEndMs = introEndMs,
+            outroStartMs = outroMs,
+            autoSkip = autoSkip,
+            updatedAt = session.clockMs(),
+        )
+        viewModelScope.launch(session.dispatchers.io) {
+            runCatching { repo.saveRule(rule) }
+                .onSuccess { saved ->
+                    localState.update {
+                        it.copy(
+                            activeSkipRule = saved,
+                            activeSkipSeriesKey = seriesKey,
+                            dismissedIntroForKey = null,
+                            dismissedOutroForKey = null,
+                            autoSkippedIntroForKey = null,
+                        )
+                    }
+                    session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage("已保存本地跳过规则"))
+                }
+                .onFailure { err ->
+                    session.sideEffects.tryEmit(
+                        PlayerSideEffect.ShowMessage(err.message ?: "无法保存跳过规则"),
+                    )
+                }
+        }
+    }
+
+    fun clearSkipRule() {
+        val repo = seriesSkipRuleRepository ?: return
+        val target = activeTarget.value ?: return
+        val seriesKey = localState.value.activeSkipSeriesKey.ifBlank {
+            PlayerSkipRuleEngine.resolveSeriesKey(target.mediaId, target.title, localState.value.detail)
+        }
+        viewModelScope.launch(session.dispatchers.io) {
+            runCatching { repo.deleteRule(target.siteId, seriesKey) }
+            localState.update {
+                it.copy(
+                    activeSkipRule = null,
+                    activeSkipPrompt = null,
+                    dismissedIntroForKey = null,
+                    dismissedOutroForKey = null,
+                    autoSkippedIntroForKey = null,
+                )
+            }
+            session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage("已清除该系列跳过规则"))
+        }
+    }
+
+    fun executeSkipPrompt() {
+        val target = activeTarget.value ?: return
+        val prompt = localState.value.activeSkipPrompt ?: return
+        localState.update {
+            it.copy(
+                activeSkipPrompt = null,
+                dismissedIntroForKey = if (prompt.kind == SkipPromptKind.INTRO) target.compositeKey else it.dismissedIntroForKey,
+                dismissedOutroForKey = if (prompt.kind == SkipPromptKind.OUTRO) target.compositeKey else it.dismissedOutroForKey,
+            )
+        }
+        if (prompt.kind == SkipPromptKind.OUTRO && uiState.value.queue?.hasNext == true) {
+            confirmAdvanceQueue()
+        } else {
+            seekTo(prompt.targetPositionMs)
+            session.postNotice(if (prompt.kind == SkipPromptKind.INTRO) "已跳过片头" else "已跳过片尾")
+        }
+    }
+
+    fun dismissSkipPrompt() {
+        val target = activeTarget.value ?: return
+        val prompt = localState.value.activeSkipPrompt ?: return
+        localState.update {
+            it.copy(
+                activeSkipPrompt = null,
+                dismissedIntroForKey = if (prompt.kind == SkipPromptKind.INTRO) target.compositeKey else it.dismissedIntroForKey,
+                dismissedOutroForKey = if (prompt.kind == SkipPromptKind.OUTRO) target.compositeKey else it.dismissedOutroForKey,
+            )
+        }
+    }
+
+    fun evaluateSkipRuleTick(): ActiveSkipPrompt? {
+        val target = activeTarget.value ?: return null
+        val engine = playback.state.value
+        if (!engine.isInitialized || engine.siteId != target.siteId || engine.mediaId != target.mediaId) {
+            if (localState.value.activeSkipPrompt != null) {
+                localState.update { it.copy(activeSkipPrompt = null) }
+            }
+            return null
+        }
+        val local = localState.value
+        val rule = local.activeSkipRule
+        if (rule == null) {
+            if (local.activeSkipPrompt != null) {
+                localState.update { it.copy(activeSkipPrompt = null) }
+            }
+            return null
+        }
+        val positionMs = progressPolicy.currentPlaybackPositionMs()
+        val durationMs = progressPolicy.currentEffectiveDurationMs()
+        val prompt = PlayerSkipRuleEngine.evaluatePrompt(
+            rule = rule,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            introDismissed = local.dismissedIntroForKey == target.compositeKey,
+            outroDismissed = local.dismissedOutroForKey == target.compositeKey,
+        )
+        if (prompt != null &&
+            prompt.autoSkip &&
+            prompt.kind == SkipPromptKind.INTRO &&
+            engine.isPlaying &&
+            local.autoSkippedIntroForKey != target.compositeKey
+        ) {
+            localState.update {
+                it.copy(
+                    autoSkippedIntroForKey = target.compositeKey,
+                    dismissedIntroForKey = target.compositeKey,
+                    activeSkipPrompt = null,
+                )
+            }
+            playback.seekTo(prompt.targetPositionMs)
+            session.postNotice("已自动跳过片头")
+            return null
+        }
+        if (local.activeSkipPrompt != prompt) {
+            localState.update { it.copy(activeSkipPrompt = prompt) }
+        }
+        return prompt
+    }
+
     // ---- Internal Orchestration ----
 
     private fun observeAppSettingsSync() {
         viewModelScope.launch {
             preferencesRepository.settings.collect { settings ->
                 latestAppSettings.value = settings
+                playback.setVolumeBoostPercent(settings.volumeBoostPercent)
+            }
+        }
+    }
+
+    private fun observeSkipRuleSync() {
+        val repo = seriesSkipRuleRepository ?: return
+        viewModelScope.launch {
+            combine(
+                activeTarget,
+                localState.map { it.detail }.distinctUntilChanged(),
+            ) { target, detail ->
+                if (target == null) {
+                    null
+                } else {
+                    val key = PlayerSkipRuleEngine.resolveSeriesKey(target.mediaId, target.title, detail)
+                    target.siteId to key
+                }
+            }.distinctUntilChanged().flatMapLatest { pair ->
+                if (pair == null) {
+                    flowOf<Pair<String, SeriesSkipRule?>>("" to null)
+                } else {
+                    repo.observeRule(pair.first, pair.second).map { rule -> pair.second to rule }
+                }
+            }.collect { (seriesKey, rule) ->
+                localState.update {
+                    it.copy(
+                        activeSkipSeriesKey = seriesKey,
+                        activeSkipRule = rule,
+                    )
+                }
             }
         }
     }

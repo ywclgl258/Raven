@@ -160,6 +160,12 @@ interface PlayerNavigator {
 
     /** Optional hook when switching videos in-place so the host Activity can keep metadata fresh. */
     fun onActiveMediaChanged(args: PlayerLaunchArgs) {}
+
+    /**
+     * Suppresses the next automatic PiP or background-audio handoff (e.g., when handing playback
+     * off to an external system/third-party video player).
+     */
+    fun suppressAutoPipAndBackgroundOnce() {}
 }
 
 /**
@@ -201,7 +207,12 @@ object PlayerTestTags {
     const val PLAYER_ACTION_BOOKMARK: String = "player_action_bookmark"
     const val PLAYER_ACTION_SHARE: String = "player_action_share"
     const val PLAYER_ACTION_EXTERNAL: String = "player_action_external"
+    const val PLAYER_ACTION_SHELF: String = "player_action_shelf"
+    const val PLAYER_ACTION_CROSS_SITE: String = "player_action_cross_site"
     const val PLAYER_ADD_BOOKMARK_BUTTON: String = "player_add_bookmark_button"
+    const val PLAYER_SKIP_PROMPT_PILL: String = "player_skip_prompt_pill"
+    const val PLAYER_ZOOM_RESET_PILL: String = "player_zoom_reset_pill"
+    const val PLAYER_QUEUE_PILL: String = "player_queue_pill"
 }
 
 /**
@@ -265,6 +276,8 @@ interface PlayerPlaybackPort : PlayerTrackPlayback {
     fun seekBy(deltaMs: Long)
 
     fun setPlaybackSpeed(speed: Float)
+
+    fun setVolumeBoostPercent(percent: Int) {}
 
     fun setLoopStart(positionMs: Long = currentPositionMs()): VideoLoopRange
 
@@ -388,6 +401,8 @@ class Media3PlayerPlaybackPort(
     override fun seekBy(deltaMs: Long) = controller.seekBy(deltaMs)
 
     override fun setPlaybackSpeed(speed: Float) = controller.setPlaybackSpeed(speed)
+
+    override fun setVolumeBoostPercent(percent: Int) = controller.setVolumeBoostPercent(percent)
 
     override fun setLoopStart(positionMs: Long): VideoLoopRange = controller.setLoopStart(positionMs)
 

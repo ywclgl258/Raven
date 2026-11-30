@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
@@ -290,6 +292,7 @@ internal fun PlayerTracksSheet(
     onSubtitleAppearanceChanged: (PlayerSubtitleAppearance) -> Unit,
     subtitleOffsetMs: Int,
     onSubtitleOffsetChanged: (Float) -> Unit,
+    onAdjustSubtitleOffsetMs: (Int) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     RavenBottomSheet(
@@ -407,6 +410,7 @@ internal fun PlayerTracksSheet(
                 offsetMs = subtitleOffsetMs,
                 onAppearanceChanged = onSubtitleAppearanceChanged,
                 onOffsetChanged = onSubtitleOffsetChanged,
+                onAdjustOffsetMs = onAdjustSubtitleOffsetMs,
                 onRemoveExternalSubtitle = onRemoveExternalSubtitle,
             )
         }
@@ -421,6 +425,7 @@ private fun PlayerSubtitleAppearanceControls(
     offsetMs: Int,
     onAppearanceChanged: (PlayerSubtitleAppearance) -> Unit,
     onOffsetChanged: (Float) -> Unit,
+    onAdjustOffsetMs: (Int) -> Unit,
     onRemoveExternalSubtitle: () -> Unit,
 ) {
     RavenGroupedSection(title = "字幕显示") {
@@ -441,6 +446,19 @@ private fun PlayerSubtitleAppearanceControls(
             valueRange = 0f..30f,
             steps = 29,
         )
+        RavenGroupedDivider()
+        val strokePercent = (appearance.strokeAlpha.coerceIn(0f, 1f) * 100f).roundToInt()
+        RavenGroupedSliderRow(
+            title = "字幕背景与描边透明度",
+            value = strokePercent.toFloat(),
+            onValueChange = { raw ->
+                val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(0, 100)
+                onAppearanceChanged(appearance.copy(strokeAlpha = snapped / 100f))
+            },
+            valueLabel = "$strokePercent%",
+            valueRange = 0f..100f,
+            steps = 19,
+        )
         if (externalLoaded) {
             RavenGroupedDivider()
             RavenGroupedSliderRow(
@@ -448,11 +466,30 @@ private fun PlayerSubtitleAppearanceControls(
                 subtitle = "正值延后，负值提前",
                 value = offsetMs / 1_000f,
                 onValueChange = onOffsetChanged,
-                valueLabel = String.format(Locale.ROOT, "%+.1f 秒", offsetMs / 1_000f),
+                valueLabel = String.format(Locale.ROOT, "%+.2f 秒", offsetMs / 1_000f),
                 valueRange = -10f..10f,
                 steps = 99,
                 enabled = externalSelected,
             )
+            if (externalSelected) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RavenFilterChip(
+                        label = "-50ms",
+                        selected = false,
+                        onClick = { onAdjustOffsetMs(-50) },
+                    )
+                    RavenFilterChip(
+                        label = "+50ms",
+                        selected = false,
+                        onClick = { onAdjustOffsetMs(50) },
+                    )
+                }
+            }
             RavenGroupedDivider()
             RavenGroupedRow(
                 title = "重置同步偏移",
@@ -631,7 +668,11 @@ internal fun PlayerQueueSheet(
                 color = colors.inkSecondary,
             )
 
+            val queueListState = rememberLazyListState(
+                initialFirstVisibleItemIndex = (queue.currentIndex - 1).coerceAtLeast(0),
+            )
             LazyColumn(
+                state = queueListState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 520.dp),

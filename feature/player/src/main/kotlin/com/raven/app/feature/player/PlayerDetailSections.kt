@@ -66,8 +66,8 @@ internal fun SequentialQueueNextCard(
             .clip(RavenShapes.CardShape)
             .background(colors.surface1)
             .border(0.5.dp, colors.crimson.copy(alpha = 0.35f), RavenShapes.CardShape)
-            .padding(14.dp)
             .clickable(role = Role.Button, onClick = onOpenQueue)
+            .padding(14.dp)
             .testTag(PlayerTestTags.PLAYER_QUEUE_CARD),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

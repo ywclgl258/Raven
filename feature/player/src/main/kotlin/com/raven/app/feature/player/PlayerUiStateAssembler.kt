@@ -46,6 +46,8 @@ internal fun buildPlayerUiState(
         }
     }
 
+    val effectiveBlockedTerms = if (appSettings.blockedTermsEnabled) personal.blockedTerms else emptySet()
+
     val mapTags: (List<TagRef>) -> List<PlayerTagDisplay> = { source ->
         source.map { tag ->
             val slug = tag.slug.trim().lowercase()
@@ -61,7 +63,7 @@ internal fun buildPlayerUiState(
                 displayLabel = translated ?: fallback,
                 translatedLabel = translated,
                 isSubscribed = slug in personal.subscribedTagSlugs,
-                isBlocked = personal.blockedTerms.any { matchesBlockedTerm(tag, it) },
+                isBlocked = effectiveBlockedTerms.any { matchesBlockedTerm(tag, it) },
             )
         }
     }
@@ -100,15 +102,15 @@ internal fun buildPlayerUiState(
         detail = detail,
         title = title,
         authors = authors,
-        blockedTerms = personal.blockedTerms,
+        blockedTerms = effectiveBlockedTerms,
         tagDictionary = tagDictionary,
         cachedTagsByKey = personal.cachedTagsByKey,
         likedTagWeights = personal.likedTagWeights,
     )
 
-    val combinedNotice = engine.lastNotice ?: local.localNotice
     val currentEngine = engine.isInitialized && target != null &&
         engine.siteId == target.siteId && engine.mediaId == target.mediaId
+    val combinedNotice = (if (currentEngine) engine.lastNotice else null) ?: local.localNotice
 
     return PlayerUiState(
         launchArgs = target,
@@ -122,42 +124,52 @@ internal fun buildPlayerUiState(
         detail = detail,
         loadError = local.loadError,
         requiresAuth = local.requiresAuth,
-        isInitialized = engine.isInitialized,
-        isPlaying = engine.isPlaying,
-        playWhenReady = engine.playWhenReady,
-        isBuffering = engine.isBuffering,
-        isEnded = engine.isEnded,
-        positionMs = engine.positionMs,
-        bufferedPositionMs = engine.bufferedPositionMs,
-        durationMs = engine.durationMs,
-        videoWidth = engine.videoWidth,
-        videoHeight = engine.videoHeight,
-        isVideoFrameReady = engine.isVideoFrameReady,
-        videoRecoveryGeneration = engine.videoRecoveryGeneration,
-        currentStream = engine.currentStream,
-        availableStreams = engine.availableStreams.ifEmpty { detail?.streams.orEmpty() },
-        isOffline = engine.isOffline,
-        isLocal = engine.isLocal,
+        isInitialized = currentEngine,
+        isPlaying = currentEngine && engine.isPlaying,
+        playWhenReady = currentEngine && engine.playWhenReady,
+        isBuffering = currentEngine && engine.isBuffering,
+        isEnded = currentEngine && engine.isEnded,
+        positionMs = if (currentEngine) engine.positionMs else 0L,
+        bufferedPositionMs = if (currentEngine) engine.bufferedPositionMs else 0L,
+        durationMs = if (currentEngine) engine.durationMs else 0L,
+        videoWidth = if (currentEngine) engine.videoWidth else 0,
+        videoHeight = if (currentEngine) engine.videoHeight else 0,
+        isVideoFrameReady = currentEngine && engine.isVideoFrameReady,
+        videoRecoveryGeneration = if (currentEngine) engine.videoRecoveryGeneration else 0L,
+        currentStream = if (currentEngine) engine.currentStream else null,
+        availableStreams = (if (currentEngine) engine.availableStreams else emptyList()).ifEmpty { detail?.streams.orEmpty() },
+        isOffline = currentEngine && engine.isOffline,
+        isLocal = currentEngine && engine.isLocal,
         hasSeekPreview = local.hasSeekPreview,
-        playbackError = engine.errorMessage,
+        playbackError = if (currentEngine) engine.errorMessage else null,
         isRefreshingExpiredStream = local.isRefreshingExpiredStream,
-        hasRefreshedExpiredStream = engine.hasRefreshedExpiredStream,
-        autoDowngradeCount = engine.autoDowngradeCount,
+        hasRefreshedExpiredStream = currentEngine && engine.hasRefreshedExpiredStream,
+        autoDowngradeCount = if (currentEngine) engine.autoDowngradeCount else 0,
         playbackPreferences = activePrefs,
         sessionUserSpeed = local.sessionUserSpeed,
         effectivePlaybackSpeed = effectiveSpeed,
         isTemporarySpeedActive = local.isTemporarySpeedActive,
+        isTemporarySpeedLocked = local.isTemporarySpeedLocked,
         temporarySpeedValue = local.temporarySpeedValue,
         translateTags = appSettings.translateTags,
         blockTagsGlobally = appSettings.blockTagsGlobally,
+        blockedTermsEnabled = appSettings.blockedTermsEnabled,
         reduceTransparency = appSettings.reduceTransparency,
         backgroundAudioPlayback = appSettings.backgroundAudioPlayback,
-        audioTracks = engine.audioTracks,
-        subtitleTracks = engine.subtitleTracks,
+        subtitleFontScale = appSettings.subtitleFontScale,
+        subtitleBottomMarginFraction = appSettings.subtitleBottomMarginFraction,
+        subtitleStrokeAlpha = appSettings.subtitleStrokeAlpha,
+        defaultResizeMode = appSettings.defaultResizeMode,
+        volumeBoostPercent = appSettings.volumeBoostPercent,
+        activeSkipRule = local.activeSkipRule,
+        activeSkipSeriesKey = local.activeSkipSeriesKey,
+        activeSkipPrompt = if (currentEngine) local.activeSkipPrompt else null,
+        audioTracks = if (currentEngine) engine.audioTracks else emptyList(),
+        subtitleTracks = if (currentEngine) engine.subtitleTracks else emptyList(),
         canLoadExternalSubtitle = currentEngine,
         externalSubtitleLabel = engine.externalSubtitleLabel.takeIf { currentEngine },
         externalSubtitleSelected = currentEngine && engine.externalSubtitleSelected,
-        subtitlesEnabled = engine.subtitlesEnabled,
+        subtitlesEnabled = currentEngine && engine.subtitlesEnabled,
         shelves = personal.shelves,
         containingShelfIds = personal.containingShelfIds,
         castDevices = local.castDevices,
@@ -178,7 +190,7 @@ internal fun buildPlayerUiState(
         isLiked = personal.isLiked,
         downloadStatus = primaryDownload?.status,
         downloadProgress = primaryDownload?.progressFraction ?: 0f,
-        isOfflineDownloaded = isDownloaded || engine.isOffline,
+        isOfflineDownloaded = isDownloaded || (currentEngine && engine.isOffline),
         authors = authors,
         tags = mapTags(detail?.tags.orEmpty()),
         characters = mapTags(detail?.characters.orEmpty()),

@@ -371,10 +371,19 @@ internal class PlayerLibraryCoordinator(
     fun cacheDetailTags(siteId: SiteId, mediaId: String, detail: VideoDetail) {
         val repo = mediaTagCache ?: return
         if (siteId.isLocal || mediaId.isBlank()) return
+        if (session.latestAppSettings.value.isIncognitoForSite(siteId) ||
+            preferences.isIncognitoForSite(siteId)
+        ) {
+            return
+        }
         val allTags = detail.tags + detail.characters + detail.categories + detail.item.tags
         if (allTags.isEmpty()) return
         session.scope.launch(session.dispatchers.io) {
-            runCatching { repo.upsertTags(siteId, mediaId, allTags) }
+            val incognito = runCatching { preferences.currentSettings().isIncognitoForSite(siteId) }
+                .getOrDefault(false)
+            if (!incognito) {
+                runCatching { repo.upsertTags(siteId, mediaId, allTags) }
+            }
         }
     }
 

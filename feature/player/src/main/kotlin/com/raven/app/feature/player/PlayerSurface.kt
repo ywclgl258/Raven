@@ -103,23 +103,23 @@ private fun Media3PlayerView(
                 // TextureView SurfaceTexture creation; PlayerView's native shutterView covers
                 // unrendered gaps cleanly without starving surface callbacks.
                 alpha = 1f
-                setTag(RECOVERY_GENERATION_TAG_ID, videoRecoveryGeneration)
+                setTag(R.id.player_recovery_generation_tag, videoRecoveryGeneration)
                 this.player = player
                 this.keepScreenOn = keepScreenOn
             }
         },
         update = { view ->
-            val lastRecoveryGen = view.getTag(RECOVERY_GENERATION_TAG_ID) as? Long
+            val lastRecoveryGen = view.getTag(R.id.player_recovery_generation_tag) as? Long
             if (videoRecoveryGeneration > 0L && lastRecoveryGen != videoRecoveryGeneration) {
                 // Watchdog-only deterministic surface rebind when playback is running with no rendered frame.
                 view.player = null
                 view.player = player
-                view.setTag(RECOVERY_GENERATION_TAG_ID, videoRecoveryGeneration)
+                view.setTag(R.id.player_recovery_generation_tag, videoRecoveryGeneration)
             } else if (view.player !== player) {
                 view.player = player
             }
             if (lastRecoveryGen == null) {
-                view.setTag(RECOVERY_GENERATION_TAG_ID, videoRecoveryGeneration)
+                view.setTag(R.id.player_recovery_generation_tag, videoRecoveryGeneration)
             }
             if (view.keepScreenOn != keepScreenOn) {
                 view.keepScreenOn = keepScreenOn
@@ -146,5 +146,3 @@ private fun Media3PlayerView(
             .testTag(PlayerTestTags.PLAYER_SURFACE),
     )
 }
-
-private const val RECOVERY_GENERATION_TAG_ID: Int = 0x7F0A0E01

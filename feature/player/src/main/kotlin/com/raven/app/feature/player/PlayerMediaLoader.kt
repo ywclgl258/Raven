@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import android.graphics.Bitmap
+import androidx.media3.common.Player
 import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.domain.LikeRecommendationEngine
@@ -97,7 +98,13 @@ internal class PlayerMediaLoader(
         val effectivePrefs = launch.preferences
         session.latestAppSettings.value = appSettings
         session.effectivePlaybackPrefs.value = effectivePrefs
+        // P1-V1: Always synchronize normalized autoplay back to activeTarget before branching
+        // so local/offline playback honors manual-play auto-fullscreen consistently with online.
+        if (effectiveArgs != session.activeTarget.value) {
+            session.activeTarget.value = effectiveArgs
+        }
         playback.setPlaybackSpeed(launch.speed)
+        playback.setVolumeBoostPercent(appSettings.volumeBoostPercent)
 
         // Branch 1: Locally imported video (`SiteId.LOCAL` or `ravenlocal://` / `r34local://`)
         val parsedLocalId = LocalLibraryImporter.parseLocalBookId(args.url)
@@ -280,11 +287,31 @@ internal class PlayerMediaLoader(
      */
     fun startEngineObservation(onEnded: () -> Unit) {
         session.scope.launch {
+            var observedTargetKey: String? = null
+            var wasPlaying = false
+            var pendingManualPlayKey: String? = null
+
             playback.state.collect { engine ->
                 val target = session.activeTarget.value ?: return@collect
+                val matchesTarget = engine.isInitialized &&
+                    engine.siteId == target.siteId &&
+                    engine.mediaId == target.mediaId
+
+                if (observedTargetKey != target.compositeKey) {
+                    observedTargetKey = target.compositeKey
+                    wasPlaying = false
+                    pendingManualPlayKey = null
+                }
+
+                if (matchesTarget &&
+                    (engine.playbackState == Player.STATE_READY || engine.isVideoFrameReady || engine.isPlaying)
+                ) {
+                    progress.markPlaybackReady(target.compositeKey)
+                }
 
                 val isDecoderError = engine.errorCode?.let(PlayerSessionController::isDecoderErrorCode) == true
-                if (engine.errorMessage != null &&
+                if (matchesTarget &&
+                    engine.errorMessage != null &&
                     !isDecoderError &&
                     !engine.isOffline &&
                     !engine.isLocal &&
@@ -294,9 +321,8 @@ internal class PlayerMediaLoader(
                     triggerExpiredStreamRefresh(target)
                 }
 
-                if (engine.isEnded &&
-                    engine.siteId == target.siteId &&
-                    engine.mediaId == target.mediaId &&
+                if (matchesTarget &&
+                    engine.isEnded &&
                     lastHandledEndedKey != target.compositeKey
                 ) {
                     lastHandledEndedKey = target.compositeKey
@@ -305,27 +331,44 @@ internal class PlayerMediaLoader(
                 }
 
                 val local = session.localState.value
+                val nowPlaying = matchesTarget && engine.isPlaying
+                val startedManualPlayEdge = !wasPlaying && nowPlaying && !target.autoplay
+                if (matchesTarget) {
+                    wasPlaying = nowPlaying
+                }
+                if (!nowPlaying || session.activeSheetOpen.value || target.autoplay) {
+                    if (pendingManualPlayKey == target.compositeKey) {
+                        pendingManualPlayKey = null
+                    }
+                } else if (startedManualPlayEdge &&
+                    !local.isFullscreen &&
+                    local.autoFullscreenTriggeredForKey != target.compositeKey &&
+                    session.effectivePlaybackPrefs.value.autoFullscreen
+                ) {
+                    pendingManualPlayKey = target.compositeKey
+                }
+
                 // `target.autoplay` is already normalized by the loader (autoplay preference applied
-                // at load time); recomputing it would let a later preference change retrigger
-                // fullscreen for an already auto-started target.
-                if (!target.autoplay &&
-                    engine.isInitialized &&
+                // at load time); auto-fullscreen only triggers on a manual play edge while no
+                // modal sheet is open (never when auto-playing, and never inside Settings sheet).
+                if (pendingManualPlayKey == target.compositeKey &&
+                    !target.autoplay &&
+                    matchesTarget &&
                     engine.isPlaying &&
                     engine.videoWidth > 0 &&
                     engine.videoHeight > 0 &&
-                    engine.siteId == target.siteId &&
-                    engine.mediaId == target.mediaId &&
                     !local.isFullscreen &&
-                    local.autoFullscreenTriggeredForKey != target.compositeKey
+                    !session.activeSheetOpen.value &&
+                    local.autoFullscreenTriggeredForKey != target.compositeKey &&
+                    session.effectivePlaybackPrefs.value.autoFullscreen
                 ) {
-                    if (session.effectivePlaybackPrefs.value.autoFullscreen) {
-                        session.localState.update { it.copy(autoFullscreenTriggeredForKey = target.compositeKey) }
-                        session.sideEffects.tryEmit(
-                            PlayerSideEffect.RequestAutoFullscreen(
-                                landscape = engine.videoWidth >= engine.videoHeight,
-                            ),
-                        )
-                    }
+                    pendingManualPlayKey = null
+                    session.localState.update { it.copy(autoFullscreenTriggeredForKey = target.compositeKey) }
+                    session.sideEffects.tryEmit(
+                        PlayerSideEffect.RequestAutoFullscreen(
+                            landscape = engine.videoWidth >= engine.videoHeight,
+                        ),
+                    )
                 }
             }
         }

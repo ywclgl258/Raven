@@ -22,16 +22,49 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.media.playback.VideoLoopRange
+import com.raven.app.core.model.SeriesSkipRule
 import com.raven.app.core.model.TimeBookmark
+import kotlin.math.abs
+
+/** Snaps [rawPositionMs] to the nearest [TimeBookmark] within 1.5% of [durationMs] (min 1.5s). */
+internal fun snapToNearestBookmark(
+    rawPositionMs: Long,
+    durationMs: Long,
+    bookmarks: List<TimeBookmark>,
+): TimeBookmark? {
+    if (durationMs <= 0L || bookmarks.isEmpty()) return null
+    val thresholdMs = maxOf((durationMs * 0.015).toLong(), 1_500L)
+    var best: TimeBookmark? = null
+    var bestDistance = Long.MAX_VALUE
+    for (bm in bookmarks) {
+        if (bm.positionMs in 0L..durationMs) {
+            val distance = abs(bm.positionMs - rawPositionMs)
+            if (distance <= thresholdMs && distance < bestDistance) {
+                best = bm
+                bestDistance = distance
+            }
+        }
+    }
+    return best
+}
 
 /**
  * Custom cinema scrubber rendering buffered track, Raven Crimson played progress, active thumb,
- * and A-B loop range span + A/B markers.
+ * A-B loop range span + A/B markers, TimeBookmark visual dots with magnetic snapping, and local
+ * intro/outro skip segments.
+ *
+ * Touch target height is `44.dp` (P1-V7), cancels cleanly via [onScrubCancel] without committing
+ * a seek, and exposes TalkBack `progressBarRangeInfo` + `setProgress` semantics.
  */
 @Composable
 internal fun PlayerAbScrubber(
@@ -43,15 +76,19 @@ internal fun PlayerAbScrubber(
     onScrubMove: (Long) -> Unit,
     onScrubEnd: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onScrubCancel: () -> Unit = {},
     timeBookmarks: List<TimeBookmark> = emptyList(),
+    skipRule: SeriesSkipRule? = null,
     isScrubbing: Boolean = false,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val durationState by rememberUpdatedState(durationMs)
+    val bookmarksState by rememberUpdatedState(timeBookmarks)
     val startCb by rememberUpdatedState(onScrubStart)
     val moveCb by rememberUpdatedState(onScrubMove)
     val endCb by rememberUpdatedState(onScrubEnd)
+    val cancelCb by rememberUpdatedState(onScrubCancel)
     val scrubScaleState = animateFloatAsState(
         targetValue = if (isScrubbing) 1f else 0f,
         animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
@@ -64,17 +101,38 @@ internal fun PlayerAbScrubber(
     val playedFraction = fractionOf(positionMs, durationMs)
     val bufferedFraction = fractionOf(bufferedPositionMs, durationMs)
 
+    fun resolveTargetMs(fraction: Float, dur: Long): Long {
+        val raw = (dur * fraction.coerceIn(0f, 1f)).toLong()
+        return snapToNearestBookmark(raw, dur, bookmarksState)?.positionMs ?: raw
+    }
+
     Box(
         modifier = modifier
-            .height(28.dp)
+            .height(44.dp)
             .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .semantics {
+                contentDescription = "播放进度条"
+                if (durationMs > 0L) {
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current = playedFraction,
+                        range = 0f..1f,
+                    )
+                    setProgress { targetFraction ->
+                        val clamped = targetFraction.coerceIn(0f, 1f)
+                        val targetMs = (durationMs * clamped).toLong()
+                        startCb(targetMs)
+                        endCb(targetMs)
+                        true
+                    }
+                }
+            }
             .testTag(PlayerTestTags.PLAYER_SCRUBBER)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val dur = durationState
                     if (dur <= 0L) return@detectTapGestures
                     val frac = (offset.x / trackWidthPx).coerceIn(0f, 1f)
-                    val target = (dur * frac).toLong()
+                    val target = resolveTargetMs(frac, dur)
                     startCb(target)
                     endCb(target)
                 }
@@ -85,22 +143,21 @@ internal fun PlayerAbScrubber(
                         val dur = durationState
                         if (dur <= 0L) return@detectHorizontalDragGestures
                         dragFraction = (offset.x / trackWidthPx).coerceIn(0f, 1f)
-                        startCb((dur * dragFraction).toLong())
+                        startCb(resolveTargetMs(dragFraction, dur))
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         val dur = durationState
                         if (dur <= 0L) return@detectHorizontalDragGestures
                         change.consume()
                         dragFraction = (dragFraction + dragAmount / trackWidthPx).coerceIn(0f, 1f)
-                        moveCb((dur * dragFraction).toLong())
+                        moveCb(resolveTargetMs(dragFraction, dur))
                     },
                     onDragEnd = {
                         val dur = durationState
-                        if (dur > 0L) endCb((dur * dragFraction).toLong())
+                        if (dur > 0L) endCb(resolveTargetMs(dragFraction, dur))
                     },
                     onDragCancel = {
-                        val dur = durationState
-                        if (dur > 0L) endCb((dur * dragFraction).toLong())
+                        cancelCb()
                     },
                 )
             },
@@ -109,7 +166,7 @@ internal fun PlayerAbScrubber(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(20.dp),
+                .height(22.dp),
         ) {
             val expandT = scrubScaleState.value.coerceIn(0f, 1.3f)
             val trackHeight = (3.5.dp + 2.dp * expandT).toPx()
@@ -136,6 +193,30 @@ internal fun PlayerAbScrubber(
                 )
             }
 
+            // Local intro/outro skip segments (subtle translucent guide)
+            if (durationMs > 0L && skipRule != null) {
+                if (skipRule.introEndMs > skipRule.introStartMs && skipRule.introEndMs < durationMs) {
+                    val sX = size.width * fractionOf(skipRule.introStartMs, durationMs)
+                    val eX = size.width * fractionOf(skipRule.introEndMs, durationMs)
+                    drawRoundRect(
+                        color = colors.inkPrimary.copy(alpha = 0.30f),
+                        topLeft = Offset(sX, topY),
+                        size = Size((eX - sX).coerceAtLeast(2.dp.toPx()), trackHeight),
+                        cornerRadius = corner,
+                    )
+                }
+                if (skipRule.outroStartMs > 0L && durationMs > skipRule.outroStartMs) {
+                    val oStart = (durationMs - skipRule.outroStartMs).coerceAtLeast(0L)
+                    val sX = size.width * fractionOf(oStart, durationMs)
+                    drawRoundRect(
+                        color = colors.inkPrimary.copy(alpha = 0.25f),
+                        topLeft = Offset(sX, topY),
+                        size = Size((size.width - sX).coerceAtLeast(2.dp.toPx()), trackHeight),
+                        cornerRadius = corner,
+                    )
+                }
+            }
+
             // Played progress track (Raven Crimson)
             if (playedFraction > 0f) {
                 drawRoundRect(
@@ -159,7 +240,6 @@ internal fun PlayerAbScrubber(
                         size = Size((endX - startX).coerceAtLeast(2.dp.toPx()), trackHeight + 2.dp.toPx()),
                         cornerRadius = corner,
                     )
-                    // B marker pin
                     drawLine(
                         color = colors.warning,
                         start = Offset(endX, centerY - 7.dp.toPx()),
@@ -167,7 +247,6 @@ internal fun PlayerAbScrubber(
                         strokeWidth = 2.dp.toPx(),
                     )
                 }
-                // A marker pin
                 drawLine(
                     color = colors.warning,
                     start = Offset(startX, centerY - 7.dp.toPx()),
@@ -176,18 +255,23 @@ internal fun PlayerAbScrubber(
                 )
             }
 
-            // TimeBookmark tick markers
+            // TimeBookmark visual markers (4dp soft white / Raven Crimson dots)
             if (durationMs > 0L && timeBookmarks.isNotEmpty()) {
-                val tickHalf = 4.5.dp.toPx()
-                val tickWidth = 2.dp.toPx()
+                val dotRadius = 2.4.dp.toPx()
+                val ringRadius = 3.6.dp.toPx()
                 for (bm in timeBookmarks) {
                     if (bm.positionMs in 0L..durationMs) {
                         val bmX = size.width * (bm.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                        drawLine(
-                            color = colors.inkPrimary.copy(alpha = 0.85f),
-                            start = Offset(bmX, centerY - tickHalf),
-                            end = Offset(bmX, centerY + tickHalf),
-                            strokeWidth = tickWidth,
+                        val isSegment = bm.endPositionMs != null
+                        drawCircle(
+                            color = colors.canvas.copy(alpha = 0.72f),
+                            radius = ringRadius,
+                            center = Offset(bmX, centerY),
+                        )
+                        drawCircle(
+                            color = if (isSegment) colors.crimson else colors.inkPrimary.copy(alpha = 0.92f),
+                            radius = dotRadius,
+                            center = Offset(bmX, centerY),
                         )
                     }
                 }
@@ -211,4 +295,3 @@ internal fun PlayerAbScrubber(
 
 private fun fractionOf(valueMs: Long, durationMs: Long): Float =
     if (durationMs > 0L) (valueMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-

@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import androidx.compose.runtime.Immutable
+import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.media.cast.LanCastDevice
 import com.raven.app.core.media.playback.MediaTrackOption
@@ -11,6 +12,7 @@ import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.ExternalPlayerLink
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.PlaybackPreferences
+import com.raven.app.core.model.SeriesSkipRule
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TimeBookmark
@@ -91,6 +93,11 @@ enum class VideoResizeMode(val label: String, val fixedRatio: Float? = null) {
     RATIO_4_3("4:3", 4f / 3f);
 
     fun next(): VideoResizeMode = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromName(name: String?): VideoResizeMode =
+            entries.firstOrNull { it.name.equals(name?.trim(), ignoreCase = true) } ?: FIT
+    }
 }
 
 /**
@@ -105,6 +112,7 @@ sealed interface PlayerSheet {
     data object AbLoop : PlayerSheet
     data object SleepTimer : PlayerSheet
     data object Queue : PlayerSheet
+    data object SkipRule : PlayerSheet
     data class BookmarkEditor(
         val editingBookmark: TimeBookmark? = null,
         val initialPositionMs: Long = 0L,
@@ -129,6 +137,7 @@ sealed interface PlayerSideEffect {
         val queueToken: String,
     ) : PlayerSideEffect
     data class ActiveMediaChanged(val args: PlayerLaunchArgs) : PlayerSideEffect
+    data object SuppressAutoPipOnce : PlayerSideEffect
 }
 
 /**
@@ -185,11 +194,21 @@ data class PlayerUiState(
     val sessionUserSpeed: Float? = null,
     val effectivePlaybackSpeed: Float = 1.0f,
     val isTemporarySpeedActive: Boolean = false,
+    val isTemporarySpeedLocked: Boolean = false,
     val temporarySpeedValue: Float = 2.0f,
     val translateTags: Boolean = true,
     val blockTagsGlobally: Boolean = true,
+    val blockedTermsEnabled: Boolean = true,
     val reduceTransparency: Boolean = false,
     val backgroundAudioPlayback: Boolean = false,
+    val subtitleFontScale: Float = AppSettings.DEFAULT_SUBTITLE_FONT_SCALE,
+    val subtitleBottomMarginFraction: Float = AppSettings.DEFAULT_SUBTITLE_BOTTOM_MARGIN_FRACTION,
+    val subtitleStrokeAlpha: Float = AppSettings.DEFAULT_SUBTITLE_STROKE_ALPHA,
+    val defaultResizeMode: String = AppSettings.DEFAULT_RESIZE_MODE,
+    val volumeBoostPercent: Int = AppSettings.DEFAULT_VOLUME_BOOST_PERCENT,
+    val activeSkipRule: SeriesSkipRule? = null,
+    val activeSkipSeriesKey: String = "",
+    val activeSkipPrompt: ActiveSkipPrompt? = null,
     // Tracks, custom shelves & LAN cast
     val audioTracks: List<MediaTrackOption> = emptyList(),
     val subtitleTracks: List<MediaTrackOption> = emptyList(),

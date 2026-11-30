@@ -18,9 +18,11 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Translate
@@ -208,7 +210,7 @@ internal fun PlayerQualitySheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun PlayerAbLoopSheet(
     uiState: PlayerUiState,
@@ -219,6 +221,8 @@ internal fun PlayerAbLoopSheet(
     onJumpToLoopA: () -> Unit,
     onSaveSegment: () -> Unit,
     onClearLoop: () -> Unit,
+    onTogglePlayPause: () -> Unit = {},
+    onSeekBy: (Long) -> Unit = {},
 ) {
     val loop = uiState.loopRange
     // `uiState.positionMs` is zeroed by the structural (WhileSubscribed) state, so it reads 00:00
@@ -245,6 +249,32 @@ internal fun PlayerAbLoopSheet(
             modifier = Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // P1-V7: Built-in play/pause + ±1s / ±5s nudge controls so A/B points can be tuned in one sheet.
+            RavenGroupedSection(title = "当前进度微调 · $currentLabel") {
+                RavenGroupedRow(
+                    title = if (uiState.isPlaying) "暂停播放" else "继续播放",
+                    value = currentLabel,
+                    icon = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    onClick = onTogglePlayPause,
+                )
+                RavenGroupedDivider()
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(-5_000L to "-5s", -1_000L to "-1s", 1_000L to "+1s", 5_000L to "+5s").forEach { (delta, label) ->
+                        RavenFilterChip(
+                            label = label,
+                            selected = false,
+                            onClick = { onSeekBy(delta) },
+                        )
+                    }
+                }
+            }
+
             RavenGroupedSection {
                 RavenGroupedRow(
                     title = "设当前位置为 A 点",
@@ -499,7 +529,9 @@ internal fun PlayerTagActionsSheet(
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_TAG_SHEET),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RavenGroupedSection {
@@ -609,6 +641,123 @@ internal fun PlayerTagActionsSheet(
                     icon = Icons.Rounded.Block,
                     destructive = !tag.isBlocked,
                     onClick = onToggleBlocked,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PlayerSkipRuleSheet(
+    uiState: PlayerUiState,
+    currentPositionMsProvider: () -> Long,
+    onDismiss: () -> Unit,
+    onSave: (introStartSeconds: Int, introEndSeconds: Int, outroDurationSeconds: Int, autoSkip: Boolean) -> Unit,
+    onClear: () -> Unit,
+) {
+    val existing = uiState.activeSkipRule
+    var introStartSec by remember(existing) {
+        mutableIntStateOf(((existing?.introStartMs ?: 0L) / 1_000L).toInt().coerceIn(0, 300))
+    }
+    var introEndSec by remember(existing) {
+        mutableIntStateOf(((existing?.introEndMs ?: 0L) / 1_000L).toInt().coerceIn(0, 300))
+    }
+    var outroSec by remember(existing) {
+        mutableIntStateOf(((existing?.outroStartMs ?: 0L) / 1_000L).toInt().coerceIn(0, 300))
+    }
+    var autoSkip by remember(existing) {
+        mutableStateOf(existing?.autoSkip ?: false)
+    }
+
+    RavenBottomSheet(
+        onDismissRequest = onDismiss,
+        title = "片头 / 片尾跳过规则",
+        subtitle = "纯本地离线保存，按同系列标题自动复用，绝不上传任何播放记录",
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            RavenGroupedSection(title = "片头跳过区间") {
+                RavenGroupedSliderRow(
+                    title = "片头开始",
+                    value = introStartSec.toFloat(),
+                    onValueChange = { raw ->
+                        val next = ((raw / 5f).roundToInt() * 5).coerceIn(0, 180)
+                        introStartSec = next
+                        if (introEndSec in 1..next) introEndSec = (next + 5).coerceAtMost(300)
+                    },
+                    valueLabel = "${introStartSec} 秒",
+                    icon = Icons.Rounded.SkipNext,
+                    valueRange = 0f..180f,
+                )
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedSliderRow(
+                    title = "片头结束（0 秒即禁用）",
+                    value = introEndSec.toFloat(),
+                    onValueChange = { raw ->
+                        val next = ((raw / 5f).roundToInt() * 5).coerceIn(0, 300)
+                        introEndSec = if (next > 0 && next <= introStartSec) (introStartSec + 5).coerceAtMost(300) else next
+                    },
+                    valueLabel = if (introEndSec > 0) "${introEndSec} 秒" else "关闭",
+                    icon = Icons.Rounded.SkipNext,
+                    valueRange = 0f..300f,
+                )
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedRow(
+                    title = "以当前进度设为片头结束",
+                    value = RavenFormatters.formatDurationMs(currentPositionMsProvider()),
+                    icon = Icons.Rounded.PlayArrow,
+                    onClick = {
+                        val sec = (currentPositionMsProvider() / 1_000L).toInt().coerceIn(5, 300)
+                        if (sec <= introStartSec) introStartSec = 0
+                        introEndSec = sec
+                    },
+                )
+            }
+
+            RavenGroupedSection(title = "片尾跳过与行为") {
+                RavenGroupedSliderRow(
+                    title = "片尾提前提示时长",
+                    subtitle = "距离视频结束还剩该秒数时浮现「跳过片尾」胶囊",
+                    value = outroSec.toFloat(),
+                    onValueChange = { raw ->
+                        outroSec = ((raw / 5f).roundToInt() * 5).coerceIn(0, 300)
+                    },
+                    valueLabel = if (outroSec > 0) "末尾 ${outroSec} 秒" else "关闭",
+                    icon = Icons.Rounded.SkipNext,
+                    valueRange = 0f..300f,
+                )
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedSwitchRow(
+                    title = "命中片头时自动跳过",
+                    subtitle = "关闭时在右下角浮现毛玻璃「跳过片头」胶囊供手动点按",
+                    checked = autoSkip,
+                    onCheckedChange = { autoSkip = it },
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (existing != null) {
+                    RavenSecondaryButton(
+                        text = "清除规则",
+                        onClick = onClear,
+                        modifier = Modifier.weight(1f),
+                        variant = RavenSecondaryButtonVariant.Muted,
+                    )
+                }
+                RavenPrimaryButton(
+                    text = "保存本地规则",
+                    onClick = { onSave(introStartSec, introEndSec, outroSec, autoSkip) },
+                    modifier = Modifier.weight(1f),
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    contentPadding = PaddingValues(vertical = 13.dp),
                 )
             }
         }

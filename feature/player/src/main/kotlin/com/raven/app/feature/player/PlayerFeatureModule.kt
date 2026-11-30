@@ -72,6 +72,7 @@ val playerFeatureModule: Module = module {
             session = session,
             lanCastManager = getOrNull(),
             privateLibrary = get(),
+            seriesSkipRuleRepository = getOrNull(),
         )
     }
     viewModel { params ->
@@ -79,6 +80,16 @@ val playerFeatureModule: Module = module {
             route = params.get(),
             siteRegistry = get(),
             audioController = get(),
+            dispatchers = get(),
+            favoriteRepository = getOrNull(),
+            shelfRepository = getOrNull(),
+            historyRepository = getOrNull(),
+            privateLibrary = getOrNull(),
+            blockedTermsRepository = getOrNull(),
+            mediaTagCacheRepository = getOrNull(),
+            tagDictionaryRepository = getOrNull(),
+            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
+            preferencesRepository = getOrNull(),
         )
     }
 }

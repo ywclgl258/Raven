@@ -21,9 +21,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,9 +33,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
@@ -117,6 +122,12 @@ internal fun PlayerControlsOverlay(
     onDismissNotice: () -> Unit,
     modifier: Modifier = Modifier,
     progressStateFlow: StateFlow<PlayerProgressSnapshot>? = null,
+    onScrubCancel: () -> Unit = {},
+    onOpenAbLoopSheet: () -> Unit = {},
+    onUnlockTempSpeed: () -> Unit = {},
+    onExecuteSkipPrompt: () -> Unit = {},
+    onDismissSkipPrompt: () -> Unit = {},
+    onStopCast: () -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
@@ -133,6 +144,7 @@ internal fun PlayerControlsOverlay(
                 exit = if (motionReduced) ExitTransition.None else fadeOut(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)),
                 modifier = Modifier
                     .align(Alignment.CenterStart)
+                    .then(if (uiState.isFullscreen) Modifier.displayCutoutPadding() else Modifier)
                     .padding(start = 16.dp),
             ) {
                 RavenFrostedBox(
@@ -193,7 +205,9 @@ internal fun PlayerControlsOverlay(
             uiState.isLoadingDetail -> "正在加载视频…"
             // 暂停/未意图播放时的 BUFFERING 不等于还在缓冲，继续显示会遮住播放键并让用户以为卡死。
             uiState.isBuffering && uiState.playWhenReady -> "正在缓冲…"
-            uiState.isInitialized && !uiState.isVideoFrameReady -> "正在恢复画面…"
+            // P1-V2: 仅在意图播放且尚未首帧/恢复期展示「正在恢复画面…」，关闭自动播放时始终露出中央播放键。
+            uiState.isInitialized && uiState.playWhenReady && !uiState.isVideoFrameReady &&
+                (uiState.isPlaying || uiState.videoRecoveryGeneration > 0L) -> "正在恢复画面…"
             else -> null
         }
 
@@ -220,7 +234,7 @@ internal fun PlayerControlsOverlay(
                 uiState = uiState,
                 supportsPip = supportsPip,
                 onBackClick = onBackClick,
-                onOpenQualitySheet = onOpenQualitySheet,
+                onOpenQueue = onOpenQueue,
                 onOpenSleepTimerSheet = onOpenSleepTimerSheet,
                 onToggleLock = onToggleLock,
                 onRequestPip = onRequestPip,
@@ -308,13 +322,15 @@ internal fun PlayerControlsOverlay(
                 onScrubStart = onScrubStart,
                 onScrubPositionChange = onScrubPositionChange,
                 onScrubCommit = onScrubCommit,
+                onScrubCancel = onScrubCancel,
+                onOpenAbLoopSheet = onOpenAbLoopSheet,
                 onOpenSpeedSheet = onOpenSpeedSheet,
                 onOpenQualitySheet = onOpenQualitySheet,
                 onToggleFullscreen = onToggleFullscreen,
             )
         }
 
-        // 3. Long-press temporary playback speed pill (always visible above controls while held)
+        // 3. Long-press temporary playback speed pill (supports upward-lock & click-to-cancel)
         AnimatedVisibility(
             visible = uiState.isTemporarySpeedActive,
             enter = if (motionReduced) {
@@ -324,19 +340,29 @@ internal fun PlayerControlsOverlay(
                     scaleIn(initialScale = 0.92f, animationSpec = tween(150))
             },
             exit = if (motionReduced) {
-                EnterTransition.None.let { ExitTransition.None }
+                ExitTransition.None
             } else {
                 fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing))
             },
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = if (uiState.isFullscreen) 24.dp else 14.dp),
+                .then(if (uiState.isFullscreen) Modifier.statusBarsPadding() else Modifier)
+                .padding(top = if (showChrome) 64.dp else 14.dp, start = 16.dp, end = 16.dp),
         ) {
+            val isLockedSpeed = uiState.isTemporarySpeedLocked
             RavenFrostedBox(
                 shape = RavenShapes.PillShape,
                 reduceTransparency = reduceTransparency,
-                borderColor = colors.rimHighlight,
-                modifier = Modifier.testTag(PlayerTestTags.PLAYER_TEMP_SPEED_PILL),
+                borderColor = if (isLockedSpeed) colors.crimson.copy(alpha = 0.65f) else colors.rimHighlight,
+                modifier = Modifier
+                    .then(
+                        if (isLockedSpeed) {
+                            Modifier.clickable(role = Role.Button, onClick = onUnlockTempSpeed)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .testTag(PlayerTestTags.PLAYER_TEMP_SPEED_PILL),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -344,28 +370,35 @@ internal fun PlayerControlsOverlay(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.FastForward,
+                        imageVector = if (isLockedSpeed) Icons.Rounded.Lock else Icons.Rounded.FastForward,
                         contentDescription = null,
                         tint = colors.crimson,
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "倍速播放中 ${formatSpeedLabel(uiState.temporarySpeedValue)}",
+                        text = if (isLockedSpeed) {
+                            "${formatSpeedLabel(uiState.temporarySpeedValue)} 已锁定 · 点按取消"
+                        } else {
+                            "${formatSpeedLabel(uiState.temporarySpeedValue)} · 上滑锁定 · 左右调档"
+                        },
                         style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
 
-        // 4. Transient notice banner (stream refresh, resume, loop)
+        // 4. Transient notice banner (dynamically clears top bar + statusBar insets)
         AnimatedVisibility(
             visible = !uiState.noticeMessage.isNullOrBlank() && !uiState.isTemporarySpeedActive,
             enter = if (motionReduced) EnterTransition.None else fadeIn(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)),
             exit = if (motionReduced) ExitTransition.None else fadeOut(tween(140, easing = RavenMotion.HarmonyDecelerationEasing)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = if (controlsVisible) 58.dp else 14.dp, start = 20.dp, end = 20.dp),
+                .then(if (uiState.isFullscreen) Modifier.statusBarsPadding() else Modifier)
+                .padding(top = if (showChrome) 64.dp else 14.dp, start = 20.dp, end = 20.dp),
         ) {
             val notice = uiState.noticeMessage.orEmpty()
             RavenFrostedBox(
@@ -388,6 +421,116 @@ internal fun PlayerControlsOverlay(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+        }
+
+        // 4b. Active LAN Cast viewport status pill (P2-V3)
+        val castDevice = uiState.activeCastDevice
+        AnimatedVisibility(
+            visible = castDevice != null && activeError == null,
+            enter = if (motionReduced) EnterTransition.None else fadeIn(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)),
+            exit = if (motionReduced) ExitTransition.None else fadeOut(tween(130, easing = RavenMotion.HarmonyDecelerationEasing)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .then(if (uiState.isFullscreen) Modifier.statusBarsPadding() else Modifier)
+                .padding(top = if (showChrome) 66.dp else 18.dp, start = 20.dp, end = 20.dp),
+        ) {
+            if (castDevice != null) {
+                RavenFrostedBox(
+                    shape = RavenShapes.PillShape,
+                    reduceTransparency = reduceTransparency,
+                    borderColor = colors.crimson.copy(alpha = 0.55f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CastConnected,
+                            contentDescription = null,
+                            tint = colors.crimson,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "正在投屏至 ${castDevice.friendlyName}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Text(
+                            text = "断开",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.crimson,
+                            modifier = Modifier
+                                .clip(RavenShapes.PillShape)
+                                .clickable(role = Role.Button, onClick = onStopCast)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4c. Local offline Intro / Outro Skip Prompt pill (bottom-end frosted capsule, Phase 4)
+        val skipPrompt = uiState.activeSkipPrompt
+        AnimatedVisibility(
+            visible = skipPrompt != null && activeError == null && !uiState.showQueueNextOverlay,
+            enter = if (motionReduced) EnterTransition.None else fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing)),
+            exit = if (motionReduced) ExitTransition.None else fadeOut(tween(140, easing = RavenMotion.HarmonyDecelerationEasing)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .then(if (uiState.isFullscreen) Modifier.displayCutoutPadding().navigationBarsPadding() else Modifier)
+                .padding(end = 14.dp, bottom = if (showChrome) 96.dp else 18.dp),
+        ) {
+            if (skipPrompt != null) {
+                RavenFrostedBox(
+                    shape = RavenShapes.PillShape,
+                    reduceTransparency = reduceTransparency,
+                    borderColor = colors.rimHighlight,
+                    modifier = Modifier.testTag(PlayerTestTags.PLAYER_SKIP_PROMPT_PILL),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .padding(start = 14.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clickable(role = Role.Button, onClick = onExecuteSkipPrompt)
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = null,
+                                tint = colors.crimson,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = skipPrompt.label,
+                                style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.inkPrimary,
+                            )
+                        }
+                        IconButton(
+                            onClick = onDismissSkipPrompt,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "忽略跳过提示",
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -459,7 +602,7 @@ private fun PlayerTopBar(
     uiState: PlayerUiState,
     supportsPip: Boolean,
     onBackClick: () -> Unit,
-    onOpenQualitySheet: () -> Unit,
+    onOpenQueue: () -> Unit,
     onOpenSleepTimerSheet: () -> Unit,
     onToggleLock: () -> Unit,
     onRequestPip: () -> Unit,
@@ -480,7 +623,15 @@ private fun PlayerTopBar(
                     ),
                 ),
             )
-            .then(if (uiState.isFullscreen) Modifier.statusBarsPadding() else Modifier)
+            .then(
+                if (uiState.isFullscreen) {
+                    Modifier
+                        .displayCutoutPadding()
+                        .statusBarsPadding()
+                } else {
+                    Modifier
+                },
+            )
             .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -496,25 +647,24 @@ private fun PlayerTopBar(
             )
         }
 
-        Row(
+        // P1-V6: Removed redundant top-bar quality pill (kept in bottom bar) so title gets full room.
+        Text(
+            text = uiState.title.ifBlank { "视频播放" },
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.inkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = uiState.title.ifBlank { "视频播放" },
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.inkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
+        )
+
+        // P1-V6: Surface direct Queue/Episodes entry in top bar whenever a playback queue is active.
+        uiState.queue?.let { queue ->
             PlayerMiniControlPill(
-                text = uiState.activeQualityLabel,
-                highlighted = uiState.isOffline || uiState.isLocal,
-                enabled = uiState.canChooseQuality,
-                onClick = onOpenQualitySheet,
-                modifier = Modifier.testTag(PlayerTestTags.PLAYER_QUALITY_PILL),
+                text = "队列 ${queue.currentIndex + 1}/${queue.totalCount}",
+                highlighted = true,
+                leadingIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                onClick = onOpenQueue,
+                modifier = Modifier.testTag(PlayerTestTags.PLAYER_QUEUE_PILL),
             )
         }
 
@@ -583,6 +733,8 @@ private fun PlayerBottomBar(
     onScrubStart: () -> Unit,
     onScrubPositionChange: (Long) -> Unit,
     onScrubCommit: (Long) -> Unit,
+    onScrubCancel: () -> Unit,
+    onOpenAbLoopSheet: () -> Unit,
     onOpenSpeedSheet: () -> Unit,
     onOpenQualitySheet: () -> Unit,
     onToggleFullscreen: () -> Unit,
@@ -595,6 +747,11 @@ private fun PlayerBottomBar(
     var scrubPositionMs by remember { mutableLongStateOf(0L) }
 
     val displayedPositionMs = if (isScrubbing) scrubPositionMs else uiState.positionMs
+    val snappedBookmark = if (isScrubbing) {
+        snapToNearestBookmark(scrubPositionMs, durationMs, uiState.timeBookmarks)
+    } else {
+        null
+    }
 
     Column(
         modifier = modifier
@@ -607,6 +764,15 @@ private fun PlayerBottomBar(
                         colors.canvas.copy(alpha = 0.88f),
                     ),
                 ),
+            )
+            .then(
+                if (uiState.isFullscreen) {
+                    Modifier
+                        .displayCutoutPadding()
+                        .navigationBarsPadding()
+                } else {
+                    Modifier
+                },
             )
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -622,12 +788,14 @@ private fun PlayerBottomBar(
                     .padding(bottom = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val timestamp = RavenFormatters.formatDurationMs(scrubPositionMs)
+                val baseTimestamp = RavenFormatters.formatDurationMs(scrubPositionMs)
+                val bookmarkNote = snappedBookmark?.label?.trim()?.takeIf { it.isNotEmpty() }
+                val caption = if (bookmarkNote != null) "$baseTimestamp · $bookmarkNote" else baseTimestamp
                 val frame = previewFrame
                 if (frame == null) {
-                    SeekPreviewTimestampCapsule(timestamp)
+                    SeekPreviewTimestampCapsule(caption)
                 } else {
-                    SeekPreviewThumbnailCard(bitmap = frame, timestampLabel = timestamp)
+                    SeekPreviewThumbnailCard(bitmap = frame, timestampLabel = caption)
                 }
             }
         }
@@ -652,10 +820,15 @@ private fun PlayerBottomBar(
                 isScrubbing = false
                 onScrubCommit(targetMs)
             },
+            onScrubCancel = {
+                isScrubbing = false
+                onScrubCancel()
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 6.dp),
             timeBookmarks = uiState.timeBookmarks,
+            skipRule = uiState.activeSkipRule,
         )
 
         Row(
@@ -700,8 +873,8 @@ private fun PlayerBottomBar(
                 PlayerMiniControlPill(
                     text = if (uiState.loopRange.isActive) "A-B" else "A",
                     highlighted = true,
-                    onClick = {},
-                    enabled = false,
+                    onClick = onOpenAbLoopSheet,
+                    enabled = true,
                 )
             }
 
@@ -709,7 +882,7 @@ private fun PlayerBottomBar(
 
             PlayerMiniControlPill(
                 text = uiState.activeSpeedLabel,
-                highlighted = uiState.sessionUserSpeed != null || uiState.effectivePlaybackSpeed != 1.0f,
+                highlighted = uiState.sessionUserSpeed != null || uiState.effectivePlaybackSpeed != 1.0f || uiState.isTemporarySpeedLocked,
                 onClick = onOpenSpeedSheet,
                 modifier = Modifier.testTag(PlayerTestTags.PLAYER_SPEED_PILL),
             )
@@ -718,7 +891,7 @@ private fun PlayerBottomBar(
 
             PlayerMiniControlPill(
                 text = uiState.activeQualityLabel,
-                highlighted = false,
+                highlighted = uiState.isOffline || uiState.isLocal,
                 enabled = uiState.canChooseQuality,
                 onClick = onOpenQualitySheet,
                 modifier = Modifier.testTag(PlayerTestTags.PLAYER_BOTTOM_QUALITY_PILL),
@@ -760,11 +933,10 @@ private fun PlayerMiniControlPill(
     val border = if (highlighted) colors.crimson.copy(alpha = 0.55f) else colors.rimHighlight
     val ink = if (highlighted) colors.crimson else colors.inkPrimary
 
-    Row(
+    // P1-V7: Expand outer touch box to 36dp min height while keeping the visual pill sleek.
+    Box(
         modifier = modifier
-            .clip(RavenShapes.PillShape)
-            .background(bg)
-            .border(0.5.dp, border, RavenShapes.PillShape)
+            .heightIn(min = 36.dp)
             .then(
                 if (enabled) {
                     Modifier
@@ -773,28 +945,36 @@ private fun PlayerMiniControlPill(
                 } else {
                     Modifier
                 },
-            )
-            .padding(horizontal = 9.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        if (leadingIcon != null) {
-            Icon(
-                imageVector = leadingIcon,
-                contentDescription = null,
-                tint = ink,
-                modifier = Modifier.size(13.dp),
+        Row(
+            modifier = Modifier
+                .clip(RavenShapes.PillShape)
+                .background(bg)
+                .border(0.5.dp, border, RavenShapes.PillShape)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = ink,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+            Text(
+                text = text,
+                style = RavenTabularTextStyle.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = ink,
+                maxLines = 1,
             )
         }
-        Text(
-            text = text,
-            style = RavenTabularTextStyle.copy(
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = ink,
-            maxLines = 1,
-        )
     }
 }
 
