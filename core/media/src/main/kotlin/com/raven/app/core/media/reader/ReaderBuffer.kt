@@ -1,5 +1,7 @@
 package com.raven.app.core.media.reader
 
+import android.app.ActivityManager
+import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -116,8 +118,9 @@ class ReaderBuffer<T : Any>(
                 }
             }
 
-            // Prefetch [anchor - 1] and [anchor + 1 .. anchor + prefetchAhead] once anchor is ready.
-            if (anchorPage in loadedPages) {
+            // Prefetch [anchor - 1] and [anchor + 1 .. anchor + prefetchAhead] once anchor settles
+            // (either loaded or failed, so an anchor page error never stalls neighbor prefetching).
+            if (anchorPage in loadedPages || anchorPage in pageErrors) {
                 if (startIdx < index) {
                     scheduleLocked(pageNumbers[startIdx], force = false, prefetch = true)?.let(jobsToStart::add)
                 }
@@ -217,20 +220,26 @@ class ReaderBuffer<T : Any>(
     }
 
     private fun enforceOffscreenBudgetLocked(anchorIndex: Int) {
+        val guaranteedNextPage = pageNumbers.getOrNull(anchorIndex + 1)
         val offscreenSortedByDistance = loadedPages.keys
             .filter { it !in visiblePages && it != anchorPage }
             .sortedWith(
-                compareBy<Int> { page ->
-                    val idx = pageNumbers.binarySearch(page)
-                    if (idx >= 0) abs(idx - anchorIndex) else Int.MAX_VALUE
-                }.thenBy { it },
+                compareBy<Int> { page -> if (page == guaranteedNextPage) 0 else 1 }
+                    .thenBy { page ->
+                        val idx = pageNumbers.binarySearch(page)
+                        if (idx >= 0) abs(idx - anchorIndex) else Int.MAX_VALUE
+                    }
+                    .thenBy { it },
             )
 
         var usedBytes = 0L
         for (page in offscreenSortedByDistance) {
             val item = loadedPages[page] ?: continue
             val size = byteSizeOf(item).coerceAtLeast(0L)
-            if (usedBytes + size > offscreenBudgetBytes) {
+            if (page == guaranteedNextPage) {
+                // Always retain anchor + 1 so high-density single pages are never evicted right after decode.
+                usedBytes += size
+            } else if (usedBytes + size > offscreenBudgetBytes) {
                 // Evict reference ONLY — never call Bitmap.recycle().
                 loadedPages.remove(page)
                 evictedInCurrentAnchor.add(page)
@@ -254,11 +263,49 @@ class ReaderBuffer<T : Any>(
     }
 
     companion object {
-        const val DEFAULT_OFFSCREEN_BUDGET_BYTES: Long = 24L * 1024L * 1024L
+        const val LOW_RAM_OFFSCREEN_BUDGET_BYTES: Long = 32L * 1024L * 1024L
+        const val DEFAULT_OFFSCREEN_BUDGET_BYTES: Long = 48L * 1024L * 1024L
+        const val TABLET_OFFSCREEN_BUDGET_BYTES: Long = 64L * 1024L * 1024L
+        const val HIGH_DENSITY_TABLET_OFFSCREEN_BUDGET_BYTES: Long = 96L * 1024L * 1024L
         const val PREFETCH_BEHIND: Int = 1
         const val PREFETCH_AHEAD: Int = 3
         const val MAX_PREFETCH_AHEAD: Int = 8
         const val MAX_CONCURRENT_LOADS: Int = 3
+
+        /**
+         * Adaptive offscreen bitmap memory budget aligned with [galleryDecodePixelBudget]:
+         * - Low-RAM devices: 32 MiB
+         * - Phones (`smallestWidthDp < 600`): 48 MiB
+         * - Standard tablets (`smallestWidthDp >= 600, densityDpi < 320`): 64 MiB
+         * - High-density tablets (`smallestWidthDp >= 600, densityDpi >= 320`): 96 MiB
+         */
+        fun recommendedOffscreenBudgetBytes(
+            isLowRamDevice: Boolean = false,
+            densityDpi: Int = 0,
+            smallestWidthDp: Int = 0,
+        ): Long = when {
+            isLowRamDevice -> LOW_RAM_OFFSCREEN_BUDGET_BYTES
+            smallestWidthDp >= 600 && densityDpi >= 320 -> HIGH_DENSITY_TABLET_OFFSCREEN_BUDGET_BYTES
+            smallestWidthDp >= 600 -> TABLET_OFFSCREEN_BUDGET_BYTES
+            else -> DEFAULT_OFFSCREEN_BUDGET_BYTES
+        }
+
+        fun recommendedOffscreenBudgetBytes(context: Context?): Long {
+            if (context == null) return DEFAULT_OFFSCREEN_BUDGET_BYTES
+            val isLowRam = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice ?: false
+            val config = context.resources?.configuration
+            return recommendedOffscreenBudgetBytes(
+                isLowRamDevice = isLowRam,
+                densityDpi = config?.densityDpi ?: 0,
+                smallestWidthDp = config?.smallestScreenWidthDp ?: 0,
+            )
+        }
+
+        fun recommendedOffscreenBudgetMb(
+            isLowRamDevice: Boolean = false,
+            densityDpi: Int = 0,
+            smallestWidthDp: Int = 0,
+        ): Int = (recommendedOffscreenBudgetBytes(isLowRamDevice, densityDpi, smallestWidthDp) / (1024L * 1024L)).toInt()
 
         fun forRenderedPages(
             pageNumbers: List<Int>,

@@ -348,16 +348,18 @@ class DownloadCaches(
         cacheStreaming: Boolean = false,
         hlsSeek: HlsSeekSession? = null,
         extraHeaders: Map<String, String> = emptyMap(),
+        incognito: Boolean = false,
     ): HlsDataSourceFactory {
         val mediaFactory = createPlaybackDataSourceFactory(
             offline = offline,
             siteId = siteId,
             sourceRoot = sourceRoot,
             hlsKey = hlsKey,
-            cacheStreaming = cacheStreaming,
+            cacheStreaming = cacheStreaming && !incognito,
             extraHeaders = extraHeaders,
+            incognito = incognito,
         )
-        val seekMediaFactory = hlsSeek?.let { session ->
+        val seekMediaFactory = if (incognito) null else hlsSeek?.let { session ->
             createPlaybackDataSourceFactory(
                 offline = offline,
                 siteId = siteId,
@@ -366,6 +368,7 @@ class DownloadCaches(
                 cacheStreaming = cacheStreaming,
                 hlsSeek = session,
                 extraHeaders = extraHeaders,
+                incognito = false,
             )
         }
         val liveManifestFactory = if (offline) {
@@ -401,9 +404,13 @@ class DownloadCaches(
         sessionKey: String? = null,
         hlsSeek: HlsSeekSession? = null,
         extraHeaders: Map<String, String> = emptyMap(),
+        incognito: Boolean = false,
     ): DataSource.Factory {
         val cacheKeys = hlsKey?.let(HlsDownloadSupport::cacheKeyFactory) ?: CacheKeyFactory.DEFAULT
         val resolvedHlsCache by lazy { readCache(hlsKey.orEmpty(), sourceRoot) }
+        val effectiveCacheStreaming = cacheStreaming && !incognito
+        val effectiveSessionKey = if (incognito) null else sessionKey
+        val effectiveHlsSeek = if (incognito) null else hlsSeek
 
         val networkUpstream: DataSource.Factory? = if (offline) {
             null
@@ -412,15 +419,27 @@ class DownloadCaches(
                 appContext,
                 transportFactory.createFactory(siteId = siteId, extraHeaders = extraHeaders),
             )
-            val streamCache = streamCacheLazy.value
-            CacheDataSource.Factory()
-                .setCache(streamCache)
-                .setCacheKeyFactory(cacheKeys)
-                .setCacheWriteDataSinkFactory(
-                    if (cacheStreaming) CacheDataSink.Factory().setCache(streamCache) else null,
+            val baseUpstream = effectiveHlsSeek?.wrapUpstream(http) ?: http
+            // Never initialize or write `raven-streams` when incognito or when streaming cache is off
+            // and no existing stream cache exists on disk.
+            val useStreamCache = !incognito && (
+                effectiveCacheStreaming ||
+                    streamCacheLazy.isInitialized() ||
+                    (streamCacheDir.isDirectory && streamCacheDir.listFiles().orEmpty().isNotEmpty())
                 )
-                .setUpstreamDataSourceFactory(hlsSeek?.wrapUpstream(http) ?: http)
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            if (!useStreamCache) {
+                baseUpstream
+            } else {
+                val streamCache = streamCacheLazy.value
+                CacheDataSource.Factory()
+                    .setCache(streamCache)
+                    .setCacheKeyFactory(cacheKeys)
+                    .setCacheWriteDataSinkFactory(
+                        if (effectiveCacheStreaming) CacheDataSink.Factory().setCache(streamCache) else null,
+                    )
+                    .setUpstreamDataSourceFactory(baseUpstream)
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            }
         }
 
         return DataSource.Factory {
@@ -445,12 +464,12 @@ class DownloadCaches(
                         .setCacheWriteDataSinkFactory(null)
                         .setUpstreamDataSourceFactory(networkUpstream)
 
-                    if (!offline && sessionKey != null && dataSpec.length != 0L) {
+                    if (!offline && effectiveSessionKey != null && dataSpec.length != 0L) {
                         val seekCache = seekCacheLazy.value
                         val staleKeys = synchronized(seekSessionLock) {
-                            if (activeSeekSessionKey != sessionKey) {
-                                activeSeekSessionKey = sessionKey
-                                seekCache.keys.toList().filter { it != sessionKey }
+                            if (activeSeekSessionKey != effectiveSessionKey) {
+                                activeSeekSessionKey = effectiveSessionKey
+                                seekCache.keys.toList().filter { it != effectiveSessionKey }
                             } else {
                                 emptyList()
                             }
@@ -458,7 +477,7 @@ class DownloadCaches(
                         staleKeys.forEach { staleKey -> runCatching { seekCache.removeResource(staleKey) } }
                         layeredFactory = CacheDataSource.Factory()
                             .setCache(seekCache)
-                            .setCacheKeyFactory { sessionKey }
+                            .setCacheKeyFactory { effectiveSessionKey }
                             .setCacheWriteDataSinkFactory(CacheDataSink.Factory().setCache(seekCache))
                             .setUpstreamDataSourceFactory(layeredFactory)
                             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)

@@ -185,8 +185,8 @@ class AudioPlaybackController(
         if (!allowsPlayback(work)) return
         onStartingPlayback()
         lastErrorMessage = null
-        if (exo.playbackState == Player.STATE_IDLE && exo.mediaItemCount > 0) {
-            exo.prepare()
+        if (prepareForPlay(exo, restartAtFirstTrack = true)) {
+            updateSessionPresentation(0)
         }
         exo.setWakeMode(C.WAKE_MODE_NETWORK)
         exo.play()
@@ -202,7 +202,7 @@ class AudioPlaybackController(
 
     fun togglePlayPause() {
         val exo = player ?: return
-        if (exo.isPlaying) {
+        if (shouldPauseOnToggle(exo)) {
             pause()
         } else {
             resume()
@@ -212,7 +212,7 @@ class AudioPlaybackController(
     fun seekTo(positionMs: Long) {
         val exo = player ?: return
         val duration = exo.duration.takeIf { it > 0L }
-        exo.seekTo(positionMs.coerceIn(0L, duration ?: positionMs))
+        exo.seekTo(clampSeekPositionMs(positionMs, duration))
         syncFromPlayer()
     }
 

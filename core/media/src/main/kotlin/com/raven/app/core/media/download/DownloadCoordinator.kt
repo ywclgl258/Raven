@@ -519,16 +519,32 @@ class DownloadCoordinator(
                                 galleryGuard = galleryRemovalGuard,
                             )
                             if (projectable) {
-                                val item = sidecarToDownloadItem(verifiedRecord, existing)
-                                downloadStateRepository.upsert(item)
-                                projected += item
+                                projected += sidecarToDownloadItem(verifiedRecord, existing)
                             }
                         }
                     }
                 }
                 if (removalInterrupted) break
             }
-            if (!removalInterrupted) return@withContext projected
+            if (!removalInterrupted) {
+                if (projected.isEmpty()) return@withContext emptyList()
+                var committed: List<DownloadItem>? = null
+                videoDownloadEngine.withMutationLock {
+                    if (scanGeneration != videoDownloadEngine.removalGeneration()) {
+                        removalInterrupted = true
+                    } else {
+                        val batch = projected.filter { item ->
+                            item.kind == DownloadKind.VIDEO ||
+                                !galleryRemovalGuard.isStale(item.id, galleryGenerations[item.id] ?: galleryGeneration)
+                        }
+                        if (batch.isNotEmpty()) {
+                            downloadStateRepository.upsertAll(batch)
+                        }
+                        committed = batch
+                    }
+                }
+                if (!removalInterrupted) return@withContext committed.orEmpty()
+            }
         }
         emptyList()
     }
@@ -543,17 +559,27 @@ class DownloadCoordinator(
         mediaId: String,
         kind: MediaKind,
     ): OfflineMediaHandle? = withContext(dispatchers.io) {
+        val roots = if (siteId.isLocal) emptyList() else storageRootManager.readableLayouts().map { it.root.absolutePath }
+        findOfflineHandleWithRoots(siteId, mediaId, kind, roots)
+    }
+
+    private suspend fun findOfflineHandleWithRoots(
+        siteId: SiteId,
+        mediaId: String,
+        kind: MediaKind,
+        roots: List<String>,
+    ): OfflineMediaHandle? {
         if (siteId.isLocal) {
-            return@withContext if (kind.isVideo) {
-                val file = localLibraryImporter.getVideoFile(mediaId) ?: return@withContext null
+            return if (kind.isVideo) {
+                val file = localLibraryImporter.getVideoFile(mediaId) ?: return null
                 if (localLibraryImporter.isLocalVideoComplete(mediaId, file.absolutePath)) {
                     OfflineMediaHandle.LocalVideo(mediaId, file.absolutePath)
                 } else {
                     null
                 }
             } else {
-                val book = localLibraryImporter.getBook(mediaId) ?: return@withContext null
-                if (localLibraryImporter.isLocalComicComplete(mediaId)) {
+                val book = localLibraryImporter.getBook(mediaId) ?: return null
+                if (localLibraryImporter.hasLocalComicManifest(mediaId)) {
                     OfflineMediaHandle.LocalComic(mediaId, book.files.size)
                 } else {
                     null
@@ -562,42 +588,43 @@ class DownloadCoordinator(
         }
 
         if (kind.isGallery) {
-            val roots = storageRootManager.readableLayouts().map { it.root.absolutePath }
             for (root in roots) {
                 if (galleryPageRepository.isDownloaded(siteId, mediaId, root)) {
-                    return@withContext OfflineMediaHandle.OfflineGallery(
+                    return OfflineMediaHandle.OfflineGallery(
                         sourceRoot = root,
                         isComplete = true,
                     )
                 }
             }
-            return@withContext null
+            return null
         }
 
         // Video: check Room records first, then fallback to disk sidecars.
         val rows = downloadStateRepository.getByMedia(siteId, mediaId)
             .filter { it.kind == DownloadKind.VIDEO && it.status == DownloadStatus.COMPLETED }
             .sortedByDescending { it.updatedAt }
-        val roots = storageRootManager.readableLayouts().map { it.root.absolutePath }
         for (row in rows) {
             val matchingRoot = roots.firstOrNull { root -> downloadCaches.isCached(row.id, root) }
             if (matchingRoot != null) {
-                return@withContext OfflineMediaHandle.OfflineVideo(
+                return OfflineMediaHandle.OfflineVideo(
                     cacheKey = row.id,
                     sourceRoot = matchingRoot,
                     quality = row.quality.orEmpty(),
                 )
             }
         }
-        null
+        return null
     }
 
     suspend fun findOfflineHandles(items: List<MediaItem>): Map<String, OfflineMediaHandle> =
         withContext(dispatchers.io) {
-            val result = LinkedHashMap<String, OfflineMediaHandle>()
-            for (item in items.distinctBy { it.compositeKey }) {
+            val unique = items.distinctBy { it.compositeKey }
+            if (unique.isEmpty()) return@withContext emptyMap()
+            val roots = storageRootManager.readableLayouts().map { it.root.absolutePath }
+            val result = LinkedHashMap<String, OfflineMediaHandle>(unique.size)
+            for (item in unique) {
                 ensureActive()
-                findOfflineHandle(item.siteId, item.id, item.kind)?.let { handle ->
+                findOfflineHandleWithRoots(item.siteId, item.id, item.kind, roots)?.let { handle ->
                     result[item.compositeKey] = handle
                 }
             }

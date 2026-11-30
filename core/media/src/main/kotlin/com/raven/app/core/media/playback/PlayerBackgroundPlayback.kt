@@ -5,6 +5,7 @@ package com.raven.app.core.media.playback
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaItem
@@ -21,7 +22,11 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.R
 
 /** Main-thread handoff between the video host and the service. Both use the same ExoPlayer. */
-internal class PlayerBackgroundPlayback(private val context: Context) {
+internal class PlayerBackgroundPlayback(
+    private val context: Context,
+    private val onVideoTrackRestored: () -> Unit = {},
+    private val onStartFailed: (String) -> Unit = {},
+) {
     private val serviceIntent = Intent(context, RavenPlaybackService::class.java)
         .setAction(RavenPlaybackService.ACTION_START_PLAYBACK)
     private var sessionPlayer: BackgroundSessionPlayer? = null
@@ -83,17 +88,19 @@ internal class PlayerBackgroundPlayback(private val context: Context) {
         if (videoEnabled) setVideoTrackDisabled(player, disabled = true)
         player.setWakeMode(if (offline) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
         return try {
-            // Media3 promotes the service when its playing session is registered. An ordinary
-            // start also permits the host to revoke the request before the service is created.
-            checkNotNull(context.startService(serviceIntent))
+            // Use ContextCompat.startForegroundService so API 26+ honors foreground promotion
+            // immediately when handing off from a backgrounding Activity, while API 24-25 use startService.
+            ContextCompat.startForegroundService(context, serviceIntent)
             true
         } catch (error: IllegalStateException) {
             RavenLog.w("Player", "Could not start background playback", error)
             clearRequest()
+            onStartFailed("后台音频播放启动受限，请检查通知或后台运行权限")
             false
         } catch (error: SecurityException) {
             RavenLog.w("Player", "Could not start background playback", error)
             clearRequest()
+            onStartFailed("后台音频播放权限受限，请检查系统通知权限")
             false
         }
     }
@@ -125,7 +132,10 @@ internal class PlayerBackgroundPlayback(private val context: Context) {
         active.sessionPlayer.setControlsEnabled(hostVisible)
         active.sessionPlayer.setPresentation(MediaMetadata.EMPTY, privateMetadata = true)
         active.session.setSessionActivity(null)
-        if (active.restoreVideo) setVideoTrackDisabled(active.engine, disabled = false)
+        if (active.restoreVideo) {
+            setVideoTrackDisabled(active.engine, disabled = false)
+            onVideoTrackRestored()
+        }
         active.engine.setWakeMode(C.WAKE_MODE_NONE)
     }
 

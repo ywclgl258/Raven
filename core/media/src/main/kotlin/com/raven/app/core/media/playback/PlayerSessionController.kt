@@ -43,6 +43,7 @@ class PlayerSessionController(
     private val seekPreviewHttp: HttpClientAdapter,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val isIncognito: (SiteId?) -> Boolean = { false },
 ) {
     private val appContext = context.applicationContext
     private val sources = PlayerMediaSourceAssembler(appContext, downloadCaches, transportFactory)
@@ -51,8 +52,8 @@ class PlayerSessionController(
     private var subtitleMergeAllowed = true
     private val _externalSubtitle = MutableStateFlow<PlayerExternalSubtitle?>(null)
     val externalSubtitle: StateFlow<PlayerExternalSubtitle?> = _externalSubtitle.asStateFlow()
-    internal val backgroundPlayback = PlayerBackgroundPlayback(appContext)
     private val stallTracker = StallTracker(clockMs)
+    private val volumeBoost = PlayerVolumeBoost()
 
     private var player: ExoPlayer? = null
     private var loopBoundaryMessage: PlayerMessage? = null
@@ -72,6 +73,11 @@ class PlayerSessionController(
     val state: StateFlow<PlayerEngineState> = _state.asStateFlow()
 
     private val presentation = PlayerVideoPresentation(_state, clockMs, ::tryFallbackToCompatibleStream)
+    internal val backgroundPlayback = PlayerBackgroundPlayback(
+        context = appContext,
+        onVideoTrackRestored = presentation::onVideoTrackRestored,
+        onStartFailed = { notice -> _state.update { it.copy(lastNotice = notice) } },
+    )
     private val playerListener = PlayerEngineListener(
         state = _state,
         player = { player },
@@ -82,6 +88,7 @@ class PlayerSessionController(
         fallback = ::tryFallbackToCompatibleStream,
         repeatLoopAtEnd = ::evaluateLoopTick,
         fallbackFromSubtitleMerge = ::fallbackFromSubtitleMerge,
+        onAudioSessionChanged = volumeBoost::onAudioSessionIdChanged,
     )
 
     fun currentPlayer(): ExoPlayer? = player
@@ -148,8 +155,9 @@ class PlayerSessionController(
         subtitleMergeAllowed = true
         attemptedFallbackUrls.add(chosen.url)
 
-        activeStreamCacheEnabled = streamCacheEnabled
-        activeSeekCacheEnabled = seekCacheEnabled
+        val incognito = isIncognito(siteId)
+        activeStreamCacheEnabled = streamCacheEnabled && !incognito
+        activeSeekCacheEnabled = seekCacheEnabled && !incognito
         activeLocalFilePath = null
         activeSourceRoot = ""
         activeTitle = title
@@ -164,10 +172,11 @@ class PlayerSessionController(
             mediaId = mediaId,
             stream = chosen,
             cacheKey = activeCacheKey.orEmpty(),
-            streamCacheEnabled = streamCacheEnabled,
-            seekCacheEnabled = seekCacheEnabled,
+            streamCacheEnabled = activeStreamCacheEnabled,
+            seekCacheEnabled = activeSeekCacheEnabled,
             title = title,
             artworkUrl = artworkUrl,
+            incognito = incognito,
         )
 
         replaceMediaSource(exo, mediaSource, startPositionMs, autoPlay && backgroundPlayback.hostVisible)
@@ -396,6 +405,7 @@ class PlayerSessionController(
         subtitleMergeAllowed = true
         activeCacheKey = key
 
+        val incognito = isIncognito(siteId)
         val plan = BufferPlanner.planFor(stream, linkSpeedEstimator.estimateKbps())
         val exo = ensurePlayer(speed)
         val mediaSource = sources.online(
@@ -403,10 +413,11 @@ class PlayerSessionController(
             mediaId = mediaId,
             stream = stream,
             cacheKey = key,
-            streamCacheEnabled = activeStreamCacheEnabled,
-            seekCacheEnabled = activeSeekCacheEnabled,
+            streamCacheEnabled = activeStreamCacheEnabled && !incognito,
+            seekCacheEnabled = activeSeekCacheEnabled && !incognito,
             title = activeTitle,
             artworkUrl = activeArtworkUrl,
+            incognito = incognito,
         )
 
         replaceMediaSource(exo, mediaSource, resumePos, wasPlaying)
@@ -461,8 +472,10 @@ class PlayerSessionController(
     }
 
     fun play() {
-        player?.playWhenReady = true
-        player?.play()
+        val exo = player ?: return
+        prepareForPlay(exo, restartAtFirstTrack = false)
+        exo.playWhenReady = true
+        exo.play()
         syncSnapshot()
     }
 
@@ -473,8 +486,12 @@ class PlayerSessionController(
 
     fun togglePlayPause() {
         val exo = player ?: return
-        if (exo.isPlaying) exo.pause() else exo.play()
-        syncSnapshot()
+        if (shouldPauseOnToggle(exo)) {
+            exo.pause()
+            syncSnapshot()
+        } else {
+            play()
+        }
     }
 
     fun seekTo(positionMs: Long) {
@@ -496,6 +513,13 @@ class PlayerSessionController(
         val clamped = speed.coerceIn(MIN_SPEED, MAX_SPEED)
         player?.setPlaybackSpeed(clamped)
         _state.update { it.copy(playbackSpeed = clamped) }
+    }
+
+    /** Configures Android native `LoudnessEnhancer` volume boost (`100..200`, `100` releases). */
+    fun setVolumeBoostPercent(percent: Int) {
+        val sessionId = player?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
+        val clamped = volumeBoost.setBoostPercent(percent, sessionId)
+        _state.update { it.copy(volumeBoostPercent = clamped) }
     }
 
     // ---- A-B Loop Range ----
@@ -694,6 +718,7 @@ class PlayerSessionController(
     fun release() {
         loadGeneration += 1L
         clearLoop()
+        volumeBoost.release()
         backgroundPlayback.release()
         sources.close()
         player?.removeListener(playerListener)
@@ -831,16 +856,20 @@ class PlayerSessionController(
                 title = activeTitle,
                 artworkUrl = activeArtworkUrl,
             )
-            else -> sources.online(
-                siteId = siteId,
-                mediaId = mediaId,
-                stream = stream,
-                cacheKey = activeCacheKey.orEmpty(),
-                streamCacheEnabled = activeStreamCacheEnabled,
-                seekCacheEnabled = activeSeekCacheEnabled,
-                title = activeTitle,
-                artworkUrl = activeArtworkUrl,
-            )
+            else -> {
+                val incognito = isIncognito(siteId)
+                sources.online(
+                    siteId = siteId,
+                    mediaId = mediaId,
+                    stream = stream,
+                    cacheKey = activeCacheKey.orEmpty(),
+                    streamCacheEnabled = activeStreamCacheEnabled && !incognito,
+                    seekCacheEnabled = activeSeekCacheEnabled && !incognito,
+                    title = activeTitle,
+                    artworkUrl = activeArtworkUrl,
+                    incognito = incognito,
+                )
+            }
         }
         replaceMediaSource(exo, source, resumePosition, shouldPlay)
         syncSnapshot()
@@ -892,6 +921,9 @@ class PlayerSessionController(
             }
         player = created
         backgroundPlayback.attachPlayer(created)
+        if (volumeBoost.boostPercent > PlayerVolumeBoost.MIN_PERCENT) {
+            volumeBoost.onAudioSessionIdChanged(created.audioSessionId)
+        }
         return created
     }
 

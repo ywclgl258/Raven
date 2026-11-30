@@ -26,6 +26,14 @@ internal class PlayerVideoPresentation(
         state.update { it.copy(isVideoFrameReady = false) }
     }
 
+    /** Resets frame-ready tracking when returning from background audio and re-enabling the video track. */
+    fun onVideoTrackRestored() {
+        resetWatchdog()
+        lastPositionMs = -1L
+        lastGeneration = -1L
+        state.update { it.copy(isVideoFrameReady = false) }
+    }
+
     fun resetWatchdog() {
         noFrameSinceMs = -1L
     }

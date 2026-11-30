@@ -4,8 +4,6 @@ import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_BOOK_
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_GALLERY_IMAGE_BYTES
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_PAGE_NUMBER
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.readJsonFile
-import com.raven.app.core.media.reader.GalleryPageRepository.KnownPageLinks
-import com.raven.app.core.media.reader.GalleryPageRepository.SavedPageFile
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.GalleryPage
 import java.io.File

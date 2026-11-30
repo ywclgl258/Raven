@@ -49,6 +49,7 @@ data class PlayerEngineState(
     val bufferedPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
+    val volumeBoostPercent: Int = PlayerVolumeBoost.MIN_PERCENT,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
     val isVideoFrameReady: Boolean = false,

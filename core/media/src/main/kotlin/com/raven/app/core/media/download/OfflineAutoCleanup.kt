@@ -1,38 +1,61 @@
 package com.raven.app.core.media.download
 
 import com.raven.app.core.database.dao.DownloadItemDao
+import com.raven.app.core.database.dao.ReadingProgressDao
+import com.raven.app.core.database.entity.DownloadItemEntity
+import com.raven.app.core.database.entity.ReadingProgressEntity
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.DownloadStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Shares the same eligibility query between the storage preview and the maintenance worker. */
+/**
+ * Shares the same eligibility query between the storage preview and the maintenance worker:
+ * 1. Age-based expiration (`offlineCleanup.days > 0`)
+ * 2. Per-series chapter retention (`seriesRetentionMaxChapters > 0`, keeping newest N chapters)
+ * 3. Immediate cleanup of finished chapters (`autoDeleteReadChapters == true`)
+ *
+ * Every rule strictly protects `pinnedKeep == true`, hidden sites, and currently playing/open items,
+ * and always passes `sourceRoot = item.localPath.orEmpty()` when deleting so migrated roots never leak.
+ */
 class OfflineAutoCleanup(
     private val dao: DownloadItemDao,
     private val preferences: PreferencesRepository,
     private val downloads: DownloadCoordinator,
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val activeMediaKeys: () -> Set<String> = { emptySet() },
+    private val readingProgressDao: ReadingProgressDao? = null,
+    private val deleteAction: (suspend (id: String, sourceRoot: String) -> Unit)? = null,
 ) {
     private val lock = Mutex()
 
     suspend fun preview(): List<DownloadItem> {
         val active = activeMediaKeys()
         return candidates()
-            .filter { "${it.siteId}:${it.mediaId}" !in active }
+            .filter { !it.pinnedKeep && "${it.siteId}:${it.mediaId}" !in active }
             .map { it.toDomain() }
     }
 
     suspend fun run() = lock.withLock {
         val active = activeMediaKeys()
-        for (candidate in candidates().take(100)) {
-            if ("${candidate.siteId}:${candidate.mediaId}" in active) continue
-            // Recheck the current row and all protection flags before deleting a file.
+        for (candidate in candidates().take(MAX_BATCH_SIZE)) {
+            if (candidate.pinnedKeep || "${candidate.siteId}:${candidate.mediaId}" in active) continue
+            // Recheck the current row and all protection flags before deleting any file.
+            val current = dao.getById(candidate.id) ?: continue
+            if (current.pinnedKeep) continue
             if (candidates(candidate.id).singleOrNull() == candidate) {
                 try {
-                    downloads.delete(candidate.id)
+                    val sourceRoot = current.localPath.orEmpty()
+                    val customDelete = deleteAction
+                    if (customDelete != null) {
+                        customDelete(candidate.id, sourceRoot)
+                    } else {
+                        downloads.delete(candidate.id, sourceRoot = sourceRoot)
+                    }
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (_: Exception) {
@@ -42,15 +65,91 @@ class OfflineAutoCleanup(
         }
     }
 
-    private suspend fun candidates(downloadId: String? = null): List<com.raven.app.core.database.entity.DownloadItemEntity> {
+    private suspend fun candidates(downloadId: String? = null): List<DownloadItemEntity> {
         val settings = preferences.currentSettings()
-        val days = settings.offlineCleanup.days
-        if (days == 0) return emptyList()
         val hidden = settings.hiddenSiteIds.map { it.value }
-        return dao.autoCleanupCandidates(clockMs() - days * DAY_MS, hidden, downloadId)
+        val hiddenSet = hidden.toSet()
+        val combined = LinkedHashMap<String, DownloadItemEntity>()
+
+        // 1. Existing age-based expiration rule
+        val days = settings.offlineCleanup.days
+        if (days > 0) {
+            for (item in dao.autoCleanupCandidates(clockMs() - days * DAY_MS, hidden, downloadId)) {
+                if (!item.pinnedKeep && item.siteId !in hiddenSet) {
+                    combined[item.id] = item
+                }
+            }
+        }
+
+        val maxChapters = settings.seriesRetentionMaxChapters.coerceAtLeast(0)
+        val autoDeleteRead = settings.autoDeleteReadChapters
+        if (maxChapters > 0 || autoDeleteRead) {
+            val completedComics = dao.getAll().filter { entity ->
+                entity.status == DownloadStatus.COMPLETED &&
+                    entity.kind != DownloadKind.VIDEO &&
+                    entity.siteId !in hiddenSet
+            }
+            val readingByKey: Map<String, ReadingProgressEntity> = readingProgressDao
+                ?.getAll()
+                ?.associateBy { "${it.siteId}:${it.mediaId}" }
+                .orEmpty()
+
+            // 2. Per-series chapter retention: keep the newest N chapters per series, never deleting pinnedKeep.
+            if (maxChapters > 0) {
+                val groupedBySeries = LinkedHashMap<String, MutableList<DownloadItemEntity>>()
+                for (entity in completedComics) {
+                    val seriesId = resolveSeriesId(entity, readingByKey["${entity.siteId}:${entity.mediaId}"])
+                        ?: continue
+                    groupedBySeries.getOrPut("${entity.siteId}:$seriesId") { mutableListOf() }.add(entity)
+                }
+                for (chapters in groupedBySeries.values) {
+                    if (chapters.size <= maxChapters) continue
+                    val sortedNewestFirst = chapters.sortedWith(
+                        compareByDescending<DownloadItemEntity> { it.updatedAt }
+                            .thenByDescending { it.createdAt }
+                            .thenByDescending { it.id },
+                    )
+                    for (excess in sortedNewestFirst.drop(maxChapters)) {
+                        if (excess.pinnedKeep) continue
+                        if (downloadId == null || excess.id == downloadId) {
+                            combined.putIfAbsent(excess.id, excess)
+                        }
+                    }
+                }
+            }
+
+            // 3. Auto-delete read chapters immediately (strictly skipping pinnedKeep).
+            if (autoDeleteRead && readingByKey.isNotEmpty()) {
+                for (entity in completedComics) {
+                    if (entity.pinnedKeep) continue
+                    if (downloadId != null && entity.id != downloadId) continue
+                    val progress = readingByKey["${entity.siteId}:${entity.mediaId}"]
+                    if (progress?.completed == true) {
+                        combined.putIfAbsent(entity.id, entity)
+                    }
+                }
+            }
+        }
+
+        return combined.values.sortedBy { it.updatedAt }
+    }
+
+    private fun resolveSeriesId(
+        entity: DownloadItemEntity,
+        progress: ReadingProgressEntity?,
+    ): String? {
+        val fromProgress = progress?.seriesId?.takeIf { it.isNotBlank() }
+        if (fromProgress != null) return fromProgress
+        val colon = entity.mediaId.indexOf(':')
+        return if (entity.kind == DownloadKind.COMIC && colon > 0) {
+            entity.mediaId.substring(0, colon)
+        } else {
+            null
+        }
     }
 
     private companion object {
         const val DAY_MS = 86_400_000L
+        const val MAX_BATCH_SIZE = 100
     }
 }

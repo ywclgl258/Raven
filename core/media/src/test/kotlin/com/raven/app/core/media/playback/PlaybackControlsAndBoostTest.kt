@@ -1,0 +1,213 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.raven.app.core.media.playback
+
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import com.raven.app.core.sitespi.SiteRegistry
+import java.lang.reflect.Proxy
+import java.net.Proxy as NetProxy
+import kotlinx.coroutines.flow.MutableStateFlow
+import okhttp3.CookieJar
+import okhttp3.OkHttpClient
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlaybackControlsAndBoostTest {
+
+    private class FakePlayerState(
+        var playbackState: Int = Player.STATE_READY,
+        var playWhenReady: Boolean = false,
+        var mediaItemCount: Int = 1,
+        var duration: Long = C.TIME_UNSET,
+        var currentPosition: Long = 0L,
+    ) {
+        val calls = mutableListOf<String>()
+
+        fun asPlayer(): Player = Proxy.newProxyInstance(
+            Player::class.java.classLoader,
+            arrayOf(Player::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getPlaybackState" -> playbackState
+                "getPlayWhenReady" -> playWhenReady
+                "getMediaItemCount" -> mediaItemCount
+                "getDuration" -> duration
+                "getCurrentPosition" -> currentPosition
+                "isPlaying" -> playWhenReady && playbackState == Player.STATE_READY
+                "seekTo" -> {
+                    val formatted = args?.joinToString(",") ?: ""
+                    calls += "seekTo($formatted)"
+                    Unit
+                }
+                "prepare" -> {
+                    calls += "prepare()"
+                    Unit
+                }
+                "play" -> {
+                    calls += "play()"
+                    playWhenReady = true
+                    Unit
+                }
+                "pause" -> {
+                    calls += "pause()"
+                    playWhenReady = false
+                    Unit
+                }
+                else -> when (method.returnType) {
+                    Boolean::class.javaPrimitiveType -> false
+                    Int::class.javaPrimitiveType -> 0
+                    Long::class.javaPrimitiveType -> 0L
+                    Float::class.javaPrimitiveType -> 0f
+                    else -> null
+                }
+            }
+        } as Player
+    }
+
+    @Test
+    fun `clampSeekPositionMs never crashes on negative seek when duration is unknown`() {
+        // Reproduces AudioPlaybackController rewinding 10s while duration == null (TIME_UNSET)
+        assertEquals(0L, clampSeekPositionMs(positionMs = -10_000L, durationMs = null))
+        assertEquals(0L, clampSeekPositionMs(positionMs = -10_000L, durationMs = -1L))
+        assertEquals(0L, clampSeekPositionMs(positionMs = -10_000L, durationMs = 0L))
+        assertEquals(15_000L, clampSeekPositionMs(positionMs = 15_000L, durationMs = null))
+
+        // With known duration, clamps inside [0, duration]
+        assertEquals(0L, clampSeekPositionMs(positionMs = -5_000L, durationMs = 60_000L))
+        assertEquals(30_000L, clampSeekPositionMs(positionMs = 30_000L, durationMs = 60_000L))
+        assertEquals(60_000L, clampSeekPositionMs(positionMs = 90_000L, durationMs = 60_000L))
+    }
+
+    @Test
+    fun `prepareForPlay restarts STATE_ENDED from zero and prepares STATE_IDLE`() {
+        // Audio multi-track replay seeks to (0, 0L)
+        val audioEnded = FakePlayerState(playbackState = Player.STATE_ENDED, mediaItemCount = 3)
+        assertTrue(prepareForPlay(audioEnded.asPlayer(), restartAtFirstTrack = true))
+        assertEquals(listOf("seekTo(0,0)"), audioEnded.calls)
+
+        // Video single-item replay seeks to 0L
+        val videoEnded = FakePlayerState(playbackState = Player.STATE_ENDED, mediaItemCount = 1)
+        assertTrue(prepareForPlay(videoEnded.asPlayer(), restartAtFirstTrack = false))
+        assertEquals(listOf("seekTo(0)"), videoEnded.calls)
+
+        // Idle player with media items prepares before playing
+        val idle = FakePlayerState(playbackState = Player.STATE_IDLE, mediaItemCount = 1)
+        assertFalse(prepareForPlay(idle.asPlayer(), restartAtFirstTrack = false))
+        assertEquals(listOf("prepare()"), idle.calls)
+
+        // Idle player with zero items does not call prepare
+        val emptyIdle = FakePlayerState(playbackState = Player.STATE_IDLE, mediaItemCount = 0)
+        assertFalse(prepareForPlay(emptyIdle.asPlayer(), restartAtFirstTrack = false))
+        assertTrue(emptyIdle.calls.isEmpty())
+    }
+
+    @Test
+    fun `shouldPauseOnToggle allows pausing while buffering and replays when ended`() {
+        val buffering = FakePlayerState(playbackState = Player.STATE_BUFFERING, playWhenReady = true)
+        assertTrue(shouldPauseOnToggle(buffering.asPlayer()))
+
+        val playing = FakePlayerState(playbackState = Player.STATE_READY, playWhenReady = true)
+        assertTrue(shouldPauseOnToggle(playing.asPlayer()))
+
+        val paused = FakePlayerState(playbackState = Player.STATE_READY, playWhenReady = false)
+        assertFalse(shouldPauseOnToggle(paused.asPlayer()))
+
+        // Ended with playWhenReady=true must NOT pause; toggle must replay instead
+        val ended = FakePlayerState(playbackState = Player.STATE_ENDED, playWhenReady = true)
+        assertFalse(shouldPauseOnToggle(ended.asPlayer()))
+    }
+
+    @Test
+    fun `volume boost clamps 100 to 200, rebinds on audio session change, and releases safely`() {
+        class FakeEffect(val sessionId: Int, val throwOnRelease: Boolean = false) : VolumeBoostEffect {
+            var gainMb: Int = 0
+            var active: Boolean = false
+            var released: Boolean = false
+            override fun setTargetGain(gainMillibels: Int) {
+                gainMb = gainMillibels
+            }
+            override fun setEnabled(enabled: Boolean) {
+                active = enabled
+            }
+            override fun release() {
+                released = true
+                if (throwOnRelease) error("hal release failure")
+            }
+        }
+
+        val created = mutableListOf<FakeEffect>()
+        val boost = PlayerVolumeBoost { sessionId ->
+            FakeEffect(sessionId, throwOnRelease = sessionId == 42).also(created::add)
+        }
+
+        // Default 100% creates no enhancer
+        assertEquals(100, boost.setBoostPercent(80, currentAudioSessionId = 10))
+        assertTrue(created.isEmpty())
+
+        // 150% binds to session 10 with 750 mB gain
+        assertEquals(150, boost.setBoostPercent(150, currentAudioSessionId = 10))
+        assertEquals(1, created.size)
+        assertEquals(10, created[0].sessionId)
+        assertEquals(750, created[0].gainMb)
+        assertTrue(created[0].active)
+        assertFalse(created[0].released)
+
+        // Clamping > 200 reuses existing enhancer on same session
+        assertEquals(200, boost.setBoostPercent(250, currentAudioSessionId = 10))
+        assertEquals(1, created.size)
+        assertEquals(PlayerVolumeBoost.MAX_GAIN_MILLIBELS, created[0].gainMb)
+
+        // Session ID change releases old enhancer and binds new one
+        boost.onAudioSessionIdChanged(42)
+        assertTrue(created[0].released)
+        assertEquals(2, created.size)
+        assertEquals(42, created[1].sessionId)
+        assertEquals(PlayerVolumeBoost.MAX_GAIN_MILLIBELS, created[1].gainMb)
+        assertTrue(created[1].active)
+
+        // Release swallows HAL exception and resets boostPercent to 100
+        boost.release()
+        assertTrue(created[1].released)
+        assertEquals(100, boost.boostPercent)
+
+        // Setting 100% disables and releases active enhancer
+        assertEquals(160, boost.setBoostPercent(160, currentAudioSessionId = 77))
+        assertEquals(3, created.size)
+        assertEquals(100, boost.setBoostPercent(100, currentAudioSessionId = 77))
+        assertTrue(created[2].released)
+        assertFalse(created[2].active)
+    }
+
+    @Test
+    fun `video presentation resets frame ready flag when returning from background audio`() {
+        val state = MutableStateFlow(PlayerEngineState(isInitialized = true, isVideoFrameReady = true))
+        val presentation = PlayerVideoPresentation(state, clockMs = { 0L }, tryFallbackToCompatibleStream = { false })
+
+        presentation.onVideoTrackRestored()
+
+        assertFalse(state.value.isVideoFrameReady)
+    }
+
+    @Test
+    fun `media transport lanCastClient reuses shared OkHttp connection pool and dispatcher`() {
+        val sharedMediaClient = OkHttpClient.Builder()
+            .addInterceptor { chain -> chain.proceed(chain.request()) }
+            .build()
+        val factory = MediaTransportDataSourceFactory(
+            mediaClient = sharedMediaClient,
+            siteRegistryProvider = { SiteRegistry(emptyList()) },
+        )
+
+        val castClient = factory.lanCastClient
+        assertSame(sharedMediaClient.connectionPool, castClient.connectionPool)
+        assertSame(sharedMediaClient.dispatcher, castClient.dispatcher)
+        assertTrue(castClient.interceptors.isEmpty())
+        assertEquals(CookieJar.NO_COOKIES, castClient.cookieJar)
+        assertEquals(NetProxy.NO_PROXY, castClient.proxy)
+        assertFalse(castClient.followSslRedirects)
+    }
+}

@@ -208,6 +208,12 @@ class LocalLibraryImporter(
         target == imported && target.isFile && target.canRead() && target.length() > 0L && book.bytes == target.length()
     }.getOrDefault(false)
 
+    /** Fast O(1) manifest check without decoding every image page (for list/offline badge queries). */
+    fun hasLocalComicManifest(bookId: String): Boolean = runCatching {
+        val book = getBook(bookId)?.takeIf { it.kind != MediaKind.VIDEO } ?: return false
+        book.files.isNotEmpty()
+    }.getOrDefault(false)
+
     fun isLocalComicComplete(bookId: String): Boolean = runCatching {
         val book = getBook(bookId)?.takeIf { it.kind != MediaKind.VIDEO } ?: return false
         val dir = bookFolder(bookId)

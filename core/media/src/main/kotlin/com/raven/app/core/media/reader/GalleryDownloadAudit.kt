@@ -32,7 +32,7 @@ internal class GalleryDownloadAudit(
     private val defaultLayout: () -> StorageLayout,
     private val bookFolder: (SiteId, String, StorageLayout) -> File,
     private val resolveReadingRoot: (SiteId, String) -> String,
-    private val readDiskBook: (File, SiteId?, String?) -> GalleryPageRepository.DiskBook?,
+    private val readDiskBook: (File, SiteId?, String?) -> DiskBook?,
     private val atomicWrite: (File, ByteArray) -> Unit,
 ) {
     suspend fun audit(
@@ -81,10 +81,10 @@ internal class GalleryDownloadAudit(
             }
             atomicWrite(File(folder, "complete"), audit.totalPages.toString().toByteArray())
         } else {
-            val manifest = GalleryPageRepository.SelectionManifest(selected = requestedPages.sorted(), completed = audit.validPages)
+            val manifest = SelectionManifest(selected = requestedPages.sorted(), completed = audit.validPages)
             atomicWrite(
                 File(folder, "selection.json"),
-                json.encodeToString(GalleryPageRepository.SelectionManifest.serializer(), manifest).toByteArray(),
+                json.encodeToString(SelectionManifest.serializer(), manifest).toByteArray(),
             )
             File(folder, "complete").delete()
             atomicWrite(
