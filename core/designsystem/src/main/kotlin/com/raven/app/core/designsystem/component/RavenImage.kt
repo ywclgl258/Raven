@@ -10,9 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BrokenImage
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,6 +33,7 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
@@ -171,7 +169,7 @@ fun RavenImage(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.VisibilityOff,
+                    imageVector = RavenIcons.Outlined.VisibilityOff,
                     contentDescription = null,
                     tint = colors.inkPrimary.copy(alpha = 0.56f),
                     modifier = Modifier.size(20.dp),
@@ -193,7 +191,7 @@ fun RavenImage(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.VisibilityOff,
+                    imageVector = RavenIcons.Outlined.VisibilityOff,
                     contentDescription = null,
                     tint = colors.inkTertiary.copy(alpha = 0.72f),
                     modifier = Modifier.size(20.dp),
@@ -210,7 +208,7 @@ fun RavenImage(
             modifier = Modifier.align(Alignment.Center),
         ) {
             Icon(
-                imageVector = Icons.Outlined.BrokenImage,
+                imageVector = RavenIcons.Outlined.BrokenImage,
                 contentDescription = null,
                 tint = colors.inkTertiary,
                 modifier = Modifier

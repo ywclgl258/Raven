@@ -32,9 +32,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -74,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.BloubMood
 import com.raven.app.core.designsystem.motion.runAmbientFrameLoop
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -252,12 +250,12 @@ fun RavenEmptyState(
     title: String,
     message: String,
     modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.Outlined.Inbox,
+    icon: ImageVector = RavenIcons.Outlined.Inbox,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
-    val isDefaultIcon = icon == Icons.Outlined.Inbox
+    val isDefaultIcon = icon == RavenIcons.Outlined.Inbox
 
     Box(
         modifier = modifier
@@ -398,7 +396,7 @@ fun RavenErrorState(
                 text = retryLabel,
                 onClick = onRetry,
                 variant = RavenPrimaryButtonVariant.Cta,
-                leadingIcon = Icons.Rounded.Refresh,
+                leadingIcon = RavenIcons.Outlined.Refresh,
                 modifier = Modifier.testTag("raven_error_retry"),
             )
 
