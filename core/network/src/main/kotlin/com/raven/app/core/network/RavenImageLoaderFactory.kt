@@ -186,15 +186,16 @@ class SiteImageHeadersInterceptor(
         setIfMissing("User-Agent", userAgent)
 
         if (plugin != null && descriptor != null) {
-            BrowserHeaders.resolveReferer(descriptor, SiteRequestKind.IMAGE)?.let { referer ->
+            val resolvedReferer = BrowserHeaders.resolveReferer(descriptor, SiteRequestKind.IMAGE)
+            resolvedReferer?.let { referer ->
                 setIfMissing("Referer", referer)
             }
             setIfMissing("Accept", BrowserHeaders.ACCEPT_IMAGE)
             setIfMissing("Accept-Language", BrowserHeaders.ACCEPT_LANGUAGE)
             setIfMissing("Sec-Fetch-Dest", "image")
             setIfMissing("Sec-Fetch-Mode", "no-cors")
-            val sameOrigin = host.isNotEmpty() && descriptor.matchesRequestHost(host)
-            setIfMissing("Sec-Fetch-Site", if (sameOrigin) "same-origin" else "cross-site")
+            val effectiveReferer = existingHeaders.get("Referer") ?: resolvedReferer
+            setIfMissing("Sec-Fetch-Site", BrowserHeaders.resolveFetchSite(descriptor, host, effectiveReferer))
 
             val siteReq = SiteHttpRequest(
                 url = urlString,

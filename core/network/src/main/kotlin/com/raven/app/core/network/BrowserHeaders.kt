@@ -11,6 +11,8 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
+import java.util.Locale
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType
@@ -79,6 +81,45 @@ internal object BrowserHeaders {
         return descriptor.baseUrl.takeIf { it.isNotBlank() }?.let { "$it/" }
     }
 
+    /**
+     * Computes a Fetch-Metadata-compliant `Sec-Fetch-Site` value (`same-origin`, `same-site`, or
+     * `cross-site`) for [host] relative to [descriptor] and the effective [refererUrl].
+     *
+     * Subdomain media hosts (e.g. `img.example.com` loaded from `example.com`) share the same
+     * registrable domain (eTLD+1 via OkHttp's Public Suffix List) and therefore emit `same-site`
+     * just like real browsers, rather than `cross-site` which trips hotlink-protection CDNs.
+     */
+    fun resolveFetchSite(
+        descriptor: SiteDescriptor,
+        host: String,
+        refererUrl: String? = null,
+    ): String {
+        val normalizedHost = host.trim().trimEnd('.').lowercase(Locale.ROOT)
+        if (normalizedHost.isEmpty()) return "cross-site"
+        if (descriptor.matchesRequestHost(normalizedHost)) return "same-origin"
+        val targetSite = registrableDomain(normalizedHost) ?: return "cross-site"
+        val refererHost = refererUrl?.toHttpUrlOrNull()?.host
+        if (refererHost != null && registrableDomain(refererHost).equals(targetSite, ignoreCase = true)) {
+            return "same-site"
+        }
+        val matchesSiteHost = descriptor.allHosts.any { siteHost ->
+            registrableDomain(siteHost).equals(targetSite, ignoreCase = true)
+        }
+        return if (matchesSiteHost) "same-site" else "cross-site"
+    }
+
+    private fun registrableDomain(host: String): String? {
+        val normalized = host.trim().trimEnd('.').lowercase(Locale.ROOT)
+        if (normalized.isEmpty()) return null
+        return runCatching {
+            HttpUrl.Builder()
+                .scheme("https")
+                .host(normalized)
+                .build()
+                .topPrivateDomain()
+        }.getOrNull()
+    }
+
     fun applyBrowserShape(
         builder: Request.Builder,
         original: Request,
@@ -87,11 +128,12 @@ internal object BrowserHeaders {
     ) {
         val host = original.url.host
         val isApiHost = descriptor.networkProfile.apiHosts.any { it.equals(host, ignoreCase = true) }
-        val sameOrigin = descriptor.matchesRequestHost(host)
+        val effectiveReferer = original.header("Referer") ?: resolveReferer(descriptor, kind)
+        val fetchSite = resolveFetchSite(descriptor, host, effectiveReferer)
 
         when {
             kind == SiteRequestKind.MEDIA -> {
-                applyMediaShape(builder, sameOrigin)
+                applyMediaShape(builder, fetchSite)
             }
             kind == SiteRequestKind.API || isApiHost -> {
                 if (original.header("Accept") == null) builder.header("Accept", ACCEPT_API)
@@ -104,7 +146,7 @@ internal object BrowserHeaders {
                     builder,
                     dest = "image",
                     mode = "no-cors",
-                    site = if (sameOrigin) "same-origin" else "cross-site",
+                    site = fetchSite,
                 )
             }
             else -> {
@@ -120,11 +162,11 @@ internal object BrowserHeaders {
         }
     }
 
-    fun applyMediaShape(builder: Request.Builder, sameOrigin: Boolean) {
+    fun applyMediaShape(builder: Request.Builder, fetchSite: String) {
         builder.header("Accept", "*/*")
             .header("Sec-Fetch-Dest", "video")
             .header("Sec-Fetch-Mode", "no-cors")
-            .header("Sec-Fetch-Site", if (sameOrigin) "same-origin" else "cross-site")
+            .header("Sec-Fetch-Site", fetchSite)
             .removeHeader("Upgrade-Insecure-Requests")
             .removeHeader("Sec-Fetch-User")
     }
@@ -244,7 +286,7 @@ internal class SiteRequestHeaderInterceptor(
                 sessionStore = sessionStoreProvider(),
             )
         } else if (effectiveKind == SiteRequestKind.MEDIA) {
-            BrowserHeaders.applyMediaShape(builder, sameOrigin = false)
+            BrowserHeaders.applyMediaShape(builder, fetchSite = "cross-site")
         }
 
         return chain.proceed(builder.build())
