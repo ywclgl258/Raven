@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
@@ -22,8 +23,10 @@ internal object CosersloveParser {
     private const val UUID_PATTERN = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
     private val uuid = Regex(UUID_PATTERN)
     private val albumPath = Regex("/album/($UUID_PATTERN)/?")
+    private val coserOnclickPath = Regex("/coser/($UUID_PATTERN)")
     private val coverPath = Regex("/pic/($UUID_PATTERN)/$UUID_PATTERN/md\\.avif")
     private val pagePath = Regex("/page/([1-9][0-9]*)/?")
+    private val aspectClassRegex = Regex("\\baspect-\\[(\\d+(?:\\.\\d+)?)/(\\d+(?:\\.\\d+)?)\\]")
 
     fun isUuid(id: String): Boolean = uuid.matches(id)
 
@@ -73,6 +76,13 @@ internal object CosersloveParser {
             }
         }
         if (title.isBlank()) return null
+
+        val author = extractCardCoser(card)
+        val videoCount = extractCardVideoCount(card)
+        val pageCount = extractCardPhotoCount(card)
+        val aspectRatio = GalleryUrlUtils.extractAspectRatio(cover?.first) ?: extractAspectClassRatio(card)
+        val extra = if (videoCount != null) mapOf("videoCount" to videoCount.toString()) else emptyMap()
+
         return MediaItem(
             siteId = descriptor.id,
             id = albumId,
@@ -80,8 +90,48 @@ internal object CosersloveParser {
             kind = descriptor.primaryKind,
             title = title,
             coverUrl = cover?.second.orEmpty(),
-            coverAspectRatio = GalleryUrlUtils.extractAspectRatio(cover?.first),
+            coverAspectRatio = aspectRatio,
+            pageCount = pageCount,
+            author = author,
+            extra = extra,
         )
+    }
+
+    private fun extractCardCoser(card: Element): AuthorRef? {
+        val button = card.selectFirst("button[onclick*=/coser/]") ?: return null
+        val coserId = coserOnclickPath.find(button.attr("onclick"))?.groupValues?.get(1)?.lowercase()
+            ?: return null
+        val name = HtmlUrlCleaner.cleanText(button.text()).removePrefix("@").trim()
+        if (name.isBlank()) return null
+        return AuthorRef(
+            id = coserId,
+            name = name,
+            role = "cosplayer",
+            url = "$ORIGIN/coser/$coserId",
+        )
+    }
+
+    private fun extractCardVideoCount(card: Element): Int? {
+        val badge = card.selectFirst("div[class*=group/video]") ?: return null
+        return badge.selectFirst("span")?.text()?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+    }
+
+    private fun extractCardPhotoCount(card: Element): Int? =
+        card.select("span").firstNotNullOfOrNull { span ->
+            if (span.closest("div[class*=group/video]") != null) return@firstNotNullOfOrNull null
+            if (span.selectFirst("svg") == null) return@firstNotNullOfOrNull null
+            span.ownText().trim().toIntOrNull()?.takeIf { it > 0 }
+                ?: span.text().trim().toIntOrNull()?.takeIf { it > 0 }
+        }
+
+    private fun extractAspectClassRatio(card: Element): Float? {
+        for (el in card.select("div[class*=aspect-]")) {
+            val match = aspectClassRegex.find(el.className()) ?: continue
+            val w = match.groupValues[1].toFloatOrNull() ?: continue
+            val h = match.groupValues[2].toFloatOrNull() ?: continue
+            if (w > 0f && h > 0f) return w / h
+        }
+        return null
     }
 
     private fun coverUrl(raw: String, albumId: String): String? {

@@ -3,6 +3,7 @@ package com.raven.app.sites.gallery
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
@@ -28,11 +29,13 @@ import org.jsoup.nodes.Element
  *
  * Key protocol invariants:
  * - Directory-style search (`SearchSource.isDirectorySearch == true`) & [DirectorySource]:
- *   searching queries `/en/cosers/<page>?coserName=<q>`, while `/en/parody/<id>` lists characters.
+ *   exposes `cosers` (`/en/cosers/<page>[?coserName=<q>]`), `parodies` (`/en/parodies`),
+ *   `characters` (`/en/characters/<page>`), and per-series characters (`/en/parody/<id>`).
  * - Full image list is extracted from Next.js RSC Flight payload UUID arrays (`"images":[...]`)
  *   mapped to `https://static.galleryepic.xyz/image/<uuid>` rather than truncated 12-preview HTML.
- * - Coser pagination strictly filters pager links to the active `/en/coser/<id>/` prefix.
- * - Metadata (`Cosplayer`, `Character`, `Series`, `Contents`) is extracted from `<dl><dt>/<dd>`.
+ * - Coser and character paginators strictly filter pager links to their active path prefix.
+ * - Metadata (`Cosplayer`, `Character`, `Series`, `Contents`) is extracted from `<dl><dt>/<dd>`,
+ *   and related cosplays on detail pages are extracted into `GalleryDetail.related`.
  */
 class GalleryEpicSitePlugin(
     httpClient: HttpClientAdapter,
@@ -60,6 +63,8 @@ class GalleryEpicSitePlugin(
         private val PAGE_COUNT_OVERLAY_REGEX = Regex("(\\d+)\\s*P\\b")
         private val CARD_DATE_REGEX = Regex("\\b\\d{1,2}/\\d{1,2}/\\d{4}\\b")
         private val FILE_SIZE_REGEX = Regex("\\b\\d+(?:\\.\\d+)?\\s*(?:MB|GB)\\b", RegexOption.IGNORE_CASE)
+        private val SETS_COUNT_REGEX = Regex("(\\d+)\\s*Sets?\\b", RegexOption.IGNORE_CASE)
+        private val SETS_SUFFIX_REGEX = Regex("\\s*[·•]\\s*\\d+\\s*Sets?\\s*$", RegexOption.IGNORE_CASE)
         private val TITLE_SUFFIX_REGEX = Regex("\\s*\\|\\s*Gallery\\s*Epic\\s*$", RegexOption.IGNORE_CASE)
 
         private const val CDN_IMAGE_PREFIX = "https://static.galleryepic.xyz/image/"
@@ -69,6 +74,24 @@ class GalleryEpicSitePlugin(
             id = "cosers",
             title = "Coser 索引",
             category = "cosers",
+            defaultSort = FeedSort.NEWEST,
+            mediaKind = MediaKind.PHOTO,
+            isDirectory = true,
+        )
+
+        private val PARODIES_SECTION = SiteSectionSpec(
+            id = "parodies",
+            title = "作品系列",
+            category = "parodies",
+            defaultSort = FeedSort.NEWEST,
+            mediaKind = MediaKind.PHOTO,
+            isDirectory = true,
+        )
+
+        private val CHARACTERS_SECTION = SiteSectionSpec(
+            id = "characters",
+            title = "角色索引",
+            category = "characters",
             defaultSort = FeedSort.NEWEST,
             mediaKind = MediaKind.PHOTO,
             isDirectory = true,
@@ -89,6 +112,7 @@ class GalleryEpicSitePlugin(
                 SiteCapability.AUTHORS,
                 SiteCapability.CHARACTERS,
                 SiteCapability.TAGS,
+                SiteCapability.RELATED,
             ),
             feedSorts = listOf(FeedSort.NEWEST),
             sections = listOf(
@@ -100,6 +124,8 @@ class GalleryEpicSitePlugin(
                     mediaKind = MediaKind.PHOTO,
                 ),
                 COSERS_SECTION,
+                PARODIES_SECTION,
+                CHARACTERS_SECTION,
             ),
             searchScopes = listOf(SearchScope.ALL, SearchScope.AUTHOR, SearchScope.CHARACTER),
             networkProfile = SiteNetworkProfile(
@@ -151,9 +177,10 @@ class GalleryEpicSitePlugin(
                         ?: "共 $total 张"
                 },
                 customMetadataExtractor = ::extractDlMetadata,
+                relatedExtractor = ::extractRelatedCosplays,
             ),
             directoryConfig = DirectoryConfig(
-                sections = listOf(COSERS_SECTION),
+                sections = listOf(COSERS_SECTION, PARODIES_SECTION, CHARACTERS_SECTION),
                 isDirectorySearch = true,
                 urlBuilder = ::buildDirectoryUrl,
                 parser = ::parseDirectoryDocument,
@@ -184,7 +211,8 @@ class GalleryEpicSitePlugin(
 
         private fun extractDirectoryTotalPages(doc: Document): Int? {
             val path = GalleryUrlUtils.parseUri(doc.location())?.rawPath.orEmpty()
-            if (path.startsWith("/en/parody/")) return 1
+            if (path.startsWith("/en/parody/") || path.startsWith("/en/parodies")) return 1
+            if (path.startsWith("/en/characters")) return maxPageWithPrefix(doc, "/en/characters/")
             return maxPageWithPrefix(doc, "/en/cosers/")
         }
 
@@ -212,9 +240,22 @@ class GalleryEpicSitePlugin(
         ): String? {
             val trimmedSection = section.trim()
             if (trimmedSection.startsWith("series:") || trimmedSection.startsWith("parody:")) {
+                if (page > 1) return null
                 val id = trimmedSection.substringAfter(':').trim()
                 if (!POSITIVE_NUMERIC_REGEX.matches(id)) return null
                 return "$baseUrl/en/parody/$id"
+            }
+            if (trimmedSection.equals("parodies", ignoreCase = true)) {
+                if (page > 1) return null
+                return "$baseUrl/en/parodies"
+            }
+            if (trimmedSection.equals("characters", ignoreCase = true)) {
+                return "$baseUrl/en/characters/${page.coerceAtLeast(1)}"
+            }
+            if (trimmedSection.startsWith("characters:")) {
+                val basePage = trimmedSection.substringAfter(':').trim().toIntOrNull()?.takeIf { it > 0 } ?: 1
+                val effectivePage = if (page > 1) page else basePage
+                return "$baseUrl/en/characters/$effectivePage"
             }
 
             // Support both clean (section="cosers", page, query) and encoded ("cosers:<page>:<query>")
@@ -246,8 +287,13 @@ class GalleryEpicSitePlugin(
         ): List<DirectoryEntry> {
             val baseUrl = doc.location().ifBlank { descriptor.baseUrl }
             val locationPath = GalleryUrlUtils.parseUri(baseUrl)?.rawPath.orEmpty()
-            val isSeriesDirectory = locationPath.startsWith("/en/parody/")
-            val selector = if (isSeriesDirectory) "a[href^=/en/character/]" else "a[href^=/en/coser/]"
+            val isParodiesList = locationPath.startsWith("/en/parodies")
+            val isCharactersDirectory = locationPath.startsWith("/en/parody/") || locationPath.startsWith("/en/characters")
+            val selector = when {
+                isParodiesList -> "a[href^=/en/parody/]"
+                isCharactersDirectory -> "a[href^=/en/character/]"
+                else -> "a[href^=/en/coser/]"
+            }
 
             return doc.select(selector).mapNotNull { anchor ->
                 val rawHref = anchor.absUrl("href").ifBlank { anchor.attr("href") }
@@ -258,17 +304,26 @@ class GalleryEpicSitePlugin(
                 if (!descriptor.matchesHost(host)) return@mapNotNull null
 
                 val path = uri.rawPath.orEmpty()
-                val (id, kind, labelSelector) = if (isSeriesDirectory) {
-                    val charId = CHARACTER_LINK_REGEX.matchEntire(path)?.groupValues?.get(1) ?: return@mapNotNull null
-                    Triple(charId, SearchScope.CHARACTER, "p")
-                } else {
-                    val coserId = COSER_LINK_REGEX.matchEntire(path)?.groupValues?.get(1) ?: return@mapNotNull null
-                    Triple(coserId, SearchScope.AUTHOR, "h3")
+                val (id, kind, labelSelector) = when {
+                    isParodiesList -> {
+                        val parodyId = PARODY_LINK_REGEX.matchEntire(path)?.groupValues?.get(1) ?: return@mapNotNull null
+                        Triple("series:$parodyId", SearchScope.TAG, "p")
+                    }
+                    isCharactersDirectory -> {
+                        val charId = CHARACTER_LINK_REGEX.matchEntire(path)?.groupValues?.get(1) ?: return@mapNotNull null
+                        Triple(charId, SearchScope.CHARACTER, "p")
+                    }
+                    else -> {
+                        val coserId = COSER_LINK_REGEX.matchEntire(path)?.groupValues?.get(1) ?: return@mapNotNull null
+                        Triple(coserId, SearchScope.AUTHOR, "h3")
+                    }
                 }
 
-                val label = GalleryUrlUtils.cleanHtmlText(
+                val rawLabel = GalleryUrlUtils.cleanHtmlText(
                     anchor.selectFirst(labelSelector)?.text().orEmpty().ifBlank { anchor.text() },
                 )
+                val itemCount = SETS_COUNT_REGEX.find(rawLabel)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
+                val label = rawLabel.replace(SETS_SUFFIX_REGEX, "").trim()
                 if (label.isBlank()) return@mapNotNull null
 
                 val coverImg: Element? = anchor.selectFirst("img")
@@ -284,9 +339,53 @@ class GalleryEpicSitePlugin(
                     title = label,
                     url = resolved,
                     kind = kind,
+                    subtitle = itemCount?.let { "$it 套图集" }.orEmpty(),
                     coverUrl = coverUrl,
+                    itemCount = itemCount,
                 )
             }.distinctBy { it.url }
+        }
+
+        private fun extractRelatedCosplays(
+            doc: Document,
+            baseUrl: String,
+            @Suppress("UNUSED_PARAMETER") canonicalUrl: String,
+        ): List<MediaItem> = doc.select("a[href^=/en/cosplay/]").mapNotNull { anchor ->
+            val rawHref = anchor.absUrl("href").ifBlank { anchor.attr("href") }
+            val resolved = GalleryUrlUtils.resolveAbsoluteUrl(rawHref, baseUrl) ?: return@mapNotNull null
+            val uri = GalleryUrlUtils.parseUri(resolved) ?: return@mapNotNull null
+            if (!uri.scheme.equals("https", ignoreCase = true)) return@mapNotNull null
+            if (!DESCRIPTOR.matchesHost(uri.host.orEmpty())) return@mapNotNull null
+            val cosplayId = COSPLAY_PATH_REGEX.matchEntire(uri.rawPath.orEmpty())?.groupValues?.get(1)
+                ?: return@mapNotNull null
+            val img = anchor.selectFirst(
+                "img[src*=static.galleryepic.xyz], img[data-src*=static.galleryepic.xyz], img",
+            ) ?: return@mapNotNull null
+            val coverUrl = GalleryUrlUtils.extractImgElementUrl(img, baseUrl).orEmpty()
+            if (coverUrl.isBlank()) return@mapNotNull null
+
+            val captionTitle = extractCardTitle(anchor, anchor)
+            val smallTitle = anchor.select("small")
+                .map { GalleryUrlUtils.cleanHtmlText(it.text()) }
+                .firstOrNull { it.isNotBlank() && !CARD_DATE_REGEX.matches(it) }
+                .orEmpty()
+            val title = captionTitle.ifBlank { smallTitle }.ifBlank { GalleryUrlUtils.cleanHtmlText(img.attr("alt")) }
+            if (title.isBlank()) return@mapNotNull null
+
+            val dateLabel = CARD_DATE_REGEX.find(anchor.text())?.value
+            val pageCount = extractCardPageCount(anchor, title)
+
+            MediaItem(
+                siteId = SiteId.GALLERYEPIC,
+                id = cosplayId,
+                url = "${DESCRIPTOR.baseUrl}/en/cosplay/$cosplayId",
+                kind = MediaKind.PHOTO,
+                title = title,
+                coverUrl = coverUrl,
+                coverAspectRatio = GalleryUrlUtils.extractAspectRatio(img) ?: DEFAULT_COVER_ASPECT_RATIO,
+                pageCount = pageCount,
+                dateLabel = dateLabel,
+            )
         }
 
         private fun extractDlMetadata(doc: Document, baseUrl: String): ExtractedGalleryMetadata {

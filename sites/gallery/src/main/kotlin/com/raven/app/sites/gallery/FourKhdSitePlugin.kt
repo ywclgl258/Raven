@@ -2,6 +2,7 @@ package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
@@ -15,6 +16,7 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 /**
@@ -60,6 +62,7 @@ class FourKhdSitePlugin(
                 SiteCapability.EXPLORE,
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
+                SiteCapability.RELATED,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.POPULAR),
             sections = listOf(
@@ -144,9 +147,43 @@ class FourKhdSitePlugin(
                 titleSuffixRegex = TITLE_SUFFIX_REGEX,
                 defaultAspectRatio = DEFAULT_COVER_ASPECT_RATIO,
                 descriptionBuilder = { _, total, pages -> "共 $total 张 · $pages 个内容分页" },
+                relatedExtractor = ::extractRelatedGalleries,
             ),
             sortsForRequest = ::supportedSortsFor,
         )
+
+        private fun extractRelatedGalleries(
+            doc: Document,
+            baseUrl: String,
+            @Suppress("UNUSED_PARAMETER") canonicalUrl: String,
+        ): List<MediaItem> = doc.select("#basicE a[href*=/content/]").mapNotNull { anchor ->
+            val rawHref = anchor.absUrl("href").ifBlank { anchor.attr("href") }
+            val resolved = GalleryUrlUtils.resolveAbsoluteUrl(rawHref, baseUrl) ?: return@mapNotNull null
+            val uri = GalleryUrlUtils.parseUri(resolved) ?: return@mapNotNull null
+            if (!uri.scheme.equals("https", ignoreCase = true)) return@mapNotNull null
+            if (!DESCRIPTOR.matchesHost(uri.host.orEmpty())) return@mapNotNull null
+            val match = CONTENT_PATH_REGEX.matchEntire(uri.rawPath.orEmpty()) ?: return@mapNotNull null
+            val postId = match.groupValues[2]
+            val canonical = "${DESCRIPTOR.baseUrl}/content/${match.groupValues[1]}/$postId.html"
+            val img = anchor.selectFirst("img")
+            val title = GalleryUrlUtils.cleanHtmlText(
+                anchor.selectFirst("p")?.text().orEmpty()
+                    .ifBlank { anchor.text() }
+                    .ifBlank { img?.attr("alt").orEmpty() },
+            )
+            if (title.isBlank()) return@mapNotNull null
+            val coverUrl = img?.let { GalleryUrlUtils.extractImgElementUrl(it, baseUrl) }.orEmpty()
+            MediaItem(
+                siteId = SiteId.FOURKHD,
+                id = postId,
+                url = canonical,
+                kind = MediaKind.PHOTO,
+                title = title,
+                coverUrl = coverUrl,
+                coverAspectRatio = GalleryUrlUtils.extractAspectRatio(img) ?: DEFAULT_COVER_ASPECT_RATIO,
+                pageCount = WordPressPhotoCardParser.extractPhotoCountFromTitle(title),
+            )
+        }
 
         private fun supportedSortsFor(request: FeedRequest): List<FeedSort> = when {
             !request.query.isNullOrBlank() || !request.category.isNullOrBlank() -> listOf(FeedSort.NEWEST)

@@ -146,6 +146,61 @@ class CosersloveSitePluginTest {
         assertTrue(failure is SiteException.ParseError)
     }
 
+    @Test
+    fun publicListingCardsExtractCoserPhotoCountVideoBadgeAndAspectClass() = runTest {
+        val coserId = "5e86d3b2-0903-4d0b-932e-8d39780ea8cc"
+        val richHtml = """
+            <!doctype html>
+            <html><body><main><div class="masonry-grid">
+              <article class="masonry-item group">
+                <a href="/album/$ALBUM">
+                  <div class="relative aspect-[3/4]">
+                    <img src="$COVER" alt="Meadow Set" />
+                    <div class="absolute top-2.5 right-2.5 group/video">
+                      <svg></svg><span> 2 </span>
+                    </div>
+                    <div>
+                      <h3>Meadow Set</h3>
+                      <div>
+                        <button type="button" onclick="event.stopPropagation(); window.location.href='/coser/$coserId'">@SampleCoser</button>
+                        <div><span><svg></svg> 113 </span></div>
+                      </div>
+                    </div>
+                  </div>
+                </a>
+              </article>
+              <article class="masonry-item group">
+                <a href="/album/$SECOND_ALBUM">
+                  <div class="relative aspect-[3/4]">
+                    <img src="https://img.coserslove.com/pic/$SECOND_ALBUM/$IMAGE/md.avif" alt="Photo Only Set" />
+                    <h3>Photo Only Set</h3>
+                    <span><svg></svg> 34 </span>
+                  </div>
+                </a>
+              </article>
+            </div></main></body></html>
+        """.trimIndent()
+        val http = FakeHttpClientAdapter().apply { stubHtml("$BASE/", richHtml) }
+        val plugin = CosersloveSitePlugin(http)
+        val items = plugin.feedSource.loadFeed(FeedRequest(plugin.id)).items
+        assertEquals(2, items.size)
+
+        val first = items[0]
+        assertEquals("SampleCoser", first.author?.name)
+        assertEquals(coserId, first.author?.id)
+        assertEquals("cosplayer", first.author?.role)
+        assertEquals("$BASE/coser/$coserId", first.author?.url)
+        assertEquals(113, first.pageCount)
+        assertEquals("2", first.extra["videoCount"])
+        assertEquals(0.75f, requireNotNull(first.coverAspectRatio), 0.001f)
+
+        val second = items[1]
+        assertNull(second.author)
+        assertEquals(34, second.pageCount)
+        assertTrue(second.extra.isEmpty())
+        assertEquals(0.75f, requireNotNull(second.coverAspectRatio), 0.001f)
+    }
+
     companion object {
         private const val BASE = "https://coserslove.com"
         private const val ALBUM = "11111111-1111-4111-8111-111111111111"

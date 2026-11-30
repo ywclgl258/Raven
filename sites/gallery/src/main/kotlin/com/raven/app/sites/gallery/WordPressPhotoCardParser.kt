@@ -1,0 +1,211 @@
+package com.raven.app.sites.gallery
+
+import com.raven.app.core.common.log.LogRedactor
+import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.TagRef
+import java.util.Locale
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+
+/**
+ * Feed listing, card extraction, pagination, and empty-state parsing for [WordPressPhotoEngine].
+ */
+internal class WordPressPhotoCardParser(
+    private val config: PhotoSiteConfig,
+    private val routes: WordPressPhotoRoutes,
+) {
+    private val descriptor get() = config.descriptor
+    private val siteId get() = descriptor.id
+
+    fun parseFeedDocument(doc: Document, request: FeedRequest, fromCache: Boolean = false): FeedPage {
+        val page = request.page.coerceAtLeast(1)
+        val items = parseCards(doc)
+        if (items.isEmpty() && !looksEmpty(doc)) {
+            RavenLog.w(LOG_TAG, "${descriptor.id.value} listing returned no cards url=${LogRedactor.redactUrl(doc.location())}")
+            throw SiteException.ParseError(
+                message = "${descriptor.displayName} 未返回可识别的写真列表，站点结构可能已变化",
+                siteId = siteId,
+            )
+        }
+        val parsedTotal = parseTotalPages(doc)
+        val totalPages = parsedTotal?.coerceAtLeast(page) ?: page
+        val hasMore = page < totalPages
+        return FeedPage(
+            items = items,
+            nextPage = if (hasMore) page + 1 else null,
+            hasMore = hasMore,
+            totalPages = totalPages,
+            title = routes.feedTitle(request),
+            fromCache = fromCache,
+        )
+    }
+
+    fun parseCards(doc: Document): List<MediaItem> {
+        val baseUrl = doc.location().ifBlank { descriptor.baseUrl }
+        val spec = config.cardSpec
+        val scopedRoot = spec.primaryContainerSelector
+            ?.takeIf { it.isNotBlank() }
+            ?.let { doc.selectFirst(it) }
+        val scopedCards = scopedRoot?.let { collectCards(it, baseUrl) }.orEmpty()
+        if (scopedCards.isNotEmpty()) return scopedCards
+        return collectCards(doc, baseUrl)
+    }
+
+    private fun collectCards(root: Element, baseUrl: String): List<MediaItem> {
+        val elements = LinkedHashSet<Element>()
+        for (selector in config.cardSpec.itemSelectors) {
+            elements.addAll(root.select(selector))
+        }
+        return elements.mapNotNull { card -> parseSingleCard(card, baseUrl) }.distinctBy { it.id }
+    }
+
+    private fun parseSingleCard(card: Element, baseUrl: String): MediaItem? {
+        val spec = config.cardSpec
+        val link = if (card.tagName().equals("a", ignoreCase = true) && spec.linkSelectors.isEmpty()) {
+            card
+        } else {
+            spec.linkSelectors.firstNotNullOfOrNull { card.selectFirst(it) }
+        } ?: return null
+
+        val rawHref = link.absUrl("href").ifBlank { link.attr("href") }
+        val resolvedHref = GalleryUrlUtils.resolveAbsoluteUrl(rawHref, baseUrl) ?: return null
+        val canonical = routes.canonicalizePostUrl(resolvedHref) ?: return null
+        val postId = routes.extractPostId(canonical) ?: return null
+
+        val thumbEl: Element? = spec.thumbSelectors.firstNotNullOfOrNull { card.selectFirst(it) }
+            ?: if (spec.requireThumbMatch) return null else card.selectFirst("img")
+        if (spec.requireThumbMatch && thumbEl == null) return null
+
+        val title = spec.titleExtractor?.invoke(card, link)
+            ?: GalleryUrlUtils.cleanHtmlText(link.text()).ifBlank {
+                GalleryUrlUtils.cleanHtmlText(link.attr("title")).ifBlank {
+                    GalleryUrlUtils.cleanHtmlText(link.attr("aria-label")).ifBlank {
+                        GalleryUrlUtils.cleanHtmlText(thumbEl?.attr("alt").orEmpty())
+                    }
+                }
+            }
+        if (title.isBlank()) return null
+
+        val coverUrl = if (thumbEl != null) {
+            GalleryUrlUtils.extractImgElementUrl(thumbEl, baseUrl).orEmpty()
+        } else {
+            ""
+        }
+        val aspectRatio = GalleryUrlUtils.extractAspectRatio(thumbEl) ?: spec.defaultAspectRatio
+        val views = spec.viewsExtractor?.invoke(card)
+        val dateLabel = spec.dateExtractor?.invoke(card)?.takeIf { it.isNotBlank() }
+            ?: spec.dateSelector?.takeIf { it.isNotBlank() }
+                ?.let { card.selectFirst(it)?.text() }
+                ?.let { GalleryUrlUtils.cleanHtmlText(it) }
+                ?.takeIf { it.isNotBlank() }
+            ?: extractDatedUrlDate(canonical)
+        val pageCount = spec.pageCountExtractor?.invoke(card, title)
+            ?: extractPhotoCountFromTitle(title)
+        val cardTags = extractCardListingTags(card)
+
+        return MediaItem(
+            siteId = siteId,
+            id = postId,
+            url = canonical,
+            kind = descriptor.primaryKind,
+            title = title,
+            coverUrl = coverUrl,
+            coverAspectRatio = aspectRatio,
+            pageCount = pageCount,
+            views = views,
+            dateLabel = dateLabel,
+            tags = cardTags,
+        )
+    }
+
+    private fun extractCardListingTags(card: Element): List<TagRef> {
+        val result = ArrayList<TagRef>()
+        val seen = HashSet<String>()
+        fun addTag(slug: String, label: String, namespace: String) {
+            val cleanSlug = slug.trim().lowercase(Locale.ROOT)
+            val cleanLabel = GalleryUrlUtils.cleanHtmlText(label).trim()
+            if (cleanSlug.isEmpty() || cleanLabel.isEmpty()) return
+            if (seen.add("$namespace:$cleanSlug")) {
+                result.add(TagRef(slug = cleanSlug, label = cleanLabel, namespace = namespace))
+            }
+        }
+        for (className in card.classNames()) {
+            when {
+                className.startsWith("tag-") -> {
+                    val slug = className.removePrefix("tag-").trim()
+                    if (slug.isNotEmpty() && slug !in IGNORED_WP_TAG_CLASSES) {
+                        addTag(slug, slug.replace('-', ' '), "tag")
+                    }
+                }
+                className.startsWith("category-") -> {
+                    val slug = className.removePrefix("category-").trim()
+                    if (slug.isNotEmpty() && !slug.equals("uncategorized", ignoreCase = true)) {
+                        addTag(slug, slug.replace('-', ' '), "category")
+                    }
+                }
+            }
+        }
+        for (anchor in card.select("a[rel~=tag], a[href*=/tag/]")) {
+            val label = GalleryUrlUtils.cleanHtmlText(anchor.text()).removePrefix("#").trim()
+            val hrefSlug = anchor.attr("href")
+                .substringBefore('?')
+                .substringBefore('#')
+                .trimEnd('/')
+                .substringAfterLast('/')
+                .takeIf { it.isNotBlank() && !it.equals("tag", ignoreCase = true) }
+            val slug = hrefSlug ?: label
+            if (label.isNotEmpty()) {
+                addTag(slug, label, "tag")
+            }
+        }
+        return result
+    }
+
+    fun parseTotalPages(doc: Document): Int? {
+        config.cardSpec.totalPagesExtractor?.let { return it(doc) }
+        val links = doc.select(config.cardSpec.pagerLinkSelector)
+        return links.mapNotNull { anchor ->
+            val href = anchor.attr("href")
+            val dataPaged = anchor.attr("data-paged").trim()
+            dataPaged.toIntOrNull()
+                ?: PAGE_NUMBER_ATTR_REGEX.find(href)?.groupValues?.get(1)?.toIntOrNull()
+                ?: anchor.text().trim().replace(",", "").toIntOrNull()
+        }.filter { it > 0 }.maxOrNull()
+    }
+
+    fun looksEmpty(doc: Document): Boolean {
+        val text = doc.text()
+        return text.contains("Nothing Found", ignoreCase = true) ||
+            text.contains("no results", ignoreCase = true) ||
+            text.contains("no data", ignoreCase = true) ||
+            text.contains("没有找到", ignoreCase = true) ||
+            text.contains("沒有找到", ignoreCase = true) ||
+            text.contains("sorry, but nothing matched", ignoreCase = true)
+    }
+
+    companion object {
+        private const val LOG_TAG = "PhotoEngine"
+        private val IGNORED_WP_TAG_CLASSES: Set<String> = setOf("cloud", "link", "list", "links", "item")
+        private val PAGE_NUMBER_ATTR_REGEX = Regex("(?:page/|query-3-page=|paged=\"?)(\\d+)")
+        private val TITLE_PHOTO_COUNT_REGEX = Regex(
+            "(?:(\\d+)\\s*(?:photos?|pics?|images?|张|張)|(?:\\[|\\(|\\s)(\\d+)\\s*P(?:\\]|\\)|\\b))",
+            RegexOption.IGNORE_CASE,
+        )
+        private val DATED_URL_REGEX = Regex("/(20\\d{2})/(\\d{2})/(\\d{2})/")
+
+        fun extractPhotoCountFromTitle(title: String): Int? {
+            val match = TITLE_PHOTO_COUNT_REGEX.find(title) ?: return null
+            val raw = match.groupValues[1].ifBlank { match.groupValues[2] }
+            return raw.toIntOrNull()?.takeIf { it > 0 }
+        }
+
+        fun extractDatedUrlDate(url: String): String? {
+            val match = DATED_URL_REGEX.find(url) ?: return null
+            return "${match.groupValues[1]}-${match.groupValues[2]}-${match.groupValues[3]}"
+        }
+    }
+}

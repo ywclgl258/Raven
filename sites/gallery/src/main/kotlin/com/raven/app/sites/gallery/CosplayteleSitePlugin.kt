@@ -39,7 +39,9 @@ import org.jsoup.nodes.Document
  *
  * Key protocol invariants:
  * - Strict `#gallery-1` image isolation prevents trailing `.crp_related` recommendation thumbnails
- *   from leaking into the active photo set.
+ *   from leaking into the active photo set, while `.crp_related` populates `related` cleanly.
+ * - Listing feeds prefer `<main>` when present so Flatsome header/footer slider widgets do not
+ *   pollute category feeds.
  * - Articles may embed `https://cossora.stream/embed/<uuid>` HLS videos encrypted with AES-256-CBC
  *   ([CossoraAesProtocol]). Embedded videos stay strictly separate from gallery pages: they are
  *   surfaced via `GalleryDetail.embeddedVideos` AND playable via this plugin's [VideoSource].
@@ -185,6 +187,7 @@ class CosplayteleSitePlugin(
         val galleryImages = engine.extractImages(articleDoc)
         val coverUrl = media.posterUrl.ifBlank { galleryImages.firstOrNull().orEmpty() }
         val metadata = engine.extractDetailMetadata(articleDoc)
+        val related = engine.extractDetailRelated(articleDoc, canonicalArticle)
         val videoLabel = "文章内视频 ${selectedIndex + 1}"
         val videoUrl = "$canonicalArticle#${selectedEmbed.id}"
 
@@ -196,7 +199,7 @@ class CosplayteleSitePlugin(
                 kind = MediaKind.VIDEO,
                 title = "$articleTitle · $videoLabel",
                 coverUrl = coverUrl,
-                dateLabel = engine.extractDetailDate(articleDoc).ifBlank { null },
+                dateLabel = engine.extractDetailDate(articleDoc, canonicalArticle).ifBlank { null },
                 author = metadata.authors.firstOrNull(),
                 tags = metadata.tags,
             ),
@@ -206,6 +209,7 @@ class CosplayteleSitePlugin(
             authors = metadata.authors,
             characters = metadata.characters,
             categories = metadata.categories,
+            related = related,
         )
     }
 
@@ -280,9 +284,20 @@ class CosplayteleSitePlugin(
             "^/embed/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/?$",
             RegexOption.IGNORE_CASE,
         )
-        private val BLOCKQUOTE_KV_REGEX = Regex("^(Cosplayer|Character|Appear\\s*In|Series)\\s*[:：]\\s*(.+)$", RegexOption.IGNORE_CASE)
+        private val BLOCKQUOTE_KV_REGEX = Regex(
+            "^(Cosplayer|Character|Appear\\s*In|Series|File\\s*Size)\\s*[:：]\\s*(.+)$",
+            RegexOption.IGNORE_CASE,
+        )
         private val BLOCKQUOTE_LINE_SPLIT_REGEX = Regex("<br\\s*/?>|</p>|</li>|\\r?\\n", RegexOption.IGNORE_CASE)
         private val WHITESPACE_REGEX = Regex("\\s+")
+        private val RESERVED_SEGMENTS: Set<String> = PostUrlRule.DEFAULT_RESERVED_SEGMENTS + setOf(
+            "24-hours",
+            "3-day",
+            "7-day",
+            "best-cosplayer",
+            "explore-categories",
+            "top-search",
+        )
 
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             id = SiteId.COSPLAYTELE,
@@ -298,6 +313,7 @@ class CosplayteleSitePlugin(
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
                 SiteCapability.CHARACTERS,
+                SiteCapability.RELATED,
                 SiteCapability.DUAL_MEDIA,
                 SiteCapability.STREAM_QUALITIES,
             ),
@@ -307,6 +323,35 @@ class CosplayteleSitePlugin(
                     id = "latest",
                     title = "最新更新",
                     subtitle = "刚发布的写真",
+                    defaultSort = FeedSort.NEWEST,
+                    mediaKind = MediaKind.PHOTO,
+                ),
+                SiteSectionSpec(
+                    id = "cosplay",
+                    title = "Cosplay",
+                    category = "cosplay",
+                    defaultSort = FeedSort.NEWEST,
+                    mediaKind = MediaKind.PHOTO,
+                ),
+                SiteSectionSpec(
+                    id = "cosplay-ero",
+                    title = "Cosplay Ero",
+                    category = "cosplay-ero",
+                    defaultSort = FeedSort.NEWEST,
+                    mediaKind = MediaKind.PHOTO,
+                ),
+                SiteSectionSpec(
+                    id = "cosplay-nudee",
+                    title = "Cosplay Nude",
+                    category = "cosplay-nudee",
+                    defaultSort = FeedSort.NEWEST,
+                    mediaKind = MediaKind.PHOTO,
+                ),
+                SiteSectionSpec(
+                    id = "video-cosplayyy",
+                    title = "含视频写真",
+                    subtitle = "带内嵌 Cossora 视频的写真",
+                    category = "video-cosplayyy",
                     defaultSort = FeedSort.NEWEST,
                     mediaKind = MediaKind.PHOTO,
                 ),
@@ -329,11 +374,13 @@ class CosplayteleSitePlugin(
                 contentPageUrlBuilder = { canonical, page ->
                     if (page <= 1) canonical else "${canonical.trimEnd('/')}/$page/"
                 },
+                reservedFirstSegments = RESERVED_SEGMENTS,
             ),
             cardSpec = CardSpec(
                 itemSelectors = listOf("div.col.post-item"),
-                linkSelectors = listOf("h5.post-title a[href]"),
+                linkSelectors = listOf("h5.post-title a[href]", "a.plain[href]"),
                 thumbSelectors = listOf("img.wp-post-image", "img"),
+                primaryContainerSelector = "main",
                 dateSelector = "time",
             ),
             imageSpec = ImageExtractionSpec.DomImages(
@@ -347,6 +394,7 @@ class CosplayteleSitePlugin(
             metadataSpec = DetailMetadataSpec(
                 titleSuffixRegex = TITLE_SUFFIX_REGEX,
                 customMetadataExtractor = ::extractCosplayteleMetadata,
+                relatedExtractor = ::extractRelatedGalleries,
             ),
             embeddedVideoExtractor = ::extractEmbeddedVideoItems,
         )
@@ -410,38 +458,86 @@ class CosplayteleSitePlugin(
             }
         }
 
+        private fun extractRelatedGalleries(
+            doc: Document,
+            baseUrl: String,
+            @Suppress("UNUSED_PARAMETER") canonicalUrl: String,
+        ): List<MediaItem> = doc.select(".crp_related li a[href], .crp_related a.crp_link[href]").mapNotNull { anchor ->
+            val rawHref = anchor.absUrl("href").ifBlank { anchor.attr("href") }
+            val resolved = GalleryUrlUtils.resolveAbsoluteUrl(rawHref, baseUrl) ?: return@mapNotNull null
+            val uri = GalleryUrlUtils.parseUri(resolved) ?: return@mapNotNull null
+            if (!uri.scheme.equals("https", ignoreCase = true)) return@mapNotNull null
+            if (!DESCRIPTOR.matchesHost(uri.host.orEmpty())) return@mapNotNull null
+            val match = POST_PATH_REGEX.matchEntire(uri.rawPath.orEmpty()) ?: return@mapNotNull null
+            val slug = match.groupValues[1]
+            if (slug.lowercase(Locale.ROOT) in RESERVED_SEGMENTS) return@mapNotNull null
+            val canonical = "${DESCRIPTOR.baseUrl}/$slug/"
+            val img = anchor.selectFirst("img")
+            val title = GalleryUrlUtils.cleanHtmlText(
+                img?.attr("title").orEmpty()
+                    .ifBlank { anchor.selectFirst(".crp_title")?.text().orEmpty() }
+                    .ifBlank { anchor.attr("title") }
+                    .ifBlank { img?.attr("alt").orEmpty() }
+                    .ifBlank { anchor.text() },
+            )
+            if (title.isBlank()) return@mapNotNull null
+            val coverUrl = img?.let { GalleryUrlUtils.extractImgElementUrl(it, baseUrl) }.orEmpty()
+            MediaItem(
+                siteId = SiteId.COSPLAYTELE,
+                id = slug,
+                url = canonical,
+                kind = MediaKind.PHOTO,
+                title = title,
+                coverUrl = coverUrl,
+                coverAspectRatio = GalleryUrlUtils.extractAspectRatio(img),
+                pageCount = WordPressPhotoCardParser.extractPhotoCountFromTitle(title),
+            )
+        }
+
         private fun extractCosplayteleMetadata(doc: Document, baseUrl: String): ExtractedGalleryMetadata {
             val authors = mutableListOf<AuthorRef>()
             val characters = mutableListOf<TagRef>()
             val tags = mutableListOf<TagRef>()
             val categories = mutableListOf<TagRef>()
+            var fileSize: String? = null
 
             val root = (doc.selectFirst("article") ?: doc.body()).clone()
             for (exclude in ImageExtractionSpec.DEFAULT_EXCLUDED_CONTAINERS) {
                 root.select(exclude).remove()
             }
 
-            // Parse Cosplaytele info blockquote lines (e.g., "Cosplayer: ...", "Character: ...")
+            // Parse Cosplaytele info blockquote lines (e.g., "Cosplayer: <a href=...>Name</a>", "Character: ...", "Appear In: ...")
             for (blockquote in root.select("blockquote")) {
                 val lines = BLOCKQUOTE_LINE_SPLIT_REGEX.split(blockquote.html())
                 for (rawLine in lines) {
-                    val text = GalleryUrlUtils.cleanHtmlText(Jsoup.parseBodyFragment(rawLine).text())
+                    val fragment = Jsoup.parseBodyFragment(rawLine, baseUrl)
+                    val text = GalleryUrlUtils.cleanHtmlText(fragment.text())
                     val match = BLOCKQUOTE_KV_REGEX.matchEntire(text) ?: continue
                     val key = match.groupValues[1].lowercase(Locale.ROOT)
                     val value = match.groupValues[2].trim()
                     if (value.isBlank()) continue
+                    val lineAnchor = fragment.selectFirst("a[href]")
+                    val lineHref = lineAnchor?.let { a ->
+                        GalleryUrlUtils.resolveAbsoluteUrl(a.absUrl("href").ifBlank { a.attr("href") }, baseUrl)
+                    }.orEmpty()
+                    val slug = lineHref.takeIf { it.isNotBlank() }
+                        ?.let { GalleryUrlUtils.parseUri(it) }
+                        ?.let { GalleryUrlUtils.pathSegments(it).lastOrNull() }
+                        ?.takeIf { it.isNotBlank() }
+                        ?: value.lowercase(Locale.ROOT).replace(WHITESPACE_REGEX, "-")
+
                     when {
                         key.startsWith("cosplayer") -> {
-                            val slug = value.lowercase(Locale.ROOT).replace(WHITESPACE_REGEX, "-")
-                            authors += AuthorRef(id = slug, name = value, role = "cosplayer")
+                            authors += AuthorRef(id = slug, name = value, role = "cosplayer", url = lineHref)
                         }
                         key.startsWith("character") -> {
-                            val slug = value.lowercase(Locale.ROOT).replace(WHITESPACE_REGEX, "-")
-                            characters += TagRef(slug = slug, label = value, namespace = "character")
+                            characters += TagRef(slug = slug, label = value, namespace = "character", url = lineHref)
                         }
                         key.startsWith("appear") || key.startsWith("series") -> {
-                            val slug = value.lowercase(Locale.ROOT).replace(WHITESPACE_REGEX, "-")
-                            tags += TagRef(slug = slug, label = value, namespace = "series")
+                            tags += TagRef(slug = slug, label = value, namespace = "series", url = lineHref)
+                        }
+                        key.startsWith("file") -> {
+                            fileSize = WordPressPhotoDetailParser.FILE_SIZE_REGEX.find(value)?.value ?: value
                         }
                     }
                 }
@@ -470,6 +566,7 @@ class CosplayteleSitePlugin(
                 authors = authors.distinctBy { it.name.lowercase(Locale.ROOT) },
                 characters = characters.distinctBy { it.label.lowercase(Locale.ROOT) },
                 categories = categories.distinctBy { it.slug.lowercase(Locale.ROOT) },
+                fileSizeLabel = fileSize ?: WordPressPhotoDetailParser.FILE_SIZE_REGEX.find(doc.title())?.value,
             )
         }
     }

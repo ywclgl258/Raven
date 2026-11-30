@@ -1,6 +1,7 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -17,11 +18,15 @@ import org.jsoup.nodes.Element
 sealed interface PhotoRouteScheme {
     /**
      * Standard WordPress `/page/N/` + `/?s=<query>` (Everia, 4KUp, Cosplaytele).
+     *
+     * [sectionPaths] maps section/category IDs to explicit non-`/category/` archive paths
+     * (e.g., Everia's `"japan" to "/japan-gallery"`), which still paginate via `/page/N/`.
      */
     data class WordPressPath(
         val searchQueryParam: String = "s",
         val popularPath: String? = null,
         val categoryQueryParam: String? = "cat",
+        val sectionPaths: Map<String, String> = emptyMap(),
     ) : PhotoRouteScheme
 
     /**
@@ -82,6 +87,7 @@ data class CardSpec(
     val linkSelectors: List<String>,
     val thumbSelectors: List<String> = listOf("img"),
     val requireThumbMatch: Boolean = false,
+    val primaryContainerSelector: String? = null,
     val dateSelector: String? = "time",
     val dateExtractor: ((Element) -> String?)? = null,
     val viewsExtractor: ((Element) -> Long?)? = null,
@@ -154,7 +160,10 @@ data class DetailMetadataSpec(
     val defaultCategoryLabel: String = "写真",
     val defaultAspectRatio: Float? = null,
     val descriptionBuilder: ((doc: Document, totalImages: Int, contentPages: Int) -> String)? = null,
+    val dateExtractor: ((doc: Document, canonicalUrl: String) -> String?)? = null,
     val customMetadataExtractor: ((doc: Document, baseUrl: String) -> ExtractedGalleryMetadata)? = null,
+    val relatedExtractor: ((doc: Document, baseUrl: String, canonicalUrl: String) -> List<MediaItem>)? = null,
+    val commentsExtractor: ((doc: Document) -> List<CommentItem>)? = null,
 )
 
 /**

@@ -2,8 +2,8 @@ package com.raven.app.sites.gallery
 
 import com.raven.app.core.common.log.LogRedactor
 import com.raven.app.core.common.log.RavenLog
-import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -17,18 +17,15 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HttpClientAdapter
-import com.raven.app.core.sitespi.JsExtractor
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SiteRequestKind
-import java.util.Locale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -36,16 +33,15 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
 
 /**
  * Unified declarative scraping engine for all 5 photo/gallery archives (`4khd`, `everia`, `4kup`,
  * `galleryepic`, `cosplaytele`).
  *
  * Centralizes HTTP document fetching, Cloudflare challenge detection, feed/search routing,
- * lazy-load + `srcset` + `<a href>` image extraction, ad/icon filtering, WP/custom metadata
- * extraction, content-page LRU caching, and stateless `#flatIndex-contentPage-offset` addressing
- * with 4-page drift tolerance.
+ * lazy-load + `srcset` + `<a href>` image extraction, ad/icon filtering, WP/custom metadata,
+ * related galleries & comments extraction, content-page LRU caching, and stateless
+ * `#flatIndex-contentPage-offset` addressing with 4-page drift tolerance.
  */
 class WordPressPhotoEngine(
     val config: PhotoSiteConfig,
@@ -56,6 +52,8 @@ class WordPressPhotoEngine(
     val descriptor: SiteDescriptor get() = config.descriptor
     private val siteId get() = descriptor.id
     private val routes = WordPressPhotoRoutes(config)
+    private val cardParser = WordPressPhotoCardParser(config, routes)
+    private val detailParser = WordPressPhotoDetailParser(config, routes)
 
     /** Caches decoded image lists per `(canonicalUrl, contentPage)` to avoid redundant page fetches while reading. */
     private val contentPageCache = LruCache<String, List<String>>(maxEntries = cacheCapacity)
@@ -133,11 +131,22 @@ class WordPressPhotoEngine(
             page = page,
             query = request.query?.trim(),
         )
+        val trimmedQuery = normalized.query.orEmpty()
         val dirConfig = config.directoryConfig
-        if (dirConfig != null && dirConfig.isDirectorySearch && normalized.scope == SearchScope.ALL) {
+        val useDirectorySearch = dirConfig != null && dirConfig.isDirectorySearch && (
+            normalized.scope == SearchScope.ALL ||
+                (
+                    config.routeScheme is PhotoRouteScheme.GalleryEpicRoutes &&
+                        normalized.scope == SearchScope.AUTHOR &&
+                        trimmedQuery.isNotBlank() &&
+                        !POSITIVE_NUMERIC_REGEX.matches(trimmedQuery)
+                    )
+            )
+        if (useDirectorySearch) {
+            val activeDirConfig = requireNotNull(dirConfig)
             val url = resolveFeedUrl(normalized)
             val (doc, fromCache) = fetchDocument(url)
-            val entries = dirConfig.parser(doc, descriptor)
+            val entries = activeDirConfig.parser(doc, descriptor)
             if (entries.isEmpty() && !looksEmpty(doc)) {
                 RavenLog.w(LOG_TAG, "${descriptor.id.value} directory search returned no entries url=${LogRedactor.redactUrl(url)}")
                 throw SiteException.ParseError(
@@ -145,7 +154,7 @@ class WordPressPhotoEngine(
                     siteId = siteId,
                 )
             }
-            val parsedTotal = dirConfig.directoryTotalPages?.invoke(doc) ?: parseTotalPages(doc)
+            val parsedTotal = activeDirConfig.directoryTotalPages?.invoke(doc) ?: parseTotalPages(doc)
             val totalPages = parsedTotal?.coerceAtLeast(page) ?: page
             val hasMore = page < totalPages
             return FeedPage(
@@ -157,6 +166,7 @@ class WordPressPhotoEngine(
                         kind = descriptor.primaryKind,
                         title = entry.title,
                         coverUrl = entry.coverUrl,
+                        pageCount = entry.itemCount,
                         extra = mapOf(
                             "isDirectoryEntry" to "true",
                             "directoryKind" to entry.kind.name,
@@ -182,7 +192,7 @@ class WordPressPhotoEngine(
         }
         val firstPageUrl = config.postUrlRule.contentPageUrlBuilder(canonical, 1)
         val (firstDoc, _) = fetchDocument(firstPageUrl)
-        val firstExtracted = extractImagesWithThumbs(firstDoc)
+        val firstExtracted = detailParser.extractImagesWithThumbs(firstDoc)
         val title = extractDetailTitle(firstDoc)
         val coverUrl = extractDetailCover(firstDoc, firstExtracted.images)
         val embeddedVideos = config.embeddedVideoExtractor
@@ -238,8 +248,10 @@ class WordPressPhotoEngine(
         }
 
         val metadata = extractDetailMetadata(firstDoc)
-        val dateLabel = extractDetailDate(firstDoc)
+        val dateLabel = extractDetailDate(firstDoc, canonical)
         val aspectRatio = extractDetailAspectRatio(firstDoc)
+        val related = extractDetailRelated(firstDoc, canonical)
+        val comments = extractDetailComments(firstDoc)
         val postId = extractPostId(canonical) ?: run {
             RavenLog.w(LOG_TAG, "${descriptor.id.value} unable to derive post ID url=${LogRedactor.redactUrl(canonical)}")
             throw SiteException.ParseError("无法解析 ${descriptor.displayName} 作品编号", siteId)
@@ -259,7 +271,7 @@ class WordPressPhotoEngine(
             tags = metadata.tags,
         )
         val description = config.metadataSpec.descriptionBuilder?.invoke(firstDoc, totalImages, contentPageCount)
-            ?: defaultDescription(totalImages, contentPageCount)
+            ?: detailParser.defaultDescription(totalImages, contentPageCount)
 
         return GalleryDetail(
             item = item,
@@ -270,6 +282,8 @@ class WordPressPhotoEngine(
             authors = metadata.authors,
             characters = metadata.characters,
             categories = metadata.categories,
+            comments = comments,
+            related = related,
             embeddedVideos = embeddedVideos,
             previewPageSize = firstExtracted.images.size.takeIf { it > 0 },
             fileSizeLabel = metadata.fileSizeLabel,
@@ -368,154 +382,43 @@ class WordPressPhotoEngine(
 
     fun decodePageIdentity(rawUrl: String): PhotoPageIdentity? = routes.decodePageIdentity(rawUrl)
 
-    // ---- Feed Parsing ----
-    fun parseFeedDocument(doc: Document, request: FeedRequest, fromCache: Boolean = false): FeedPage {
-        val page = request.page.coerceAtLeast(1)
-        val items = parseCards(doc)
-        if (items.isEmpty() && !looksEmpty(doc)) {
-            RavenLog.w(LOG_TAG, "${descriptor.id.value} listing returned no cards url=${LogRedactor.redactUrl(doc.location())}")
-            throw SiteException.ParseError(
-                message = "${descriptor.displayName} 未返回可识别的写真列表，站点结构可能已变化",
-                siteId = siteId,
-            )
-        }
-        val parsedTotal = parseTotalPages(doc)
-        val totalPages = parsedTotal?.coerceAtLeast(page) ?: page
-        val hasMore = page < totalPages
-        return FeedPage(
-            items = items,
-            nextPage = if (hasMore) page + 1 else null,
-            hasMore = hasMore,
-            totalPages = totalPages,
-            title = feedTitle(request),
-            fromCache = fromCache,
-        )
-    }
+    // ---- Delegated Parsing Helpers (Public/Internal API Preserved) ----
 
-    fun parseCards(doc: Document): List<MediaItem> {
-        val baseUrl = doc.location().ifBlank { descriptor.baseUrl }
-        val elements = LinkedHashSet<Element>()
-        for (selector in config.cardSpec.itemSelectors) {
-            elements.addAll(doc.select(selector))
-        }
-        return elements.mapNotNull { card -> parseSingleCard(card, baseUrl) }.distinctBy { it.id }
-    }
+    fun parseFeedDocument(doc: Document, request: FeedRequest, fromCache: Boolean = false): FeedPage =
+        cardParser.parseFeedDocument(doc, request, fromCache)
 
-    private fun parseSingleCard(card: Element, baseUrl: String): MediaItem? {
-        val spec = config.cardSpec
-        val link = if (card.tagName().equals("a", ignoreCase = true) && spec.linkSelectors.isEmpty()) {
-            card
-        } else {
-            spec.linkSelectors.firstNotNullOfOrNull { card.selectFirst(it) }
-        } ?: return null
+    fun parseCards(doc: Document): List<MediaItem> = cardParser.parseCards(doc)
 
-        val rawHref = link.absUrl("href").ifBlank { link.attr("href") }
-        val resolvedHref = GalleryUrlUtils.resolveAbsoluteUrl(rawHref, baseUrl) ?: return null
-        val canonical = canonicalizePostUrl(resolvedHref) ?: return null
-        val postId = extractPostId(canonical) ?: return null
+    fun parseTotalPages(doc: Document): Int? = cardParser.parseTotalPages(doc)
 
-        val thumbEl: Element? = spec.thumbSelectors.firstNotNullOfOrNull { card.selectFirst(it) }
-            ?: if (spec.requireThumbMatch) return null else card.selectFirst("img")
-        if (spec.requireThumbMatch && thumbEl == null) return null
+    fun looksEmpty(doc: Document): Boolean = cardParser.looksEmpty(doc)
 
-        val title = spec.titleExtractor?.invoke(card, link)
-            ?: GalleryUrlUtils.cleanHtmlText(link.text()).ifBlank {
-                GalleryUrlUtils.cleanHtmlText(thumbEl?.attr("alt").orEmpty())
-            }
-        if (title.isBlank()) return null
+    fun extractContentPageCount(doc: Document): Int = detailParser.extractContentPageCount(doc)
 
-        val coverUrl = if (thumbEl != null) {
-            GalleryUrlUtils.extractImgElementUrl(thumbEl, baseUrl).orEmpty()
-        } else {
-            ""
-        }
-        val aspectRatio = GalleryUrlUtils.extractAspectRatio(thumbEl) ?: spec.defaultAspectRatio
-        val views = spec.viewsExtractor?.invoke(card)
-        val dateLabel = spec.dateExtractor?.invoke(card)?.takeIf { it.isNotBlank() }
-            ?: spec.dateSelector?.takeIf { it.isNotBlank() }
-                ?.let { card.selectFirst(it)?.text() }
-                ?.let { GalleryUrlUtils.cleanHtmlText(it) }
-                ?.takeIf { it.isNotBlank() }
-        val pageCount = spec.pageCountExtractor?.invoke(card, title)
-            ?: extractPhotoCountFromTitle(title)
-        val cardTags = extractCardListingTags(card)
+    fun extractImages(doc: Document): List<String> = detailParser.extractImages(doc)
 
-        return MediaItem(
-            siteId = siteId,
-            id = postId,
-            url = canonical,
-            kind = descriptor.primaryKind,
-            title = title,
-            coverUrl = coverUrl,
-            coverAspectRatio = aspectRatio,
-            pageCount = pageCount,
-            views = views,
-            dateLabel = dateLabel,
-            tags = cardTags,
-        )
-    }
+    fun extractDetailTitle(doc: Document): String = detailParser.extractDetailTitle(doc)
 
-    private fun extractCardListingTags(card: Element): List<TagRef> {
-        val result = ArrayList<TagRef>()
-        val seen = HashSet<String>()
-        fun addTag(slug: String, label: String, namespace: String) {
-            val cleanSlug = slug.trim().lowercase(Locale.ROOT)
-            val cleanLabel = GalleryUrlUtils.cleanHtmlText(label).trim()
-            if (cleanSlug.isEmpty() || cleanLabel.isEmpty()) return
-            if (seen.add("$namespace:$cleanSlug")) {
-                result.add(TagRef(slug = cleanSlug, label = cleanLabel, namespace = namespace))
-            }
-        }
-        for (className in card.classNames()) {
-            when {
-                className.startsWith("tag-") -> {
-                    val slug = className.removePrefix("tag-").trim()
-                    if (slug.isNotEmpty() && slug !in IGNORED_WP_TAG_CLASSES) {
-                        addTag(slug, slug.replace('-', ' '), "tag")
-                    }
-                }
-                className.startsWith("category-") -> {
-                    val slug = className.removePrefix("category-").trim()
-                    if (slug.isNotEmpty() && !slug.equals("uncategorized", ignoreCase = true)) {
-                        addTag(slug, slug.replace('-', ' '), "category")
-                    }
-                }
-            }
-        }
-        for (anchor in card.select("a[rel~=tag], a[href*=/tag/]")) {
-            val label = GalleryUrlUtils.cleanHtmlText(anchor.text()).removePrefix("#").trim()
-            val hrefSlug = anchor.attr("href")
-                .substringBefore('?')
-                .substringBefore('#')
-                .trimEnd('/')
-                .substringAfterLast('/')
-                .takeIf { it.isNotBlank() && !it.equals("tag", ignoreCase = true) }
-            val slug = hrefSlug ?: label
-            if (label.isNotEmpty()) {
-                addTag(slug, label, "tag")
-            }
-        }
-        return result
-    }
+    fun extractDetailCover(doc: Document, images: List<String>): String =
+        detailParser.extractDetailCover(doc, images)
 
-    fun parseTotalPages(doc: Document): Int? {
-        config.cardSpec.totalPagesExtractor?.let { return it(doc) }
-        val links = doc.select(config.cardSpec.pagerLinkSelector)
-        return links.mapNotNull { anchor ->
-            val href = anchor.attr("href")
-            val dataPaged = anchor.attr("data-paged").trim()
-            dataPaged.toIntOrNull()
-                ?: PAGE_NUMBER_ATTR_REGEX.find(href)?.groupValues?.get(1)?.toIntOrNull()
-                ?: anchor.text().trim().replace(",", "").toIntOrNull()
-        }.filter { it > 0 }.maxOrNull()
-    }
+    fun extractDetailDate(doc: Document, canonicalUrl: String = doc.location()): String =
+        detailParser.extractDetailDate(doc, canonicalUrl)
+
+    fun extractDetailAspectRatio(doc: Document): Float? = detailParser.extractDetailAspectRatio(doc)
+
+    fun extractDetailMetadata(doc: Document): ExtractedGalleryMetadata =
+        detailParser.extractDetailMetadata(doc)
+
+    fun extractDetailRelated(doc: Document, canonicalUrl: String): List<MediaItem> =
+        detailParser.extractDetailRelated(doc, canonicalUrl)
+
+    fun extractDetailComments(doc: Document): List<CommentItem> =
+        detailParser.extractDetailComments(doc)
 
     /**
      * Clamps a site-claimed content-page count to [MAX_CONTENT_PAGES] so a hostile or corrupted
      * pagination node can never drive unbounded array allocation or coroutine fan-out.
-     *
-     * A claim of 0 or a negative value is rejected outright instead of pre-allocating; a page with
-     * no pager node already reports 1, so the returned value is always in `1..MAX_CONTENT_PAGES`.
      */
     fun validatedContentPageCount(doc: Document, canonical: String): Int {
         val claimed = extractContentPageCount(doc)
@@ -527,200 +430,6 @@ class WordPressPhotoEngine(
             )
         }
         return claimed.coerceAtMost(MAX_CONTENT_PAGES)
-    }
-
-    /**
-     * Fetches content pages `2..count` in fixed-size waves instead of creating every page task at
-     * once. Each wave is bounded by [CONTENT_PAGE_BATCH_SIZE] coroutines and every page object is
-     * only materialised when that wave starts, so peak memory tracks the batch, not the claim.
-     */
-    private suspend fun fetchContentPagesInBatches(
-        canonical: String,
-        contentPageCount: Int,
-    ): Map<Int, ExtractedImages> {
-        val semaphore = Semaphore(CONTENT_PAGE_CONCURRENCY)
-        val result = LinkedHashMap<Int, ExtractedImages>(contentPageCount)
-        for (windowStart in 2..contentPageCount step CONTENT_PAGE_BATCH_SIZE) {
-            val windowEnd = (windowStart + CONTENT_PAGE_BATCH_SIZE - 1).coerceAtMost(contentPageCount)
-            val batch = coroutineScope {
-                // Launch the whole wave BEFORE awaiting any of it: mapping `.awaitAll()` over a single
-                // async (previous form) awaited each page inline, serialising the wave and making the
-                // semaphore pointless.
-                val deferreds = (windowStart..windowEnd).map { contentPage ->
-                    async {
-                        semaphore.withPermit {
-                            contentPage to loadAndCacheContentPage(canonical, contentPage, forceReload = false)
-                        }
-                    }
-                }
-                deferreds.awaitAll()
-            }
-            batch.forEach { (contentPage, extracted) -> result[contentPage] = extracted }
-        }
-        return result
-    }
-
-    fun extractContentPageCount(doc: Document): Int = when (val spec = config.imageSpec) {
-        is ImageExtractionSpec.DomImages -> {
-            if (spec.contentPageLinkSelector.isBlank()) {
-                1
-            } else {
-                val nodes = doc.select(spec.contentPageLinkSelector)
-                val maxNumeric = nodes.mapNotNull { el ->
-                    el.text().trim().replace(",", "").toIntOrNull()
-                        ?: el.selectFirst("a")?.text()?.trim()?.replace(",", "")?.toIntOrNull()
-                }.filter { it > 0 }.maxOrNull()
-                if (maxNumeric != null) {
-                    maxNumeric
-                } else {
-                    val distinctKeys = nodes.mapNotNull { el ->
-                        val href = el.selectFirst("a")?.attr("href")?.trim()?.ifBlank { null }
-                            ?: el.attr("href").trim().ifBlank { null }
-                        href ?: el.text().trim().ifBlank { null }
-                    }.toSet()
-                    distinctKeys.size.coerceAtLeast(1)
-                }
-            }
-        }
-        is ImageExtractionSpec.NextJsRscUuidPayload -> 1
-    }
-
-    fun extractImages(doc: Document): List<String> = extractImagesWithThumbs(doc).images
-
-    private data class ExtractedImages(
-        val images: List<String>,
-        val thumbs: List<String?>,
-    )
-
-    private fun extractImagesWithThumbs(doc: Document): ExtractedImages = when (val spec = config.imageSpec) {
-        is ImageExtractionSpec.DomImages -> extractDomImages(doc, spec)
-        is ImageExtractionSpec.NextJsRscUuidPayload -> {
-            val urls = extractRscUuidImages(doc, spec.cdnPrefix)
-            ExtractedImages(images = urls, thumbs = List(urls.size) { null })
-        }
-    }
-
-    private fun extractDomImages(doc: Document, spec: ImageExtractionSpec.DomImages): ExtractedImages {
-        val baseUrl = doc.location().ifBlank { descriptor.baseUrl }
-        val container = if (spec.strictPrimaryContainer && spec.containerSelectors.isNotEmpty()) {
-            doc.selectFirst(spec.containerSelectors.first())
-        } else {
-            spec.containerSelectors.firstNotNullOfOrNull { doc.selectFirst(it) }
-        } ?: return ExtractedImages(emptyList(), emptyList())
-
-        // Work on a lightweight clone when stripping excluded zones so the caller's Document is never mutated.
-        val scoped = container.clone()
-        for (excludeSelector in spec.excludedContainerSelectors) {
-            scoped.select(excludeSelector).remove()
-        }
-
-        val seen = LinkedHashSet<String>()
-        val images = ArrayList<String>()
-        val thumbs = ArrayList<String?>()
-
-        for (el in scoped.select(spec.imageSelector)) {
-            val candidates = GalleryUrlUtils.extractGalleryImageCandidates(
-                element = el,
-                baseUrl = baseUrl,
-                preferAnchorHref = spec.preferAnchorHref,
-                allowedUrlSubstrings = spec.allowedUrlSubstrings,
-            )
-            val chosen = candidates.firstOrNull { candidate ->
-                isAcceptedGalleryImage(candidate, spec.allowedUrlSubstrings)
-            } ?: continue
-
-            if (seen.add(chosen)) {
-                images += chosen
-                val imgEl = if (el.tagName().equals("img", ignoreCase = true)) el else el.selectFirst("img")
-                val thumb = imgEl?.let { GalleryUrlUtils.extractImgElementUrl(it, baseUrl) }
-                    ?.takeIf { it != chosen && isAcceptedGalleryImage(it, spec.allowedUrlSubstrings) }
-                thumbs += thumb
-            }
-        }
-        return ExtractedImages(images, thumbs)
-    }
-
-    private fun isAcceptedGalleryImage(url: String, allowedSubstrings: Set<String>): Boolean {
-        if (!GalleryUrlUtils.isSafeHttps(url)) return false
-        if (GalleryUrlUtils.isLikelyAdOrIconUrl(url)) return false
-        if (allowedSubstrings.isEmpty()) return true
-        return allowedSubstrings.any { url.contains(it, ignoreCase = true) }
-    }
-
-    private fun extractRscUuidImages(doc: Document, cdnPrefix: String): List<String> {
-        val rawHtml = doc.outerHtml()
-        val unescapedRsc = JsExtractor.extractNextRscFlightChunks(rawHtml)
-
-        val matchedArrays = ArrayList<String>()
-        if (unescapedRsc.isNotEmpty()) {
-            IMAGES_JSON_ARRAY_REGEX.findAll(unescapedRsc).forEach { matchedArrays += it.groupValues[1] }
-        }
-        if (matchedArrays.isEmpty()) {
-            ESCAPED_IMAGES_ARRAY_REGEX.findAll(rawHtml).forEach { matchedArrays += it.groupValues[1] }
-        }
-        if (matchedArrays.isEmpty()) {
-            IMAGES_JSON_ARRAY_REGEX.findAll(rawHtml).forEach { matchedArrays += it.groupValues[1] }
-        }
-
-        val uuids = if (matchedArrays.isNotEmpty()) {
-            matchedArrays.flatMap { segment -> UUID_REGEX.findAll(segment).map { it.value.lowercase(Locale.ROOT) }.toList() }
-        } else {
-            GALLERY_EPIC_IMAGE_URL_REGEX.findAll(rawHtml).map { it.groupValues[1].lowercase(Locale.ROOT) }.toList()
-        }
-
-        return uuids.distinct().map { "$cdnPrefix$it" }
-    }
-
-    fun extractDetailTitle(doc: Document): String {
-        val spec = config.metadataSpec
-        if (spec.preferH1Title) {
-            val h1 = GalleryUrlUtils.cleanHtmlText(doc.selectFirst("h1")?.text().orEmpty())
-            if (h1.isNotBlank()) return h1
-        }
-        val ogTitle = doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty()
-        val raw = GalleryUrlUtils.cleanHtmlText(ogTitle.ifBlank { doc.title() })
-        val stripped = when {
-            spec.titleSuffixRegex != null -> raw.replace(spec.titleSuffixRegex, "").trim()
-            else -> raw.replace(GENERIC_TITLE_SUFFIX_REGEX, "").trim()
-        }
-        return stripped.ifBlank { raw }.ifBlank { "未命名写真集" }
-    }
-
-    fun extractDetailCover(doc: Document, images: List<String>): String {
-        if (config.metadataSpec.preferOgImageCover) {
-            val og = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty().trim()
-            if (GalleryUrlUtils.isSafeHttps(og)) return og
-        }
-        return images.firstOrNull().orEmpty()
-    }
-
-    fun extractDetailDate(doc: Document): String =
-        doc.selectFirst("time[datetime]")?.attr("datetime")?.trim()?.take(10).orEmpty()
-
-    fun extractDetailAspectRatio(doc: Document): Float? {
-        config.metadataSpec.defaultAspectRatio?.let { return it }
-        val spec = config.imageSpec
-        if (spec is ImageExtractionSpec.DomImages) {
-            val firstImg = spec.containerSelectors.firstNotNullOfOrNull { doc.selectFirst(it) }?.selectFirst("img")
-            GalleryUrlUtils.extractAspectRatio(firstImg)?.let { return it }
-        }
-        return config.cardSpec.defaultAspectRatio
-    }
-
-    fun extractDetailMetadata(doc: Document): ExtractedGalleryMetadata {
-        val baseUrl = doc.location().ifBlank { descriptor.baseUrl }
-        config.metadataSpec.customMetadataExtractor?.let { return it(doc, baseUrl) }
-        return extractStandardWordPressMetadata(doc, baseUrl)
-    }
-
-    fun looksEmpty(doc: Document): Boolean {
-        val text = doc.text()
-        return text.contains("Nothing Found", ignoreCase = true) ||
-            text.contains("no results", ignoreCase = true) ||
-            text.contains("no data", ignoreCase = true) ||
-            text.contains("没有找到", ignoreCase = true) ||
-            text.contains("沒有找到", ignoreCase = true) ||
-            text.contains("sorry, but nothing matched", ignoreCase = true)
     }
 
     // ---- Internal HTTP & Cache Helpers ----
@@ -785,6 +494,29 @@ class WordPressPhotoEngine(
         }
     }
 
+    private suspend fun fetchContentPagesInBatches(
+        canonical: String,
+        contentPageCount: Int,
+    ): Map<Int, ExtractedImages> {
+        val semaphore = Semaphore(CONTENT_PAGE_CONCURRENCY)
+        val result = LinkedHashMap<Int, ExtractedImages>(contentPageCount)
+        for (windowStart in 2..contentPageCount step CONTENT_PAGE_BATCH_SIZE) {
+            val windowEnd = (windowStart + CONTENT_PAGE_BATCH_SIZE - 1).coerceAtMost(contentPageCount)
+            val batch = coroutineScope {
+                val deferreds = (windowStart..windowEnd).map { contentPage ->
+                    async {
+                        semaphore.withPermit {
+                            contentPage to loadAndCacheContentPage(canonical, contentPage, forceReload = false)
+                        }
+                    }
+                }
+                deferreds.awaitAll()
+            }
+            batch.forEach { (contentPage, extracted) -> result[contentPage] = extracted }
+        }
+        return result
+    }
+
     private suspend fun loadDirectoryEntries(
         dirConfig: DirectoryConfig,
         section: String,
@@ -820,7 +552,7 @@ class WordPressPhotoEngine(
         }
         val pageUrl = config.postUrlRule.contentPageUrlBuilder(canonical, contentPage)
         val (doc, _) = fetchDocument(pageUrl, allowCache = !forceReload)
-        val extracted = extractImagesWithThumbs(doc)
+        val extracted = detailParser.extractImagesWithThumbs(doc)
         if (extracted.images.isNotEmpty()) {
             cacheContentPage(canonical, contentPage, extracted.images, extracted.thumbs)
         }
@@ -847,65 +579,9 @@ class WordPressPhotoEngine(
     private fun cacheKey(canonical: String, contentPage: Int): String =
         "${siteId.value}|$canonical|$contentPage"
 
-    private fun extractStandardWordPressMetadata(doc: Document, baseUrl: String): ExtractedGalleryMetadata {
-        val root = (doc.selectFirst("article") ?: doc.selectFirst("main") ?: doc.body()).clone()
-        for (exclude in ImageExtractionSpec.DEFAULT_EXCLUDED_CONTAINERS) {
-            root.select(exclude).remove()
-        }
-
-        val categories = root.select(
-            "a[rel~=\"category\"], .cat-links a[href], .entry-categories a[href], .post-categories a[href], a[href*=\"/category/\"]",
-        ).mapNotNull { anchor -> toTagRef(anchor, baseUrl, "category") }.distinctBy { it.slug.lowercase() }
-
-        val tags = root.select(
-            "a[rel=\"tag\"], .tags-links a[href], .entry-tags a[href], .post-tags a[href], a[href*=\"/tag/\"]",
-        ).mapNotNull { anchor -> toTagRef(anchor, baseUrl, "tag") }
-            .filter { tag -> categories.none { it.slug.equals(tag.slug, ignoreCase = true) && it.url == tag.url } }
-            .distinctBy { it.slug.lowercase() }
-
-        val authors = root.select(
-            "a[rel=\"author\"], .author a[href], .byline a[href]",
-        ).mapNotNull { anchor ->
-            val name = GalleryUrlUtils.cleanHtmlText(anchor.text())
-            if (name.isBlank()) return@mapNotNull null
-            val href = GalleryUrlUtils.resolveAbsoluteUrl(anchor.absUrl("href").ifBlank { anchor.attr("href") }, baseUrl).orEmpty()
-            val id = slugFromUrlOrText(href, name)
-            AuthorRef(id = id, name = name, role = "author", url = href)
-        }.distinctBy { it.id.lowercase() }
-
-        val fileSize = FILE_SIZE_REGEX.find(doc.title())?.value
-
-        return ExtractedGalleryMetadata(
-            tags = tags,
-            authors = authors,
-            categories = categories,
-            fileSizeLabel = fileSize,
-        )
-    }
-
-    private fun toTagRef(anchor: Element, baseUrl: String, namespace: String): TagRef? {
-        val label = GalleryUrlUtils.cleanHtmlText(anchor.text())
-        if (label.isBlank()) return null
-        val href = GalleryUrlUtils.resolveAbsoluteUrl(anchor.absUrl("href").ifBlank { anchor.attr("href") }, baseUrl).orEmpty()
-        val slug = slugFromUrlOrText(href, label)
-        return TagRef(slug = slug, label = label, namespace = namespace, url = href)
-    }
-
-    private fun slugFromUrlOrText(url: String, fallback: String): String {
-        val lastSeg = GalleryUrlUtils.parseUri(url)?.let { GalleryUrlUtils.pathSegments(it).lastOrNull() }
-        return lastSeg?.takeIf { it.isNotBlank() } ?: fallback.lowercase(Locale.ROOT).replace(WHITESPACE_REGEX, "-")
-    }
-
-    private fun extractPhotoCountFromTitle(title: String): Int? =
-        TITLE_PHOTO_COUNT_REGEX.find(title)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
-
-    private fun defaultDescription(totalImages: Int, contentPages: Int): String =
-        if (contentPages > 1) "共 $totalImages 张 · $contentPages 个内容分页" else "共 $totalImages 张"
-
     companion object {
         private const val LOG_TAG = "PhotoEngine"
         private const val MAX_SPARSE_WALK_PAGES = 64
-        private val IGNORED_WP_TAG_CLASSES: Set<String> = setOf("cloud", "link", "list", "links", "item")
 
         /**
          * Hard ceiling on site-claimed content pagination. WordPress photo posts in practice stay
@@ -919,18 +595,6 @@ class WordPressPhotoEngine(
         /** Concurrent in-flight content-page requests (network politeness ceiling). */
         private const val CONTENT_PAGE_CONCURRENCY = 3
 
-        private val PAGE_NUMBER_ATTR_REGEX = Regex("(?:page/|query-3-page=|paged=\"?)(\\d+)")
-        private val GENERIC_TITLE_SUFFIX_REGEX = Regex("\\s*[-|–—]\\s*[^-|–—]*$")
-        private val TITLE_PHOTO_COUNT_REGEX = Regex("(\\d+)\\s*photos?", RegexOption.IGNORE_CASE)
-        private val FILE_SIZE_REGEX = Regex("\\b\\d+(?:\\.\\d+)?\\s*(?:MB|GB)\\b", RegexOption.IGNORE_CASE)
-
-        private val IMAGES_JSON_ARRAY_REGEX = Regex("\"images\"\\s*:\\s*\\[(.*?)\\]", RegexOption.DOT_MATCHES_ALL)
-        private val ESCAPED_IMAGES_ARRAY_REGEX = Regex("\\\\\"images\\\\\"\\s*:\\s*\\[(.*?)\\]", RegexOption.DOT_MATCHES_ALL)
-        private val UUID_REGEX = Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}", RegexOption.IGNORE_CASE)
-        private val GALLERY_EPIC_IMAGE_URL_REGEX = Regex(
-            """https?://static\.galleryepic\.xyz/image/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val WHITESPACE_REGEX = Regex("\\s+")
+        private val POSITIVE_NUMERIC_REGEX = Regex("^[1-9]\\d*$")
     }
 }

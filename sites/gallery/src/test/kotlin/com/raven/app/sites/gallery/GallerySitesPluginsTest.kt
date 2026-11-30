@@ -225,7 +225,7 @@ class GallerySitesPluginsTest {
         val plugin = GalleryEpicSitePlugin(fakeHttp)
         assertTrue(plugin.searchSource.isDirectorySearch)
         assertTrue(plugin.descriptor.hasCapability(SiteCapability.DIRECTORY))
-        assertEquals(listOf("cosers"), plugin.directorySource.directorySections().map { it.id })
+        assertEquals(listOf("cosers", "parodies", "characters"), plugin.directorySource.directorySections().map { it.id })
 
         // Feed cards ignore download badge & coser link; caption does not absorb "56P / 6S"
         val feed = plugin.feedSource.loadFeed(FeedRequest(SiteId.GALLERYEPIC))
@@ -572,7 +572,11 @@ class GallerySitesPluginsTest {
             FourKupSitePlugin::class.java,
             GalleryEpicSitePlugin::class.java,
             CosplayteleSitePlugin::class.java,
+            CosersloveSitePlugin::class.java,
+            CosersloveParser::class.java,
             WordPressPhotoEngine::class.java,
+            WordPressPhotoCardParser::class.java,
+            WordPressPhotoDetailParser::class.java,
             WordPressPhotoRoutes::class.java,
             GalleryUrlUtils::class.java,
             PhotoPageAddress::class.java,

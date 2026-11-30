@@ -80,7 +80,10 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
                     query.isNotEmpty() ->
                         paged("", "${scheme.searchQueryParam}=${HtmlUrlCleaner.encodePathSegment(query)}")
                     category.isNotEmpty() -> {
-                        if (scheme.categoryQueryParam != null && category.all { it.isDigit() }) {
+                        val mappedPath = scheme.sectionPaths[category]
+                        if (mappedPath != null) {
+                            paged(mappedPath.trim('/'), "")
+                        } else if (scheme.categoryQueryParam != null && category.all { it.isDigit() }) {
                             paged("", "${scheme.categoryQueryParam}=${HtmlUrlCleaner.encodePathSegment(category)}")
                         } else {
                             paged("category/${HtmlUrlCleaner.encodePathSegment(category)}", "")
@@ -88,6 +91,22 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
                     }
                     (section == "popular" || request.sort == FeedSort.POPULAR) && scheme.popularPath != null ->
                         paged(scheme.popularPath.trim('/'), "")
+                    section.isNotEmpty() && section != "latest" -> {
+                        val mappedPath = scheme.sectionPaths[section]
+                        if (mappedPath != null) {
+                            paged(mappedPath.trim('/'), "")
+                        } else {
+                            val sectionCategory = descriptor.sections
+                                .firstOrNull { it.id == section }
+                                ?.category
+                                ?.takeIf { it.isNotBlank() }
+                            if (sectionCategory != null) {
+                                paged("category/${HtmlUrlCleaner.encodePathSegment(sectionCategory)}", "")
+                            } else {
+                                paged("", "")
+                            }
+                        }
+                    }
                     else -> paged("", "")
                 }
             }
@@ -122,8 +141,16 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
             is PhotoRouteScheme.GalleryEpicRoutes -> {
                 when {
                     request.scope == SearchScope.AUTHOR -> {
-                        val id = requirePositiveNumericId(query.ifBlank { category })
-                        "$base/en/coser/$id/$page"
+                        val raw = query.ifBlank { category }.trim()
+                        if (POSITIVE_NUMERIC_REGEX.matches(raw)) {
+                            "$base/en/coser/$raw/$page"
+                        } else if (query.isNotEmpty()) {
+                            val encoded = HtmlUrlCleaner.encodePathSegment(query)
+                            "$base/en/cosers/$page?coserName=$encoded"
+                        } else {
+                            val id = requirePositiveNumericId(raw)
+                            "$base/en/coser/$id/$page"
+                        }
                     }
                     section == "coser" && category.isNotEmpty() -> {
                         val id = requirePositiveNumericId(category)
@@ -150,6 +177,10 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
                         val id = requirePositiveNumericId(raw.substringAfter(':'))
                         "$base/en/parody/$id"
                     }
+                    section == "parodies" || category == "parodies" ->
+                        "$base/en/parodies"
+                    section == "characters" || category == "characters" ->
+                        "$base/en/characters/$page"
                     query.isNotEmpty() -> {
                         val encoded = HtmlUrlCleaner.encodePathSegment(query)
                         "$base/en/cosers/$page?coserName=$encoded"
@@ -176,6 +207,8 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
             section == "popular" || (request.sort == FeedSort.POPULAR && FeedSort.POPULAR in descriptor.feedSorts) ->
                 descriptor.sections.firstOrNull { it.id == "popular" }?.title ?: "热门写真"
             section == "cosers" -> "Coser 索引"
+            section == "parodies" -> "作品系列"
+            section == "characters" -> "角色索引"
             section.isNotEmpty() && section != "latest" ->
                 descriptor.sections.firstOrNull { it.id == section }?.title ?: "最新写真"
             else -> "最新写真"
@@ -246,6 +279,21 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
                     return ResolvedLink.Feed(
                         FeedRequest(siteId = siteId, category = catParam, page = page),
                     )
+                }
+                val baseSegments = stripWpPageSuffix(segments)
+                val popularSegments = scheme.popularPath?.trim('/')?.split('/')?.filter { it.isNotEmpty() }
+                if (popularSegments != null && baseSegments.equalsIgnoreCase(popularSegments)) {
+                    return ResolvedLink.Feed(
+                        FeedRequest(siteId = siteId, section = "popular", sort = FeedSort.POPULAR, page = page),
+                    )
+                }
+                for ((sectionId, mappedPath) in scheme.sectionPaths) {
+                    val targetSegments = mappedPath.trim('/').split('/').filter { it.isNotEmpty() }
+                    if (targetSegments.isNotEmpty() && baseSegments.equalsIgnoreCase(targetSegments)) {
+                        return ResolvedLink.Feed(
+                            FeedRequest(siteId = siteId, section = sectionId, category = sectionId, page = page),
+                        )
+                    }
                 }
                 if (segments.isEmpty() || (segments.size == 2 && segments[0].equals("page", ignoreCase = true) && segments[1].toIntOrNull() != null)) {
                     return ResolvedLink.Feed(
@@ -334,16 +382,48 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
                         canonicalUrl = "${descriptor.baseUrl}/en/parody/$parodyId",
                     )
                 }
+                if (GALLERY_EPIC_PARODIES_REGEX.matches(path)) {
+                    return ResolvedLink.Directory(
+                        siteId = siteId,
+                        section = "parodies",
+                        canonicalUrl = "${descriptor.baseUrl}/en/parodies",
+                    )
+                }
+                GALLERY_EPIC_CHARACTERS_REGEX.matchEntire(path)?.let { match ->
+                    val page = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: 1
+                    return ResolvedLink.Directory(
+                        siteId = siteId,
+                        section = if (page > 1) "characters:$page" else "characters",
+                        canonicalUrl = "${descriptor.baseUrl}/en/characters/$page",
+                    )
+                }
                 GALLERY_EPIC_COSPLAYS_REGEX.matchEntire(path)?.let { match ->
                     val page = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
                     return ResolvedLink.Feed(
                         FeedRequest(siteId = siteId, section = "latest", page = page),
                     )
                 }
+                if (GALLERY_EPIC_HOME_REGEX.matches(path)) {
+                    return ResolvedLink.Feed(
+                        FeedRequest(siteId = siteId, section = "latest", page = 1),
+                    )
+                }
                 null
             }
         }
     }
+
+    private fun stripWpPageSuffix(segments: List<String>): List<String> {
+        val pageIdx = segments.indexOfFirst { it.equals("page", ignoreCase = true) }
+        return if (pageIdx >= 0 && pageIdx + 1 < segments.size && segments[pageIdx + 1].toIntOrNull() != null) {
+            segments.subList(0, pageIdx)
+        } else {
+            segments
+        }
+    }
+
+    private fun List<String>.equalsIgnoreCase(other: List<String>): Boolean =
+        size == other.size && indices.all { this[it].equals(other[it], ignoreCase = true) }
 
     private fun extractWpPathPage(segments: List<String>): Int {
         val pageIdx = segments.indexOfFirst { it.equals("page", ignoreCase = true) }
@@ -364,10 +444,13 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
     private companion object {
         private val POSITIVE_NUMERIC_REGEX = Regex("^[1-9]\\d*$")
 
+        private val GALLERY_EPIC_HOME_REGEX = Regex("^/en/?$")
         private val GALLERY_EPIC_COSERS_REGEX = Regex("^/en/cosers/(\\d+)/?$")
         private val GALLERY_EPIC_COSER_REGEX = Regex("^/en/coser/(\\d+)/(\\d+)/?$")
         private val GALLERY_EPIC_CHARACTER_REGEX = Regex("^/en/character/(\\d+)/?$")
+        private val GALLERY_EPIC_CHARACTERS_REGEX = Regex("^/en/characters(?:/(\\d+))?/?$")
         private val GALLERY_EPIC_PARODY_REGEX = Regex("^/en/parody/(\\d+)/?$")
+        private val GALLERY_EPIC_PARODIES_REGEX = Regex("^/en/parodies/?$")
         private val GALLERY_EPIC_COSPLAYS_REGEX = Regex("^/en/cosplays/(\\d+)/?$")
     }
 }
