@@ -1,7 +1,7 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.common.UrlSanitizer
-import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
@@ -17,14 +17,12 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
-import com.raven.app.core.sitespi.JsExtractor
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
@@ -34,19 +32,13 @@ import com.raven.app.core.sitespi.suspendRunCatching
 import java.util.Locale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
 
 /**
  * Pornhub (`www.pornhub.com` / `pornhub.com`) — Dual desktop (`li.pcVideoListItem`)
- * and mobile (`li[data-video-vkey]`) DOM parser with `mediaDefinitions` HLS/MP4 extraction.
+ * and mobile (`li[data-video-vkey]`) DOM parser with `mediaDefinitions` HLS/MP4 extraction
+ * and `/video/get_media` fallback resolution.
  */
 class PornhubSitePlugin(
     private val http: HttpClientAdapter,
@@ -56,9 +48,25 @@ class PornhubSitePlugin(
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
-            val newestRequest = FeedRequest(siteId = SiteId.PORNHUB, section = "newest", sort = FeedSort.NEWEST)
-            val viewedRequest = FeedRequest(siteId = SiteId.PORNHUB, section = "mostviewed", sort = FeedSort.VIEWS)
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
+
+        override suspend fun loadHome(
+            language: ComicLanguage,
+            excludeTags: List<String>,
+        ): HomeFeed = coroutineScope {
+            val filters = VideoSiteSupport.filtersWithExcludeTags(excludeTags)
+            val newestRequest = FeedRequest(
+                siteId = SiteId.PORNHUB,
+                section = "newest",
+                sort = FeedSort.NEWEST,
+                advancedFilters = filters,
+            )
+            val viewedRequest = FeedRequest(
+                siteId = SiteId.PORNHUB,
+                section = "mostviewed",
+                sort = FeedSort.VIEWS,
+                advancedFilters = filters,
+            )
             val newestDeferred = async { loadFeed(newestRequest) }
             val viewedDeferred = async { suspendRunCatching { loadFeed(viewedRequest) }.getOrNull() }
             val newestPage = newestDeferred.await()
@@ -75,6 +83,7 @@ class PornhubSitePlugin(
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
+            VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.PORNHUB)
             val current = request.page.coerceAtLeast(1)
             if (request.scope == SearchScope.AUTHOR && !request.query.isNullOrBlank()) {
                 return loadAuthorFeed(request, current)
@@ -91,10 +100,18 @@ class PornhubSitePlugin(
             if (items.isEmpty() && !looksEmpty(doc)) {
                 throw SiteException.ParseError("Pornhub 未返回可识别的列表，站点可能已改版或要求登录", siteId = SiteId.PORNHUB)
             }
+            val filtered = VideoSiteSupport.applyLocalFilters(
+                items = items,
+                filters = request.advancedFilters,
+                filterDuration = true,
+                filterRating = true,
+                filterExcludeTags = true,
+                filterDateRange = true,
+            )
             val total = totalPages(doc, current)
             val hasMore = current < total
             return FeedPage(
-                items = items,
+                items = filtered,
                 nextPage = if (hasMore) current + 1 else null,
                 hasMore = hasMore,
                 totalPages = total,
@@ -127,8 +144,16 @@ class PornhubSitePlugin(
                 val total = totalPages(doc, current)
                 val hasMore = current < total
                 if (items.isNotEmpty()) {
-                    return FeedPage(
+                    val filtered = VideoSiteSupport.applyLocalFilters(
                         items = items,
+                        filters = request.advancedFilters,
+                        filterDuration = true,
+                        filterRating = true,
+                        filterExcludeTags = true,
+                        filterDateRange = true,
+                    )
+                    return FeedPage(
+                        items = filtered,
                         nextPage = if (hasMore) current + 1 else null,
                         hasMore = hasMore,
                         totalPages = total,
@@ -157,9 +182,11 @@ class PornhubSitePlugin(
             } else {
                 SEARCH_SORTS
             }
-            !request.category.isNullOrBlank() -> listOf(FeedSort.NEWEST)
+            !request.category.isNullOrBlank() -> descriptor.feedSorts
+            request.section == "featured" -> listOf(FeedSort.TRENDING)
             request.section == "mostviewed" -> listOf(FeedSort.VIEWS)
             request.section == "toprated" -> listOf(FeedSort.RATING)
+            request.section == "longest" -> listOf(FeedSort.DURATION)
             else -> descriptor.feedSorts
         }
     }
@@ -171,6 +198,7 @@ class PornhubSitePlugin(
             SearchScope.TAG,
             SearchScope.AUTHOR,
         )
+        override val supportedFilters: Set<AdvancedFilterField> = descriptor.supportedFilters
         override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
             if (scope == SearchScope.AUTHOR) listOf(FeedSort.NEWEST) else SEARCH_SORTS
     }
@@ -187,12 +215,42 @@ class PornhubSitePlugin(
                 rateLimitBackoffMs = rateLimitBackoffMs,
             )
             val doc = Jsoup.parse(html, target)
-            val streams = extractStreams(doc)
+            val rawStreams = extractStreams(doc)
+            val streams = if (rawStreams.isNotEmpty() && rawStreams.all { PornhubParser.isGetMediaEndpoint(it.url) }) {
+                resolveGetMediaEndpoints(rawStreams, target).ifEmpty { rawStreams }
+            } else {
+                rawStreams
+            }
             if (streams.isEmpty()) {
                 throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.PORNHUB)
             }
             return parseDetail(doc, target, BASE_URL, streams)
         }
+    }
+
+    private suspend fun resolveGetMediaEndpoints(
+        endpoints: List<VideoStream>,
+        refererUrl: String,
+    ): List<VideoStream> {
+        val resolved = mutableListOf<VideoStream>()
+        for (ep in endpoints) {
+            val parsed = suspendRunCatching {
+                val (_, body) = VideoSiteSupport.fetchApiText(
+                    http = http,
+                    siteId = SiteId.PORNHUB,
+                    url = ep.url,
+                    headers = mapOf("Referer" to refererUrl),
+                    allowCache = false,
+                    rateLimitBackoffMs = rateLimitBackoffMs,
+                )
+                PornhubParser.parseGetMediaJson(body)
+            }.getOrNull().orEmpty()
+            resolved.addAll(parsed)
+        }
+        return resolved.distinctBy { it.label }.sortedWith(
+            compareByDescending<VideoStream> { it.isHls }
+                .thenByDescending { VideoSiteSupport.parseStreamHeight(it.label) },
+        )
     }
 
     override val directorySource: DirectorySource = object : DirectorySource {
@@ -204,6 +262,7 @@ class PornhubSitePlugin(
             val (path, segment, kind) = when (section) {
                 "categories" -> Triple("/categories", "/categories/", SearchScope.ALL)
                 "pornstars" -> Triple("/pornstars", "/pornstar/", SearchScope.AUTHOR)
+                "channels" -> Triple("/channels", "/channels/", SearchScope.AUTHOR)
                 else -> return emptyList()
             }
             val url = if (page > 1) "$BASE_URL$path?page=$page" else "$BASE_URL$path"
@@ -218,13 +277,27 @@ class PornhubSitePlugin(
                 val rawHref = a.attr("href")
                 val slug = rawHref.substringAfter(segment).substringBefore('?').substringBefore('#').trimEnd('/')
                 if (slug.isBlank() || slug.contains('/')) return@mapNotNull null
-                val title = HtmlUrlCleaner.cleanText(a.text()).ifBlank { slug }
+                val cardRoot = a.closest("li, div.category-wrapper, div.performerCard, div.channelCard") ?: a.parent()
+                val title = HtmlUrlCleaner.cleanText(
+                    a.attr("title").ifBlank { a.selectFirst("strong, span.title, .performerCardName")?.text().orEmpty() }
+                        .ifBlank { a.text() },
+                ).ifBlank { slug }
+                val img = a.selectFirst("img") ?: cardRoot?.selectFirst("img")
+                val thumbRaw = listOf(
+                    img?.attr("data-thumb_url"),
+                    img?.attr("data-src"),
+                    img?.attr("data-image"),
+                    img?.attr("src"),
+                ).firstOrNull { !it.isNullOrBlank() && !it.startsWith("data:", ignoreCase = true) }
+                val countText = cardRoot?.selectFirst(".videoCount, .videosNumber, .videos, var")?.text()
                 DirectoryEntry(
                     siteId = SiteId.PORNHUB,
                     id = slug,
                     title = title,
                     url = VideoSiteSupport.resolveAbsolute(BASE_URL, rawHref),
                     kind = kind,
+                    coverUrl = VideoSiteSupport.resolveAbsolute(BASE_URL, thumbRaw),
+                    itemCount = VideoSiteSupport.parseCount(countText)?.toInt(),
                 )
             }.distinctBy { it.id }.take(400)
             val q = query?.trim().orEmpty()
@@ -281,8 +354,25 @@ class PornhubSitePlugin(
             }
 
             val parts = VideoSiteSupport.pathSegments(uri)
+            val orderSort = parseOrderSort(VideoSiteSupport.queryParam(uri, "o"))
             return when (val first = parts.firstOrNull()?.lowercase(Locale.ROOT)) {
-                "pornstar", "model", "channels", "users" -> parts.getOrNull(1)?.takeIf { it.isNotBlank() }?.let { slug ->
+                "channels" -> {
+                    val slug = parts.getOrNull(1)?.takeIf { it.isNotBlank() }
+                    if (slug == null) {
+                        ResolvedLink.Directory(SiteId.PORNHUB, "channels", "$BASE_URL/channels")
+                    } else {
+                        ResolvedLink.Feed(
+                            FeedRequest(
+                                siteId = SiteId.PORNHUB,
+                                section = first,
+                                query = slug,
+                                scope = SearchScope.AUTHOR,
+                                page = page,
+                            ),
+                        )
+                    }
+                }
+                "pornstar", "model", "users" -> parts.getOrNull(1)?.takeIf { it.isNotBlank() }?.let { slug ->
                     ResolvedLink.Feed(
                         FeedRequest(
                             siteId = SiteId.PORNHUB,
@@ -299,18 +389,34 @@ class PornhubSitePlugin(
                     if (slug == null) {
                         ResolvedLink.Directory(SiteId.PORNHUB, "categories", "$BASE_URL/categories")
                     } else {
-                        ResolvedLink.Feed(FeedRequest(SiteId.PORNHUB, category = slug, page = page))
+                        ResolvedLink.Feed(
+                            FeedRequest(
+                                siteId = SiteId.PORNHUB,
+                                category = slug,
+                                sort = orderSort,
+                                page = page,
+                            ),
+                        )
                     }
                 }
                 "video" -> {
                     val cat = VideoSiteSupport.queryParam(uri, "c")?.takeIf { it.isNotBlank() }
                     if (cat != null) {
-                        ResolvedLink.Feed(FeedRequest(SiteId.PORNHUB, category = cat, page = page))
+                        ResolvedLink.Feed(
+                            FeedRequest(
+                                siteId = SiteId.PORNHUB,
+                                category = cat,
+                                sort = orderSort,
+                                page = page,
+                            ),
+                        )
                     } else {
                         val order = VideoSiteSupport.queryParam(uri, "o")?.lowercase()
                         val (section, sort) = when (order) {
+                            "ht" -> "featured" to FeedSort.TRENDING
                             "mv" -> "mostviewed" to FeedSort.VIEWS
                             "tr" -> "toprated" to FeedSort.RATING
+                            "lg" -> "longest" to FeedSort.DURATION
                             else -> "newest" to FeedSort.NEWEST
                         }
                         ResolvedLink.Feed(FeedRequest(SiteId.PORNHUB, section = section, sort = sort, page = page))
@@ -325,15 +431,7 @@ class PornhubSitePlugin(
         const val BASE_URL: String = "https://www.pornhub.com"
         private val searchPathRegex = Regex("^/video/search/?$", RegexOption.IGNORE_CASE)
         private val viewKeyRegex = Regex("^[0-9a-z]{8,24}$", RegexOption.IGNORE_CASE)
-        private val hrefViewKeyRegex = Regex("viewkey=([0-9a-z]+)", RegexOption.IGNORE_CASE)
-        private val mediaDefRegex = Regex(
-            """"height"\s*:\s*(\d+)[^\{\}]*?"format"\s*:\s*"(hls|mp4)"[^\{\}]*?"videoUrl"\s*:\s*"(https?:[^"]+)"""",
-        )
-        private val fallbackM3u8Regex = Regex(""""videoUrl"\s*:\s*"(https?:[^"]+\.m3u8[^"]*)"""")
-        private val pageParamRegex = Regex("[?&]page=(\\d+)")
         private val slugCleanupRegex = Regex("[^a-z0-9_-]+")
-        private val AUTHOR_PATH_TYPES: Set<String> = setOf("pornstar", "model", "channels", "users")
-        private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
         val SEARCH_SORTS: List<FeedSort> = listOf(
             FeedSort.RELEVANCE,
@@ -355,21 +453,30 @@ class PornhubSitePlugin(
                 SiteCapability.FEED,
                 SiteCapability.EXPLORE,
                 SiteCapability.SEARCH,
+                SiteCapability.ADVANCED_SEARCH,
                 SiteCapability.DIRECTORY,
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
+                SiteCapability.COMMENTS,
                 SiteCapability.RELATED,
                 SiteCapability.STREAM_QUALITIES,
             ),
-            feedSorts = listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.RATING, FeedSort.DURATION),
+            feedSorts = listOf(FeedSort.NEWEST, FeedSort.TRENDING, FeedSort.VIEWS, FeedSort.RATING, FeedSort.DURATION),
             sections = listOf(
                 SiteSectionSpec("newest", "最新", "刚发布的视频", defaultSort = FeedSort.NEWEST),
+                SiteSectionSpec("featured", "热门精选", defaultSort = FeedSort.TRENDING),
                 SiteSectionSpec("mostviewed", "最多播放", defaultSort = FeedSort.VIEWS),
                 SiteSectionSpec("toprated", "评分最高", defaultSort = FeedSort.RATING),
+                SiteSectionSpec("longest", "最长时长", defaultSort = FeedSort.DURATION),
                 SiteSectionSpec("categories", "分类索引", isDirectory = true),
                 SiteSectionSpec("pornstars", "演员列表", isDirectory = true),
+                SiteSectionSpec("channels", "频道列表", isDirectory = true),
             ),
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
+            supportedFilters = setOf(
+                AdvancedFilterField.DURATION,
+                AdvancedFilterField.RATING,
+            ),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "$BASE_URL/",
@@ -396,28 +503,78 @@ class PornhubSitePlugin(
                     FeedSort.DURATION -> "&o=lg"
                     else -> ""
                 }
+                val durationParams = buildSearchDurationParams(
+                    minMinutes = request.advancedFilters.minDurationMinutes,
+                    maxMinutes = request.advancedFilters.maxDurationMinutes,
+                )
                 return when (request.scope) {
-                    SearchScope.TAG -> "$base/video/search?search=${HtmlUrlCleaner.encodePathSegment(query)}&t=tag$searchOrder$ampPage"
+                    SearchScope.TAG -> "$base/video/search?search=${HtmlUrlCleaner.encodeQueryParam(query)}&t=tag$searchOrder$durationParams$ampPage"
                     SearchScope.AUTHOR -> resolveAuthorCandidateUrls(request, base).first()
-                    SearchScope.ALL, SearchScope.CHARACTER -> "$base/video/search?search=${HtmlUrlCleaner.encodePathSegment(query)}$searchOrder$ampPage"
+                    SearchScope.ALL, SearchScope.CHARACTER -> "$base/video/search?search=${HtmlUrlCleaner.encodeQueryParam(query)}$searchOrder$durationParams$ampPage"
                 }
             }
             if (category.isNotEmpty()) {
+                val categoryOrder = sortToOrderCode(request.sort)
                 return if (category.all(Char::isDigit)) {
-                    "$base/video?c=$category$ampPage"
+                    val orderPart = if (categoryOrder != null) "&o=$categoryOrder" else ""
+                    "$base/video?c=$category$orderPart$ampPage"
                 } else {
-                    "$base/categories/${HtmlUrlCleaner.encodePathSegment(category)}$qPage"
+                    val encodedCat = HtmlUrlCleaner.encodePathSegment(category)
+                    if (categoryOrder != null) {
+                        "$base/categories/$encodedCat?o=$categoryOrder$ampPage"
+                    } else {
+                        "$base/categories/$encodedCat$qPage"
+                    }
                 }
             }
             val order = when {
+                section == "featured" -> "ht"
                 section == "mostviewed" -> "mv"
                 section == "toprated" -> "tr"
+                section == "longest" -> "lg"
+                request.sort == FeedSort.TRENDING -> "ht"
                 request.sort == FeedSort.VIEWS || request.sort == FeedSort.POPULAR -> "mv"
                 request.sort == FeedSort.RATING || request.sort == FeedSort.LIKES -> "tr"
                 request.sort == FeedSort.DURATION -> "lg"
                 else -> "cm"
             }
             return "$base/video?o=$order$ampPage"
+        }
+
+        private fun buildSearchDurationParams(minMinutes: Int?, maxMinutes: Int?): String = buildString {
+            val minBucket = when {
+                minMinutes == null || minMinutes < 10 -> null
+                minMinutes >= 30 -> 30
+                minMinutes >= 20 -> 20
+                else -> 10
+            }
+            val maxBucket = when {
+                maxMinutes == null || maxMinutes <= 0 || maxMinutes > 30 -> null
+                maxMinutes <= 10 -> 10
+                maxMinutes <= 20 -> 20
+                else -> 30
+            }
+            if (minBucket != null) append("&min_duration=").append(minBucket)
+            if (maxBucket != null && (minBucket == null || maxBucket >= minBucket)) {
+                append("&max_duration=").append(maxBucket)
+            }
+        }
+
+        private fun sortToOrderCode(sort: FeedSort): String? = when (sort) {
+            FeedSort.TRENDING -> "ht"
+            FeedSort.VIEWS, FeedSort.POPULAR -> "mv"
+            FeedSort.RATING, FeedSort.LIKES -> "tr"
+            FeedSort.DURATION -> "lg"
+            else -> null
+        }
+
+        private fun parseOrderSort(raw: String?): FeedSort = when (raw?.lowercase()) {
+            "ht" -> FeedSort.TRENDING
+            "mv" -> FeedSort.VIEWS
+            "tr" -> FeedSort.RATING
+            "lg" -> FeedSort.DURATION
+            "cm", "mr" -> FeedSort.NEWEST
+            else -> FeedSort.DEFAULT
         }
 
         fun resolveAuthorCandidateUrls(
@@ -472,6 +629,7 @@ class PornhubSitePlugin(
             if (!request.category.isNullOrBlank()) return "分类"
             val sec = request.section?.trim().orEmpty()
             return DESCRIPTOR.sections.firstOrNull { it.id == sec }?.title ?: when (request.sort) {
+                FeedSort.TRENDING -> "热门精选"
                 FeedSort.VIEWS, FeedSort.POPULAR -> "最多播放"
                 FeedSort.RATING, FeedSort.LIKES -> "评分最高"
                 FeedSort.DURATION -> "最长时长"
@@ -496,313 +654,23 @@ class PornhubSitePlugin(
             return candidate?.takeIf { viewKeyRegex.matches(it) }
         }
 
-        /**
-         * Dual DOM parsing: tries desktop `li.pcVideoListItem` first, then falls back to mobile
-         * `li[data-video-vkey]` layout seamlessly.
-         */
-        fun parseCards(doc: Document, baseUrl: String = BASE_URL): List<MediaItem> {
-            val desktop = doc.select("li.pcVideoListItem, div.pcVideoListItem")
-                .mapNotNull { parseDesktopCard(it, baseUrl) }
-                .distinctBy { it.id }
-            if (desktop.isNotEmpty()) return desktop
-            return doc.select("li[data-video-vkey], div[data-video-vkey], li.videoblock")
-                .mapNotNull { parseMobileCard(it, baseUrl) }
-                .distinctBy { it.id }
-        }
+        fun parseCards(doc: Document, baseUrl: String = BASE_URL): List<MediaItem> =
+            PornhubParser.parseCards(doc, baseUrl)
 
-        private fun extractCardTitle(item: Element): String {
-            val prioritized = item.selectFirst("span.title a[href*=viewkey], div.title a[href*=viewkey]")
-            if (prioritized != null) {
-                val clean = HtmlUrlCleaner.cleanText(
-                    prioritized.attr("title").ifBlank { prioritized.text() },
-                )
-                if (clean.isNotBlank()) return clean
-            }
-            for (anchor in item.select("a[href*=viewkey]")) {
-                val clean = HtmlUrlCleaner.cleanText(
-                    anchor.attr("title").ifBlank { anchor.text() },
-                )
-                if (clean.isNotBlank()) return clean
-            }
-            return ""
-        }
-
-        private fun extractCardThumb(item: Element): String? {
-            val img = item.selectFirst("img[data-image], img[data-src], img[data-thumb_url], img[data-mediumthumb], img[data-poster], img[src]")
-                ?: return null
-            return listOf(
-                img.attr("data-image"),
-                img.attr("data-src"),
-                img.attr("data-thumb_url"),
-                img.attr("data-mediumthumb"),
-                img.attr("data-poster"),
-                img.attr("src"),
-            ).firstOrNull { it.isNotBlank() && !it.startsWith("data:", ignoreCase = true) }
-        }
-
-        private fun parseDesktopCard(item: Element, baseUrl: String): MediaItem? {
-            val key = item.attr("data-video-vkey").trim().ifBlank {
-                hrefViewKeyRegex.find(item.selectFirst("a[href*=viewkey]")?.attr("href").orEmpty())
-                    ?.groupValues?.get(1).orEmpty()
-            }
-            if (key.isBlank()) return null
-            val title = extractCardTitle(item)
-            if (title.isBlank()) return null
-            val thumbRaw = extractCardThumb(item)
-            val durationLabel = HtmlUrlCleaner.cleanText(item.selectFirst("var.duration")?.text().orEmpty())
-            val viewsLabel = HtmlUrlCleaner.cleanText(item.selectFirst("span.views var")?.text().orEmpty())
-            val preview = item.selectFirst("img[data-mediabook]")?.attr("data-mediabook").orEmpty()
-            return MediaItem(
-                siteId = SiteId.PORNHUB,
-                id = key,
-                url = "${baseUrl.trimEnd('/')}/view_video.php?viewkey=$key",
-                kind = MediaKind.VIDEO,
-                title = title,
-                coverUrl = VideoSiteSupport.resolveAbsolute(baseUrl, thumbRaw),
-                durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel),
-                views = VideoSiteSupport.parseCount(viewsLabel),
-                previewUrl = VideoSiteSupport.resolveAbsolute(baseUrl, preview).ifBlank { null },
-            )
-        }
-
-        private fun parseMobileCard(item: Element, baseUrl: String): MediaItem? {
-            val key = item.attr("data-video-vkey").trim().ifBlank {
-                hrefViewKeyRegex.find(item.selectFirst("a[href*=viewkey]")?.attr("href").orEmpty())
-                    ?.groupValues?.get(1).orEmpty()
-            }
-            if (!viewKeyRegex.matches(key)) return null
-            val title = extractCardTitle(item)
-            if (title.isBlank()) return null
-            val thumbRaw = extractCardThumb(item)
-            val durationLabel = HtmlUrlCleaner.cleanText(
-                item.selectFirst("div.duration span.time, span.time, var.duration")?.text().orEmpty(),
-            )
-            val viewsLabel = HtmlUrlCleaner.cleanText(item.selectFirst("div.views, span.views var")?.text().orEmpty())
-                .substringBefore(' ')
-            val preview = item.selectFirst("[data-webm]")?.attr("data-webm").orEmpty()
-            return MediaItem(
-                siteId = SiteId.PORNHUB,
-                id = key,
-                url = "${baseUrl.trimEnd('/')}/view_video.php?viewkey=$key",
-                kind = MediaKind.VIDEO,
-                title = title,
-                coverUrl = VideoSiteSupport.resolveAbsolute(baseUrl, thumbRaw),
-                durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel),
-                views = VideoSiteSupport.parseCount(viewsLabel),
-                previewUrl = VideoSiteSupport.resolveAbsolute(baseUrl, preview).ifBlank { null },
-            )
-        }
-
-        /**
-         * Extracts HLS/MP4 streams from `mediaDefinitions` in `flashvars_<id>` scripts.
-         * Supports both structured JSON array parsing (any field order) and non-nested brace regex fallback.
-         */
-        fun extractStreams(doc: Document): List<VideoStream> {
-            val scripts = doc.select("script").map { it.data() }.filter { it.contains("mediaDefinitions") }
-            val source = scripts.joinToString("\n").ifBlank { doc.outerHtml() }
-            val found = LinkedHashMap<String, VideoStream>()
-
-            // 1. Structured balanced-array JSON parse (handles arbitrary property order)
-            var searchFrom = 0
-            while (true) {
-                val marker = source.indexOf("mediaDefinitions", searchFrom)
-                if (marker < 0) break
-                val bracketStart = source.indexOf('[', marker)
-                if (bracketStart < 0) break
-                val arrayText = JsExtractor.extractBalanced(source, bracketStart, '[', ']')
-                if (arrayText != null) {
-                    val arr = runCatching { json.parseToJsonElement(arrayText) as? JsonArray }.getOrNull()
-                    if (arr != null) {
-                        for (el in arr) {
-                            val obj = el as? JsonObject ?: continue
-                            val format = (obj["format"] as? JsonPrimitive)?.contentOrNull?.lowercase() ?: continue
-                            if (format != "hls" && format != "mp4") continue
-                            val rawUrl = (obj["videoUrl"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-                            if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) continue
-                            val height = (obj["height"] as? JsonPrimitive)?.intOrNull
-                                ?: (obj["quality"] as? JsonPrimitive)?.contentOrNull?.removeSuffix("p")?.toIntOrNull()
-                                ?: 0
-                            addMediaDefinitionStream(found, height, format, rawUrl)
-                        }
-                    }
-                }
-                searchFrom = marker + "mediaDefinitions".length
-            }
-
-            // 2. Non-nested brace regex fallback (handles non-strict JS object literals)
-            for (match in mediaDefRegex.findAll(source)) {
-                val height = match.groupValues[1].toIntOrNull() ?: 0
-                val format = match.groupValues[2].lowercase()
-                val rawUrl = JsExtractor.unescapeJsString(match.groupValues[3]).trim()
-                if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) continue
-                addMediaDefinitionStream(found, height, format, rawUrl)
-            }
-
-            if (found.isNotEmpty()) {
-                val allStreams = found.values.toList()
-                val directStreams = allStreams.filterNot { it.url.contains("/video/get_media", ignoreCase = true) }
-                val effective = directStreams.ifEmpty { allStreams }
-                return effective.sortedWith(
-                    compareByDescending<VideoStream> { it.isHls }
-                        .thenByDescending { VideoSiteSupport.parseStreamHeight(it.label) },
-                )
-            }
-
-            return fallbackM3u8Regex.findAll(source)
-                .map { m ->
-                    val url = JsExtractor.unescapeJsString(m.groupValues[1]).trim()
-                    VideoStream(
-                        quality = "auto",
-                        label = "自动",
-                        url = url,
-                        isHls = true,
-                        mimeTypeHint = "application/vnd.apple.mpegurl",
-                    )
-                }
-                .distinctBy { it.url }
-                .toList()
-        }
-
-        private fun addMediaDefinitionStream(
-            target: LinkedHashMap<String, VideoStream>,
-            height: Int,
-            format: String,
-            url: String,
-        ) {
-            val isMp4 = format == "mp4"
-            val label = when {
-                isMp4 && height > 0 -> "${height}p MP4"
-                isMp4 -> "MP4 原画"
-                height > 0 -> "${height}p"
-                else -> "自动"
-            }
-            val quality = when {
-                isMp4 && height > 0 -> "${height}p-mp4"
-                isMp4 -> "mp4"
-                height > 0 -> "${height}p"
-                else -> "auto"
-            }
-            target.putIfAbsent(
-                label,
-                VideoStream(
-                    quality = quality,
-                    label = label,
-                    url = url,
-                    isHls = !isMp4,
-                    mimeTypeHint = if (isMp4) "video/mp4" else "application/vnd.apple.mpegurl",
-                ),
-            )
-        }
+        fun extractStreams(doc: Document): List<VideoStream> =
+            PornhubParser.extractStreams(doc)
 
         fun parseDetail(
             doc: Document,
             canonicalUrl: String,
             baseUrl: String,
             streams: List<VideoStream>,
-        ): VideoDetail {
-            val key = extractViewKey(canonicalUrl) ?: canonicalUrl.substringAfter("viewkey=")
-            val heading = HtmlUrlCleaner.cleanText(
-                doc.selectFirst("h1.title span, h1.title")?.text().orEmpty(),
-            ).ifBlank {
-                HtmlUrlCleaner.cleanText(doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty())
-            }
-            val poster = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty()
-            val description = HtmlUrlCleaner.cleanText(
-                doc.selectFirst("meta[property=og:description]")?.attr("content").orEmpty(),
-            )
-            val durationRaw = doc.selectFirst("meta[property=video:duration], meta[property=og:video:duration]")
-                ?.attr("content").orEmpty()
+        ): VideoDetail = PornhubParser.parseDetail(doc, canonicalUrl, baseUrl, streams)
 
-            val authors = doc.select(
-                "a[href*='/pornstar/'], a[href*='/model/'], a[href*='/channels/'], a[href*='/users/']",
-            ).mapNotNull { a ->
-                val rawHref = a.attr("href")
-                val absUrl = VideoSiteSupport.resolveAbsolute(baseUrl, rawHref)
-                val uri = UrlSanitizer.parseUriOrNull(absUrl) ?: return@mapNotNull null
-                val segments = VideoSiteSupport.pathSegments(uri)
-                val typeSegment = segments.getOrNull(0)?.lowercase(Locale.ROOT) ?: return@mapNotNull null
-                if (typeSegment !in AUTHOR_PATH_TYPES) return@mapNotNull null
-                val slug = segments.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val label = HtmlUrlCleaner.cleanText(a.text())
-                if (label.isBlank()) return@mapNotNull null
-                AuthorRef(
-                    id = slug,
-                    name = label,
-                    role = "performer",
-                    url = "${baseUrl.trimEnd('/')}/$typeSegment/$slug",
-                )
-            }.distinctBy { it.id }.take(12)
+        fun totalPages(doc: Document, currentPage: Int): Int =
+            PornhubParser.totalPages(doc, currentPage)
 
-            val categories = doc.select("a[href*=categories/], a[href*=video?c=]").mapNotNull { a ->
-                val href = a.attr("href")
-                val slug = href.substringAfter("categories/", href.substringAfter("c=", ""))
-                    .substringBefore('&')
-                    .substringBefore('?')
-                    .trimEnd('/')
-                val label = HtmlUrlCleaner.cleanText(a.text())
-                if (slug.isBlank() || label.isBlank()) return@mapNotNull null
-                TagRef(
-                    slug = slug,
-                    label = label,
-                    namespace = "category",
-                    url = VideoSiteSupport.resolveAbsolute(baseUrl, href),
-                )
-            }.distinctBy { it.slug }.take(16)
-
-            val tags = doc.select("a[href*=tags/]").mapNotNull { a ->
-                val href = a.attr("href")
-                val slug = href.substringAfter("tags/").substringBefore('?').substringBefore('#').trimEnd('/')
-                val label = HtmlUrlCleaner.cleanText(a.text())
-                if (slug.isBlank() || label.isBlank()) return@mapNotNull null
-                TagRef(
-                    slug = slug,
-                    label = label,
-                    url = VideoSiteSupport.resolveAbsolute(baseUrl, href),
-                )
-            }.distinctBy { it.slug }.take(16)
-
-            val related = parseCards(doc, baseUrl).filter { it.id != key }
-            val item = MediaItem(
-                siteId = SiteId.PORNHUB,
-                id = key,
-                url = canonicalUrl,
-                kind = MediaKind.VIDEO,
-                title = heading.ifBlank { "视频 $key" },
-                coverUrl = VideoSiteSupport.resolveAbsolute(baseUrl, poster),
-                durationSeconds = VideoSiteSupport.parseDurationSeconds(durationRaw),
-                author = authors.firstOrNull(),
-                tags = tags,
-            )
-
-            return VideoDetail(
-                item = item,
-                description = description,
-                streams = streams,
-                tags = tags,
-                authors = authors,
-                categories = categories,
-                related = related,
-            )
-        }
-
-        fun totalPages(doc: Document, currentPage: Int): Int {
-            val maxFound = doc.select("a[href*=page=], li.page_number a[href]").mapNotNull { a ->
-                a.text().trim().toIntOrNull()
-                    ?: pageParamRegex.find(a.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
-            }.maxOrNull() ?: currentPage
-            return maxFound.coerceAtLeast(currentPage)
-        }
-
-        fun looksEmpty(doc: Document): Boolean {
-            if (doc.select("li.pcVideoListItem, div.pcVideoListItem, li[data-video-vkey], div[data-video-vkey], li.videoblock").isNotEmpty()) {
-                return false
-            }
-            val text = doc.text()
-            return text.contains("No results", ignoreCase = true) ||
-                text.contains("没有找到", ignoreCase = true) ||
-                text.contains("No videos found", ignoreCase = true) ||
-                text.contains("has not uploaded any videos", ignoreCase = true) ||
-                text.contains("This user has no videos", ignoreCase = true)
-        }
+        fun looksEmpty(doc: Document): Boolean =
+            PornhubParser.looksEmpty(doc)
     }
 }

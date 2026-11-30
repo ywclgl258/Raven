@@ -20,6 +20,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
@@ -208,7 +209,7 @@ class IwaraSitePlugin(
             if (request.page <= 0) {
                 throw SiteException.Unsupported("页码必须大于零", siteId = SiteId.IWARA)
             }
-            val isSubscriptions = request.section == "subscriptions"
+            val isSubscriptions = request.section == "subscriptions" || request.section == "subscriptions-images"
             val isGallery = isGalleryRequest(request)
             var resolvedRequest = request
 
@@ -247,23 +248,14 @@ class IwaraSitePlugin(
             } else {
                 parseVideoFeed(data, resolvedRequest, fromCache = fromCache)
             }
-            if (!isGallery && !request.advancedFilters.isEmpty) {
+            if (!request.advancedFilters.isEmpty) {
                 val filtered = VideoSiteSupport.applyLocalFilters(
                     items = page.items,
                     filters = request.advancedFilters,
-                    filterDuration = true,
+                    filterDuration = !isGallery,
                     filterRating = false,
                     filterExcludeTags = true,
-                )
-                return page.copy(items = filtered)
-            }
-            if (isGallery && request.advancedFilters.excludeTags.isNotEmpty()) {
-                val filtered = VideoSiteSupport.applyLocalFilters(
-                    items = page.items,
-                    filters = request.advancedFilters,
-                    filterDuration = false,
-                    filterRating = false,
-                    filterExcludeTags = true,
+                    filterDateRange = true,
                 )
                 return page.copy(items = filtered)
             }
@@ -271,9 +263,11 @@ class IwaraSitePlugin(
         }
 
         override fun supportedSorts(request: FeedRequest): List<FeedSort> = when (request.section) {
+            "trending" -> listOf(FeedSort.TRENDING)
             "popular" -> listOf(FeedSort.POPULAR)
+            "views" -> listOf(FeedSort.VIEWS)
             "liked", "image-likes" -> listOf(FeedSort.LIKES)
-            "subscriptions" -> listOf(FeedSort.NEWEST)
+            "subscriptions", "subscriptions-images" -> listOf(FeedSort.NEWEST)
             else -> {
                 val isSearch = request.scope == SearchScope.ALL && !request.query.isNullOrBlank()
                 descriptor.feedSorts.filter { isSearch || it != FeedSort.RELEVANCE }
@@ -288,10 +282,7 @@ class IwaraSitePlugin(
             SearchScope.TAG,
             SearchScope.AUTHOR,
         )
-        override val supportedFilters: Set<AdvancedFilterField> = setOf(
-            AdvancedFilterField.INCLUDE_TAGS,
-            AdvancedFilterField.DURATION,
-        )
+        override val supportedFilters: Set<AdvancedFilterField> = descriptor.supportedFilters
         override val supportsExcludeTags: Boolean = false
         override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
             if (scope == SearchScope.ALL) {
@@ -307,16 +298,7 @@ class IwaraSitePlugin(
                 ?: throw SiteException.ParseError("无法识别 Iwara 视频地址", siteId = SiteId.IWARA)
             val endpoint = "$API_BASE/video/$id"
             val metadata = requireJsonObject(fetchApiJson(endpoint))
-            if (metadata.str("embedUrl").isNotBlank()) {
-                throw SiteException.Unsupported("该视频为外站嵌入，暂不支持在应用内播放", siteId = SiteId.IWARA)
-            }
-            val fileUrl = metadata.str("fileUrl")
-            if (fileUrl.isBlank()) {
-                if (metadata.bool("private") == true) {
-                    throw SiteException.AuthRequired("该视频需要登录或作者授权，当前仅支持公开视频", siteId = SiteId.IWARA)
-                }
-                throw SiteException.NotFound("视频没有可用片源，可能尚在转码或已被移除", siteId = SiteId.IWARA)
-            }
+            val fileUrl = requirePlayableFileUrl(metadata)
 
             val relatedDeferred = async {
                 optionalArray { requireJsonObject(fetchApiJson("$endpoint/related")).arr("results") }
@@ -332,18 +314,68 @@ class IwaraSitePlugin(
                 comments = commentsDeferred.await(),
             )
         }
+
+        override suspend fun refreshStreams(url: String): List<VideoStream> {
+            val (metadata, sources) = loadVideoMetadataAndSources(url)
+            val streams = IwaraPayloadParser.buildVideoStreams(metadata, sources, download = false)
+            if (streams.isEmpty()) {
+                throw SiteException.ParseError("Iwara 没有可用的 HTTPS 视频源，请稍后重试", siteId = SiteId.IWARA)
+            }
+            return streams
+        }
+
+        override suspend fun refreshDownloadStreams(url: String): List<VideoStream> {
+            val (metadata, sources) = loadVideoMetadataAndSources(url)
+            val downloads = IwaraPayloadParser.buildVideoStreams(metadata, sources, download = true)
+            val playback = IwaraPayloadParser.buildVideoStreams(metadata, sources, download = false)
+            return (downloads + playback).distinctBy { it.url }
+        }
+    }
+
+    private suspend fun loadVideoMetadataAndSources(url: String): Pair<JsonObject, JsonArray> {
+        val id = extractVideoId(url)
+            ?: throw SiteException.ParseError("无法识别 Iwara 视频地址", siteId = SiteId.IWARA)
+        val metadata = requireJsonObject(fetchApiJson("$API_BASE/video/$id", allowCache = false))
+        val fileUrl = requirePlayableFileUrl(metadata)
+        return metadata to fetchSignedSources(fileUrl)
+    }
+
+    private fun requirePlayableFileUrl(metadata: JsonObject): String {
+        if (metadata.str("embedUrl").isNotBlank()) {
+            throw SiteException.Unsupported("该视频为外站嵌入，暂不支持在应用内播放", siteId = SiteId.IWARA)
+        }
+        val fileUrl = metadata.str("fileUrl")
+        if (fileUrl.isBlank()) {
+            if (metadata.bool("private") == true) {
+                throw SiteException.AuthRequired("该视频需要登录或作者授权，当前仅支持公开视频", siteId = SiteId.IWARA)
+            }
+            throw SiteException.NotFound("视频没有可用片源，可能尚在转码或已被移除", siteId = SiteId.IWARA)
+        }
+        return fileUrl
     }
 
     override val gallerySource: GallerySource = object : GallerySource {
-        override suspend fun loadGalleryDetail(url: String): GalleryDetail {
+        override suspend fun loadGalleryDetail(url: String): GalleryDetail = coroutineScope {
             val id = extractImageId(url)
                 ?: throw SiteException.ParseError("无法识别 Iwara 图库地址", siteId = SiteId.IWARA)
-            val data = fetchGalleryMetadata(id, refresh = false)
-            val detail = parseGalleryDetail(data)
+            val endpoint = "$API_BASE/image/$id"
+            val dataDeferred = async { fetchGalleryMetadata(id, refresh = false) }
+            val relatedDeferred = async {
+                optionalArray { requireJsonObject(fetchApiJson("$endpoint/related")).arr("results") }
+            }
+            val commentsDeferred = async {
+                optionalArray { requireJsonObject(fetchApiJson("$endpoint/comments?limit=12&page=0")).arr("results") }
+            }
+            val data = dataDeferred.await()
+            val detail = parseGalleryDetail(
+                data = data,
+                related = relatedDeferred.await(),
+                comments = commentsDeferred.await(),
+            )
             if (detail.pageCount <= 0) {
                 throw SiteException.ParseError("该图库没有可阅读的图片文件", siteId = SiteId.IWARA)
             }
-            return detail
+            detail
         }
 
         override suspend fun loadGalleryPage(
@@ -463,6 +495,7 @@ class IwaraSitePlugin(
                     val sort = parseApiSort(params["sort"]?.firstOrNull())
                     val tags = params["tags"]?.firstOrNull().orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
                     val user = params["user"]?.firstOrNull()?.takeIf { it.isNotBlank() }
+                    val (filterYear, filterMonth) = parseDateFilterParam(params["date"]?.firstOrNull())
                     if (user != null) {
                         return ResolvedLink.Feed(
                             FeedRequest(
@@ -472,7 +505,11 @@ class IwaraSitePlugin(
                                 sort = sort,
                                 page = page,
                                 mediaKind = mediaKind,
-                                advancedFilters = AdvancedSearchFilters(includeTags = tags),
+                                advancedFilters = AdvancedSearchFilters(
+                                    includeTags = tags,
+                                    year = filterYear,
+                                    month = filterMonth,
+                                ),
                             ),
                         )
                     }
@@ -485,7 +522,11 @@ class IwaraSitePlugin(
                                 sort = sort,
                                 page = page,
                                 mediaKind = mediaKind,
-                                advancedFilters = AdvancedSearchFilters(includeTags = tags.drop(1)),
+                                advancedFilters = AdvancedSearchFilters(
+                                    includeTags = tags.drop(1),
+                                    year = filterYear,
+                                    month = filterMonth,
+                                ),
                             ),
                         )
                     }
@@ -496,6 +537,10 @@ class IwaraSitePlugin(
                             sort = sort,
                             page = page,
                             mediaKind = mediaKind,
+                            advancedFilters = AdvancedSearchFilters(
+                                year = filterYear,
+                                month = filterMonth,
+                            ),
                         ),
                     )
                 }
@@ -643,6 +688,7 @@ class IwaraSitePlugin(
         private val uuidRegex = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}")
         private val mainScriptRegex = Regex("""src=["'](/main\.[a-fA-F0-9]+\.js)["']""")
         private val saltRegex = Regex(""""_"\+[\w$.]+expires\+"_([A-Za-z0-9]{16,})"""")
+        private val dateParamRegex = Regex("^(\\d{4})(?:-(\\d{1,2}))?$")
 
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             id = SiteId.IWARA,
@@ -683,6 +729,7 @@ class IwaraSitePlugin(
                 SiteSectionSpec("liked", "点赞榜", defaultSort = FeedSort.LIKES, mediaKind = MediaKind.VIDEO),
                 SiteSectionSpec("views", "播放榜", defaultSort = FeedSort.VIEWS, mediaKind = MediaKind.VIDEO),
                 SiteSectionSpec("subscriptions", "关注动态", "已关注作者的最新作品，需要在设置中登录", defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.VIDEO),
+                SiteSectionSpec("subscriptions-images", "关注图库", "已关注作者的最新图库，需要在设置中登录", defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.PHOTO),
             ),
             searchScopes = listOf(
                 SearchScope.ALL,
@@ -692,6 +739,8 @@ class IwaraSitePlugin(
             supportedFilters = setOf(
                 AdvancedFilterField.INCLUDE_TAGS,
                 AdvancedFilterField.DURATION,
+                AdvancedFilterField.YEAR,
+                AdvancedFilterField.MONTH,
             ),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.RAVEN_API_UA,
@@ -708,7 +757,8 @@ class IwaraSitePlugin(
         fun isGalleryRequest(request: FeedRequest): Boolean =
             request.mediaKind?.isGallery == true ||
                 request.section == "images" ||
-                request.section == "image-likes"
+                request.section == "image-likes" ||
+                request.section == "subscriptions-images"
 
         fun resolveFeedUrl(request: FeedRequest, apiBase: String = API_BASE): String {
             require(request.page > 0) { "页码必须大于零" }
@@ -716,6 +766,9 @@ class IwaraSitePlugin(
             val base = apiBase.trimEnd('/')
             if (request.section == "subscriptions") {
                 return "$base/subscriptions/videos?page=$pageZeroBased&limit=$PAGE_LIMIT"
+            }
+            if (request.section == "subscriptions-images") {
+                return "$base/subscriptions/images?page=$pageZeroBased&limit=$PAGE_LIMIT"
             }
 
             val query = request.query?.trim().orEmpty()
@@ -747,6 +800,12 @@ class IwaraSitePlugin(
             }
             if (request.scope == SearchScope.AUTHOR && query.isNotEmpty()) {
                 params.add("user" to query)
+            }
+            val year = request.advancedFilters.year
+            if (year != null && year in 1900..2200) {
+                val month = request.advancedFilters.month?.takeIf { it in 1..12 }
+                val dateVal = if (month != null) "%04d-%02d".format(java.util.Locale.ROOT, year, month) else year.toString()
+                params.add("date" to dateVal)
             }
 
             val sort = when {
@@ -840,7 +899,18 @@ class IwaraSitePlugin(
         fun parseGalleryFiles(data: JsonObject): Pair<List<GalleryPage>, Int> =
             IwaraPayloadParser.parseGalleryFiles(data)
 
-        fun parseGalleryDetail(data: JsonObject): GalleryDetail = IwaraPayloadParser.parseGalleryDetail(data)
+        fun parseGalleryDetail(
+            data: JsonObject,
+            related: JsonArray = JsonArray(emptyList()),
+            comments: JsonArray = JsonArray(emptyList()),
+        ): GalleryDetail = IwaraPayloadParser.parseGalleryDetail(data, related, comments)
+
+        private fun parseDateFilterParam(raw: String?): Pair<Int?, Int?> {
+            val match = raw?.trim()?.let { dateParamRegex.matchEntire(it) } ?: return null to null
+            val year = match.groupValues[1].toIntOrNull()?.takeIf { it in 1900..2200 } ?: return null to null
+            val month = match.groupValues[2].takeIf { it.isNotEmpty() }?.toIntOrNull()?.takeIf { it in 1..12 }
+            return year to month
+        }
 
         private fun parseApiSort(raw: String?): FeedSort = when (raw?.lowercase()) {
             "trending" -> FeedSort.TRENDING

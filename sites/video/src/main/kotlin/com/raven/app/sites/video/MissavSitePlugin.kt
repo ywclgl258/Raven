@@ -1,6 +1,7 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
@@ -58,9 +59,25 @@ class MissavSitePlugin(
     )
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
-            val newRequest = FeedRequest(siteId = SiteId.MISSAV, section = "new", sort = FeedSort.NEWEST)
-            val popularRequest = FeedRequest(siteId = SiteId.MISSAV, section = "popular", sort = FeedSort.POPULAR)
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
+
+        override suspend fun loadHome(
+            language: ComicLanguage,
+            excludeTags: List<String>,
+        ): HomeFeed = coroutineScope {
+            val filters = VideoSiteSupport.filtersWithExcludeTags(excludeTags)
+            val newRequest = FeedRequest(
+                siteId = SiteId.MISSAV,
+                section = "new",
+                sort = FeedSort.NEWEST,
+                advancedFilters = filters,
+            )
+            val popularRequest = FeedRequest(
+                siteId = SiteId.MISSAV,
+                section = "popular",
+                sort = FeedSort.POPULAR,
+                advancedFilters = filters,
+            )
             val newDeferred = async { loadFeed(newRequest) }
             val popularDeferred = async { suspendRunCatching { loadFeed(popularRequest) }.getOrNull() }
             val newPage = newDeferred.await()
@@ -77,6 +94,7 @@ class MissavSitePlugin(
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
+            VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.MISSAV)
             val url = resolveFeedUrl(request)
             val (response, html) = VideoSiteSupport.fetchHtmlWithMirror(
                 http = http,
@@ -91,11 +109,19 @@ class MissavSitePlugin(
             if (items.isEmpty() && !looksEmpty(doc)) {
                 throw SiteException.ParseError("MissAV 未返回可识别的列表，站点可能已改版", siteId = SiteId.MISSAV)
             }
+            val filtered = VideoSiteSupport.applyLocalFilters(
+                items = items,
+                filters = request.advancedFilters,
+                filterDuration = true,
+                filterRating = false,
+                filterExcludeTags = true,
+                filterDateRange = true,
+            )
             val current = request.page.coerceAtLeast(1)
             val total = lastPage(doc)?.coerceAtLeast(current) ?: current
             val hasMore = current < total
             return FeedPage(
-                items = items,
+                items = filtered,
                 nextPage = if (hasMore) current + 1 else null,
                 hasMore = hasMore,
                 totalPages = total,
@@ -111,7 +137,7 @@ class MissavSitePlugin(
                 listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR)
             }
             !request.category.isNullOrBlank() -> listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR)
-            request.section == "popular" -> listOf(FeedSort.POPULAR)
+            request.section in setOf("popular", "today-hot", "weekly-hot", "monthly-hot") -> listOf(FeedSort.POPULAR)
             else -> listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR)
         }
     }
@@ -123,6 +149,7 @@ class MissavSitePlugin(
             SearchScope.TAG,
             SearchScope.AUTHOR,
         )
+        override val supportedFilters: Set<AdvancedFilterField> = descriptor.supportedFilters
         override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
             if (scope == SearchScope.ALL) {
                 listOf(FeedSort.RELEVANCE, FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR)
@@ -144,11 +171,11 @@ class MissavSitePlugin(
             )
             val assetOrigin = VideoSiteSupport.hostOrigin(response.finalUrl, BASE_URL)
             val doc = Jsoup.parse(html, assetOrigin)
-            val streams = extractStreams(html)
+            val (streams, vttUrl) = extractStreamsAndVtt(html, assetOrigin)
             if (streams.isEmpty()) {
                 throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.MISSAV)
             }
-            return parseDetail(doc, canonicalUrl, assetOrigin, streams)
+            return parseDetail(doc, canonicalUrl, assetOrigin, streams, vttUrl)
         }
     }
 
@@ -158,9 +185,10 @@ class MissavSitePlugin(
             page: Int,
             query: String?,
         ): List<DirectoryEntry> {
-            val path = when (section) {
-                "genres" -> "/genres"
-                "actresses" -> "/actresses"
+            val (path, segment, kind) = when (section) {
+                "genres" -> Triple("/genres", "/genres/", SearchScope.TAG)
+                "actresses" -> Triple("/actresses", "/actresses/", SearchScope.AUTHOR)
+                "makers" -> Triple("/makers", "/makers/", SearchScope.ALL)
                 else -> return emptyList()
             }
             val url = if (page > 1) "$BASE_URL$path?page=$page" else "$BASE_URL$path"
@@ -173,20 +201,29 @@ class MissavSitePlugin(
             )
             val assetOrigin = VideoSiteSupport.hostOrigin(response.finalUrl, BASE_URL)
             val doc = Jsoup.parse(html, assetOrigin)
-            val segment = if (section == "genres") "/genres/" else "/actresses/"
-            val kind = if (section == "genres") SearchScope.TAG else SearchScope.AUTHOR
             val entries = doc.select("a[href*=$segment]").mapNotNull { a ->
                 val rawHref = a.attr("href")
                 val rawSlug = rawHref.substringAfter(segment).substringBefore('?').substringBefore('#').trimEnd('/')
                 if (rawSlug.isBlank() || rawSlug == "ranking" || rawSlug.contains('/')) return@mapNotNull null
                 val slug = HtmlUrlCleaner.decodeUrlComponent(rawSlug)
-                val label = HtmlUrlCleaner.cleanText(a.text()).ifBlank { slug }
+                val cardRoot = a.closest("div.space-y-2, div.text-center, li") ?: a.parent()
+                val title = HtmlUrlCleaner.cleanText(
+                    a.selectFirst("h4, h3, span")?.text().orEmpty().ifBlank { a.text() },
+                ).ifBlank { slug }
+                val img = a.selectFirst("img") ?: cardRoot?.selectFirst("img")
+                val thumbRaw = listOf(img?.attr("data-src"), img?.attr("src"))
+                    .firstOrNull { !it.isNullOrBlank() && !it.startsWith("data:", ignoreCase = true) }
+                val countText = cardRoot?.select("p, span")
+                    ?.map { HtmlUrlCleaner.cleanText(it.text()) }
+                    ?.firstOrNull { countHintRegex.containsMatchIn(it) }
                 DirectoryEntry(
                     siteId = SiteId.MISSAV,
                     id = slug,
-                    title = label,
+                    title = title,
                     url = "$BASE_URL$segment$rawSlug",
                     kind = kind,
+                    coverUrl = VideoSiteSupport.resolveAbsolute(assetOrigin, thumbRaw),
+                    itemCount = VideoSiteSupport.parseCount(countText)?.toInt(),
                 )
             }.distinctBy { it.id }
             val q = query?.trim().orEmpty()
@@ -286,11 +323,45 @@ class MissavSitePlugin(
                         )
                     }
                 }
+                "makers" -> {
+                    val slug = parts.getOrNull(1)?.takeIf { it.isNotBlank() }
+                    if (slug == null) {
+                        ResolvedLink.Directory(SiteId.MISSAV, "makers", "$BASE_URL/makers")
+                    } else {
+                        ResolvedLink.Feed(
+                            FeedRequest(
+                                siteId = SiteId.MISSAV,
+                                category = "makers/$slug",
+                                sort = if (sort == FeedSort.DEFAULT) FeedSort.NEWEST else sort,
+                                page = page,
+                            ),
+                        )
+                    }
+                }
+                "series", "labels", "tags" -> {
+                    val slug = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return null
+                    ResolvedLink.Feed(
+                        FeedRequest(
+                            siteId = SiteId.MISSAV,
+                            category = "${parts[0].lowercase()}/$slug",
+                            sort = if (sort == FeedSort.DEFAULT) FeedSort.NEWEST else sort,
+                            page = page,
+                        ),
+                    )
+                }
                 "uncensored-leak", "chinese-subtitle" -> ResolvedLink.Feed(
                     FeedRequest(
                         siteId = SiteId.MISSAV,
                         category = parts[0].lowercase(),
                         sort = if (sort == FeedSort.DEFAULT) FeedSort.NEWEST else sort,
+                        page = page,
+                    ),
+                )
+                "today-hot", "weekly-hot", "monthly-hot" -> ResolvedLink.Feed(
+                    FeedRequest(
+                        siteId = SiteId.MISSAV,
+                        section = parts[0].lowercase(),
+                        sort = FeedSort.POPULAR,
                         page = page,
                     ),
                 )
@@ -311,6 +382,9 @@ class MissavSitePlugin(
         const val BASE_URL: String = "https://missav.ws"
         private val videoPathRegex = Regex("^/([a-z0-9]+(?:[-_][a-z0-9]+)+)/?$", RegexOption.IGNORE_CASE)
         private val playlistRegex = Regex("""(https?://[^'"\s]+?/[0-9a-f-]{32,36}/playlist\.m3u8)""")
+        private val namedSourceRegex = Regex("""source(\d{3,4})\s*=\s*['"](https?://[^'"\s]+\.m3u8[^'"\s]*)['"]""", RegexOption.IGNORE_CASE)
+        private val vttUrlRegex = Regex("""(https?://[^'"\s]+\.vtt(?:\?[^'"\s]*)?)""", RegexOption.IGNORE_CASE)
+        private val countHintRegex = Regex("""\d[\d,.\s]*(?:部|videos?|影片)?""", RegexOption.IGNORE_CASE)
         private val pageParamRegex = Regex("[?&]page=(\\d+)")
         private val langPrefixRegex = Regex("^[a-z]{2}(?:-[a-z]{2})?$", RegexOption.IGNORE_CASE)
         private val mirrorSegmentRegex = Regex("^dm\\d+$", RegexOption.IGNORE_CASE)
@@ -318,6 +392,7 @@ class MissavSitePlugin(
             "search", "genres", "actresses", "new", "release",
             "uncensored-leak", "chinese-subtitle", "makers",
             "today-hot", "weekly-hot", "monthly-hot",
+            "series", "labels", "tags",
         )
 
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
@@ -332,24 +407,31 @@ class MissavSitePlugin(
                 SiteCapability.FEED,
                 SiteCapability.EXPLORE,
                 SiteCapability.SEARCH,
+                SiteCapability.ADVANCED_SEARCH,
                 SiteCapability.DIRECTORY,
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
                 SiteCapability.RELATED,
                 SiteCapability.MIRRORS,
+                SiteCapability.STREAM_QUALITIES,
             ),
             accessNote = "受限时切换镜像",
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR),
             sections = listOf(
                 SiteSectionSpec("new", "最近更新", "刚上架的作品", defaultSort = FeedSort.NEWEST),
                 SiteSectionSpec("release", "新作上市", defaultSort = FeedSort.NEWEST),
+                SiteSectionSpec("today-hot", "今日热门", defaultSort = FeedSort.POPULAR),
+                SiteSectionSpec("weekly-hot", "本周热门", defaultSort = FeedSort.POPULAR),
+                SiteSectionSpec("monthly-hot", "本月热门", defaultSort = FeedSort.POPULAR),
                 SiteSectionSpec("uncensored-leak", "无码流出", category = "uncensored-leak"),
                 SiteSectionSpec("chinese-subtitle", "中文字幕", category = "chinese-subtitle"),
                 SiteSectionSpec("popular", "人气排行", defaultSort = FeedSort.POPULAR),
                 SiteSectionSpec("genres", "类型索引", "按题材浏览", isDirectory = true),
                 SiteSectionSpec("actresses", "女优列表", isDirectory = true),
+                SiteSectionSpec("makers", "片商列表", isDirectory = true),
             ),
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
+            supportedFilters = setOf(AdvancedFilterField.DURATION),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "$BASE_URL/",
@@ -395,6 +477,9 @@ class MissavSitePlugin(
             }
             if (section == "popular") {
                 return paged("$base/new?sort=monthly_views")
+            }
+            if (section in setOf("today-hot", "weekly-hot", "monthly-hot")) {
+                return paged("$base/$section")
             }
 
             val path = section.ifBlank { "new" }.trim('/')
@@ -464,6 +549,9 @@ class MissavSitePlugin(
                 .firstOrNull { !it.isNullOrBlank() && !it.startsWith("data:", ignoreCase = true) }
             val previewRaw = card.selectFirst("video[data-src]")?.attr("data-src")
             val durationLabel = HtmlUrlCleaner.cleanText(card.selectFirst("span.absolute")?.text().orEmpty())
+            val badge = card.select("a.bg-blue-800, span.bg-blue-800, a.bg-red-800, span.bg-red-800")
+                .map { HtmlUrlCleaner.cleanText(it.text()) }
+                .firstOrNull { it.isNotBlank() && it != durationLabel }
             return MediaItem(
                 siteId = SiteId.MISSAV,
                 id = id,
@@ -473,6 +561,9 @@ class MissavSitePlugin(
                 coverUrl = VideoSiteSupport.resolveAbsolute(assetOrigin, thumbRaw),
                 durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel),
                 previewUrl = VideoSiteSupport.resolveAbsolute(assetOrigin, previewRaw).ifBlank { null },
+                extra = buildMap {
+                    if (!badge.isNullOrBlank()) put("badge", badge)
+                },
             )
         }
 
@@ -490,12 +581,27 @@ class MissavSitePlugin(
             }.maxOrNull()
 
         /**
-         * Extracts the master HLS playlist URL using single-pass [Base62Packer.unpackAll].
+         * Extracts the master HLS playlist URL and optional explicit quality variants / VTT sprites
+         * using single-pass [Base62Packer.unpackAll].
          */
-        fun extractStreams(html: String): List<VideoStream> {
-            for (unpacked in Base62Packer.unpackAll(html)) {
-                findPlaylistUrl(unpacked)?.let { playlistUrl ->
-                    return listOf(
+        fun extractStreams(html: String): List<VideoStream> =
+            extractStreamsAndVtt(html, BASE_URL).first
+
+        fun extractStreamsAndVtt(html: String, assetOrigin: String = BASE_URL): Pair<List<VideoStream>, String?> {
+            val unpackedBlocks = Base62Packer.unpackAll(html)
+            val candidates = unpackedBlocks + html
+            val streams = LinkedHashMap<String, VideoStream>()
+            var vttUrl: String? = null
+
+            for (text in candidates) {
+                if (vttUrl == null) {
+                    vttUrl = vttUrlRegex.find(text)?.groupValues?.get(1)
+                        ?.let { VideoSiteSupport.resolveAbsolute(assetOrigin, it) }
+                        ?.ifBlank { null }
+                }
+                findPlaylistUrl(text)?.let { playlistUrl ->
+                    streams.putIfAbsent(
+                        "auto",
                         VideoStream(
                             quality = "auto",
                             label = "自动",
@@ -505,19 +611,37 @@ class MissavSitePlugin(
                         ),
                     )
                 }
+                for (match in namedSourceRegex.findAll(text)) {
+                    val rawTier = match.groupValues[1].toIntOrNull() ?: continue
+                    val streamUrl = match.groupValues[2].trim()
+                    val height = when {
+                        rawTier >= 1200 -> 720
+                        rawTier >= 800 -> 480
+                        rawTier in 144..2160 -> rawTier
+                        else -> 0
+                    }
+                    val label = if (height > 0) "${height}p" else "${rawTier}p"
+                    if (streams.values.none { it.url == streamUrl }) {
+                        streams.putIfAbsent(
+                            label,
+                            VideoStream(
+                                quality = label,
+                                label = label,
+                                url = streamUrl,
+                                isHls = true,
+                                mimeTypeHint = "application/vnd.apple.mpegurl",
+                            ),
+                        )
+                    }
+                }
+                if (streams.isNotEmpty() && text !== html) break
             }
-            findPlaylistUrl(html)?.let { playlistUrl ->
-                return listOf(
-                    VideoStream(
-                        quality = "auto",
-                        label = "自动",
-                        url = playlistUrl,
-                        isHls = true,
-                        mimeTypeHint = "application/vnd.apple.mpegurl",
-                    ),
-                )
-            }
-            return emptyList()
+
+            val ordered = streams.values.sortedWith(
+                compareByDescending<VideoStream> { it.quality == "auto" }
+                    .thenByDescending { VideoSiteSupport.parseStreamHeight(it.label) },
+            )
+            return ordered to vttUrl
         }
 
         private fun findPlaylistUrl(text: String): String? =
@@ -528,15 +652,26 @@ class MissavSitePlugin(
             canonicalUrl: String,
             assetOrigin: String,
             streams: List<VideoStream>,
+            seekPreviewVttUrl: String? = null,
         ): VideoDetail {
             val id = canonicalUrl.trimEnd('/').substringAfterLast('/')
+            val jsonLd = VideoSiteSupport.extractJsonLdVideoMetadata(doc)
             val heading = HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
+                .ifBlank { jsonLd?.title.orEmpty() }
             val posterRaw = doc.selectFirst("video.player")?.attr("data-poster").orEmpty()
                 .ifBlank { doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty() }
+                .ifBlank { jsonLd?.thumbnailUrl.orEmpty() }
             val durationRaw = doc.selectFirst("meta[property=og:video:duration]")?.attr("content").orEmpty()
+            val durationSeconds = VideoSiteSupport.parseDurationSeconds(durationRaw) ?: jsonLd?.durationSeconds
             val description = HtmlUrlCleaner.cleanText(
                 doc.selectFirst("meta[property=og:description]")?.attr("content").orEmpty(),
-            )
+            ).ifBlank { jsonLd?.description.orEmpty() }
+            val dateLabel = VideoSiteSupport.extractDateLabel(
+                doc.selectFirst("time[datetime]")?.attr("datetime")?.takeIf { it.isNotBlank() }
+                    ?: doc.selectFirst("time")?.text()?.takeIf { it.isNotBlank() }
+                    ?: doc.select("div.text-secondary, span.font-medium").map { it.text() }
+                        .firstOrNull { VideoSiteSupport.extractDateLabel(it) != null },
+            ) ?: jsonLd?.uploadDate
 
             val authors = doc.select("a[href*=/actresses/]").mapNotNull { a ->
                 val rawSlug = a.attr("href").substringAfter("/actresses/").substringBefore('?').substringBefore('#').trimEnd('/')
@@ -546,13 +681,37 @@ class MissavSitePlugin(
                 AuthorRef(id = slug, name = name, role = "actress", url = "$BASE_URL/actresses/$rawSlug")
             }.distinctBy { it.id }
 
-            val tags = doc.select("a[href*=/genres/]").mapNotNull { a ->
+            val genreTags = doc.select("a[href*=/genres/]").mapNotNull { a ->
                 val rawSlug = a.attr("href").substringAfter("/genres/").substringBefore('?').substringBefore('#').trimEnd('/')
                 if (rawSlug.isBlank() || rawSlug.contains('/')) return@mapNotNull null
                 val slug = HtmlUrlCleaner.decodeUrlComponent(rawSlug)
                 val label = HtmlUrlCleaner.cleanText(a.text()).ifBlank { slug }
                 TagRef(slug = slug, label = label, url = "$BASE_URL/genres/$rawSlug")
-            }.distinctBy { it.slug }
+            }
+            val extraTags = doc.select("a[href*=/tags/]").mapNotNull { a ->
+                val rawSlug = a.attr("href").substringAfter("/tags/").substringBefore('?').substringBefore('#').trimEnd('/')
+                if (rawSlug.isBlank() || rawSlug.contains('/')) return@mapNotNull null
+                val slug = HtmlUrlCleaner.decodeUrlComponent(rawSlug)
+                val label = HtmlUrlCleaner.cleanText(a.text()).ifBlank { slug }
+                TagRef(slug = slug, label = label, url = "$BASE_URL/tags/$rawSlug")
+            }
+            val tags = (genreTags + extraTags).distinctBy { it.slug }
+
+            val categories = buildList {
+                listOf(
+                    "/makers/" to "maker",
+                    "/series/" to "series",
+                    "/labels/" to "label",
+                ).forEach { (segment, ns) ->
+                    doc.select("a[href*=$segment]").forEach { a ->
+                        val rawSlug = a.attr("href").substringAfter(segment).substringBefore('?').substringBefore('#').trimEnd('/')
+                        if (rawSlug.isBlank() || rawSlug.contains('/')) return@forEach
+                        val slug = HtmlUrlCleaner.decodeUrlComponent(rawSlug)
+                        val label = HtmlUrlCleaner.cleanText(a.text()).ifBlank { slug }
+                        add(TagRef(slug = slug, label = label, namespace = ns, url = "$BASE_URL$segment$rawSlug"))
+                    }
+                }
+            }.distinctBy { "${it.namespace}:${it.slug}" }
 
             val related = parseCards(doc, assetOrigin).filter { it.id != id }
 
@@ -563,7 +722,9 @@ class MissavSitePlugin(
                 kind = MediaKind.VIDEO,
                 title = heading.ifBlank { "作品 $id" },
                 coverUrl = VideoSiteSupport.resolveAbsolute(assetOrigin, posterRaw),
-                durationSeconds = VideoSiteSupport.parseDurationSeconds(durationRaw),
+                durationSeconds = durationSeconds,
+                views = jsonLd?.views,
+                dateLabel = dateLabel,
                 author = authors.firstOrNull(),
                 tags = tags,
             )
@@ -574,7 +735,9 @@ class MissavSitePlugin(
                 streams = streams,
                 tags = tags,
                 authors = authors,
+                categories = categories,
                 related = related,
+                seekPreviewVttUrl = seekPreviewVttUrl,
             )
         }
     }

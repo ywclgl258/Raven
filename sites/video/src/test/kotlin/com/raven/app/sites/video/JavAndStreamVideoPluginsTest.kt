@@ -515,12 +515,17 @@ class JavAndStreamVideoPluginsTest {
     fun `video plugin regex literals escape braces and brackets for Android ART ICU`() {
         val targetClasses = listOf(
             R34vSitePlugin::class.java,
+            Class.forName("com.raven.app.sites.video.R34vParser"),
+            Class.forName("com.raven.app.sites.video.R34vDirectoryParser"),
             HanimeSitePlugin::class.java,
+            Class.forName("com.raven.app.sites.video.HanimeParser"),
             IwaraSitePlugin::class.java,
+            Class.forName("com.raven.app.sites.video.IwaraPayloadParser"),
             MissavSitePlugin::class.java,
             JableSitePlugin::class.java,
             RouvideoSitePlugin::class.java,
             PornhubSitePlugin::class.java,
+            Class.forName("com.raven.app.sites.video.PornhubParser"),
             Class.forName("com.raven.app.sites.video.VideoSiteSupport"),
         )
         val violations = mutableListOf<String>()

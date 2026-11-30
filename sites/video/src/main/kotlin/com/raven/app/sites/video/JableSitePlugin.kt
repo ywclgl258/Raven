@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -33,6 +35,8 @@ import kotlinx.coroutines.coroutineScope
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
  * Jable (`jable.vip` primary, `jable.tv` mirror recognition) — MacCMS JAV tube.
@@ -48,9 +52,25 @@ class JableSitePlugin(
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
-            val newRequest = FeedRequest(siteId = SiteId.JABLE, section = "new", sort = FeedSort.NEWEST)
-            val hotRequest = FeedRequest(siteId = SiteId.JABLE, section = "hot", sort = FeedSort.POPULAR)
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
+
+        override suspend fun loadHome(
+            language: ComicLanguage,
+            excludeTags: List<String>,
+        ): HomeFeed = coroutineScope {
+            val filters = VideoSiteSupport.filtersWithExcludeTags(excludeTags)
+            val newRequest = FeedRequest(
+                siteId = SiteId.JABLE,
+                section = "new",
+                sort = FeedSort.NEWEST,
+                advancedFilters = filters,
+            )
+            val hotRequest = FeedRequest(
+                siteId = SiteId.JABLE,
+                section = "hot",
+                sort = FeedSort.POPULAR,
+                advancedFilters = filters,
+            )
             val newDeferred = async { loadFeed(newRequest) }
             val hotDeferred = async { suspendRunCatching { loadFeed(hotRequest) }.getOrNull() }
             val newPage = newDeferred.await()
@@ -67,6 +87,7 @@ class JableSitePlugin(
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
+            VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.JABLE)
             val url = resolveFeedUrl(request)
             val (response, html) = VideoSiteSupport.fetchHtml(
                 http = http,
@@ -79,11 +100,19 @@ class JableSitePlugin(
             if (items.isEmpty() && !looksEmpty(doc)) {
                 throw SiteException.ParseError("Jable 未返回可识别的列表，站点可能已改版", siteId = SiteId.JABLE)
             }
+            val filtered = VideoSiteSupport.applyLocalFilters(
+                items = items,
+                filters = request.advancedFilters,
+                filterDuration = true,
+                filterRating = false,
+                filterExcludeTags = true,
+                filterDateRange = true,
+            )
             val current = request.page.coerceAtLeast(1)
             val total = lastPage(doc)?.coerceAtLeast(current) ?: current
             val hasMore = current < total
             return FeedPage(
-                items = items,
+                items = filtered,
                 nextPage = if (hasMore) current + 1 else null,
                 hasMore = hasMore,
                 totalPages = total,
@@ -101,7 +130,8 @@ class JableSitePlugin(
 
     override val searchSource: SearchSource = object : SearchSource {
         override suspend fun search(request: FeedRequest): FeedPage = feedSource.loadFeed(request)
-        override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL)
+        override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.TAG)
+        override val supportedFilters: Set<AdvancedFilterField> = descriptor.supportedFilters
         override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
             listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.POPULAR)
     }
@@ -218,6 +248,7 @@ class JableSitePlugin(
         private val vodTypeRegex = Regex("/vodtype/(\\d+)/?")
         private val pagePathRegex = Regex("/page/(\\d+)/?")
         private val playerUrlRegex = Regex("\"url\"\\s*:\\s*\"([^\"]+)\"")
+        private val playerEncryptRegex = Regex("\"encrypt\"\\s*:\\s*\"?(\\d+)\"?")
         private val bracketTitleRegex = Regex("《(.+?)》")
 
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
@@ -232,6 +263,7 @@ class JableSitePlugin(
                 SiteCapability.FEED,
                 SiteCapability.EXPLORE,
                 SiteCapability.SEARCH,
+                SiteCapability.ADVANCED_SEARCH,
                 SiteCapability.TAGS,
                 SiteCapability.RELATED,
             ),
@@ -246,7 +278,8 @@ class JableSitePlugin(
                 SiteSectionSpec("c23", "欧美", category = "23"),
                 SiteSectionSpec("c24", "动漫", category = "24"),
             ),
-            searchScopes = listOf(SearchScope.ALL),
+            searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
+            supportedFilters = setOf(AdvancedFilterField.DURATION),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "$BASE_URL/",
@@ -335,6 +368,13 @@ class JableSitePlugin(
             val stats = card.select("p.sub-title span")
                 .map { HtmlUrlCleaner.cleanText(it.text()) }
                 .filter { it.isNotBlank() }
+            val durationLabel = HtmlUrlCleaner.cleanText(
+                card.selectFirst("span.label, .duration, .video-duration, .ribbon-top-left")?.text().orEmpty(),
+            )
+            val previewRaw = card.selectFirst("[data-preview]")?.attr("data-preview")
+            val dateLabel = stats.firstNotNullOfOrNull { VideoSiteSupport.extractDateLabel(it) }
+                ?: VideoSiteSupport.extractDateLabel(card.selectFirst(".date, time")?.text())
+            val numericStats = stats.filter { VideoSiteSupport.extractDateLabel(it) == null }
             return MediaItem(
                 siteId = SiteId.JABLE,
                 id = id,
@@ -342,31 +382,54 @@ class JableSitePlugin(
                 kind = MediaKind.VIDEO,
                 title = title,
                 coverUrl = VideoSiteSupport.resolveAbsolute(baseUrl, thumbRaw),
-                views = VideoSiteSupport.parseCount(stats.firstOrNull()),
-                likes = VideoSiteSupport.parseCount(stats.getOrNull(1)),
+                durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel),
+                views = VideoSiteSupport.parseCount(numericStats.firstOrNull()),
+                likes = VideoSiteSupport.parseCount(numericStats.getOrNull(1)),
+                dateLabel = dateLabel,
+                previewUrl = VideoSiteSupport.resolveAbsolute(baseUrl, previewRaw).ifBlank { null },
             )
         }
 
         /**
-         * Extracts the `player_aaaa` JS object via string-aware brace balancing ([JsExtractor.extractBraceObject])
-         * and unescapes its `"url"` field to an HLS stream.
+         * Extracts the `player_aaaa` JS object via string-aware brace balancing ([JsExtractor.extractBraceObject]),
+         * decodes MacCMS `encrypt` modes (0 plain, 1 URL-encoded, 2 Base64 + URL-encoded),
+         * and falls back to `hlsUrl` JS var or `<video><source>` if absent.
          */
+        @OptIn(ExperimentalEncodingApi::class)
         fun extractStreams(html: String): List<VideoStream> {
-            val playerObj = JsExtractor.extractBraceObject(html, "player_aaaa") ?: return emptyList()
-            val rawUrl = playerUrlRegex.find(playerObj)?.groupValues?.get(1) ?: return emptyList()
-            val unescaped = JsExtractor.unescapeJsString(rawUrl).trim()
-            if (!unescaped.startsWith("http://") && !unescaped.startsWith("https://")) return emptyList()
-            val isHls = unescaped.substringBefore('?').endsWith(".m3u8", ignoreCase = true) ||
-                unescaped.contains(".m3u8", ignoreCase = true)
+            val playerObj = JsExtractor.extractBraceObject(html, "player_aaaa")
+            val candidateUrl = if (playerObj != null) {
+                val rawUrl = playerUrlRegex.find(playerObj)?.groupValues?.get(1)
+                val encryptMode = playerEncryptRegex.find(playerObj)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                rawUrl?.let { decodeMacCmsUrl(JsExtractor.unescapeJsString(it).trim(), encryptMode) }
+            } else {
+                null
+            } ?: JsExtractor.extractJsStringVar(html, "hlsUrl")?.trim()
+                ?: Jsoup.parse(html).selectFirst("video source[src], video[src]")?.attr("src")?.trim()
+
+            if (candidateUrl.isNullOrBlank()) return emptyList()
+            if (!candidateUrl.startsWith("http://") && !candidateUrl.startsWith("https://")) return emptyList()
+            val isHls = candidateUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true) ||
+                candidateUrl.contains(".m3u8", ignoreCase = true)
             return listOf(
                 VideoStream(
                     quality = "auto",
                     label = "自动",
-                    url = unescaped,
+                    url = candidateUrl,
                     isHls = isHls,
                     mimeTypeHint = if (isHls) "application/vnd.apple.mpegurl" else "video/mp4",
                 ),
             )
+        }
+
+        @OptIn(ExperimentalEncodingApi::class)
+        private fun decodeMacCmsUrl(raw: String, encryptMode: Int): String = when (encryptMode) {
+            1 -> HtmlUrlCleaner.decodeUrlComponent(raw)
+            2 -> runCatching {
+                val decoded = String(Base64.decode(raw), Charsets.UTF_8)
+                HtmlUrlCleaner.decodeUrlComponent(decoded)
+            }.getOrElse { raw }
+            else -> raw
         }
 
         /**
@@ -392,11 +455,46 @@ class JableSitePlugin(
             streams: List<VideoStream>,
         ): VideoDetail {
             val id = extractVideoId(url, baseUrl) ?: url.trimEnd('/').substringAfterLast('/')
+            val jsonLd = VideoSiteSupport.extractJsonLdVideoMetadata(doc)
             val posterRaw = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty()
                 .ifBlank { doc.selectFirst("img.lazyload")?.attr("data-src").orEmpty() }
+                .ifBlank { jsonLd?.thumbnailUrl.orEmpty() }
             val description = HtmlUrlCleaner.cleanText(
                 doc.selectFirst("meta[property=og:description]")?.attr("content").orEmpty(),
-            ).take(240)
+            ).ifBlank { jsonLd?.description.orEmpty() }.take(240)
+            val durationRaw = doc.selectFirst("meta[property=og:video:duration], meta[property=video:duration]")
+                ?.attr("content").orEmpty()
+                .ifBlank { doc.selectFirst(".header-left .duration, .video-duration")?.text().orEmpty() }
+            val durationSeconds = VideoSiteSupport.parseDurationSeconds(durationRaw) ?: jsonLd?.durationSeconds
+
+            val dateLabel = VideoSiteSupport.extractDateLabel(
+                doc.selectFirst("meta[property=video:release_date], meta[property=article:published_time]")
+                    ?.attr("content")?.takeIf { it.isNotBlank() }
+                    ?: doc.selectFirst("time[datetime]")?.attr("datetime")?.takeIf { it.isNotBlank() }
+                    ?: doc.selectFirst("time")?.text()?.takeIf { it.isNotBlank() }
+                    ?: doc.select(".header-left span, .info-header span").map { it.text() }
+                        .firstOrNull { VideoSiteSupport.extractDateLabel(it) != null },
+            ) ?: jsonLd?.uploadDate
+
+            val views = VideoSiteSupport.parseCount(
+                doc.selectFirst(".header-left .views, .video-views")?.text(),
+            ) ?: jsonLd?.views
+            val likes = VideoSiteSupport.parseCount(
+                doc.selectFirst("#likes, .likes-count, .btn-like .count")?.text(),
+            )
+
+            val authors = doc.select(".models a[href], a[href*=/models/]").mapNotNull { a ->
+                val label = HtmlUrlCleaner.cleanText(a.attr("title").ifBlank { a.text() })
+                if (label.isBlank()) return@mapNotNull null
+                val slug = a.attr("href").substringAfter("/models/", "").substringBefore('?').substringBefore('#').trimEnd('/')
+                    .ifBlank { label }
+                AuthorRef(
+                    id = HtmlUrlCleaner.decodeUrlComponent(slug),
+                    name = label,
+                    role = "actress",
+                    url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href")),
+                )
+            }.distinctBy { it.id }
 
             val tags = doc.select("a[href*=vodsearch]").mapNotNull { a ->
                 val label = HtmlUrlCleaner.cleanText(a.text())
@@ -429,6 +527,11 @@ class JableSitePlugin(
                 kind = MediaKind.VIDEO,
                 title = extractTitle(doc, id),
                 coverUrl = VideoSiteSupport.resolveAbsolute(baseUrl, posterRaw),
+                durationSeconds = durationSeconds,
+                views = views,
+                likes = likes,
+                dateLabel = dateLabel,
+                author = authors.firstOrNull(),
                 tags = tags,
             )
 
@@ -437,6 +540,7 @@ class JableSitePlugin(
                 description = description,
                 streams = streams,
                 tags = tags,
+                authors = authors,
                 categories = categories,
                 related = related,
             )

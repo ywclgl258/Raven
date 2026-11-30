@@ -1,10 +1,12 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
@@ -31,10 +33,15 @@ import com.raven.app.core.sitespi.RouPngProtocol
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -55,18 +62,65 @@ class RouvideoSitePlugin(
     override val mediaTransportHook: MediaTransportHook = RouPngProtocol.transportHook
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-            val homeRequest = FeedRequest(siteId = SiteId.ROUVIDEO, section = "home", sort = FeedSort.NEWEST)
-            val primaryPage = loadFeed(homeRequest)
-            return VideoSiteSupport.buildHomeFeed(
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
+
+        override suspend fun loadHome(
+            language: ComicLanguage,
+            excludeTags: List<String>,
+        ): HomeFeed = coroutineScope {
+            val filters = VideoSiteSupport.filtersWithExcludeTags(excludeTags)
+            val homeRequest = FeedRequest(
                 siteId = SiteId.ROUVIDEO,
-                primaryTitle = "为你推荐",
-                primaryPage = primaryPage,
-                primarySeeAll = homeRequest,
+                section = "home",
+                sort = FeedSort.NEWEST,
+                advancedFilters = filters,
+            )
+            val allRequest = FeedRequest(
+                siteId = SiteId.ROUVIDEO,
+                section = "v",
+                sort = FeedSort.NEWEST,
+                advancedFilters = filters,
+            )
+            val homeDeferred = async { loadFeed(homeRequest) }
+            val allDeferred = async { suspendRunCatching { loadFeed(allRequest) }.getOrNull() }
+            val primaryPage = homeDeferred.await()
+            val allPage = allDeferred.await()
+            val sections = buildList {
+                if (primaryPage.items.isNotEmpty()) {
+                    add(
+                        FeedSection(
+                            id = "home",
+                            title = "为你推荐",
+                            items = primaryPage.items,
+                            seeAllRequest = homeRequest,
+                            isRanked = false,
+                        ),
+                    )
+                }
+                if (allPage != null && allPage.items.isNotEmpty()) {
+                    add(
+                        FeedSection(
+                            id = "all-videos",
+                            title = "全部影片",
+                            items = allPage.items,
+                            seeAllRequest = allRequest,
+                            isRanked = false,
+                        ),
+                    )
+                }
+            }
+            val heroPool = (primaryPage.items + allPage?.items.orEmpty()).distinctBy { it.id }
+            HomeFeed(
+                siteId = SiteId.ROUVIDEO,
+                heroItems = heroPool.take(5),
+                sections = sections,
+                primaryFeedPage = primaryPage,
+                fromCache = primaryPage.fromCache,
             )
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
+            VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.ROUVIDEO)
             val url = resolveFeedUrl(request)
             val (response, html) = VideoSiteSupport.fetchHtml(
                 http = http,
@@ -79,11 +133,19 @@ class RouvideoSitePlugin(
             if (items.isEmpty() && !looksEmpty(doc)) {
                 throw SiteException.ParseError("rou.video 未返回可识别的列表，站点可能已改版", siteId = SiteId.ROUVIDEO)
             }
+            val filtered = VideoSiteSupport.applyLocalFilters(
+                items = items,
+                filters = request.advancedFilters,
+                filterDuration = true,
+                filterRating = false,
+                filterExcludeTags = true,
+                filterDateRange = true,
+            )
             val current = request.page.coerceAtLeast(1)
             val total = totalPages(doc, current)
             val hasMore = current < total
             return FeedPage(
-                items = items,
+                items = filtered,
                 nextPage = if (hasMore) current + 1 else null,
                 hasMore = hasMore,
                 totalPages = total,
@@ -98,6 +160,7 @@ class RouvideoSitePlugin(
     override val searchSource: SearchSource = object : SearchSource {
         override suspend fun search(request: FeedRequest): FeedPage = feedSource.loadFeed(request)
         override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.TAG)
+        override val supportedFilters: Set<AdvancedFilterField> = descriptor.supportedFilters
         override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = listOf(FeedSort.NEWEST)
     }
 
@@ -112,11 +175,11 @@ class RouvideoSitePlugin(
                 rateLimitBackoffMs = rateLimitBackoffMs,
             )
             val doc = Jsoup.parse(html, canonical)
-            val (streams, thumbVttUrl) = extractStreamsAndVtt(html, BASE_URL)
-            if (streams.isEmpty()) {
+            val evInfo = extractEvPlaybackInfo(html, BASE_URL)
+            if (evInfo.streams.isEmpty()) {
                 throw SiteException.ParseError("详情页没有播放地址，站点可能已改版或该片需要会员", siteId = SiteId.ROUVIDEO)
             }
-            return parseDetail(doc, canonical, BASE_URL, streams, thumbVttUrl)
+            return parseDetail(doc, canonical, BASE_URL, evInfo.streams, evInfo.thumbVttUrl, evInfo)
         }
     }
 
@@ -137,15 +200,22 @@ class RouvideoSitePlugin(
             )
             val doc = Jsoup.parse(html, url)
             val entries = if (section == "series") {
-                doc.select("a[href^='/s/']").mapNotNull { a ->
+                doc.select("a[href^='/s/'], a[href*='rou.video/s/']").mapNotNull { a ->
                     val href = a.attr("href")
                     val id = extractSeriesId(href) ?: return@mapNotNull null
+                    val img = a.selectFirst("img")
+                    val thumb = listOf(img?.attr("src"), img?.attr("data-src"))
+                        .firstOrNull { !it.isNullOrBlank() && !it.startsWith("data:", ignoreCase = true) }
+                    val count = a.select("span").mapNotNull { VideoSiteSupport.parseCount(it.text()) }.firstOrNull()?.toInt()
                     DirectoryEntry(
                         siteId = SiteId.ROUVIDEO,
                         id = id,
-                        title = HtmlUrlCleaner.cleanText(a.text()).ifBlank { "系列" },
+                        title = HtmlUrlCleaner.cleanText(a.selectFirst("h3, h4")?.text().orEmpty().ifBlank { a.text() })
+                            .ifBlank { "系列" },
                         url = "$BASE_URL/s/$id",
                         kind = SearchScope.TAG,
+                        coverUrl = VideoSiteSupport.resolveAbsolute(BASE_URL, thumb),
+                        itemCount = count,
                     )
                 }.distinctBy { it.id }
             } else {
@@ -153,12 +223,18 @@ class RouvideoSitePlugin(
                     val encoded = a.attr("href").substringAfter("tag=", "").substringBefore('&')
                     if (encoded.isBlank()) return@mapNotNull null
                     val tag = HtmlUrlCleaner.decodeUrlComponent(encoded)
+                    val img = a.selectFirst("img")
+                    val thumb = listOf(img?.attr("src"), img?.attr("data-src"))
+                        .firstOrNull { !it.isNullOrBlank() && !it.startsWith("data:", ignoreCase = true) }
+                    val count = a.select("span").mapNotNull { VideoSiteSupport.parseCount(it.text()) }.firstOrNull()?.toInt()
                     DirectoryEntry(
                         siteId = SiteId.ROUVIDEO,
                         id = tag,
                         title = HtmlUrlCleaner.cleanText(a.text()).ifBlank { tag },
                         url = "$BASE_URL/v?tag=$encoded",
                         kind = SearchScope.ALL,
+                        coverUrl = VideoSiteSupport.resolveAbsolute(BASE_URL, thumb),
+                        itemCount = count,
                     )
                 }.distinctBy { it.id }
                 if (primary.isNotEmpty()) {
@@ -168,12 +244,18 @@ class RouvideoSitePlugin(
                         val encoded = a.attr("href").substringAfter("tag=", "").substringBefore('&')
                         val tag = HtmlUrlCleaner.decodeUrlComponent(encoded)
                         if (tag.isBlank()) return@mapNotNull null
+                        val img = a.selectFirst("img")
+                        val thumb = listOf(img?.attr("src"), img?.attr("data-src"))
+                            .firstOrNull { !it.isNullOrBlank() && !it.startsWith("data:", ignoreCase = true) }
+                        val count = a.select("span").mapNotNull { VideoSiteSupport.parseCount(it.text()) }.firstOrNull()?.toInt()
                         DirectoryEntry(
                             siteId = SiteId.ROUVIDEO,
                             id = tag,
                             title = HtmlUrlCleaner.cleanText(a.text()).ifBlank { tag },
                             url = VideoSiteSupport.resolveAbsolute(BASE_URL, a.attr("href")),
                             kind = SearchScope.ALL,
+                            coverUrl = VideoSiteSupport.resolveAbsolute(BASE_URL, thumb),
+                            itemCount = count,
                         )
                     }.distinctBy { it.id }
                 }
@@ -241,6 +323,7 @@ class RouvideoSitePlugin(
 
         private val videoPathRegex = Regex("^/v/([A-Za-z0-9]{16,40})/?$")
         private val seriesPathRegex = Regex("^/s/([A-Za-z0-9]{16,40})/?$")
+        private val seriesIdOnlyRegex = Regex("^[A-Za-z0-9]{16,40}$")
         private val chineseDurationCheck = Regex("^(\\d+(?:小時|小时|時|时))?\\d+分\\d+秒$")
         private val clockDurationCheck = Regex("^\\d+:\\d{2}(:\\d{2})?$")
         private val pageParamRegex = Regex("[?&]page=(\\d+)")
@@ -259,6 +342,7 @@ class RouvideoSitePlugin(
                 SiteCapability.FEED,
                 SiteCapability.EXPLORE,
                 SiteCapability.SEARCH,
+                SiteCapability.ADVANCED_SEARCH,
                 SiteCapability.DIRECTORY,
                 SiteCapability.TAGS,
                 SiteCapability.RELATED,
@@ -271,6 +355,7 @@ class RouvideoSitePlugin(
                 SiteSectionSpec("series", "系列", isDirectory = true),
             ),
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
+            supportedFilters = setOf(AdvancedFilterField.DURATION),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "$BASE_URL/",
@@ -293,12 +378,16 @@ class RouvideoSitePlugin(
 
             if (query.isNotEmpty()) {
                 return when (request.scope) {
-                    SearchScope.TAG -> paged("$base/s/${HtmlUrlCleaner.encodePathSegment(query)}")
-                    else -> paged("$base/search?q=${HtmlUrlCleaner.encodePathSegment(query)}")
+                    SearchScope.TAG -> if (seriesIdOnlyRegex.matches(query)) {
+                        paged("$base/s/${HtmlUrlCleaner.encodePathSegment(query)}")
+                    } else {
+                        paged("$base/v?tag=${HtmlUrlCleaner.encodeQueryParam(query)}")
+                    }
+                    else -> paged("$base/search?q=${HtmlUrlCleaner.encodeQueryParam(query)}")
                 }
             }
             if (category.isNotEmpty()) {
-                return paged("$base/v?tag=${HtmlUrlCleaner.encodePathSegment(category)}")
+                return paged("$base/v?tag=${HtmlUrlCleaner.encodeQueryParam(category)}")
             }
             val path = section.ifBlank { "home" }.trim('/')
             return paged("$base/$path")
@@ -307,7 +396,11 @@ class RouvideoSitePlugin(
         fun feedTitle(request: FeedRequest): String {
             val query = request.query?.trim().orEmpty()
             if (query.isNotEmpty()) {
-                return if (request.scope == SearchScope.TAG) "系列影片" else query
+                return if (request.scope == SearchScope.TAG) {
+                    if (seriesIdOnlyRegex.matches(query)) "系列影片" else "标签 · $query"
+                } else {
+                    query
+                }
             }
             val cat = request.category?.trim().orEmpty()
             if (cat.isNotEmpty()) return cat
@@ -358,6 +451,11 @@ class RouvideoSitePlugin(
             val viewsLabel = labels.firstOrNull {
                 it.contains("次觀看", ignoreCase = true) || it.contains("次观看", ignoreCase = true)
             }.orEmpty()
+            val dateLabel = labels.firstOrNull { label ->
+                label != durationLabel &&
+                    label != viewsLabel &&
+                    VideoSiteSupport.extractDateLabel(label) != null
+            }?.let(VideoSiteSupport::extractDateLabel)
             return MediaItem(
                 siteId = SiteId.ROUVIDEO,
                 id = id,
@@ -368,16 +466,30 @@ class RouvideoSitePlugin(
                 coverAspectRatio = DEFAULT_COVER_RATIO,
                 durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel),
                 views = VideoSiteSupport.parseCount(viewsLabel),
+                dateLabel = dateLabel,
             )
         }
 
+        internal data class EvPlaybackInfo(
+            val streams: List<VideoStream>,
+            val thumbVttUrl: String?,
+            val durationSeconds: Int? = null,
+            val views: Long? = null,
+            val dateLabel: String? = null,
+            val posterUrl: String? = null,
+        )
+
         /**
          * Decodes TanStack Start `ev` base64 + byte-offset `-k` payload via [RouPngProtocol]
-         * to extract `/api/hls/<id>` and optional `thumbVTTUrl`.
+         * to extract `/api/hls/<id>`, optional `thumbVTTUrl`, and fallback video metadata.
          */
-        fun extractStreamsAndVtt(html: String, baseUrl: String = BASE_URL): Pair<List<VideoStream>, String?> {
+        internal fun extractEvPlaybackInfo(html: String, baseUrl: String = BASE_URL): EvPlaybackInfo {
             var videoPath: String? = null
             var vttPath: String? = null
+            var evDuration: Int? = null
+            var evViews: Long? = null
+            var evDate: String? = null
+            var evPoster: String? = null
 
             val ev = RouPngProtocol.extractEvFromHtml(html)
             if (ev != null) {
@@ -387,6 +499,16 @@ class RouvideoSitePlugin(
                     if (obj != null) {
                         videoPath = (obj["videoUrl"] as? JsonPrimitive)?.contentOrNull
                         vttPath = (obj["thumbVTTUrl"] as? JsonPrimitive)?.contentOrNull
+                        evDuration = (obj["duration"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+                            ?: VideoSiteSupport.parseDurationSeconds((obj["duration"] as? JsonPrimitive)?.contentOrNull)
+                        evViews = (obj["views"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L }
+                            ?: (obj["viewCount"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L }
+                        evDate = VideoSiteSupport.extractDateLabel(
+                            (obj["createdAt"] as? JsonPrimitive)?.contentOrNull
+                                ?: (obj["publishedAt"] as? JsonPrimitive)?.contentOrNull,
+                        )
+                        evPoster = (obj["poster"] as? JsonPrimitive)?.contentOrNull
+                            ?: (obj["coverUrl"] as? JsonPrimitive)?.contentOrNull
                     }
                     if (videoPath.isNullOrBlank()) {
                         videoPath = videoUrlRegex.find(decoded)?.groupValues?.get(1)?.let(JsExtractor::unescapeJsString)
@@ -406,17 +528,33 @@ class RouvideoSitePlugin(
 
             val resolvedStreamUrl = VideoSiteSupport.resolveAbsolute(baseUrl, videoPath)
             val resolvedVttUrl = VideoSiteSupport.resolveAbsolute(baseUrl, vttPath).ifBlank { null }
-            if (resolvedStreamUrl.isBlank()) return emptyList<VideoStream>() to resolvedVttUrl
-
-            val isHls = RouPngProtocol.isRouHlsUrl(resolvedStreamUrl)
-            val stream = VideoStream(
-                quality = "auto",
-                label = "自动",
-                url = resolvedStreamUrl,
-                isHls = isHls,
-                mimeTypeHint = if (isHls) "application/vnd.apple.mpegurl" else "video/mp4",
+            val streams = if (resolvedStreamUrl.isBlank()) {
+                emptyList()
+            } else {
+                val isHls = RouPngProtocol.isRouHlsUrl(resolvedStreamUrl)
+                listOf(
+                    VideoStream(
+                        quality = "auto",
+                        label = "自动",
+                        url = resolvedStreamUrl,
+                        isHls = isHls,
+                        mimeTypeHint = if (isHls) "application/vnd.apple.mpegurl" else "video/mp4",
+                    ),
+                )
+            }
+            return EvPlaybackInfo(
+                streams = streams,
+                thumbVttUrl = resolvedVttUrl,
+                durationSeconds = evDuration,
+                views = evViews,
+                dateLabel = evDate,
+                posterUrl = evPoster,
             )
-            return listOf(stream) to resolvedVttUrl
+        }
+
+        fun extractStreamsAndVtt(html: String, baseUrl: String = BASE_URL): Pair<List<VideoStream>, String?> {
+            val info = extractEvPlaybackInfo(html, baseUrl)
+            return info.streams to info.thumbVttUrl
         }
 
         fun parseDetail(
@@ -425,15 +563,54 @@ class RouvideoSitePlugin(
             baseUrl: String,
             streams: List<VideoStream>,
             seekPreviewVttUrl: String?,
+        ): VideoDetail = parseDetail(doc, canonicalUrl, baseUrl, streams, seekPreviewVttUrl, evInfo = null)
+
+        internal fun parseDetail(
+            doc: Document,
+            canonicalUrl: String,
+            baseUrl: String,
+            streams: List<VideoStream>,
+            seekPreviewVttUrl: String?,
+            evInfo: EvPlaybackInfo?,
         ): VideoDetail {
             val id = canonicalUrl.substringAfterLast('/')
+            val jsonLd = VideoSiteSupport.extractJsonLdVideoMetadata(doc)
             val heading = HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
                 .ifBlank { HtmlUrlCleaner.cleanText(doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty()) }
+                .ifBlank { jsonLd?.title.orEmpty() }
             val poster = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty()
+                .ifBlank { evInfo?.posterUrl.orEmpty() }
+                .ifBlank { jsonLd?.thumbnailUrl.orEmpty() }
             val durationRaw = doc.selectFirst("meta[property=og:video:duration]")?.attr("content").orEmpty()
+            val detailSpans = doc.select("span, time")
+                .filter { it.closest("a[href^='/v/']") == null }
+                .map { HtmlUrlCleaner.cleanText(it.text()) }
+                .filter { it.isNotBlank() }
+            val durationSeconds = VideoSiteSupport.parseDurationSeconds(durationRaw)
+                ?: evInfo?.durationSeconds
+                ?: detailSpans.firstOrNull { chineseDurationCheck.containsMatchIn(it) || clockDurationCheck.containsMatchIn(it) }
+                    ?.let(VideoSiteSupport::parseDurationSeconds)
+                ?: jsonLd?.durationSeconds
+            val views = evInfo?.views
+                ?: detailSpans.firstOrNull {
+                    it.contains("次觀看", ignoreCase = true) || it.contains("次观看", ignoreCase = true)
+                }?.let(VideoSiteSupport::parseCount)
+                ?: jsonLd?.views
+            val dateLabel = evInfo?.dateLabel
+                ?: VideoSiteSupport.extractDateLabel(
+                    doc.selectFirst("meta[property=video:release_date], meta[property=article:published_time]")
+                        ?.attr("content")?.takeIf { it.isNotBlank() }
+                        ?: doc.selectFirst("time[datetime]")?.attr("datetime")?.takeIf { it.isNotBlank() }
+                        ?: detailSpans.firstOrNull {
+                            !chineseDurationCheck.containsMatchIn(it) &&
+                                !clockDurationCheck.containsMatchIn(it) &&
+                                VideoSiteSupport.extractDateLabel(it) != null
+                        },
+                )
+                ?: jsonLd?.uploadDate
             val description = HtmlUrlCleaner.cleanText(
                 doc.selectFirst("meta[property=og:description]")?.attr("content").orEmpty(),
-            )
+            ).ifBlank { jsonLd?.description.orEmpty() }
 
             val categories = doc.select("a[href*=series?tag=], a[href*=/v?tag=]").mapNotNull { a ->
                 val encoded = a.attr("href").substringAfter("tag=", "").substringBefore('&')
@@ -447,24 +624,15 @@ class RouvideoSitePlugin(
                 )
             }.distinctBy { it.slug }
 
-            val seriesAnchor = doc.selectFirst("a[href^='/s/']")
-            val seriesTags = if (seriesAnchor != null) {
-                val sid = extractSeriesId(seriesAnchor.attr("href"), baseUrl)
-                if (sid != null) {
-                    listOf(
-                        TagRef(
-                            slug = sid,
-                            label = HtmlUrlCleaner.cleanText(seriesAnchor.text()).ifBlank { "系列" },
-                            namespace = "series",
-                            url = "${baseUrl.trimEnd('/')}/s/$sid",
-                        ),
-                    )
-                } else {
-                    emptyList()
-                }
-            } else {
-                emptyList()
-            }
+            val seriesTags = doc.select("a[href^='/s/'], a[href*='rou.video/s/']").mapNotNull { seriesAnchor ->
+                val sid = extractSeriesId(seriesAnchor.attr("href"), baseUrl) ?: return@mapNotNull null
+                TagRef(
+                    slug = sid,
+                    label = HtmlUrlCleaner.cleanText(seriesAnchor.text()).ifBlank { "系列" },
+                    namespace = "series",
+                    url = "${baseUrl.trimEnd('/')}/s/$sid",
+                )
+            }.distinctBy { it.slug }
 
             val related = parseCards(doc, baseUrl).filter { it.id != id }
             val item = MediaItem(
@@ -475,7 +643,9 @@ class RouvideoSitePlugin(
                 title = heading.ifBlank { "作品 $id" },
                 coverUrl = VideoSiteSupport.resolveAbsolute(baseUrl, poster),
                 coverAspectRatio = DEFAULT_COVER_RATIO,
-                durationSeconds = VideoSiteSupport.parseDurationSeconds(durationRaw),
+                durationSeconds = durationSeconds,
+                views = views,
+                dateLabel = dateLabel,
                 tags = seriesTags + categories,
             )
 

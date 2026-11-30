@@ -109,6 +109,7 @@ internal object IwaraPayloadParser {
         val tags = parseTagRefs(obj, isGallery = false)
         val author = parseAuthorRef(obj.obj("user"), isGallery = false)
         val isEmbed = obj.str("embedUrl").isNotBlank()
+        val dateLabel = VideoSiteSupport.extractDateLabel(obj.str("createdAt"))
         return MediaItem(
             siteId = SiteId.IWARA,
             id = id,
@@ -119,6 +120,7 @@ internal object IwaraPayloadParser {
             durationSeconds = durationSec,
             views = obj.num("numViews", 0L),
             likes = obj.num("numLikes", 0L),
+            dateLabel = dateLabel,
             author = author,
             tags = tags,
             previewUrl = if (fileId.isNotBlank()) buildImageUrl("original", fileId, "preview.webp") else null,
@@ -159,22 +161,19 @@ internal object IwaraPayloadParser {
             pageCount = obj.num("numImages", 0L).toInt().takeIf { it > 0 },
             views = obj.num("numViews", 0L),
             likes = obj.num("numLikes", 0L),
+            dateLabel = VideoSiteSupport.extractDateLabel(obj.str("createdAt")),
             author = parseAuthorRef(obj.obj("user"), isGallery = true),
             tags = parseTagRefs(obj, isGallery = true),
         )
     }
 
-    fun parseVideoDetail(
+    fun buildVideoStreams(
         metadata: JsonObject,
         sources: JsonArray,
-        related: JsonArray = JsonArray(emptyList()),
-        comments: JsonArray = JsonArray(emptyList()),
-    ): VideoDetail {
-        val item = parseVideoItem(metadata)
-            ?: throw SiteException.ParseError("Iwara 详情缺少视频信息", siteId = SiteId.IWARA)
+        download: Boolean,
+    ): List<VideoStream> {
         val originalHeight = metadata.obj("file")?.num("height", 0L)?.toInt() ?: 0
-
-        fun buildStreams(download: Boolean): List<VideoStream> = sources.mapNotNull { el ->
+        return sources.mapNotNull { el ->
             val srcObj = el as? JsonObject ?: return@mapNotNull null
             val name = srcObj.str("name")
             if (name.equals("preview", ignoreCase = true)) return@mapNotNull null
@@ -201,30 +200,27 @@ internal object IwaraPayloadParser {
             val h = VideoSiteSupport.parseStreamHeight(stream.label)
             if (stream.quality == "Source" && h == 0) Int.MAX_VALUE else h
         }
+    }
 
-        val playbackStreams = buildStreams(download = false)
+    fun parseVideoDetail(
+        metadata: JsonObject,
+        sources: JsonArray,
+        related: JsonArray = JsonArray(emptyList()),
+        comments: JsonArray = JsonArray(emptyList()),
+    ): VideoDetail {
+        val item = parseVideoItem(metadata)
+            ?: throw SiteException.ParseError("Iwara 详情缺少视频信息", siteId = SiteId.IWARA)
+
+        val playbackStreams = buildVideoStreams(metadata, sources, download = false)
         if (playbackStreams.isEmpty()) {
             throw SiteException.ParseError("Iwara 没有可用的 HTTPS 视频源，请稍后重试", siteId = SiteId.IWARA)
         }
-        val downloadStreams = buildStreams(download = true)
+        val downloadStreams = buildVideoStreams(metadata, sources, download = true)
         val authors = listOfNotNull(parseAuthorRef(metadata.obj("user"), isGallery = false))
         val parsedRelated = related.mapNotNull { (it as? JsonObject)?.let(::parseVideoItem) }
             .filter { it.id != item.id }
             .distinctBy { it.id }
-        val parsedComments = comments.mapIndexedNotNull { idx, el ->
-            val c = el as? JsonObject ?: return@mapIndexedNotNull null
-            val body = HtmlUrlCleaner.cleanText(c.str("body"))
-            if (body.isBlank()) return@mapIndexedNotNull null
-            val author = c.obj("user")?.let { u ->
-                u.str("name").ifBlank { u.str("username") }
-            }.orEmpty().ifBlank { "用户" }
-            CommentItem(
-                id = c.str("id").ifBlank { "ic-$idx" },
-                author = author,
-                body = body,
-                timestampLabel = c.str("createdAt").substringBefore('T'),
-            )
-        }
+        val parsedComments = parseComments(comments)
 
         return VideoDetail(
             item = item,
@@ -237,6 +233,24 @@ internal object IwaraPayloadParser {
             related = parsedRelated,
         )
     }
+
+    private fun parseComments(comments: JsonArray): List<CommentItem> =
+        comments.mapIndexedNotNull { idx, el ->
+            val c = el as? JsonObject ?: return@mapIndexedNotNull null
+            val body = HtmlUrlCleaner.cleanText(c.str("body"))
+            if (body.isBlank()) return@mapIndexedNotNull null
+            val userObj = c.obj("user")
+            val author = userObj?.let { u ->
+                u.str("name").ifBlank { u.str("username") }
+            }.orEmpty().ifBlank { "用户" }
+            CommentItem(
+                id = c.str("id").ifBlank { "ic-$idx" },
+                author = author,
+                body = body,
+                timestampLabel = c.str("createdAt").substringBefore('T'),
+                avatarUrl = parseAvatarUrl(userObj),
+            )
+        }
 
     fun parseGalleryFiles(data: JsonObject): Pair<List<GalleryPage>, Int> {
         val item = parseImageItem(data)
@@ -281,7 +295,11 @@ internal object IwaraPayloadParser {
         return pages to skippedVideos
     }
 
-    fun parseGalleryDetail(data: JsonObject): GalleryDetail {
+    fun parseGalleryDetail(
+        data: JsonObject,
+        related: JsonArray = JsonArray(emptyList()),
+        comments: JsonArray = JsonArray(emptyList()),
+    ): GalleryDetail {
         val rawItem = parseImageItem(data)
             ?: throw SiteException.ParseError("Iwara 图库缺少有效身份", siteId = SiteId.IWARA)
         val (pages, skippedVideos) = parseGalleryFiles(data)
@@ -300,6 +318,10 @@ internal object IwaraPayloadParser {
         )
         val note = if (skippedVideos > 0) "此图集另有 $skippedVideos 个视频文件，未计入图片阅读页数。" else ""
         val description = listOf(data.str("body").trim(), note).filter { it.isNotBlank() }.joinToString("\n")
+        val parsedRelated = related.mapNotNull { (it as? JsonObject)?.let(::parseImageItem) }
+            .filter { it.id != item.id }
+            .distinctBy { it.id }
+        val parsedComments = parseComments(comments)
         return GalleryDetail(
             item = item,
             description = description,
@@ -307,8 +329,18 @@ internal object IwaraPayloadParser {
             pages = pages,
             tags = item.tags,
             authors = listOfNotNull(item.author),
+            comments = parsedComments,
+            related = parsedRelated,
             previewPageSize = pages.size,
         )
+    }
+
+    private fun parseAvatarUrl(user: JsonObject?): String {
+        val avatar = user?.obj("avatar") ?: return ""
+        val avatarId = avatar.str("id")
+        val avatarName = avatar.str("name")
+        if (avatarId.isBlank() || avatarName.isBlank()) return ""
+        return buildImageUrl("avatar", avatarId, avatarName)
     }
 
     private fun buildImageUrl(size: String, fileId: String, name: String): String =
@@ -339,7 +371,13 @@ internal object IwaraPayloadParser {
             val key = username.ifBlank { id }
             "$BASE_URL/$seg/${HtmlUrlCleaner.encodePathSegment(key)}"
         }
-        return AuthorRef(id = id, name = name, role = "creator", url = url)
+        return AuthorRef(
+            id = id,
+            name = name,
+            role = "creator",
+            url = url,
+            avatarUrl = parseAvatarUrl(user),
+        )
     }
 
     fun JsonObject.str(key: String): String =

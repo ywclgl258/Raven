@@ -87,14 +87,16 @@ internal object R34vDirectoryParser {
                 val a = row.selectFirst("a[href*=/tags/], a[href*=/characters/]") ?: return@mapNotNull null
                 val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
                 if (slug.isBlank()) return@mapNotNull null
+                val subtitleText = row.selectFirst(".cs-row__v").cleanText()
                 DirectoryEntry(
                     siteId = SiteId.R34V,
                     id = slug,
                     title = row.selectFirst(".cs-row__t").cleanText().ifBlank { a.cleanText() },
                     url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href")),
                     kind = SearchScope.CHARACTER,
-                    subtitle = row.selectFirst(".cs-row__v").cleanText(),
+                    subtitle = subtitleText,
                     coverUrl = extractThumb(row.selectFirst("img"), baseUrl),
+                    itemCount = VideoSiteSupport.parseCount(subtitleText)?.toInt(),
                 )
             }.distinctBy { it.id }
         }

@@ -3,9 +3,7 @@ package com.raven.app.sites.video
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
-import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
-import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -19,21 +17,17 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
-import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
-import com.raven.app.core.sitespi.JsExtractor
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
-import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
@@ -41,12 +35,10 @@ import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.formatCookieHeader
 import com.raven.app.core.sitespi.suspendRunCatching
-import java.util.Locale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
 
 /**
  * Hanime1 (`hanime1.me`) — Laravel SSR anime/hentai video site.
@@ -61,9 +53,25 @@ class HanimeSitePlugin(
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
-            val recentRequest = FeedRequest(siteId = SiteId.HANIME1, section = "recent", sort = FeedSort.DEFAULT)
-            val todayRequest = FeedRequest(siteId = SiteId.HANIME1, section = "today", sort = FeedSort.POPULAR)
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
+
+        override suspend fun loadHome(
+            language: ComicLanguage,
+            excludeTags: List<String>,
+        ): HomeFeed = coroutineScope {
+            val filters = VideoSiteSupport.filtersWithExcludeTags(excludeTags)
+            val recentRequest = FeedRequest(
+                siteId = SiteId.HANIME1,
+                section = "recent",
+                sort = FeedSort.DEFAULT,
+                advancedFilters = filters,
+            )
+            val todayRequest = FeedRequest(
+                siteId = SiteId.HANIME1,
+                section = "today",
+                sort = FeedSort.POPULAR,
+                advancedFilters = filters,
+            )
             val recentDeferred = async { loadFeed(recentRequest) }
             val todayDeferred = async { suspendRunCatching { loadFeed(todayRequest) }.getOrNull() }
             val recentPage = recentDeferred.await()
@@ -118,7 +126,8 @@ class HanimeSitePlugin(
 
         override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
             !request.query.isNullOrBlank() -> SEARCH_SORTS
-            request.section in setOf("today", "week", "month") -> listOf(FeedSort.POPULAR)
+            request.section in setOf("my_likes", "my_saves", "my_subscriptions") -> listOf(FeedSort.NEWEST)
+            request.section in setOf("today", "week", "month", "watching") -> listOf(FeedSort.POPULAR)
             request.section == "liked" -> listOf(FeedSort.LIKES)
             request.section.isNullOrBlank() || request.section == "recent" -> descriptor.feedSorts
             else -> listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR, FeedSort.DURATION)
@@ -504,12 +513,8 @@ class HanimeSitePlugin(
 
         private val videoHrefRegex = Regex("[?&]v=(\\d+)")
         private val pageParamRegex = Regex("[?&]page=(\\d+)")
-        private val viewsLabelRegex = Regex("觀看次數：([^\\s]+)")
-        private val dateLabelRegex = Regex("(\\d{4}-\\d{2}-\\d{2})")
-        private val sourceLiteralRegex = Regex("""const\s+source\s*=\s*(['"])([^'"]+)\1""")
         private val yearExtractRegex = Regex("(\\d{4})")
         private val monthExtractRegex = Regex("(\\d{1,2})")
-        private val whitespaceRegex = Regex("\\s+")
 
         val sortKeyMap: Map<String, String> = mapOf(
             "recent" to "最新上市",
@@ -579,6 +584,7 @@ class HanimeSitePlugin(
                 SiteSectionSpec("month", "本月排行", defaultSort = FeedSort.POPULAR),
                 SiteSectionSpec("popular", "觀看次數", defaultSort = FeedSort.VIEWS),
                 SiteSectionSpec("liked", "讚好比例", defaultSort = FeedSort.LIKES),
+                SiteSectionSpec("watching", "他們在看", defaultSort = FeedSort.POPULAR),
                 // Native account surfaces (require sign-in), mirroring Han1meViewer's MyList types.
                 SiteSectionSpec("my_likes", "我喜欢的影片", subtitle = "需登录 Hanime1 账号"),
                 SiteSectionSpec("my_saves", "稍后再看", subtitle = "需登录 Hanime1 账号"),
@@ -592,6 +598,7 @@ class HanimeSitePlugin(
                 SiteSectionSpec("AI生成", "AI生成", category = "AI生成"),
                 SiteSectionSpec("MMD", "MMD", category = "MMD"),
                 SiteSectionSpec("Cosplay", "Cosplay", category = "Cosplay"),
+                SiteSectionSpec("新番預告", "新番預告", category = "新番預告"),
             ),
             searchScopes = listOf(
                 SearchScope.ALL,
@@ -746,239 +753,9 @@ class HanimeSitePlugin(
         }
 
         fun parseCards(doc: Document, baseUrl: String = BASE_URL): List<MediaItem> =
-            doc.select("div.video-item-container")
-                .mapNotNull { parseCard(it, baseUrl) }
-                .distinctBy { it.id }
+            HanimeParser.parseCards(doc, baseUrl)
 
-        private fun parseCard(card: Element, baseUrl: String): MediaItem? {
-            // Filter out ad containers by requiring a `watch?v=` link.
-            val link = card.selectFirst("a.video-link[href*=watch]") ?: return null
-            val rawHref = link.attr("href").ifBlank { link.absUrl("href") }
-            val id = videoId(rawHref) ?: return null
-            val title = HtmlUrlCleaner.cleanText(
-                card.selectFirst(".title")?.text().orEmpty().ifBlank { card.attr("title") },
-            )
-            if (title.isBlank()) return null
-            val thumbEl = card.selectFirst("img.main-thumb, img")
-            val thumbRaw = listOf(
-                thumbEl?.attr("src"),
-                thumbEl?.attr("data-src"),
-            ).firstOrNull { !it.isNullOrBlank() && !it.startsWith("data:", ignoreCase = true) }
-            val stats = card.select(".stats-container .stat-item")
-            val ratingLabel = HtmlUrlCleaner.cleanText(stats.getOrNull(0)?.text().orEmpty())
-            val viewsLabel = HtmlUrlCleaner.cleanText(stats.getOrNull(1)?.text().orEmpty())
-            val durationLabel = HtmlUrlCleaner.cleanText(card.selectFirst(".duration")?.text().orEmpty())
-            val url = if (rawHref.startsWith("http://") || rawHref.startsWith("https://")) {
-                rawHref
-            } else {
-                "${baseUrl.trimEnd('/')}/watch?v=$id"
-            }
-            return MediaItem(
-                siteId = SiteId.HANIME1,
-                id = id,
-                url = url,
-                kind = MediaKind.VIDEO,
-                title = title,
-                coverUrl = VideoSiteSupport.resolveAbsolute(baseUrl, thumbRaw),
-                durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel),
-                views = VideoSiteSupport.parseCount(viewsLabel),
-                rating = VideoSiteSupport.parseRatingStars(ratingLabel),
-                extra = buildMap {
-                    if (ratingLabel.isNotBlank()) put("ratingLabel", ratingLabel)
-                },
-            )
-        }
-
-        fun parseDetail(doc: Document, fallbackUrl: String, baseUrl: String = BASE_URL): VideoDetail {
-            val id = videoId(fallbackUrl)
-                ?: throw SiteException.ParseError("详情页无法识别：缺少视频 ID", siteId = SiteId.HANIME1)
-
-            val sourceTags = doc.select("video#player source[src], video source[src]")
-            val directVideoTags = if (sourceTags.isEmpty()) {
-                doc.select("video#player[src], video[src]")
-            } else {
-                emptyList()
-            }
-            val streams = (sourceTags.ifEmpty { directVideoTags }).mapNotNull { src ->
-                val rawUrl = src.attr("src").ifBlank { src.absUrl("src") }.trim()
-                val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, rawUrl)
-                if (!resolved.startsWith("http")) return@mapNotNull null
-                val size = src.attr("size").trim()
-                val type = src.attr("type").trim()
-                val cleanPath = resolved.substringBefore('?').substringBefore('#')
-                val isHls = cleanPath.endsWith(".m3u8", ignoreCase = true) ||
-                    type.contains("mpegurl", ignoreCase = true)
-                // `size` may be 1080, 1920x1080, or the 2K/4K aliases; fall back to explicit resolution
-                // tokens in the filename only (never misread numeric video IDs like 9001.mp4 as height).
-                val height = VideoSiteSupport.parseStreamHeight(size)
-                    .takeIf { it > 0 }
-                    ?: VideoSiteSupport.parseStreamHeightFromFilename(cleanPath.substringAfterLast('/'))
-                val label = when {
-                    height > 0 -> "${height}p"
-                    isHls -> "自动"
-                    else -> "原画"
-                }
-                val resolvedMimeHint = when {
-                    isHls -> "application/vnd.apple.mpegurl"
-                    type.startsWith("video/", ignoreCase = true) -> type.substringBefore(';').trim().lowercase(Locale.ROOT)
-                    cleanPath.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
-                    cleanPath.endsWith(".webm", ignoreCase = true) -> "video/webm"
-                    else -> null
-                }
-                VideoStream(
-                    quality = label,
-                    label = label,
-                    url = resolved,
-                    isHls = isHls,
-                    mimeTypeHint = resolvedMimeHint,
-                )
-            }.distinctBy { it.url }.let { parsed ->
-                // Two sources at the same tier (e.g. 1080p HLS + 1080p MP4) must stay selectable.
-                val used = mutableSetOf<String>()
-                parsed.map { stream ->
-                    if (used.add(stream.label)) {
-                        stream
-                    } else {
-                        val suffix = if (stream.isHls) " · HLS" else " · MP4"
-                        val label = "${stream.label}$suffix"
-                        stream.copy(quality = label, label = label)
-                    }
-                }
-            }.ifEmpty {
-                val html = doc.outerHtml()
-                val scriptSource = JsExtractor.extractJsStringVar(html, "source")
-                    ?: sourceLiteralRegex.find(html)?.groupValues?.get(2)?.let { JsExtractor.unescapeJsString(it) }
-                if (!scriptSource.isNullOrBlank() && scriptSource.startsWith("http")) {
-                    val cleanScriptPath = scriptSource.substringBefore('?').substringBefore('#')
-                    val isHls = cleanScriptPath.endsWith(".m3u8", ignoreCase = true)
-                    val scriptMimeHint = when {
-                        isHls -> "application/vnd.apple.mpegurl"
-                        cleanScriptPath.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
-                        cleanScriptPath.endsWith(".webm", ignoreCase = true) -> "video/webm"
-                        else -> null
-                    }
-                    listOf(
-                        VideoStream(
-                            quality = if (isHls) "auto" else "原画",
-                            label = if (isHls) "自动" else "原画",
-                            url = scriptSource,
-                            isHls = isHls,
-                            mimeTypeHint = scriptMimeHint,
-                        ),
-                    )
-                } else {
-                    emptyList()
-                }
-            }.distinctBy { it.label }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
-
-            if (streams.isEmpty()) {
-                throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.HANIME1)
-            }
-
-            val heading = HtmlUrlCleaner.cleanText(
-                doc.getElementById("shareBtn-title")?.text().orEmpty()
-                    .ifBlank { doc.selectFirst("h1")?.text().orEmpty() },
-            )
-            val poster = VideoSiteSupport.resolveAbsolute(
-                baseUrl,
-                doc.selectFirst("video#player")?.attr("poster")
-                    ?.takeIf { it.isNotBlank() }
-                    ?: doc.selectFirst("meta[property=og:image]")?.attr("content"),
-            )
-            val metaText = doc.select("div.video-details-wrapper")
-                .firstOrNull { it.text().contains("觀看次數") }
-                ?.text()
-                .orEmpty()
-            val viewsText = viewsLabelRegex.find(metaText)?.groupValues?.get(1).orEmpty()
-            val dateText = dateLabelRegex.find(metaText)?.groupValues?.get(1).orEmpty()
-
-            val tags = doc.select("div.single-video-tag > a")
-                .map { HtmlUrlCleaner.cleanText(it.text()) }
-                .filter { it.isNotBlank() }
-                .distinct()
-                .map { tag ->
-                    TagRef(
-                        slug = slugify(tag),
-                        label = tag,
-                        url = "${baseUrl.trimEnd('/')}/search?tags[]=${HtmlUrlCleaner.encodeQueryParam(tag)}",
-                    )
-                }
-
-            val artistEl = doc.getElementById("video-artist-name")
-            val artistName = HtmlUrlCleaner.cleanText(artistEl?.text().orEmpty())
-            val authors = if (artistName.isNotBlank()) {
-                val artistUrl = VideoSiteSupport.resolveAbsolute(baseUrl, artistEl?.attr("href"))
-                    .ifBlank { "${baseUrl.trimEnd('/')}/search?query=${HtmlUrlCleaner.encodeQueryParam(artistName)}" }
-                listOf(AuthorRef(id = slugify(artistName), name = artistName, role = "brand", url = artistUrl))
-            } else {
-                emptyList()
-            }
-
-            val captionEl = doc.selectFirst("div[class^=video-caption-text]")
-            val description = HtmlUrlCleaner.cleanText(
-                captionEl?.ownText().orEmpty().ifBlank { captionEl?.text().orEmpty() },
-            )
-
-            val related = doc.getElementById("related-tabcontent")
-                ?.select("div.video-item-container")
-                .orEmpty()
-                .mapNotNull { parseCard(it, baseUrl) }
-                .filter { it.id != id }
-                .distinctBy { it.id }
-
-            val comments = parseComments(doc)
-            val durationRaw = doc.selectFirst("meta[property=og:video:duration]")?.attr("content").orEmpty()
-
-            val item = MediaItem(
-                siteId = SiteId.HANIME1,
-                id = id,
-                url = fallbackUrl,
-                kind = MediaKind.VIDEO,
-                title = heading.ifBlank { "视频 $id" },
-                coverUrl = poster,
-                durationSeconds = VideoSiteSupport.parseDurationSeconds(durationRaw),
-                views = VideoSiteSupport.parseCount(viewsText),
-                dateLabel = dateText.ifBlank { null },
-                author = authors.firstOrNull(),
-                tags = tags,
-            )
-
-            return VideoDetail(
-                item = item,
-                description = description,
-                streams = streams,
-                tags = tags,
-                authors = authors,
-                comments = comments,
-                related = related,
-            )
-        }
-
-        private fun parseComments(doc: Document): List<CommentItem> {
-            val commentEls = doc.select(
-                "#comment-tabcontent .comment-item, #comment-tabcontent .video-comment, .comment-index-text, .comment-list .comment",
-            )
-            return commentEls.mapIndexedNotNull { idx, el ->
-                val author = HtmlUrlCleaner.cleanText(
-                    el.selectFirst(".comment-author, .author, .username, a[href*=channel]")?.text().orEmpty(),
-                )
-                val body = HtmlUrlCleaner.cleanText(
-                    el.selectFirst(".comment-body, .comment-text, .content, p")?.text().orEmpty(),
-                )
-                if (body.isBlank()) return@mapIndexedNotNull null
-                val time = HtmlUrlCleaner.cleanText(
-                    el.selectFirst(".comment-date, .date, time, .timestamp")?.text().orEmpty(),
-                )
-                CommentItem(
-                    id = el.attr("data-comment-id").ifBlank { "hc-$idx" },
-                    author = author.ifBlank { "用户" },
-                    body = body,
-                    timestampLabel = time,
-                )
-            }.take(100)
-        }
-
-        private fun slugify(text: String): String =
-            text.lowercase(Locale.ROOT).replace(whitespaceRegex, "-")
+        fun parseDetail(doc: Document, fallbackUrl: String, baseUrl: String = BASE_URL): VideoDetail =
+            HanimeParser.parseDetail(doc, fallbackUrl, baseUrl)
     }
 }

@@ -3,9 +3,7 @@ package com.raven.app.sites.video
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
-import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
-import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -20,9 +18,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
-import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
@@ -30,7 +26,6 @@ import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
-import com.raven.app.core.sitespi.JsExtractor
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.RequestSessionScope
@@ -42,10 +37,7 @@ import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.suspendRunCatching
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 /**
@@ -139,11 +131,7 @@ class R34vSitePlugin(
             SearchScope.AUTHOR,
             SearchScope.CHARACTER,
         )
-        override val supportedFilters: Set<AdvancedFilterField> = setOf(
-            AdvancedFilterField.EXCLUDE_TAGS,
-            AdvancedFilterField.DURATION,
-            AdvancedFilterField.RATING,
-        )
+        override val supportedFilters: Set<AdvancedFilterField> = descriptor.supportedFilters
         override val supportsExcludeTags: Boolean = true
         override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
             if (scope == SearchScope.ALL) {
@@ -488,15 +476,6 @@ class R34vSitePlugin(
         const val BASE_URL: String = "https://rule34video.com"
         private const val SESSION_MARKER_KEY: String = "r34v_logged_in"
         private val videoIdRegex = Regex("/video/(\\d+)/?")
-        private val pageOfRegex = Regex("Page\\s+([\\d,]+)\\s+of\\s+([\\d,]+)")
-        private val pathPageRegex = Regex("/(\\d+)/?(?:\\?.*)?$")
-        private val groupLinkRegex = Regex("/(characters|categories|models|tags|channels)/([^/?#]+)/?")
-        private val workLinkRegex = Regex("(?:^|^https?://(?:www\\.)?rule34video\\.com)/top-characters/([^/?#]+)/?")
-        private val allCountRegex = Regex("^All \\d+", RegexOption.IGNORE_CASE)
-        private val durationClockRegex = Regex("\\d+:\\d{2}(:\\d{2})?")
-        private val downloadQualityRegex = Regex("(\\d{3,4})p?\\.mp4", RegexOption.IGNORE_CASE)
-        private val qualityTextRegex = Regex("\\d{3,4}p", RegexOption.IGNORE_CASE)
-        private val flashvarFieldRegex = Regex("""([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(['"])((?:\\.|(?!\2).)*)\2""")
         private val tagSeparatorRegex = Regex("[_\\-\\s]+")
         private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS: Long = 30_000L
 
@@ -550,6 +529,7 @@ class R34vSitePlugin(
                 SearchScope.CHARACTER,
             ),
             supportedFilters = setOf(
+                AdvancedFilterField.INCLUDE_TAGS,
                 AdvancedFilterField.EXCLUDE_TAGS,
                 AdvancedFilterField.DURATION,
                 AdvancedFilterField.RATING,
@@ -572,26 +552,30 @@ class R34vSitePlugin(
             var isSearch = false
             var isForYou = false
             var effectiveSort = request.sort
+            val formattedIncludes = formatIncludeTags(request.advancedFilters.includeTags)
             val formattedExcludes = formatExcludeTags(request.advancedFilters.excludeTags)
+            val hasSearchModifiers = formattedIncludes.isNotEmpty() || formattedExcludes.isNotEmpty()
             val path = when {
                 query.isNotEmpty() -> {
                     when (request.scope) {
                         SearchScope.ALL -> {
                             isSearch = true
-                            val combinedQuery = buildSearchQueryWithExcludes(
+                            val combinedQuery = buildSearchQuery(
                                 query = query,
+                                formattedIncludes = formattedIncludes,
                                 formattedExcludes = formattedExcludes,
                             )
                             "/search/${HtmlUrlCleaner.encodePathSegment(combinedQuery)}/"
                         }
                         SearchScope.TAG, SearchScope.CHARACTER -> {
-                            if (formattedExcludes.isNotEmpty()) {
+                            if (hasSearchModifiers) {
                                 isSearch = true
                                 val tagAnchor = normalizeSearchTerm(query)?.let { term ->
                                     if (term.any(Char::isWhitespace)) "\"$term\"" else term
                                 } ?: query
-                                val combinedQuery = buildSearchQueryWithExcludes(
+                                val combinedQuery = buildSearchQuery(
                                     query = tagAnchor,
+                                    formattedIncludes = formattedIncludes,
                                     formattedExcludes = formattedExcludes,
                                 )
                                 "/search/${HtmlUrlCleaner.encodePathSegment(combinedQuery)}/"
@@ -611,7 +595,7 @@ class R34vSitePlugin(
                     isForYou = true
                     "/for-you/"
                 }
-                formattedExcludes.isNotEmpty() -> {
+                hasSearchModifiers -> {
                     isSearch = true
                     if (effectiveSort == FeedSort.DEFAULT || effectiveSort == FeedSort.RELEVANCE) {
                         effectiveSort = when (section) {
@@ -620,8 +604,9 @@ class R34vSitePlugin(
                             else -> FeedSort.NEWEST
                         }
                     }
-                    val combinedQuery = buildSearchQueryWithExcludes(
+                    val combinedQuery = buildSearchQuery(
                         query = "",
+                        formattedIncludes = formattedIncludes,
                         formattedExcludes = formattedExcludes,
                     )
                     "/search/${HtmlUrlCleaner.encodePathSegment(combinedQuery)}/"
@@ -653,6 +638,15 @@ class R34vSitePlugin(
             return bare.takeIf { it.isNotEmpty() }
         }
 
+        private fun formatIncludeTags(includeTags: List<String>): List<String> {
+            if (includeTags.isEmpty()) return emptyList()
+            return includeTags.mapNotNull { raw ->
+                val bare = normalizeSearchTerm(raw) ?: return@mapNotNull null
+                if (bare.any { it.code > 0x7F }) return@mapNotNull null
+                if (bare.any(Char::isWhitespace)) "\"$bare\"" else bare
+            }.distinctBy { it.lowercase() }
+        }
+
         private fun formatExcludeTags(excludeTags: List<String>): List<String> {
             if (excludeTags.isEmpty()) return emptyList()
             return excludeTags.mapNotNull { raw ->
@@ -663,13 +657,15 @@ class R34vSitePlugin(
             }.distinctBy { it.lowercase() }
         }
 
-        private fun buildSearchQueryWithExcludes(
+        private fun buildSearchQuery(
             query: String,
+            formattedIncludes: List<String>,
             formattedExcludes: List<String>,
         ): String {
-            if (formattedExcludes.isEmpty()) return query
+            val allModifiers = formattedIncludes + formattedExcludes
+            if (allModifiers.isEmpty()) return query
             val existingLower = query.lowercase()
-            val pending = formattedExcludes.filterNot { existingLower.contains(it.lowercase()) }
+            val pending = allModifiers.filterNot { existingLower.contains(it.lowercase()) }
             if (pending.isEmpty()) return query
             return if (query.isBlank()) {
                 pending.joinToString(" ")
@@ -698,285 +694,21 @@ class R34vSitePlugin(
             else -> FeedSort.DEFAULT
         }
 
-        private fun Element?.cleanText(): String = HtmlUrlCleaner.cleanText(this?.text().orEmpty())
-
-        private fun extractThumb(img: Element?, baseUrl: String): String {
-            if (img == null) return ""
-            val raw = listOf(
-                img.attr("data-rd-src"),
-                img.attr("src"),
-                img.attr("data-rd-jpg"),
-                img.attr("data-src"),
-            ).firstOrNull { it.isNotBlank() && !it.startsWith("data:", ignoreCase = true) }
-            return VideoSiteSupport.resolveAbsolute(baseUrl, raw)
-        }
-
-        private fun feedScope(doc: Element): Element =
-            doc.selectFirst("#custom_list_videos_latest_videos_list_items, .thumbs[id], .thumbs") ?: doc
-
-        fun parseCards(rootContainer: Element, baseUrl: String = BASE_URL): List<MediaItem> {
-            val root = feedScope(rootContainer)
-            val elements = root.select("div[data-video-card-id]").ifEmpty { root.select("div.item.thumb") }
-            return elements.mapNotNull { item ->
-                val anchor = item.selectFirst("a.th, a[href*=/video/]") ?: return@mapNotNull null
-                val url = VideoSiteSupport.resolveAbsolute(baseUrl, anchor.attr("href"))
-                val id = videoIdRegex.find(url)?.groupValues?.get(1) ?: return@mapNotNull null
-                val img = item.selectFirst("img.thumb, img")
-                val title = listOf(
-                    item.selectFirst(".thumb_title").cleanText(),
-                    HtmlUrlCleaner.cleanText(img?.attr("alt").orEmpty()),
-                    HtmlUrlCleaner.cleanText(anchor.attr("title")),
-                ).firstOrNull { it.isNotBlank() }.orEmpty()
-                val durationLabel = item.selectFirst(".time").cleanText()
-                val viewsLabel = item.selectFirst(".video-views-count").cleanText()
-                val ratingLabel = item.selectFirst(".video-card-meta__rating, .rating").cleanText()
-                val badge = item.selectFirst(".futa").cleanText()
-                val preview = VideoSiteSupport.resolveAbsolute(
-                    baseUrl,
-                    item.selectFirst("[data-preview]")?.attr("data-preview"),
-                )
-                val badgeTags = if (badge.isNotBlank()) {
-                    listOf(TagRef(slug = badge.lowercase(), label = badge))
-                } else {
-                    emptyList()
-                }
-                MediaItem(
-                    siteId = SiteId.R34V,
-                    id = id,
-                    url = url,
-                    kind = MediaKind.VIDEO,
-                    title = title.ifBlank { "Video $id" },
-                    coverUrl = extractThumb(img, baseUrl),
-                    durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel),
-                    views = VideoSiteSupport.parseCount(viewsLabel),
-                    rating = VideoSiteSupport.parseRatingStars(ratingLabel),
-                    previewUrl = preview.ifBlank { null },
-                    tags = badgeTags,
-                    extra = buildMap {
-                        if (badge.isNotBlank()) put("badge", badge)
-                        if (ratingLabel.isNotBlank()) put("ratingLabel", ratingLabel)
-                    },
-                )
-            }.distinctBy { it.id }
-        }
+        fun parseCards(rootContainer: Element, baseUrl: String = BASE_URL): List<MediaItem> =
+            R34vParser.parseCards(rootContainer, baseUrl)
 
         fun parseFeed(
             html: String,
             request: FeedRequest,
             baseUrl: String = BASE_URL,
             fromCache: Boolean = false,
-        ): FeedPage {
-            val doc = Jsoup.parse(html, baseUrl)
-            val videos = parseCards(doc, baseUrl)
-            if (videos.isEmpty() && doc.selectFirst(".thumbs") == null) {
-                throw SiteException.ParseError("列表页结构无法识别，请检查登录状态或站点是否改版", siteId = SiteId.R34V)
-            }
-            if (videos.isEmpty() && feedScope(doc).select("div.item").isNotEmpty()) {
-                throw SiteException.ParseError("列表结构已变化：没有可识别的视频链接", siteId = SiteId.R34V)
-            }
-            val pager = doc.select("button.page-of, [data-rd-jump], nav.fs-pager button")
-                .firstNotNullOfOrNull { pageOfRegex.find(it.text()) }
-            val current = pager?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() ?: request.page.coerceAtLeast(1)
-            val total = pager?.groupValues?.get(2)?.replace(",", "")?.toIntOrNull()
-                ?: doc.select("nav a[data-page], .pagination a, .fs-pager a").mapNotNull { a ->
-                    a.attr("data-page").toIntOrNull()
-                        ?: pathPageRegex.find(a.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
-                }.maxOrNull()
-                ?: current
-            val safeTotal = total.coerceAtLeast(current)
-            val hasMore = current < safeTotal
-            return FeedPage(
-                items = videos,
-                nextPage = if (hasMore) current + 1 else null,
-                hasMore = hasMore,
-                totalPages = safeTotal,
-                title = doc.selectFirst("h1").cleanText().ifBlank { null },
-                fromCache = fromCache,
-            )
-        }
+        ): FeedPage = R34vParser.parseFeed(html, request, baseUrl, fromCache)
 
-        fun extractFlashvars(scripts: List<String>): Map<String, String> {
-            for (script in scripts) {
-                val block = JsExtractor.extractBraceObject(script, "flashvars") ?: continue
-                val inner = block.removePrefix("{").removeSuffix("}")
-                val fields = flashvarFieldRegex.findAll(inner).associate { m ->
-                    m.groupValues[1] to JsExtractor.unescapeJsString(m.groupValues[3])
-                }
-                if (fields.isNotEmpty()) return fields
-            }
-            return emptyMap()
-        }
+        fun extractFlashvars(scripts: List<String>): Map<String, String> =
+            R34vParser.extractFlashvars(scripts)
 
-        fun parseDetail(html: String, fallbackUrl: String, baseUrl: String = BASE_URL): VideoDetail {
-            val doc = Jsoup.parse(html, baseUrl)
-            val fv = extractFlashvars(doc.select("script").map { it.data() })
-            val id = fv["video_id"].orEmpty().ifBlank {
-                videoIdRegex.find(fallbackUrl)?.groupValues?.get(1).orEmpty()
-            }
-            if (id.isBlank()) {
-                throw SiteException.ParseError("详情页无法识别：缺少视频 ID", siteId = SiteId.R34V)
-            }
-            val streamKeys = listOf("video_url", "video_alt_url", "video_alt_url2", "video_alt_url3", "video_alt_url4")
-            val streams = streamKeys.mapNotNull { key ->
-                val rawUrl = fv[key]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, rawUrl)
-                if (resolved.isBlank()) return@mapNotNull null
-                val label = HtmlUrlCleaner.cleanText(fv["${key}_text"].orEmpty()).ifBlank { "原画" }
-                val isHls = resolved.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
-                VideoStream(
-                    quality = label,
-                    label = label,
-                    url = resolved,
-                    isHls = isHls,
-                    mimeTypeHint = if (isHls) "application/vnd.apple.mpegurl" else "video/mp4",
-                )
-            }.distinctBy { it.label }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
-            if (streams.isEmpty()) {
-                throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.R34V)
-            }
-
-            val tags = mutableListOf<TagRef>()
-            val characters = mutableListOf<TagRef>()
-            val categories = mutableListOf<TagRef>()
-            val authors = mutableListOf<AuthorRef>()
-
-            val headingNames = mapOf(
-                "characters" to "characters",
-                "categories" to "categories",
-                "artists" to "artists",
-                "artist" to "artists",
-                "tags" to "tags",
-            )
-            for (heading in doc.select(".vp-group__title")) {
-                val bucket = headingNames[heading.text().lowercase().trim()] ?: continue
-                var next = heading.nextElementSibling()
-                while (next != null && !next.hasClass("vp-group__title")) {
-                    val links = next.select("a[href]").toMutableList()
-                    if (next.tagName() == "a") links.add(next)
-                    for (a in links) {
-                        val m = groupLinkRegex.find(a.attr("href")) ?: continue
-                        val slug = m.groupValues[2]
-                        val label = a.cleanText().ifBlank { slug.replace('-', ' ') }
-                        val resolved = VideoSiteSupport.resolveAbsolute(
-                            baseUrl,
-                            a.attr("href").replace("/characters/", "/tags/"),
-                        )
-                        when (bucket) {
-                            "characters" -> if (characters.none { it.slug == slug }) {
-                                characters.add(TagRef(slug = slug, label = label, namespace = "character", url = resolved))
-                            }
-                            "categories" -> if (categories.none { it.slug == slug }) {
-                                categories.add(TagRef(slug = slug, label = label, namespace = "category", url = resolved))
-                            }
-                            "artists" -> if (authors.none { it.id == slug }) {
-                                authors.add(AuthorRef(id = slug, name = label, role = "artist", url = resolved))
-                            }
-                            "tags" -> if (tags.none { it.slug == slug }) {
-                                tags.add(TagRef(slug = slug, label = label, url = resolved))
-                            }
-                        }
-                    }
-                    next = next.nextElementSibling()
-                }
-            }
-
-            if (tags.isEmpty() && categories.isEmpty() && authors.isEmpty() && characters.isEmpty()) {
-                for (a in doc.select("[data-suggest-type=tag] a[href*=/tags/]")) {
-                    val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
-                    if (slug.isNotBlank() && tags.none { it.slug == slug }) {
-                        tags.add(TagRef(slug = slug, label = a.cleanText().ifBlank { slug }, url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href"))))
-                    }
-                }
-                for (a in doc.select("[data-suggest-type=category] a[href*=/categories/]")) {
-                    val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
-                    if (slug.isNotBlank() && categories.none { it.slug == slug }) {
-                        categories.add(TagRef(slug = slug, label = a.cleanText().ifBlank { slug }, namespace = "category", url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href"))))
-                    }
-                }
-                for (a in doc.select("[data-suggest-type=model] a[href*=/models/]")) {
-                    val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
-                    if (slug.isNotBlank() && authors.none { it.id == slug }) {
-                        authors.add(AuthorRef(id = slug, name = a.cleanText().ifBlank { slug }, role = "artist", url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href"))))
-                    }
-                }
-            }
-
-            val canonical = doc.selectFirst("link[rel=canonical]")?.attr("href").orEmpty()
-                .ifBlank { doc.selectFirst("meta[property=og:url]")?.attr("content").orEmpty() }
-                .ifBlank { fallbackUrl }
-                .let { VideoSiteSupport.resolveAbsolute(baseUrl, it).ifBlank { fallbackUrl } }
-
-            val durationLabel = doc.select("span.item_info")
-                .map { it.cleanText() }
-                .firstOrNull { durationClockRegex.matches(it) }
-                .orEmpty()
-            val description = doc.selectFirst(".vp-desc, .js-vp-desc")?.wholeText()?.trim().orEmpty()
-            val relatedContainer = doc.selectFirst("#custom_list_videos_related_videos_items")
-            val related = if (relatedContainer != null) {
-                parseCards(Jsoup.parse("<div class='thumbs'>${relatedContainer.html()}</div>", baseUrl), baseUrl)
-                    .filter { it.id != id }
-            } else {
-                emptyList()
-            }
-
-            val comments = doc.select("#tab_comments .comment_item, #tab_comments .comment-item, #tab_comments .comment")
-                .mapIndexedNotNull { idx, item ->
-                    val author = item.selectFirst("a[href*=/members/], .comment_author, .author").cleanText()
-                    val body = item.selectFirst(".comment_text, .comment-text, .text, .message").cleanText()
-                    if (author.isBlank() || body.isBlank()) return@mapIndexedNotNull null
-                    val timestamp = item.selectFirst(".comment_date, .date, time").cleanText()
-                    CommentItem(
-                        id = item.attr("data-comment-id").ifBlank { "c-$idx" },
-                        author = author,
-                        body = body,
-                        timestampLabel = timestamp,
-                    )
-                }.take(100)
-
-            val downloadStreams = doc.select("a[href*=download=true]").mapNotNull { a ->
-                val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href"))
-                if (resolved.isBlank()) return@mapNotNull null
-                val label = downloadQualityRegex.find(a.attr("href"))?.groupValues?.get(1)?.let { "${it}p" }
-                    ?: qualityTextRegex.find(a.text())?.value
-                    ?: "原画"
-                VideoStream(
-                    quality = label,
-                    label = label,
-                    url = resolved,
-                    isHls = false,
-                    mimeTypeHint = "video/mp4",
-                )
-            }.distinctBy { it.label }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
-
-            val title = doc.selectFirst("h1").cleanText()
-                .ifBlank { HtmlUrlCleaner.cleanText(fv["video_title"].orEmpty()) }
-                .ifBlank { "Video $id" }
-
-            val item = MediaItem(
-                siteId = SiteId.R34V,
-                id = id,
-                url = canonical,
-                kind = MediaKind.VIDEO,
-                title = title,
-                coverUrl = VideoSiteSupport.resolveAbsolute(baseUrl, fv["preview_url"]),
-                durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel),
-                author = authors.firstOrNull(),
-                tags = tags,
-            )
-
-            return VideoDetail(
-                item = item,
-                description = description,
-                streams = streams,
-                downloadStreams = downloadStreams,
-                tags = tags,
-                authors = authors,
-                characters = characters,
-                categories = categories,
-                comments = comments,
-                related = related,
-            )
-        }
+        fun parseDetail(html: String, fallbackUrl: String, baseUrl: String = BASE_URL): VideoDetail =
+            R34vParser.parseDetail(html, fallbackUrl, baseUrl)
 
         fun parseStandardDirectory(html: String, segment: String, baseUrl: String = BASE_URL): List<DirectoryEntry> =
             R34vDirectoryParser.parseStandardDirectory(html, segment, baseUrl)
