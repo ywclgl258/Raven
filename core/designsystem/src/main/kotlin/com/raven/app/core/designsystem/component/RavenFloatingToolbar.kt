@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,6 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -88,7 +91,12 @@ fun RavenFloatingToolbar(
             Row(
                 modifier = Modifier
                     .clip(RavenShapes.PillShape)
-                    .background(colors.crimson.copy(alpha = 0.16f))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(colors.crimson.copy(alpha = 0.20f), colors.crimson.copy(alpha = 0.12f)),
+                        ),
+                    )
+                    .border(0.5.dp, colors.crimson.copy(alpha = 0.36f), RavenShapes.PillShape)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -113,7 +121,11 @@ fun RavenFloatingToolbar(
                 modifier = Modifier
                     .width(0.5.dp)
                     .height(22.dp)
-                    .background(colors.hairline),
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, colors.lightRimTop, Color.Transparent),
+                        ),
+                    ),
             )
         }
 
@@ -220,6 +232,9 @@ fun RavenFloatingToolbar(
                 scaleX = scale
                 scaleY = scale
                 translationY = (1f - p) * 14.dp.toPx()
+                shadowElevation = 12.dp.toPx() * p.coerceIn(0f, 1f)
+                shape = RavenShapes.PillShape
+                clip = false
             },
         shape = RavenShapes.PillShape,
         reduceTransparency = reduceTransparency,

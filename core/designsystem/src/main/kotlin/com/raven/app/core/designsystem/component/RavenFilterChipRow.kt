@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -89,6 +91,7 @@ private fun RavenFilterChipImpl(
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val usesSharedHighlight = highlightState != null && highlightKey != null && !motionReduced
@@ -178,6 +181,23 @@ private fun RavenFilterChipImpl(
             .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {
+        val chipRimModifier = when {
+            selected && !usesSharedHighlight && !reduceTransparency -> Modifier.border(
+                width = 0.5.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.45f), Color.Transparent),
+                ),
+                shape = RavenShapes.PillShape,
+            )
+            !selected && enabled && !reduceTransparency -> Modifier.border(
+                width = 0.5.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(colors.lightRimTop, colors.hairline),
+                ),
+                shape = RavenShapes.PillShape,
+            )
+            else -> Modifier.border(0.5.dp, borderColor, RavenShapes.PillShape)
+        }
         Row(
             modifier = Modifier
                 .heightIn(min = 34.dp)
@@ -198,7 +218,7 @@ private fun RavenFilterChipImpl(
                     enabled = enabled && !selected,
                     glowColor = colors.interactiveGlow,
                 )
-                .border(0.5.dp, borderColor, RavenShapes.PillShape)
+                .then(chipRimModifier)
                 .padding(horizontal = 14.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -246,6 +266,8 @@ fun <T> RavenFilterChipRow(
         activeKey = activeKey,
         shape = RavenShapes.PillShape,
         containerColor = colors.primaryCtaContainer,
+        borderColor = colors.lightRimTop,
+        borderWidth = 0.5.dp,
         modifier = modifier.fillMaxWidth(),
     ) { highlightState ->
         LazyRow(

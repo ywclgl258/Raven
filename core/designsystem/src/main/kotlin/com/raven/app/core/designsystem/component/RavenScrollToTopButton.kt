@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +51,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import kotlinx.coroutines.launch
 
@@ -123,6 +126,24 @@ fun RavenScrollToTopButton(
         exit = exit,
         label = "ravenScrollToTopVisibility",
     ) {
+        val orbFill = remember(colors.surface3, colors.surface1, colors.frostedFallbackScrim, reduceTransparency) {
+            if (reduceTransparency) {
+                SolidColor(colors.frostedFallbackScrim)
+            } else {
+                Brush.verticalGradient(
+                    colors = listOf(colors.surface3.copy(alpha = 0.94f), colors.surface1.copy(alpha = 0.96f)),
+                )
+            }
+        }
+        val orbRim = remember(colors.lightRimTop, colors.crimson, colors.hairline, reduceTransparency) {
+            if (reduceTransparency) {
+                SolidColor(colors.crimson.copy(alpha = 0.45f))
+            } else {
+                Brush.verticalGradient(
+                    colors = listOf(colors.lightRimTop, colors.crimson.copy(alpha = 0.48f), colors.hairline),
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .testTag("raven_scroll_to_top_button")
@@ -133,13 +154,18 @@ fun RavenScrollToTopButton(
                     elevation = 10.dp,
                     shape = CircleShape,
                     ambientColor = colors.crimson.copy(alpha = 0.28f),
-                    spotColor = colors.crimson.copy(alpha = 0.32f),
+                    spotColor = colors.crimson.copy(alpha = 0.34f),
                 )
                 .clip(CircleShape)
-                .background(if (reduceTransparency) colors.surface2 else colors.surface2.copy(alpha = 0.94f))
+                .background(orbFill)
+                .ravenInteractiveLight(
+                    interactionSource = interactionSource,
+                    shape = CircleShape,
+                    glowColor = colors.accentGlow,
+                )
                 .border(
-                    width = 1.dp,
-                    color = colors.crimson.copy(alpha = 0.45f),
+                    width = 0.75.dp,
+                    brush = orbRim,
                     shape = CircleShape,
                 )
                 .semantics { this.contentDescription = contentDescription }

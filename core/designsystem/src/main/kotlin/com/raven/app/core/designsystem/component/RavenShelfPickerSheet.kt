@@ -24,16 +24,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -112,7 +108,7 @@ fun RavenShelfPickerSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
+                RavenTextField(
                     value = newShelfName,
                     onValueChange = { newShelfName = it.take(40) },
                     singleLine = true,
@@ -124,15 +120,6 @@ fun RavenShelfPickerSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = colors.crimson,
-                        unfocusedBorderColor = colors.hairline,
-                        focusedContainerColor = colors.surface1,
-                        unfocusedContainerColor = colors.surface1,
-                        focusedTextColor = colors.inkPrimary,
-                        unfocusedTextColor = colors.inkPrimary,
-                    ),
-                    shape = RavenShapes.ControlShape,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submitCreate() }),
                     modifier = Modifier.weight(1f),
@@ -240,15 +227,9 @@ fun RavenShelfPickerSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(
-                                imageVector = if (shelf.selected) {
-                                    Icons.Rounded.CheckCircle
-                                } else {
-                                    Icons.Rounded.RadioButtonUnchecked
-                                },
-                                contentDescription = null,
-                                tint = if (shelf.selected) colors.crimson else colors.inkSecondary,
-                                modifier = Modifier.size(20.dp),
+                            RavenCheckbox(
+                                checked = shelf.selected,
+                                onCheckedChange = null,
                             )
                             Column(
                                 modifier = Modifier.weight(1f),

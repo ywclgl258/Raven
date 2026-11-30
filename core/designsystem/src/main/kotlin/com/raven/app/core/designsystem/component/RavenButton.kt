@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -62,6 +62,7 @@ import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -145,6 +146,7 @@ fun RavenPrimaryButton(
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -182,10 +184,19 @@ fun RavenPrimaryButton(
         animationSpec = colorSpec,
         label = "ravenPrimaryButtonContent",
     )
-    val focusBorder = if (isFocused && interactive) {
-        BorderStroke(1.5.dp, colors.inkPrimary.copy(alpha = 0.85f))
-    } else {
-        null
+    val focusBorder = when {
+        isFocused && interactive -> BorderStroke(1.5.dp, colors.inkPrimary.copy(alpha = 0.85f))
+        !interactive && !success -> BorderStroke(0.5.dp, colors.hairline)
+        interactive && !reduceTransparency -> BorderStroke(
+            width = 0.75.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    if (variant == RavenPrimaryButtonVariant.Cta) Color.White.copy(alpha = 0.36f) else colors.lightRimTop,
+                    colors.lightRimBottom,
+                ),
+            ),
+        )
+        else -> null
     }
 
     Button(
@@ -267,6 +278,7 @@ fun RavenSecondaryButton(
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -328,7 +340,13 @@ fun RavenSecondaryButton(
         enabled = interactive,
         interactionSource = interactionSource,
         shape = shape,
-        border = BorderStroke(if (isFocused && interactive) 1.25.dp else 0.75.dp, borderColor),
+        border = if (!isFocused && interactive && !LocalReduceTransparency.current &&
+            variant != RavenSecondaryButtonVariant.Crimson && variant != RavenSecondaryButtonVariant.CrimsonTint
+        ) {
+            BorderStroke(0.75.dp, Brush.verticalGradient(listOf(colors.lightRimTop, borderColor)))
+        } else {
+            BorderStroke(if (isFocused && interactive) 1.25.dp else 0.75.dp, borderColor)
+        },
         contentPadding = contentPadding ?: PaddingValues(
             horizontal = size.horizontalPadding,
             vertical = size.verticalPadding,
@@ -400,6 +418,7 @@ fun RavenTextButton(
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -501,6 +520,7 @@ fun RavenDangerButton(
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -559,7 +579,11 @@ fun RavenDangerButton(
             enabled = interactive,
             interactionSource = interactionSource,
             shape = RavenShapes.ButtonShape,
-            border = BorderStroke(if (isFocused && interactive) 1.25.dp else 0.75.dp, borderColor),
+            border = if (!isFocused && interactive && !reduceTransparency) {
+                BorderStroke(0.75.dp, Brush.verticalGradient(listOf(colors.error.copy(alpha = 0.62f), borderColor)))
+            } else {
+                BorderStroke(if (isFocused && interactive) 1.25.dp else 0.75.dp, borderColor)
+            },
             contentPadding = contentPadding ?: PaddingValues(
                 horizontal = size.horizontalPadding,
                 vertical = size.verticalPadding,
@@ -593,10 +617,14 @@ fun RavenDangerButton(
             enabled = interactive,
             interactionSource = interactionSource,
             shape = RavenShapes.ButtonShape,
-            border = if (isFocused && interactive) {
-                BorderStroke(1.5.dp, colors.inkPrimary.copy(alpha = 0.85f))
-            } else {
-                null
+            border = when {
+                isFocused && interactive -> BorderStroke(1.5.dp, colors.inkPrimary.copy(alpha = 0.85f))
+                !interactive -> BorderStroke(0.5.dp, colors.hairline)
+                !LocalReduceTransparency.current -> BorderStroke(
+                    0.75.dp,
+                    Brush.verticalGradient(listOf(colors.lightRimTop, colors.lightRimBottom)),
+                )
+                else -> null
             },
             contentPadding = contentPadding ?: PaddingValues(
                 horizontal = size.horizontalPadding,
@@ -647,6 +675,7 @@ fun RavenIconButton(
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -881,8 +910,10 @@ private fun RavenButtonContent(
                     ButtonIconState.LOADING -> if (motionReduced) {
                         RavenMorphIcon(RavenMorphIcons.Refresh, tint = LocalContentColor.current, size = iconSize)
                     } else {
-                        CircularProgressIndicator(
-                            color = LocalContentColor.current,
+                        val spinnerTint = LocalContentColor.current
+                        RavenCircularProgress(
+                            color = spinnerTint,
+                            trackColor = spinnerTint.copy(alpha = 0.22f),
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(iconSize - 2.dp),
                         )

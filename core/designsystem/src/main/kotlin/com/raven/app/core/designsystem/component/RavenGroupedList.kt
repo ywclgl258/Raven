@@ -29,16 +29,10 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,12 +50,12 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 import com.raven.app.core.designsystem.theme.tabular
-import kotlin.math.roundToInt
 
 /**
  * HarmonyOS Design inset grouped container (`Surface1`, `16dp` corners, vertical specular rim).
@@ -76,9 +70,17 @@ fun RavenGroupedSection(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val sectionRimBrush = remember(colors.lightRimTop, colors.lightRimBottom) {
-        Brush.verticalGradient(
-            colors = listOf(colors.lightRimTop, colors.lightRimBottom),
+    val reduceTransparency = LocalReduceTransparency.current
+    val sectionRimBrush = remember(colors.lightRimTop, colors.lightRimBottom, colors.hairline, reduceTransparency) {
+        if (reduceTransparency) {
+            Brush.verticalGradient(colors = listOf(colors.hairline, colors.hairline))
+        } else {
+            Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.hairline, colors.lightRimBottom))
+        }
+    }
+    val topSpecularLine = remember(colors.lightRimTop) {
+        Brush.horizontalGradient(
+            colors = listOf(Color.Transparent, colors.lightRimTop, Color.Transparent),
         )
     }
 
@@ -105,8 +107,17 @@ fun RavenGroupedSection(
                 .clip(RavenShapes.CardShape)
                 .background(colors.surface1)
                 .border(0.5.dp, sectionRimBrush, RavenShapes.CardShape),
-            content = content,
-        )
+        ) {
+            if (!reduceTransparency) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 0.5.dp, max = 0.5.dp)
+                        .background(topSpecularLine),
+                )
+            }
+            content()
+        }
 
         if (!footer.isNullOrBlank()) {
             Text(
@@ -227,6 +238,19 @@ fun RavenGroupedRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
+            val iconBadgeGradient = Brush.verticalGradient(
+                colors = listOf(
+                    resolvedIconBg,
+                    if (destructive) colors.error.copy(alpha = 0.08f) else colors.surface1,
+                ),
+            )
+            val iconBadgeBorder = Brush.verticalGradient(
+                colors = if (destructive) {
+                    listOf(colors.error.copy(alpha = 0.35f), colors.error.copy(alpha = 0.10f))
+                } else {
+                    listOf(colors.lightRimTop, colors.hairline)
+                },
+            )
             Box(
                 modifier = Modifier
                     .size(32.dp)
@@ -236,12 +260,10 @@ fun RavenGroupedRow(
                         scaleY = s
                     }
                     .clip(RavenShapes.ControlShape)
-                    .background(resolvedIconBg)
+                    .background(iconBadgeGradient)
                     .border(
                         width = 0.5.dp,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(colors.lightRimTop, colors.hairline),
-                        ),
+                        brush = iconBadgeBorder,
                         shape = RavenShapes.ControlShape,
                     ),
                 contentAlignment = Alignment.Center,
@@ -358,20 +380,11 @@ fun RavenGroupedSwitchRow(
                 ),
                 contentAlignment = Alignment.Center,
             ) {
-                Switch(
+                RavenSwitch(
                     checked = checked,
                     onCheckedChange = null,
                     enabled = enabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.inkPrimary,
-                        checkedTrackColor = colors.crimson,
-                        checkedBorderColor = Color.Transparent,
-                        uncheckedThumbColor = colors.inkSecondary,
-                        uncheckedTrackColor = colors.surface3,
-                        uncheckedBorderColor = colors.outlineSubtle,
-                        disabledCheckedTrackColor = colors.crimson.copy(alpha = 0.4f),
-                        disabledUncheckedTrackColor = colors.surface2,
-                    ),
+                    interactionSource = interactionSource,
                 )
             }
         },
@@ -400,13 +413,6 @@ fun RavenGroupedSliderRow(
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
-    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
-    fun stepIndexFor(v: Float): Int {
-        if (steps <= 0) return -1
-        val norm = ((v.coerceIn(valueRange.start, valueRange.endInclusive) - valueRange.start) / span)
-        return (norm * (steps + 1)).roundToInt()
-    }
-    var lastStepIndex by remember(steps, valueRange) { mutableIntStateOf(stepIndexFor(value)) }
 
     Column(
         modifier = modifier
@@ -423,7 +429,11 @@ fun RavenGroupedSliderRow(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(RavenShapes.ControlShape)
-                        .background(iconContainerColor)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(iconContainerColor, colors.surface1),
+                            ),
+                        )
                         .border(
                             width = 0.5.dp,
                             brush = Brush.verticalGradient(
@@ -474,16 +484,9 @@ fun RavenGroupedSliderRow(
             )
         }
 
-        Slider(
+        RavenSlider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-            onValueChange = { next ->
-                val nextStep = stepIndexFor(next)
-                if (steps > 0 && nextStep != lastStepIndex) {
-                    lastStepIndex = nextStep
-                    feedback.perform(RavenFeedbackEffect.TAB_SWITCH, hapticOnly = true)
-                }
-                onValueChange(next)
-            },
+            onValueChange = onValueChange,
             valueRange = valueRange,
             steps = steps,
             enabled = enabled,
@@ -491,13 +494,6 @@ fun RavenGroupedSliderRow(
                 feedback.perform(RavenFeedbackEffect.TAP)
                 onValueChangeFinished?.invoke()
             },
-            colors = SliderDefaults.colors(
-                thumbColor = colors.inkPrimary,
-                activeTrackColor = colors.crimson,
-                inactiveTrackColor = colors.surface3,
-                activeTickColor = colors.inkPrimary.copy(alpha = 0.55f),
-                inactiveTickColor = colors.inkTertiary.copy(alpha = 0.55f),
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .semantics {

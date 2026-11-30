@@ -10,27 +10,25 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +41,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
@@ -188,7 +187,9 @@ private fun RavenVisualHudLayout(
             modifier = Modifier.ravenMotionFrameRate(active = !motionReduced && (visibilityBoost || progressAnimating)),
             shape = RavenShapes.PillShape,
             reduceTransparency = reduceTransparency,
-            borderColor = colors.rimHighlight,
+            borderColor = colors.lightRimTop,
+            borderWidth = 0.75.dp,
+            tier = RavenMaterialTier.THICK,
             contentAlignment = Alignment.Center,
         ) {
             Row(
@@ -199,24 +200,61 @@ private fun RavenVisualHudLayout(
                 iconContent()
 
                 if (targetProgress != null) {
-                    Box(
+                    Canvas(
                         modifier = Modifier
                             .width(108.dp)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(colors.surface3),
+                            .height(5.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .graphicsLayer {
-                                    scaleX = animatedProgressState.value.coerceIn(0f, 1f)
-                                    transformOrigin = TransformOrigin(0f, 0.5f)
-                                }
-                                .clip(CircleShape)
-                                .background(accentColor),
+                        val h = size.height
+                        val corner = CornerRadius(h * 0.5f, h * 0.5f)
+                        val fraction = animatedProgressState.value.coerceIn(0f, 1f)
+
+                        // Recessed obsidian channel
+                        drawRoundRect(
+                            color = colors.surface3,
+                            topLeft = Offset.Zero,
+                            size = size,
+                            cornerRadius = corner,
                         )
+                        if (!reduceTransparency) {
+                            drawRoundRect(
+                                color = colors.hairline,
+                                topLeft = Offset.Zero,
+                                size = size,
+                                cornerRadius = corner,
+                                style = Stroke(width = 0.5.dp.toPx()),
+                            )
+                        }
+
+                        // Luminous cinema progress beam + leading specular dot
+                        if (fraction > 0.005f) {
+                            val fillW = (size.width * fraction).coerceAtLeast(h.coerceAtMost(size.width))
+                            if (!reduceTransparency) {
+                                drawRoundRect(
+                                    color = accentColor.copy(alpha = 0.22f),
+                                    topLeft = Offset(0f, -1.dp.toPx()),
+                                    size = Size(fillW, h + 2.dp.toPx()),
+                                    cornerRadius = CornerRadius((h + 2.dp.toPx()) * 0.5f),
+                                )
+                            }
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(accentColor.copy(alpha = 0.78f), accentColor),
+                                    startX = 0f,
+                                    endX = fillW,
+                                ),
+                                topLeft = Offset.Zero,
+                                size = Size(fillW, h),
+                                cornerRadius = corner,
+                            )
+                            if (fraction < 0.99f && fillW > h) {
+                                drawCircle(
+                                    color = colors.inkPrimary.copy(alpha = 0.75f),
+                                    radius = h * 0.34f,
+                                    center = Offset(fillW - h * 0.5f, h * 0.5f),
+                                )
+                            }
+                        }
                     }
                 }
 

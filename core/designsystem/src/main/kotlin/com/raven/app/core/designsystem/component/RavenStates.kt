@@ -79,6 +79,7 @@ import com.raven.app.core.designsystem.motion.runAmbientFrameLoop
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -111,6 +112,7 @@ fun RavenStatusPill(
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
     val accent = when (tone) {
         RavenStatusTone.NEUTRAL -> colors.inkSecondary
         RavenStatusTone.ACCENT -> colors.crimson
@@ -142,7 +144,7 @@ fun RavenStatusPill(
     val borderColor by animateColorAsState(
         targetValue = when (tone) {
             RavenStatusTone.NEUTRAL -> colors.hairline
-            else -> accent.copy(alpha = 0.30f)
+            else -> accent.copy(alpha = 0.34f)
         },
         animationSpec = colorSpec,
         label = "ravenStatusPillBorder",
@@ -155,20 +157,52 @@ fun RavenStatusPill(
         animationSpec = colorSpec,
         label = "ravenStatusPillContent",
     )
+    val pillRimModifier = if (reduceTransparency) {
+        Modifier.border(0.5.dp, borderColor, RavenShapes.PillShape)
+    } else {
+        Modifier.border(
+            width = 0.5.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    if (tone == RavenStatusTone.NEUTRAL) colors.lightRimTop else borderColor,
+                    colors.lightRimBottom,
+                ),
+            ),
+            shape = RavenShapes.PillShape,
+        )
+    }
 
     Row(
         modifier = modifier
             .clip(RavenShapes.PillShape)
-            .background(container)
-            .border(0.5.dp, borderColor, RavenShapes.PillShape)
+            .background(
+                if (reduceTransparency) {
+                    SolidColor(container)
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            container.copy(alpha = (container.alpha + 0.05f).coerceAtMost(1f)),
+                            container,
+                        ),
+                    )
+                },
+            )
+            .then(pillRimModifier)
             .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         if (pulsing) {
             RavenLivingBrandDot(
                 size = 6.dp,
                 color = animatedAccent,
+            )
+        } else if (icon == null && tone != RavenStatusTone.NEUTRAL) {
+            Box(
+                modifier = Modifier
+                    .size(5.5.dp)
+                    .clip(CircleShape)
+                    .background(animatedAccent),
             )
         }
         if (icon != null) {

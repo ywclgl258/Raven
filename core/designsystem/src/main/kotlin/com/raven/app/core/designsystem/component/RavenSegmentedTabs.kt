@@ -104,12 +104,34 @@ fun <T> RavenSegmentedTabs(
     )
     val scroll = rememberScrollState()
 
+    val trackBorderBrush = remember(colors.hairline, colors.lightRimTop, colors.lightRimBottom, reduceTransparency) {
+        if (reduceTransparency) {
+            Brush.verticalGradient(colors = listOf(colors.outlineSubtle, colors.outlineSubtle))
+        } else {
+            Brush.verticalGradient(colors = listOf(colors.hairline, colors.lightRimBottom))
+        }
+    }
+    val indicatorBgBrush = remember(colors.surface3, colors.surface2, reduceTransparency) {
+        if (reduceTransparency) {
+            Brush.verticalGradient(colors = listOf(colors.surface3, colors.surface3))
+        } else {
+            Brush.verticalGradient(colors = listOf(colors.surface3, colors.surface2))
+        }
+    }
+    val indicatorRimBrush = remember(colors.lightRimTop, colors.lightRimBottom, reduceTransparency) {
+        if (reduceTransparency) {
+            Brush.verticalGradient(colors = listOf(colors.outlineSubtle, colors.outlineSubtle))
+        } else {
+            Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.lightRimBottom))
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(RavenShapes.ControlShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.ControlShape),
+            .background(if (reduceTransparency) colors.surface1 else colors.surface1.copy(alpha = 0.94f))
+            .border(0.5.dp, trackBorderBrush, RavenShapes.ControlShape),
     ) {
         val segmentWidth = maxOf(maxWidth / items.size, 84.dp * density.fontScale)
         val segmentPx = with(density) { segmentWidth.roundToPx() }
@@ -141,14 +163,30 @@ fun <T> RavenSegmentedTabs(
                         }
                         .padding(SegmentInset)
                         .clip(SegmentInnerShape)
-                        .background(colors.surface3),
+                        .background(indicatorBgBrush)
+                        .border(0.5.dp, indicatorRimBrush, SegmentInnerShape),
                 ) {
+                    if (!reduceTransparency) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 2.dp)
+                                .width(28.dp)
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color.Transparent, colors.accentGlow, Color.Transparent),
+                                    ),
+                                ),
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 4.dp)
-                            .width(16.dp)
-                            .height(2.dp)
+                            .width(18.dp)
+                            .height(2.5.dp)
                             .clip(CircleShape)
                             .background(colors.crimson),
                     )
