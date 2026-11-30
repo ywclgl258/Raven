@@ -97,11 +97,22 @@ class AudioPlaybackController(
     private var settingsJob: Job? = null
     private var currentWork: AudioWorkPlayback? = null
     private var serviceStartPending: Boolean = false
+    private val safeCoverMode = MutableStateFlow(false)
     private var privacyModeOn: Boolean = true
     private var lastErrorMessage: String? = null
 
     private val _state = MutableStateFlow<AudioPlaybackState?>(null)
     val state: StateFlow<AudioPlaybackState?> = _state.asStateFlow()
+
+    /** Syncs Boss Key / decoy-session safe cover mode so audio notifications redact title & artwork. */
+    fun setSafeCoverMode(enabled: Boolean) {
+        if (safeCoverMode.value == enabled) return
+        safeCoverMode.value = enabled
+        if (enabled) {
+            privacyModeOn = true
+            updateSessionPresentation()
+        }
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -352,11 +363,20 @@ class AudioPlaybackController(
         mediaSession = session
         settingsJob?.cancel()
         settingsJob = scope.launch {
-            val settingsFlow = privateLibrary?.let { access ->
-                combine(settingsDataStore.settings, access.observe()) { settings, _ -> settings }
-            } ?: settingsDataStore.settings
-            settingsFlow.collect { settings ->
-                privacyModeOn = settings.appLockEnabled || settings.incognitoMode
+            val baseFlow = combine(settingsDataStore.settings, safeCoverMode) { settings, safeCover ->
+                settings to safeCover
+            }
+            val combinedFlow = privateLibrary?.let { access ->
+                combine(baseFlow, access.observe()) { pair, _ -> pair }
+            } ?: baseFlow
+            combinedFlow.collect { (settings, safeCover) ->
+                privacyModeOn = shouldRedactAudioNotification(
+                    appLockEnabled = settings.appLockEnabled,
+                    incognitoMode = settings.incognitoMode,
+                    privacyScreenSecure = settings.privacyScreenSecure,
+                    safeCoverMode = safeCover,
+                    mediaHiddenByPrivateLibrary = false,
+                )
                 val work = currentWork ?: return@collect
                 if (!allowsPlayback(work)) {
                     stop()
@@ -373,21 +393,28 @@ class AudioPlaybackController(
             .coerceIn(0, (work.streams.size - 1).coerceAtLeast(0))
         val trackTitle = work.trackLabels.getOrNull(index)?.takeIf { it.isNotBlank() } ?: work.title
         val artist = if (trackTitle == work.title) work.siteId.value else work.title
+        val redacted = redactPresentation(work)
         sessionPlayer?.setPresentation(
             MediaMetadata.Builder()
                 .setTitle(trackTitle)
                 .setArtist(artist)
-                .setArtworkUri(playbackArtworkUri(work.coverUrl))
+                .setArtworkUri(if (redacted) null else playbackArtworkUri(work.coverUrl))
                 .build(),
-            privateMetadata = redactPresentation(work),
+            privateMetadata = redacted,
         )
     }
 
     private fun allowsPlayback(work: AudioWorkPlayback): Boolean = privateLibrary == null ||
         privateLibrary.snapshot()?.allowsMedia(work.siteId, work.mediaId) == true
 
-    private fun redactPresentation(work: AudioWorkPlayback): Boolean = privacyModeOn ||
-        (privateLibrary != null && privateLibrary.snapshot(includeUnlocked = false)?.allowsMedia(work.siteId, work.mediaId) != true)
+    private fun redactPresentation(work: AudioWorkPlayback): Boolean = shouldRedactAudioNotification(
+        appLockEnabled = privacyModeOn,
+        incognitoMode = false,
+        privacyScreenSecure = false,
+        safeCoverMode = safeCoverMode.value,
+        mediaHiddenByPrivateLibrary = privateLibrary != null &&
+            privateLibrary.snapshot(includeUnlocked = false)?.allowsMedia(work.siteId, work.mediaId) != true,
+    )
 
     private fun sessionActivity(): PendingIntent {
         val launch = Intent(Intent.ACTION_MAIN)
@@ -475,3 +502,20 @@ class AudioPlaybackController(
         private const val AUDIO_SESSION_ACTIVITY_REQUEST_CODE: Int = 1001
     }
 }
+
+/**
+ * Privacy redaction contract for audio playback notifications & lockscreen metadata,
+ * aligned with `RavenUpdateNotifications` (app lock, incognito, screen-secure, Boss Key / decoy,
+ * or private-library hidden media all strip work title, artist, and artwork URI).
+ */
+fun shouldRedactAudioNotification(
+    appLockEnabled: Boolean,
+    incognitoMode: Boolean,
+    privacyScreenSecure: Boolean,
+    safeCoverMode: Boolean,
+    mediaHiddenByPrivateLibrary: Boolean = false,
+): Boolean = appLockEnabled ||
+    incognitoMode ||
+    privacyScreenSecure ||
+    safeCoverMode ||
+    mediaHiddenByPrivateLibrary

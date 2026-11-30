@@ -12,6 +12,7 @@ import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.download.DownloadCoordinator
+import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.network.ApplicationScope
 import com.raven.app.core.network.NetworkMonitor
@@ -104,6 +105,12 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
 
             launch(dispatchers.main) {
                 preferencesRepository.settings.collect(lockCoordinator::onSettingsLoaded)
+            }
+            launch(dispatchers.main) {
+                val audioController = koin.get<AudioPlaybackController>()
+                lockCoordinator.state.collect { lockState ->
+                    audioController.setSafeCoverMode(lockState.safeCoverMode || lockState.isDecoySession)
+                }
             }
             launch {
                 runCatching {

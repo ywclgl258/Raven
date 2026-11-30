@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Dark Obsidian circular badge -->
+    <path
+        android:fillColor="#09090B"
+        android:pathData="M24,2a22,22 0,1 1,0 44a22,22 0,1 1,0 -44z" />
+    <path
+        android:strokeColor="#1FFFFFFF"
+        android:strokeWidth="1"
+        android:pathData="M24,2.5a21.5,21.5 0,1 1,0 43a21.5,21.5 0,1 1,0 -43z" />
+    <!-- Crisp white-line incognito hat & glasses -->
+    <path
+        android:strokeColor="#F5F5F7"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M13,22h22 M16.5,22l2,-7h11l2,7 M18.5,26.5a3.5,3.5 0,1 1,0 7a3.5,3.5 0,1 1,0 -7z M29.5,26.5a3.5,3.5 0,1 1,0 7a3.5,3.5 0,1 1,0 -7z M22,30h4" />
+    <!-- Subtle Raven Crimson privacy slash accent -->
+    <path
+        android:strokeColor="#FF4D58"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M20.5,18.5h7" />
+</vector>

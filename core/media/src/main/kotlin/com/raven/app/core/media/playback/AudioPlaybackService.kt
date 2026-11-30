@@ -33,7 +33,7 @@ class AudioPlaybackService : MediaSessionService() {
                 .setChannelId(AUDIO_NOTIFICATION_CHANNEL_ID)
                 .setChannelName(R.string.raven_playback_channel)
                 .build()
-                .apply { setSmallIcon(android.R.drawable.ic_media_play) },
+                .apply { setSmallIcon(R.drawable.ic_raven_notification_audio) },
         )
         setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER)
         setListener(object : Listener {

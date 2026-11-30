@@ -5,13 +5,18 @@ import android.os.Bundle
 import kotlin.reflect.typeOf
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -19,8 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -31,7 +36,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.designsystem.component.RavenAdaptiveScaffold
-import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenTopDestination
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -43,7 +50,6 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SiteRegistry
-import com.raven.app.feature.browse.BrowseNavigator
 import com.raven.app.feature.browse.ExploreScreen
 import com.raven.app.feature.browse.HomeScreen
 import com.raven.app.feature.browse.SearchScreen
@@ -52,7 +58,6 @@ import com.raven.app.feature.browse.SiteFeedScreen
 import com.raven.app.feature.browse.SiteFunctionsScreen
 import com.raven.app.feature.library.HistoryScreen
 import com.raven.app.feature.library.LibraryHubScreen
-import com.raven.app.feature.library.LibraryNavigator
 import com.raven.app.feature.library.ProfileScreen
 import com.raven.app.feature.library.ShelfDetailScreen
 import com.raven.app.feature.library.SmartShelfDetailScreen
@@ -67,6 +72,7 @@ import com.raven.app.feature.reader.GalleryDetailViewModel
 import com.raven.app.feature.reader.ReaderNavigator
 import com.raven.app.feature.reader.ReaderScreen
 import com.raven.app.feature.reader.ReaderViewModel
+import com.raven.app.feature.reader.ReaderWindowSession
 import com.raven.app.feature.settings.BackupRestoreScreen
 import com.raven.app.feature.settings.FeedbackScreen
 import com.raven.app.feature.settings.BlockedTermsScreen
@@ -81,9 +87,10 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 /**
- * Root Compose shell hosting [RavenAdaptiveScaffold], the complete 28-destination Type-Safe [NavHost],
+ * Root Compose shell hosting [RavenAdaptiveScaffold], the complete 31-destination Type-Safe [NavHost],
  * and incoming shared-URL confirmation bottom sheet.
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun RavenAppShell(
     siteRegistry: SiteRegistry,
@@ -95,26 +102,23 @@ fun RavenAppShell(
     onDismissSharedLink: () -> Unit,
     modifier: Modifier = Modifier,
     isIncognito: Boolean = false,
+    onExitIncognito: (() -> Unit)? = null,
+    safeCoverMode: Boolean = false,
+    onToggleSafeCoverMode: (() -> Unit)? = null,
     navController: NavHostController = rememberNavController(),
     privateLibrary: PrivateLibraryAccess,
 ) {
-    val visibility by remember(privateLibrary) { privateLibrary.observe() }.collectAsState(initial = null)
+    val visibility by remember(privateLibrary) { privateLibrary.observe() }
+        .collectAsState(initial = privateLibrary.snapshot())
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
 
-    val activeTopDestination: RavenTopDestination? = when {
-        currentDestination == null -> RavenTopDestination.HOME
-        currentDestination.hasRoute<RavenRoute.Home>() -> RavenTopDestination.HOME
-        currentDestination.hasRoute<RavenRoute.Explore>() -> RavenTopDestination.EXPLORE
-        currentDestination.hasRoute<RavenRoute.Search>() -> RavenTopDestination.SEARCH
-        currentDestination.hasRoute<RavenRoute.Library>() ||
-            currentDestination.hasRoute<RavenRoute.Downloads>() ||
-            currentDestination.hasRoute<RavenRoute.Favorites>() ||
-            currentDestination.hasRoute<RavenRoute.LocalLibrary>() ||
-            currentDestination.hasRoute<RavenRoute.ImageFavorites>() -> RavenTopDestination.LIBRARY
-        currentDestination.hasRoute<RavenRoute.Profile>() -> RavenTopDestination.PROFILE
-        else -> null
-    }
+    val activeTopDestination: RavenTopDestination? =
+        if (navBackStackEntry == null) {
+            RavenTopDestination.HOME
+        } else {
+            navBackStackEntry?.resolveTopLevelDestination()
+        }
 
     var lastTopDestination by rememberSaveable { mutableStateOf(RavenTopDestination.HOME) }
     LaunchedEffect(activeTopDestination) {
@@ -216,7 +220,13 @@ fun RavenAppShell(
         }
     }
 
-    val browseNavigator = rememberRavenBrowseNavigator(navController, hostActions, openSearchRoute, navigateReaderRoute)
+    val browseNavigator = rememberRavenBrowseNavigator(
+        navController = navController,
+        hostActions = hostActions,
+        openSearchRoute = openSearchRoute,
+        navigateReaderRoute = navigateReaderRoute,
+        onToggleSafeCoverMode = onToggleSafeCoverMode,
+    )
 
     val libraryNavigator = rememberRavenLibraryNavigator(navController, hostActions, openSearchRoute, navigateReaderRoute)
 
@@ -390,6 +400,11 @@ fun RavenAppShell(
                 hostActions.setKeepScreenOn(enabled)
             }
 
+            override fun acquireWindowSession(
+                sessionToken: String,
+                fallbackRegisterVolumeKeyHandler: (((up: Boolean, isLongPress: Boolean) -> Boolean)?) -> Unit,
+            ): ReaderWindowSession = hostActions.acquireReaderWindowSession(sessionToken)
+
             override fun shareFiles(uris: List<Uri>, mimeType: String, subject: String) {
                 hostActions.shareFiles(uris, mimeType, subject)
             }
@@ -413,6 +428,7 @@ fun RavenAppShell(
         showNavigation = activeTopDestination != null,
         badges = badges,
         isIncognito = isIncognito,
+        onExitIncognito = onExitIncognito,
         // 音声后台播放时的底部迷你控制栏；音声详情页自身隐藏（详情页已有完整控制台）。
         bottomOverlay = { applyNavigationBarsPadding ->
             AudioMiniBar(
@@ -425,302 +441,340 @@ fun RavenAppShell(
         },
         modifier = modifier.fillMaxSize(),
     ) {
-        NavHost(
-            navController = navController,
-            startDestination = RavenRoute.Home,
-            enterTransition = {
-                val fromIdx = initialState.destination.topLevelTabIndex()
-                val toIdx = targetState.destination.topLevelTabIndex()
-                when {
-                    motionReduced -> EnterTransition.None
-                    fromIdx != null && toIdx != null -> {
-                        ravenTabEnterTransition(RavenMotion.computeTabSlideDirection(fromIdx, toIdx))
+        val navHostBlock: @Composable () -> Unit = {
+            NavHost(
+                navController = navController,
+                startDestination = RavenRoute.Home,
+                enterTransition = {
+                    val fromIdx = initialState.topLevelTabIndex()
+                    val toIdx = targetState.topLevelTabIndex()
+                    when {
+                        motionReduced -> EnterTransition.None
+                        fromIdx != null && toIdx != null -> {
+                            ravenTabEnterTransition(RavenMotion.computeTabSlideDirection(fromIdx, toIdx))
+                        }
+                        targetState.isTopLevelTabDestination() -> ravenTabEnterTransition(direction = 0)
+                        initialState.destination.hasRoute<RavenRoute.GalleryDetail>() &&
+                            targetState.destination.hasRoute<RavenRoute.Reader>() -> ravenGalleryToReaderEnterTransition()
+                        targetState.destination.isImmersiveModalDestination() -> ravenModalEnterTransition()
+                        else -> ravenPushEnterTransition()
                     }
-                    targetState.destination.isTopLevelTabDestination() -> ravenTabEnterTransition(direction = 0)
-                    initialState.destination.hasRoute<RavenRoute.GalleryDetail>() &&
-                        targetState.destination.hasRoute<RavenRoute.Reader>() -> ravenGalleryToReaderEnterTransition()
-                    targetState.destination.isImmersiveModalDestination() -> ravenModalEnterTransition()
-                    else -> ravenPushEnterTransition()
-                }
-            },
-            exitTransition = {
-                val fromIdx = initialState.destination.topLevelTabIndex()
-                val toIdx = targetState.destination.topLevelTabIndex()
-                when {
-                    motionReduced -> ExitTransition.None
-                    fromIdx != null && toIdx != null -> {
-                        ravenTabExitTransition(RavenMotion.computeTabSlideDirection(fromIdx, toIdx))
+                },
+                exitTransition = {
+                    val fromIdx = initialState.topLevelTabIndex()
+                    val toIdx = targetState.topLevelTabIndex()
+                    when {
+                        motionReduced -> ExitTransition.None
+                        fromIdx != null && toIdx != null -> {
+                            ravenTabExitTransition(RavenMotion.computeTabSlideDirection(fromIdx, toIdx))
+                        }
+                        targetState.isTopLevelTabDestination() -> ravenTabExitTransition(direction = 0)
+                        initialState.destination.hasRoute<RavenRoute.GalleryDetail>() &&
+                            targetState.destination.hasRoute<RavenRoute.Reader>() -> ravenModalParentExitTransition()
+                        targetState.destination.isImmersiveModalDestination() -> ravenModalParentExitTransition()
+                        else -> ravenPushParentExitTransition()
                     }
-                    targetState.destination.isTopLevelTabDestination() -> ravenTabExitTransition(direction = 0)
-                    initialState.destination.hasRoute<RavenRoute.GalleryDetail>() &&
-                        targetState.destination.hasRoute<RavenRoute.Reader>() -> ravenModalParentExitTransition()
-                    targetState.destination.isImmersiveModalDestination() -> ravenModalParentExitTransition()
-                    else -> ravenPushParentExitTransition()
-                }
-            },
-            popEnterTransition = {
-                val fromIdx = initialState.destination.topLevelTabIndex()
-                val toIdx = targetState.destination.topLevelTabIndex()
-                when {
-                    motionReduced -> EnterTransition.None
-                    fromIdx != null && toIdx != null -> {
-                        ravenTabEnterTransition(RavenMotion.computeTabSlideDirection(fromIdx, toIdx))
+                },
+                popEnterTransition = {
+                    val fromIdx = initialState.topLevelTabIndex()
+                    val toIdx = targetState.topLevelTabIndex()
+                    when {
+                        motionReduced -> EnterTransition.None
+                        fromIdx != null && toIdx != null -> {
+                            ravenTabEnterTransition(RavenMotion.computeTabSlideDirection(fromIdx, toIdx))
+                        }
+                        initialState.destination.hasRoute<RavenRoute.Reader>() &&
+                            targetState.destination.hasRoute<RavenRoute.GalleryDetail>() -> ravenModalParentEnterTransition()
+                        initialState.destination.isImmersiveModalDestination() -> ravenModalParentEnterTransition()
+                        else -> ravenPopParentEnterTransition()
                     }
-                    initialState.destination.hasRoute<RavenRoute.Reader>() &&
-                        targetState.destination.hasRoute<RavenRoute.GalleryDetail>() -> ravenModalParentEnterTransition()
-                    initialState.destination.isImmersiveModalDestination() -> ravenModalParentEnterTransition()
-                    else -> ravenPopParentEnterTransition()
-                }
-            },
-            popExitTransition = {
-                val fromIdx = initialState.destination.topLevelTabIndex()
-                val toIdx = targetState.destination.topLevelTabIndex()
-                when {
-                    motionReduced -> ExitTransition.None
-                    fromIdx != null && toIdx != null -> {
-                        ravenTabExitTransition(RavenMotion.computeTabSlideDirection(fromIdx, toIdx))
+                },
+                popExitTransition = {
+                    val fromIdx = initialState.topLevelTabIndex()
+                    val toIdx = targetState.topLevelTabIndex()
+                    when {
+                        motionReduced -> ExitTransition.None
+                        fromIdx != null && toIdx != null -> {
+                            ravenTabExitTransition(RavenMotion.computeTabSlideDirection(fromIdx, toIdx))
+                        }
+                        initialState.destination.hasRoute<RavenRoute.Reader>() &&
+                            targetState.destination.hasRoute<RavenRoute.GalleryDetail>() -> ravenReaderToGalleryExitTransition()
+                        initialState.destination.isImmersiveModalDestination() -> ravenModalExitTransition()
+                        else -> ravenPopExitTransition()
                     }
-                    initialState.destination.hasRoute<RavenRoute.Reader>() &&
-                        targetState.destination.hasRoute<RavenRoute.GalleryDetail>() -> ravenReaderToGalleryExitTransition()
-                    initialState.destination.isImmersiveModalDestination() -> ravenModalExitTransition()
-                    else -> ravenPopExitTransition()
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(LocalRavenColors.current.canvas),
+            ) {
+                // ---- 5 Primary Top-Level Destinations ----
+                composable<RavenRoute.Home> {
+                    CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
+                        HomeScreen(
+                            navigator = browseNavigator,
+                            safeCoverMode = safeCoverMode,
+                            onToggleSafeCoverMode = onToggleSafeCoverMode,
+                        )
+                    }
                 }
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .background(LocalRavenColors.current.canvas),
-        ) {
-            // ---- 5 Primary Top-Level Destinations ----
-            composable<RavenRoute.Home> {
-                HomeScreen(navigator = browseNavigator)
-            }
-            composable<RavenRoute.Explore> {
-                ExploreScreen(navigator = browseNavigator)
-            }
-            composable<RavenRoute.Search> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.Search>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                composable<RavenRoute.Explore> {
+                    CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
+                        ExploreScreen(
+                            navigator = browseNavigator,
+                            safeCoverMode = safeCoverMode,
+                            onToggleSafeCoverMode = onToggleSafeCoverMode,
+                        )
+                    }
                 }
-                SearchScreen(navigator = browseNavigator, route = route)
-            }
-            composable<RavenRoute.Library> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.Library>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                composable<RavenRoute.Search> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.Search>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
+                        SearchScreen(
+                            navigator = browseNavigator,
+                            route = route,
+                            safeCoverMode = safeCoverMode,
+                            onToggleSafeCoverMode = onToggleSafeCoverMode,
+                        )
+                    }
                 }
-                LibraryHubScreen(
-                    navigator = libraryNavigator,
-                    initialTab = route.initialTab,
-                    siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
-                )
-            }
-            composable<RavenRoute.Profile> {
-                ProfileScreen(navigator = libraryNavigator)
-            }
+                composable<RavenRoute.Library> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.Library>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
+                        LibraryHubScreen(
+                            navigator = libraryNavigator,
+                            initialTab = route.initialTab,
+                            siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
+                        )
+                    }
+                }
+                composable<RavenRoute.Profile> {
+                    ProfileScreen(navigator = libraryNavigator)
+                }
 
-            // ---- Browse Sub-Routes ----
-            composable<RavenRoute.SiteFeed> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.SiteFeed>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                // ---- Browse Sub-Routes ----
+                composable<RavenRoute.SiteFeed> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.SiteFeed>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    SiteFeedScreen(route = route, navigator = browseNavigator)
                 }
-                SiteFeedScreen(route = route, navigator = browseNavigator)
-            }
-            composable<RavenRoute.SiteDirectory> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.SiteDirectory>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                composable<RavenRoute.SiteDirectory> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.SiteDirectory>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    SiteDirectoryScreen(route = route, navigator = browseNavigator)
                 }
-                SiteDirectoryScreen(route = route, navigator = browseNavigator)
-            }
-            composable<RavenRoute.SiteFunctions> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.SiteFunctions>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                composable<RavenRoute.SiteFunctions> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.SiteFunctions>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    SiteFunctionsScreen(route = route, navigator = browseNavigator)
                 }
-                SiteFunctionsScreen(route = route, navigator = browseNavigator)
-            }
 
-            // ---- Gallery Detail & Reader Routes ----
-            composable<RavenRoute.GalleryDetail>(
-                typeMap = mapOf(typeOf<RavenRoute.ReaderParent?>() to ReaderParentNavType),
-            ) { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.GalleryDetail>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                // ---- Gallery Detail & Reader Routes ----
+                composable<RavenRoute.GalleryDetail>(
+                    typeMap = mapOf(typeOf<RavenRoute.ReaderParent?>() to ReaderParentNavType),
+                ) { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.GalleryDetail>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    val viewModel: GalleryDetailViewModel = koinViewModel(
+                        key = "gallery_detail_${route.siteId}_${route.mediaId}",
+                        parameters = { parametersOf(route) },
+                    )
+                    CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
+                        GalleryDetailScreen(
+                            viewModel = viewModel,
+                            navigator = readerNavigator,
+                            parent = route.parent,
+                        )
+                    }
                 }
-                val viewModel: GalleryDetailViewModel = koinViewModel(
-                    key = "gallery_detail_${route.siteId}_${route.mediaId}",
-                    parameters = { parametersOf(route) },
-                )
-                GalleryDetailScreen(
-                    viewModel = viewModel,
-                    navigator = readerNavigator,
-                    parent = route.parent,
-                )
-            }
-            composable<RavenRoute.Reader>(
-                typeMap = mapOf(typeOf<RavenRoute.ReaderParent?>() to ReaderParentNavType),
-            ) { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.Reader>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                composable<RavenRoute.Reader>(
+                    typeMap = mapOf(typeOf<RavenRoute.ReaderParent?>() to ReaderParentNavType),
+                ) { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.Reader>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    val viewModel: ReaderViewModel = koinViewModel(
+                        key = "reader_${route.siteId}_${route.mediaId}_${route.startPage}_${route.offlineOnly}_${route.queueToken.orEmpty()}",
+                        parameters = { parametersOf(route) },
+                    )
+                    ReaderScreen(
+                        viewModel = viewModel,
+                        navigator = readerNavigator,
+                        parent = route.parent,
+                        registerVolumeKeyHandler = hostActions::registerVolumeKeyHandler,
+                        registerKeyboardHandler = hostActions::registerReaderKeyboardHandler,
+                    )
                 }
-                val viewModel: ReaderViewModel = koinViewModel(
-                    key = "reader_${route.siteId}_${route.mediaId}_${route.startPage}_${route.offlineOnly}_${route.queueToken.orEmpty()}",
-                    parameters = { parametersOf(route) },
-                )
-                ReaderScreen(
-                    viewModel = viewModel,
-                    navigator = readerNavigator,
-                    parent = route.parent,
-                    registerVolumeKeyHandler = hostActions::registerVolumeKeyHandler,
-                    registerKeyboardHandler = hostActions::registerReaderKeyboardHandler,
-                )
-            }
 
-            // ---- 音声（ASMR）播放路由 ----
-            composable<RavenRoute.AudioWork> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.AudioWork>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                // ---- 音声（ASMR）播放路由 ----
+                composable<RavenRoute.AudioWork> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.AudioWork>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    val viewModel: AudioWorkViewModel = koinViewModel(
+                        key = "audio_work_${route.siteId}_${route.mediaId}",
+                        parameters = { parametersOf(route) },
+                    )
+                    CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
+                        AudioWorkScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                            onOpenSearch = { query -> openSearchRoute(query, false, SiteId.of(route.siteId)) },
+                            onOpenMedia = { media -> browseNavigator.openMedia(media) },
+                        )
+                    }
                 }
-                val viewModel: AudioWorkViewModel = koinViewModel(
-                    key = "audio_work_${route.siteId}_${route.mediaId}",
-                    parameters = { parametersOf(route) },
-                )
-                AudioWorkScreen(
-                    viewModel = viewModel,
-                    onBack = { navController.popBackStack() },
-                    onOpenSearch = { query -> openSearchRoute(query, false, SiteId.of(route.siteId)) },
-                    onOpenMedia = { media -> browseNavigator.openMedia(media) },
-                )
-            }
 
-            // ---- Library Sub-Routes ----
-            composable<RavenRoute.Downloads> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.Downloads>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                // ---- Library Sub-Routes ----
+                composable<RavenRoute.Downloads> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.Downloads>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    LibraryHubScreen(
+                        navigator = libraryNavigator,
+                        initialTab = if (route.initialTab.equals("favorites", ignoreCase = true)) "favorites" else "downloads",
+                        siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
+                    )
                 }
-                LibraryHubScreen(
-                    navigator = libraryNavigator,
-                    initialTab = if (route.initialTab.equals("favorites", ignoreCase = true)) "favorites" else "downloads",
-                    siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
-                )
-            }
-            composable<RavenRoute.ShelfDetail> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.ShelfDetail>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                composable<RavenRoute.ShelfDetail> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.ShelfDetail>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    ShelfDetailScreen(shelfId = route.shelfId, navigator = libraryNavigator)
                 }
-                ShelfDetailScreen(shelfId = route.shelfId, navigator = libraryNavigator)
-            }
-            composable<RavenRoute.SmartShelfDetail> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.SmartShelfDetail>()
-                SmartShelfDetailScreen(smartShelfId = route.smartShelfId, navigator = libraryNavigator)
-            }
-            composable<RavenRoute.Favorites> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.Favorites>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                composable<RavenRoute.SmartShelfDetail> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.SmartShelfDetail>()
+                    SmartShelfDetailScreen(smartShelfId = route.smartShelfId, navigator = libraryNavigator)
                 }
-                LibraryHubScreen(
-                    navigator = libraryNavigator,
-                    initialTab = "favorites",
-                    siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
-                )
-            }
-            composable<RavenRoute.Stats> {
-                StatsScreen(navigator = libraryNavigator)
-            }
-            composable<RavenRoute.History> {
-                HistoryScreen(navigator = libraryNavigator)
-            }
-            composable<RavenRoute.ImageFavorites> {
-                LibraryHubScreen(navigator = libraryNavigator, initialTab = "images")
-            }
-            composable<RavenRoute.Subscriptions> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.Subscriptions>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                composable<RavenRoute.Favorites> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.Favorites>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    LibraryHubScreen(
+                        navigator = libraryNavigator,
+                        initialTab = "favorites",
+                        siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
+                    )
                 }
-                val initialSiteId = route.siteId?.takeIf { it.isNotBlank() }?.let(SiteId::of)
-                SubscriptionsUpdatesScreen(
-                    navigator = libraryNavigator,
-                    initialPane = SubscriptionsUpdatesPane.SUBSCRIPTIONS,
-                    initialSiteId = initialSiteId,
-                )
-            }
-            composable<RavenRoute.GlobalInbox> {
-                SubscriptionsUpdatesScreen(navigator = libraryNavigator)
-            }
-            composable<RavenRoute.LocalLibrary> {
-                LibraryHubScreen(navigator = libraryNavigator, initialTab = "local")
-            }
+                composable<RavenRoute.Stats> {
+                    StatsScreen(navigator = libraryNavigator)
+                }
+                composable<RavenRoute.History> {
+                    HistoryScreen(navigator = libraryNavigator)
+                }
+                composable<RavenRoute.ImageFavorites> {
+                    LibraryHubScreen(navigator = libraryNavigator, initialTab = "images")
+                }
+                composable<RavenRoute.Subscriptions> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.Subscriptions>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    val initialSiteId = route.siteId?.takeIf { it.isNotBlank() }?.let(SiteId::of)
+                    SubscriptionsUpdatesScreen(
+                        navigator = libraryNavigator,
+                        initialPane = SubscriptionsUpdatesPane.SUBSCRIPTIONS,
+                        initialSiteId = initialSiteId,
+                    )
+                }
+                composable<RavenRoute.GlobalInbox> {
+                    SubscriptionsUpdatesScreen(navigator = libraryNavigator)
+                }
+                composable<RavenRoute.LocalLibrary> {
+                    LibraryHubScreen(navigator = libraryNavigator, initialTab = "local")
+                }
 
-            // ---- Settings & Workflow Sub-Routes ----
-            composable<RavenRoute.Settings> { entry ->
-                val route = entry.toRoute<RavenRoute.Settings>()
-                val effectiveRoute = if (visibility?.allows(route) == false) {
-                    route.copy(diagnosticsSiteId = null)
-                } else {
-                    route
+                // ---- Settings & Workflow Sub-Routes ----
+                composable<RavenRoute.Settings> { entry ->
+                    val route = entry.toRoute<RavenRoute.Settings>()
+                    val effectiveRoute = if (visibility?.allows(route) == false) {
+                        route.copy(diagnosticsSiteId = null)
+                    } else {
+                        route
+                    }
+                    SettingsScreen(navigator = settingsNavigator, route = effectiveRoute)
                 }
-                SettingsScreen(navigator = settingsNavigator, route = effectiveRoute)
-            }
-            composable<RavenRoute.SiteAccount> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.SiteAccount>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                composable<RavenRoute.SiteAccount> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.SiteAccount>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    SiteAccountScreen(route = route, navigator = settingsNavigator)
                 }
-                SiteAccountScreen(route = route, navigator = settingsNavigator)
-            }
-            composable<RavenRoute.BlockedTerms> { backStackEntry ->
-                val route = backStackEntry.toRoute<RavenRoute.BlockedTerms>()
-                if (visibility?.allows(route) != true) {
-                    if (visibility != null) PrivateDestinationUnlock(navController)
-                    return@composable
+                composable<RavenRoute.BlockedTerms> { backStackEntry ->
+                    val route = backStackEntry.toRoute<RavenRoute.BlockedTerms>()
+                    if (visibility?.allows(route) != true) {
+                        if (visibility != null) PrivateDestinationUnlock(navController)
+                        return@composable
+                    }
+                    BlockedTermsScreen(route = route, navigator = settingsNavigator)
                 }
-                BlockedTermsScreen(route = route, navigator = settingsNavigator)
+                composable<RavenRoute.TagDictionary> {
+                    TagDictionaryScreen(navigator = settingsNavigator)
+                }
+                composable<RavenRoute.BackupRestore> { entry ->
+                    BackupRestoreScreen(navigator = settingsNavigator, route = entry.toRoute())
+                }
+                composable<RavenRoute.LanSync> {
+                    LanSyncScreen(navigator = settingsNavigator)
+                }
+                composable<RavenRoute.Feedback> {
+                    FeedbackScreen(navigator = settingsNavigator)
+                }
+                composable<RavenRoute.StorageMigration> {
+                    StorageMigrationScreen(navigator = settingsNavigator)
+                }
+                composable<RavenRoute.StorageHealth> {
+                    StorageHealthScreen(
+                        navigator = settingsNavigator,
+                        clearDiagnosticLogs = RavenDiagnostics::clear,
+                    )
+                }
+                composable<RavenRoute.DuplicateScanner> {
+                    DuplicateScannerScreen(navigator = settingsNavigator)
+                }
             }
-            composable<RavenRoute.TagDictionary> {
-                TagDictionaryScreen(navigator = settingsNavigator)
+        }
+        if (motionReduced) {
+            CompositionLocalProvider(LocalRavenSharedTransitionScope provides null) {
+                navHostBlock()
             }
-            composable<RavenRoute.BackupRestore> { entry ->
-                BackupRestoreScreen(navigator = settingsNavigator, route = entry.toRoute())
-            }
-            composable<RavenRoute.LanSync> {
-                LanSyncScreen(navigator = settingsNavigator)
-            }
-            composable<RavenRoute.Feedback> {
-                FeedbackScreen(navigator = settingsNavigator)
-            }
-            composable<RavenRoute.StorageMigration> {
-                StorageMigrationScreen(navigator = settingsNavigator)
-            }
-            composable<RavenRoute.StorageHealth> {
-                StorageHealthScreen(
-                    navigator = settingsNavigator,
-                    clearDiagnosticLogs = RavenDiagnostics::clear,
-                )
-            }
-            composable<RavenRoute.DuplicateScanner> {
-                DuplicateScannerScreen(navigator = settingsNavigator)
+        } else {
+            SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalRavenSharedTransitionScope provides this) {
+                    navHostBlock()
+                }
             }
         }
     }
@@ -731,10 +785,39 @@ fun RavenAppShell(
 
 @Composable
 private fun PrivateDestinationUnlock(navController: NavHostController) {
-    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-        RavenSecondaryButton(
-            text = "打开隐私设置",
-            onClick = { navController.navigate(RavenRoute.Settings(section = "privacy")) },
+    val colors = LocalRavenColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas),
+    ) {
+        RavenTopBar(
+            title = "隐私保护",
+            navigationIcon = {
+                RavenIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "返回",
+                    onClick = { navController.popBackStack() },
+                )
+            },
         )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            RavenEmptyState(
+                icon = Icons.Rounded.Lock,
+                title = "内容已隐藏",
+                message = "当前内容受隐私空间保护，解锁后可继续查看",
+                actionLabel = "前往隐私设置",
+                onActionClick = {
+                    navController.navigate(RavenRoute.Settings(section = "privacy")) {
+                        launchSingleTop = true
+                    }
+                },
+            )
+        }
     }
 }

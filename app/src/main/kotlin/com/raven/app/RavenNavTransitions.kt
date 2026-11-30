@@ -1,7 +1,10 @@
 package com.raven.app
 
-import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,15 +14,88 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.toRoute
+import com.raven.app.core.designsystem.component.RavenTopDestination
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.RavenRoute
 
+/**
+ * Optional [SharedTransitionScope] provided by [RavenAppShell] when `LocalMotionReduced` is false,
+ * allowing list and detail screens to opt into shared-element transitions progressively.
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+val LocalRavenSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
+
+/**
+ * Optional [AnimatedVisibilityScope] of the current [NavHost] destination paired with
+ * [LocalRavenSharedTransitionScope].
+ */
+val LocalRavenAnimatedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
+
 /** 导航转场与顶部 Tab 判定：Tab 切换、入栈/出栈、图集↔阅读器与模态转场。 */
+
+internal fun isPureTopLevelSearch(route: RavenRoute.Search): Boolean =
+    route.initialQuery.isNullOrBlank() &&
+        !route.crossSite &&
+        route.sourceSiteId.isNullOrBlank() &&
+        route.initialMediaKind.isNullOrBlank()
+
+internal fun isPureTopLevelLibrary(route: RavenRoute.Library): Boolean =
+    route.siteId.isNullOrBlank() && route.initialTab.isNullOrBlank()
+
+/**
+ * Pure route-level classification shared between bottom-bar visibility and transition selection:
+ * only plain top-level entries return a [RavenTopDestination]; parameterized Search/Library pushes
+ * and dedicated library sub-routes (`Downloads`, `Favorites`, `LocalLibrary`, `ImageFavorites`)
+ * return `null` so deep navigation stacks never surface the bottom bar or play tab transitions.
+ */
+internal fun resolveTopLevelDestination(route: RavenRoute): RavenTopDestination? = when (route) {
+    RavenRoute.Home -> RavenTopDestination.HOME
+    RavenRoute.Explore -> RavenTopDestination.EXPLORE
+    is RavenRoute.Search -> if (isPureTopLevelSearch(route)) RavenTopDestination.SEARCH else null
+    is RavenRoute.Library -> if (isPureTopLevelLibrary(route)) RavenTopDestination.LIBRARY else null
+    RavenRoute.Profile -> RavenTopDestination.PROFILE
+    else -> null
+}
+
+internal fun topLevelTabIndexForRoute(route: RavenRoute): Int? = when (resolveTopLevelDestination(route)) {
+    RavenTopDestination.HOME -> 0
+    RavenTopDestination.EXPLORE -> 1
+    RavenTopDestination.SEARCH -> 2
+    RavenTopDestination.LIBRARY -> 3
+    RavenTopDestination.PROFILE -> 4
+    null -> null
+}
+
+internal fun NavBackStackEntry.resolveTopLevelDestination(): RavenTopDestination? = when {
+    destination.hasRoute<RavenRoute.Home>() -> RavenTopDestination.HOME
+    destination.hasRoute<RavenRoute.Explore>() -> RavenTopDestination.EXPLORE
+    destination.hasRoute<RavenRoute.Search>() -> {
+        val route = runCatching { toRoute<RavenRoute.Search>() }.getOrElse { RavenRoute.Search() }
+        resolveTopLevelDestination(route)
+    }
+    destination.hasRoute<RavenRoute.Library>() -> {
+        val route = runCatching { toRoute<RavenRoute.Library>() }.getOrElse { RavenRoute.Library() }
+        resolveTopLevelDestination(route)
+    }
+    destination.hasRoute<RavenRoute.Profile>() -> RavenTopDestination.PROFILE
+    else -> null
+}
+
+internal fun NavBackStackEntry.topLevelTabIndex(): Int? = when (resolveTopLevelDestination()) {
+    RavenTopDestination.HOME -> 0
+    RavenTopDestination.EXPLORE -> 1
+    RavenTopDestination.SEARCH -> 2
+    RavenTopDestination.LIBRARY -> 3
+    RavenTopDestination.PROFILE -> 4
+    null -> null
+}
+
+internal fun NavBackStackEntry.isTopLevelTabDestination(): Boolean = topLevelTabIndex() != null
 
 internal fun NavDestination.topLevelTabIndex(): Int? = when {
     hasRoute<RavenRoute.Home>() -> 0

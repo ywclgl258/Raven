@@ -1,6 +1,8 @@
 package com.raven.app
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,11 +15,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,25 +32,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenImage
-import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.RavenMorphIconButton
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.AudioPlaybackState
 import com.raven.app.core.model.RavenRoute
 import org.koin.compose.koinInject
 
 /**
- * 音声后台播放的底部迷你控制栏：离开音声页后常驻内容区底部，
+ * 音声后台播放的底部迷你控制栏：离开音声页后常驻内容区底槽，
  * 点击打开音声详情页，右侧提供播放/暂停与关闭。
  */
 @Composable
@@ -61,7 +64,7 @@ fun AudioMiniBar(
     val privateLibrary = koinInject<PrivateLibraryAccess>()
     val snapshot by controller.state.collectAsStateWithLifecycle()
     val visibility by remember(privateLibrary) { privateLibrary.observe() }
-        .collectAsStateWithLifecycle(initialValue = null)
+        .collectAsStateWithLifecycle(initialValue = privateLibrary.snapshot())
     val motionReduced = LocalMotionReduced.current
     val allowedSnapshot = snapshot?.takeIf { state ->
         visibility?.allowsMedia(state.siteId, state.mediaId) == true
@@ -78,12 +81,12 @@ fun AudioMiniBar(
     AnimatedVisibility(
         visible = visible && allowedSnapshot != null,
         enter = if (motionReduced) {
-            fadeIn()
+            EnterTransition.None
         } else {
             expandVertically() + fadeIn()
         },
         exit = if (motionReduced) {
-            fadeOut()
+            ExitTransition.None
         } else {
             shrinkVertically() + fadeOut()
         },
@@ -110,6 +113,7 @@ private fun AudioMiniBarRow(
     onStop: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
     val route = remember(playback.siteId, playback.mediaId, playback.workUrl, playback.title, playback.coverUrl) {
         RavenRoute.AudioWork(
             siteId = playback.siteId.value,
@@ -124,13 +128,17 @@ private fun AudioMiniBarRow(
             .fillMaxWidth()
             .background(colors.surface1)
             .then(if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier)
-            .clickable(role = Role.Button) { onOpen(route) },
+            .clickable(role = Role.Button) {
+                feedback.perform(RavenFeedbackEffect.TAP)
+                onOpen(route)
+            },
     ) {
+        HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 12.dp),
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RavenImage(
@@ -156,51 +164,32 @@ private fun AudioMiniBarRow(
                 Text(
                     text = if (sub == playback.title) "音声播放中" else "音声 · $sub",
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.inkTertiary,
+                    color = colors.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .semantics { contentDescription = if (playback.isPlaying) "暂停音声" else "继续播放音声" }
-                    .clickable(role = Role.Button) { onTogglePlayPause() },
-                contentAlignment = Alignment.Center,
-            ) {
-                RavenMorphIcon(
-                    glyph = if (playback.isPlaying) RavenMorphIcons.Pause else RavenMorphIcons.Play,
-                    size = 18.dp,
-                    tint = colors.crimson,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .semantics { contentDescription = "关闭音声播放" }
-                    .clickable(role = Role.Button) { onStop() },
-                contentAlignment = Alignment.Center,
-            ) {
-                RavenMorphIcon(
-                    glyph = RavenMorphIcons.Close,
-                    size = 16.dp,
-                    tint = colors.inkSecondary,
-                )
-            }
+            RavenMorphIconButton(
+                glyph = if (playback.isPlaying) RavenMorphIcons.Pause else RavenMorphIcons.Play,
+                contentDescription = if (playback.isPlaying) "暂停音声" else "继续播放音声",
+                tint = colors.crimson,
+                iconSize = 18.dp,
+                onClick = onTogglePlayPause,
+            )
+            RavenMorphIconButton(
+                glyph = RavenMorphIcons.Close,
+                contentDescription = "关闭音声播放",
+                tint = colors.inkSecondary,
+                iconSize = 16.dp,
+                onClick = onStop,
+            )
         }
         if (playback.durationMs > 0L) {
-            LinearProgressIndicator(
-                progress = {
-                    (playback.positionMs.toFloat() / playback.durationMs.toFloat())
-                        .coerceIn(0f, 1f)
-                },
-                color = colors.crimson,
-                trackColor = colors.surface2,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
+            RavenCrimsonProgressBar(
+                fraction = (playback.positionMs.toFloat() / playback.durationMs.toFloat())
+                    .coerceIn(0f, 1f),
+                modifier = Modifier.fillMaxWidth(),
+                trackHeight = 2.dp,
             )
         } else {
             Box(

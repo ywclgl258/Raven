@@ -196,9 +196,7 @@ fun <T> RavenSegmentedTabs(
         }
         if (scroll.canScrollBackward) {
             Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .matchParentSize(),
+                modifier = Modifier.matchParentSize(),
             ) {
                 Box(
                     modifier = Modifier
@@ -211,9 +209,7 @@ fun <T> RavenSegmentedTabs(
         }
         if (scroll.canScrollForward) {
             Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .matchParentSize(),
+                modifier = Modifier.matchParentSize(),
             ) {
                 Box(
                     modifier = Modifier

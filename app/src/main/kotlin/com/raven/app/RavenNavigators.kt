@@ -15,7 +15,8 @@ internal fun rememberRavenBrowseNavigator(
     hostActions: MainActivityHostActions,
     openSearchRoute: (String?, Boolean, SiteId?) -> Unit,
     navigateReaderRoute: (RavenRoute.Reader) -> Unit,
-): BrowseNavigator = remember(navController, hostActions, openSearchRoute, navigateReaderRoute) {
+    onToggleSafeCoverMode: (() -> Unit)? = null,
+): BrowseNavigator = remember(navController, hostActions, openSearchRoute, navigateReaderRoute, onToggleSafeCoverMode) {
         object : BrowseNavigator {
             override fun openVideo(
                 siteId: SiteId,
@@ -117,7 +118,7 @@ internal fun rememberRavenBrowseNavigator(
 
             override fun openFavorites(siteId: SiteId?) {
                 navController.navigate(
-                    RavenRoute.Library(initialTab = "favorites", siteId = siteId?.value),
+                    RavenRoute.Favorites(siteId = siteId?.value),
                 ) {
                     launchSingleTop = true
                 }
@@ -128,7 +129,7 @@ internal fun rememberRavenBrowseNavigator(
             }
 
             override fun openDownloads(siteId: SiteId?) {
-                navController.navigate(RavenRoute.Library(initialTab = "downloads", siteId = siteId?.value)) {
+                navController.navigate(RavenRoute.Downloads(siteId = siteId?.value)) {
                     launchSingleTop = true
                 }
             }
@@ -145,6 +146,10 @@ internal fun rememberRavenBrowseNavigator(
 
             override fun openNetworkDiagnostics(siteId: SiteId) {
                 navController.navigate(RavenRoute.Settings(diagnosticsSiteId = siteId.value)) { launchSingleTop = true }
+            }
+
+            override fun toggleSafeCoverMode() {
+                onToggleSafeCoverMode?.invoke()
             }
 
             override fun navigateBack() {
@@ -272,14 +277,14 @@ internal fun rememberRavenLibraryNavigator(
             }
 
             override fun openDownloads(siteId: SiteId?) {
-                navController.navigate(RavenRoute.Library(initialTab = "downloads", siteId = siteId?.value)) {
+                navController.navigate(RavenRoute.Downloads(siteId = siteId?.value)) {
                     launchSingleTop = true
                 }
             }
 
             override fun openFavorites(siteId: SiteId?) {
                 navController.navigate(
-                    RavenRoute.Library(initialTab = "favorites", siteId = siteId?.value),
+                    RavenRoute.Favorites(siteId = siteId?.value),
                 ) {
                     launchSingleTop = true
                 }
@@ -294,7 +299,7 @@ internal fun rememberRavenLibraryNavigator(
             }
 
             override fun openImageFavorites() {
-                navController.navigate(RavenRoute.Library(initialTab = "images")) { launchSingleTop = true }
+                navController.navigate(RavenRoute.ImageFavorites) { launchSingleTop = true }
             }
 
             override fun openSubscriptions(siteId: SiteId?) {
@@ -308,7 +313,7 @@ internal fun rememberRavenLibraryNavigator(
             }
 
             override fun openLocalLibrary() {
-                navController.navigate(RavenRoute.Library(initialTab = "local")) { launchSingleTop = true }
+                navController.navigate(RavenRoute.LocalLibrary) { launchSingleTop = true }
             }
 
             override fun openSettings() {
