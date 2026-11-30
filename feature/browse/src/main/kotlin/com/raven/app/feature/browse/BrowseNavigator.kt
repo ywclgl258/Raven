@@ -77,6 +77,9 @@ interface BrowseNavigator {
 
     fun openNetworkDiagnostics(siteId: SiteId) = openSettings()
 
+    /** Optional Boss Key (one-tap safe cover blur) hook; no-op by default for backward compatibility. */
+    fun toggleSafeCoverMode() {}
+
     fun navigateBack()
 
     /**

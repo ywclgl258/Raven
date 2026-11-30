@@ -424,10 +424,14 @@ class ExploreViewModelTest {
                 advanceUntilIdle()
                 val reset = expectMostRecentItem()
                 assertTrue(reset.filter.advancedFilters.isEmpty)
-                assertEquals(ComicLanguage.ALL, reset.filter.language)
+                assertEquals(ComicLanguage.CHINESE, reset.filter.language)
                 assertEquals(setOf("old_1", "new_1"), reset.items.map { it.id }.toSet())
                 val persistedReset = harness.preferencesRepository.currentSettings().exploreFilterFor(SiteId.R34V)
                 assertTrue(persistedReset.advancedFilters.isEmpty)
+
+                vm.selectLanguage(ComicLanguage.ALL)
+                advanceUntilIdle()
+                assertEquals(ComicLanguage.ALL, expectMostRecentItem().filter.language)
                 cancelAndIgnoreRemainingEvents()
             }
         }

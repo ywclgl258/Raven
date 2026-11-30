@@ -36,7 +36,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -90,6 +90,7 @@ import com.raven.app.core.designsystem.component.rememberRavenShimmerProgress
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -113,6 +114,8 @@ fun HomeScreen(
     navigator: BrowseNavigator,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = koinViewModel(),
+    safeCoverMode: Boolean = LocalSafeCoverMode.current,
+    onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val shelves by viewModel.shelfPickerShelves.collectAsStateWithLifecycle()
@@ -149,6 +152,8 @@ fun HomeScreen(
         onDownloadMedia = viewModel::downloadMedia,
         actionMessage = actionMessage,
         onDismissActionMessage = viewModel::clearActionMessage,
+        safeCoverMode = safeCoverMode,
+        onToggleSafeCoverMode = onToggleSafeCoverMode,
         modifier = modifier,
     )
 }
@@ -183,6 +188,8 @@ fun HomeScreenContent(
     onCreateShelfAndAdd: (name: String, item: MediaItem) -> Unit = { _, _ -> },
     onCompleteHomeTutorial: () -> Unit = {},
     onSkipAllTutorials: () -> Unit = {},
+    safeCoverMode: Boolean = LocalSafeCoverMode.current,
+    onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     var showSiteSwitcher by rememberSaveable { mutableStateOf(false) }
@@ -199,7 +206,7 @@ fun HomeScreenContent(
     ) {
         val homeStageKey = when {
             activeSite == null -> "none"
-            uiState.isVideoHome -> "video"
+            uiState.usesCinemaLayout -> "video"
             else -> "gallery"
         }
         if (actionMessage != null) {
@@ -244,6 +251,8 @@ fun HomeScreenContent(
                         onDismissRestoredPosition = onDismissRestoredPosition,
                         onItemLongClick = { actionTargetItem = it },
                         snackbarHostState = snackbarHostState,
+                        safeCoverMode = safeCoverMode,
+                        onToggleSafeCoverMode = onToggleSafeCoverMode,
                     )
                 }
                 else -> {
@@ -264,6 +273,8 @@ fun HomeScreenContent(
                         onDismissRestoredPosition = onDismissRestoredPosition,
                         onItemLongClick = { actionTargetItem = it },
                         snackbarHostState = snackbarHostState,
+                        safeCoverMode = safeCoverMode,
+                        onToggleSafeCoverMode = onToggleSafeCoverMode,
                     )
                 }
             }
@@ -290,6 +301,8 @@ fun HomeScreenContent(
             onSelectSite = onSelectSite,
             onTogglePinSite = onTogglePinSite,
             onDismissRequest = { showSiteSwitcher = false },
+            safeCoverMode = safeCoverMode,
+            onToggleSafeCoverMode = onToggleSafeCoverMode,
         )
     }
 
@@ -314,24 +327,31 @@ fun HomeScreenContent(
     )
 
     if (uiState.showHomeTutorial && !uiState.isLoading) {
+        val siteCount = uiState.allSites.size
         RavenFeatureTutorialDialog(
             featureTitle = "欢迎使用 Raven",
             steps = listOf(
                 RavenTutorialStep(
                     badge = "多站切换",
                     title = "左上角快速切换站点",
-                    description = "点击顶部站点胶囊可在 24 个视频、漫画与写真站点间即时切换，并支持常用站点置顶与自定义启动默认站。",
+                    description = "点击顶部站点胶囊可在 $siteCount 个视频、漫画、写真与音声站点间即时切换，并支持常用站点置顶与自定义启动默认站。",
                     icon = Icons.Rounded.GridView,
                 ),
                 RavenTutorialStep(
                     badge = "顺滑浏览",
                     title = "下滑自动弹出回顶按钮",
                     description = "任意长列表向下滑动时，右下角会弹性弹出「回到顶部」按钮，一键平滑回到页首，回到顶部后自动隐藏。",
-                    icon = Icons.Rounded.Search,
+                    icon = Icons.Rounded.VerticalAlignTop,
                 ),
             ),
-            onComplete = onCompleteHomeTutorial,
-            onSkipAll = onSkipAllTutorials,
+            onComplete = {
+                onDismissTutorial()
+                onCompleteHomeTutorial()
+            },
+            onSkipAll = {
+                onDismissTutorial()
+                onSkipAllTutorials()
+            },
         )
     }
 }

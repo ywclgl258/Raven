@@ -36,6 +36,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
@@ -91,6 +92,8 @@ data class ExploreUiState(
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
     val pageTitle: String? = null,
+    val filteredOutCount: Int = 0,
+    val showLimitedTagBlockNotice: Boolean = false,
 ) {
     val selectedSectionSpec: SiteSectionSpec?
         get() = availableSections.firstOrNull { spec ->
@@ -208,8 +211,9 @@ class ExploreViewModel(
     )
 
     val downloadStates: StateFlow<Map<String, MediaCardDownloadState>> =
-        preferencesRepository.settings
-            .map { resolveActiveSiteId(it.activeSiteId) }
+        combine(preferencesRepository.settings, visibilityFlow) { settings, policy ->
+            resolveActiveSiteId(settings.activeSiteId, policy)
+        }
             .distinctUntilChanged()
             .flatMapLatest { siteId ->
                 mediaActions?.downloadStatesFlow(siteId) ?: flowOf(emptyMap())
@@ -256,18 +260,27 @@ class ExploreViewModel(
         .distinctUntilChanged()
         .flatMapLatest { siteId ->
             val cachedTagsFlow = mediaTagCacheRepository?.observeTagsBySite(siteId) ?: flowOf(emptyMap())
+            val readingMapFlow = combine(
+                historyRepository.observeReadingProgressBySite(siteId),
+                historyRepository.observeReadingHistoryBySite(siteId),
+            ) { raw, grouped ->
+                buildMap {
+                    raw.forEach { put(it.mediaId, it.progressFraction) }
+                    grouped.forEach { put(it.workId, it.progressFraction) }
+                }
+            }
             val base = combine(
                 blockedTermsRepository.observeEffectiveTermsBySite(siteId),
                 cachedTagsFlow,
                 historyRepository.observeWatchProgressBySite(siteId),
-                historyRepository.observeReadingProgressBySite(siteId),
+                readingMapFlow,
                 shelfRepository.observeShelfItemKeys(Shelf.WATCH_LATER_ID),
-            ) { blocked, cachedTags, watches, readings, watchLater ->
+            ) { blocked, cachedTags, watches, readingMap, watchLater ->
                 ExploreLocalContext(
                     blockedTerms = blocked,
                     cachedTagsByKey = cachedTags,
                     watchProgressMap = watches.associate { it.mediaId to it.progressFraction },
-                    readingProgressMap = readings.associate { it.mediaId to it.progressFraction },
+                    readingProgressMap = readingMap,
                     watchLaterKeys = watchLater,
                 )
             }
@@ -276,13 +289,15 @@ class ExploreViewModel(
 
     val uiState: StateFlow<ExploreUiState> = combine(
         preferencesRepository.settings,
+        visibilityFlow,
         loadKeyFlow,
         localContextFlow,
         loadState,
-    ) { settings, key, local, network ->
+    ) { settings, policy, key, local, network ->
         val plugin = siteRegistry.get(key.siteId)
         val descriptor = plugin?.descriptor
         val supportsLang = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
+        val blockedEnabled = settings.blockedTermsEnabled
         val declaredFeedSections = descriptor?.sections?.filterNot { it.isDirectory }.orEmpty()
         val feedSections = settings.sortSectionsByUsage(
             key.siteId,
@@ -324,6 +339,7 @@ class ExploreViewModel(
                         blockedTerms = local.blockedTerms,
                         tagDictionary = tagDictionary,
                         extraTags = local.cachedTagsByKey[item.compositeKey].orEmpty(),
+                        enabled = blockedEnabled,
                     ) && MediaDateParser.matchesDateRange(
                         dateLabel = item.dateLabel,
                         publishedFrom = adv.publishedFrom,
@@ -334,8 +350,15 @@ class ExploreViewModel(
         } else {
             emptyList()
         }
+        val filteredOutCount = if (aligned) {
+            (network.rawItems.size - filteredItems.size).coerceAtLeast(0)
+        } else {
+            0
+        }
 
-        val visibleSites = visibleDescriptors()
+        val visibleSites = visibleDescriptors(policy)
+        val supportsAdv = descriptor?.hasCapability(SiteCapability.ADVANCED_SEARCH) == true ||
+            descriptor?.supportedFilters.orEmpty().isNotEmpty()
         ExploreUiState(
             activeSite = descriptor,
             allSites = settings.sortSitesByUsage(visibleSites) { it.id },
@@ -350,7 +373,7 @@ class ExploreViewModel(
             supportedFilters = descriptor?.supportedFilters.orEmpty(),
             directorySections = directorySections,
             supportsLanguageFilter = supportsLang,
-            supportsAdvancedFilters = descriptor?.hasCapability(SiteCapability.ADVANCED_SEARCH) == true,
+            supportsAdvancedFilters = supportsAdv,
             effectiveMediaKind = effectiveKind,
             items = filteredItems,
             watchProgressMap = local.watchProgressMap,
@@ -365,6 +388,12 @@ class ExploreViewModel(
             hasMore = aligned && network.hasMore,
             currentPage = if (aligned) network.currentPage else 1,
             pageTitle = if (aligned) network.pageTitle else null,
+            filteredOutCount = filteredOutCount,
+            showLimitedTagBlockNotice = shouldShowLimitedTagBlockNotice(
+                descriptor = descriptor,
+                blockedTermsEnabled = blockedEnabled,
+                effectiveBlockedTerms = local.blockedTerms,
+            ),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -390,7 +419,9 @@ class ExploreViewModel(
     fun selectSite(siteId: SiteId) {
         if (siteRegistry.get(siteId) == null) return
         viewModelScope.launch {
-            preferencesRepository.selectActiveSiteAndRecordOpen(siteId)
+            filterEditMutex.withLock {
+                preferencesRepository.selectActiveSiteAndRecordOpen(siteId)
+            }
         }
     }
 
@@ -425,15 +456,20 @@ class ExploreViewModel(
 
     fun selectSection(section: SiteSectionSpec?) {
         mutateActiveFilter(recordedSectionId = section?.id) { current ->
-            current.copy(
+            val siteId = resolveActiveSiteId(latestSettings.value.activeSiteId)
+            val plugin = siteRegistry.get(siteId)
+            val candidate = current.copy(
                 section = section?.id,
                 category = section?.category?.takeIf { it.isNotBlank() },
-                sort = if (section != null && current.sort == FeedSort.DEFAULT) {
-                    section.defaultSort
-                } else {
-                    current.sort
-                },
+                sort = FeedSort.DEFAULT,
             )
+            val supportedSorts = supportedSortsFor(plugin, siteId, candidate)
+            val resolvedSort = when {
+                section == null -> FeedSort.DEFAULT
+                current.sort != FeedSort.DEFAULT && current.sort in supportedSorts -> current.sort
+                else -> section.defaultSort
+            }
+            candidate.copy(sort = resolvedSort)
         }
     }
 
@@ -454,8 +490,8 @@ class ExploreViewModel(
     }
 
     fun resetAdvancedFilters() {
-        mutateActiveFilter(alsoSetLanguage = ComicLanguage.ALL) { current ->
-            current.copy(advancedFilters = AdvancedSearchFilters(), language = ComicLanguage.ALL)
+        mutateActiveFilter { current ->
+            current.copy(advancedFilters = AdvancedSearchFilters())
         }
     }
 
@@ -538,38 +574,72 @@ class ExploreViewModel(
         paginateJob?.cancel()
         paginateJob = viewModelScope.launch {
             loadState.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
-            val nextPageNumber = snapshot.nextPage ?: (snapshot.currentPage + 1)
-            // Build from the *loaded* site, not the currently active one, so paging stays consistent
-            // if the user switched sites mid-scroll. Blocked terms are resolved for that same site.
-            val effectiveBlockedTerms = withContext(dispatchers.io) {
-                runCatching {
-                    blockedTermsRepository.observeEffectiveTermsBySite(key.siteId).first()
-                }.getOrDefault(emptyList())
+            val settings = preferencesRepository.currentSettings()
+            val blockedEnabled = settings.blockedTermsEnabled
+            val effectiveBlockedTerms = if (blockedEnabled) {
+                withContext(dispatchers.io) {
+                    runCatching {
+                        blockedTermsRepository.observeEffectiveTermsBySite(key.siteId).first()
+                    }.getOrDefault(emptyList())
+                }
+            } else {
+                emptyList()
             }
-            val request = buildFeedRequest(
-                plugin = plugin,
-                siteId = key.siteId,
-                filter = key.filter,
-                page = nextPageNumber,
-                cursor = snapshot.nextCursor,
-                effectiveBlockedTerms = effectiveBlockedTerms,
-            )
+            var currentRaw = snapshot.rawItems
+            var currentPageNum = snapshot.currentPage
+            var nextPageNumber = snapshot.nextPage ?: (snapshot.currentPage + 1)
+            var nextCursor = snapshot.nextCursor
+            var hasMore = snapshot.hasMore
+            var extraSkips = 0
+            var initialVisibleCount = -1
+
             try {
-                val page = withContext(dispatchers.io) { feedSource.loadFeed(request) }
-                loadState.update { state ->
-                    if (state.loadedKey != key) return@update state
-                    val merged = mergeUniqueMediaItems(state.rawItems, page.items)
-                    val progressed = merged.size > state.rawItems.size ||
-                        (page.nextCursor != null && page.nextCursor != state.nextCursor)
-                    state.copy(
-                        isLoadingMore = false,
-                        paginationErrorMessage = null,
-                        rawItems = merged,
-                        currentPage = nextPageNumber,
-                        nextPage = page.nextPage,
-                        nextCursor = page.nextCursor,
-                        hasMore = page.hasMore && progressed,
+                while (true) {
+                    val request = buildFeedRequest(
+                        plugin = plugin,
+                        siteId = key.siteId,
+                        filter = key.filter,
+                        page = nextPageNumber,
+                        cursor = nextCursor,
+                        effectiveBlockedTerms = effectiveBlockedTerms,
+                        blockedTermsEnabled = blockedEnabled,
                     )
+                    val page = withContext(dispatchers.io) { feedSource.loadFeed(request) }
+                    val merged = mergeUniqueMediaItems(currentRaw, page.items)
+                    val progressed = merged.size > currentRaw.size ||
+                        (page.nextCursor != null && page.nextCursor != nextCursor)
+                    val nextHasMore = page.hasMore && progressed
+                    val cachedTags = loadCachedTags(key.siteId, merged)
+                    if (initialVisibleCount < 0) {
+                        initialVisibleCount = countVisible(currentRaw, key.filter, effectiveBlockedTerms, blockedEnabled, cachedTags)
+                    }
+                    val visibleAfter = countVisible(merged, key.filter, effectiveBlockedTerms, blockedEnabled, cachedTags)
+
+                    currentRaw = merged
+                    currentPageNum = nextPageNumber
+                    nextPageNumber = page.nextPage ?: (currentPageNum + 1)
+                    nextCursor = page.nextCursor
+                    hasMore = nextHasMore
+
+                    val pageFilteredEmpty = page.items.isNotEmpty() && visibleAfter <= initialVisibleCount
+                    if (pageFilteredEmpty && hasMore && extraSkips < MAX_AUTO_SKIP_FILTERED_PAGES) {
+                        extraSkips++
+                        continue
+                    }
+
+                    loadState.update { state ->
+                        if (state.loadedKey != key) return@update state
+                        state.copy(
+                            isLoadingMore = false,
+                            paginationErrorMessage = null,
+                            rawItems = currentRaw,
+                            currentPage = currentPageNum,
+                            nextPage = page.nextPage,
+                            nextCursor = nextCursor,
+                            hasMore = hasMore,
+                        )
+                    }
+                    break
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -578,6 +648,10 @@ class ExploreViewModel(
                     if (state.loadedKey != key) return@update state
                     state.copy(
                         isLoadingMore = false,
+                        rawItems = currentRaw,
+                        currentPage = currentPageNum,
+                        nextCursor = nextCursor,
+                        hasMore = hasMore,
                         paginationErrorMessage = error.toBrowseErrorMessage(),
                     )
                 }
@@ -607,31 +681,9 @@ class ExploreViewModel(
     fun createShelfAndAdd(name: String, item: MediaItem) =
         shelfController.createShelfAndAdd(name, item)
 
-    fun saveBrowsePosition(workId: String, throughPage: Int = uiState.value.currentPage) {
-        val cleanWorkId = workId.trim()
-        if (cleanWorkId.isEmpty()) return
-        // Incognito pauses browse progress persistence; also keep the site key stable for the
-        // whole debounce so a mid-flight site switch cannot redirect this write.
-        if (latestSettings.value.incognitoMode) return
-        val siteId = latestSettings.value.activeSiteId
-            .takeIf { siteRegistry.get(it) != null }
-            ?: uiState.value.activeSite?.id
-            ?: return
-        val clampedPage = throughPage.coerceAtLeast(1)
-        browsePositionJob?.cancel()
-        browsePositionJob = viewModelScope.launch {
-            delay(BROWSE_POSITION_DEBOUNCE_MS)
-            browsePositionRepository.save(
-                BrowsePosition(
-                    positionKey = "explore:${siteId.value}",
-                    siteId = siteId,
-                    workId = cleanWorkId,
-                    throughPage = clampedPage,
-                    updatedAt = 0L,
-                ),
-            )
-        }
-    }
+    /** Kept for signature compatibility; Explore does not restore scroll anchors so disk writes are skipped. */
+    @Suppress("UNUSED_PARAMETER")
+    fun saveBrowsePosition(workId: String, throughPage: Int = uiState.value.currentPage) = Unit
 
     private fun triggerLoad(key: ExploreLoadKey, isRefresh: Boolean) {
         loadJob?.cancel()
@@ -655,7 +707,6 @@ class ExploreViewModel(
                         isLoading = false,
                         errorMessage = null,
                         paginationErrorMessage = null,
-                        // A cancelled paginate job never reaches its own reset, so clear it here.
                         isLoadingMore = false,
                     )
                 } else {
@@ -677,36 +728,73 @@ class ExploreViewModel(
                     }
                 }
 
-                val effectiveBlockedTerms = withContext(dispatchers.io) {
-                    runCatching {
-                        blockedTermsRepository.observeEffectiveTermsBySite(key.siteId).first()
-                    }.getOrDefault(emptyList())
+                val settings = preferencesRepository.currentSettings()
+                val blockedEnabled = settings.blockedTermsEnabled
+                val effectiveBlockedTerms = if (blockedEnabled) {
+                    withContext(dispatchers.io) {
+                        runCatching {
+                            blockedTermsRepository.observeEffectiveTermsBySite(key.siteId).first()
+                        }.getOrDefault(emptyList())
+                    }
+                } else {
+                    emptyList()
                 }
-                val request = buildFeedRequest(
-                    plugin = plugin,
-                    siteId = key.siteId,
-                    filter = key.filter,
-                    page = 1,
-                    cursor = null,
-                    effectiveBlockedTerms = effectiveBlockedTerms,
-                )
-                val page = withContext(dispatchers.io) { feedSource.loadFeed(request) }
+                var currentRaw = emptyList<MediaItem>()
+                var currentPageNum = 1
+                var nextPageNum: Int? = 1
+                var nextCursor: String? = null
+                var hasMore = false
+                var pageTitle: String? = null
+                var autoSkipped = 0
+
+                while (true) {
+                    val pageToLoad = nextPageNum ?: (currentPageNum + 1)
+                    val request = buildFeedRequest(
+                        plugin = plugin,
+                        siteId = key.siteId,
+                        filter = key.filter,
+                        page = pageToLoad,
+                        cursor = nextCursor,
+                        effectiveBlockedTerms = effectiveBlockedTerms,
+                        blockedTermsEnabled = blockedEnabled,
+                    )
+                    val page = withContext(dispatchers.io) { feedSource.loadFeed(request) }
+                    val merged = mergeUniqueMediaItems(currentRaw, page.items)
+                    val progressed = currentRaw.isEmpty() ||
+                        merged.size > currentRaw.size ||
+                        (page.nextCursor != null && page.nextCursor != nextCursor)
+                    currentRaw = merged
+                    currentPageNum = pageToLoad
+                    nextPageNum = page.nextPage
+                    nextCursor = page.nextCursor
+                    hasMore = page.hasMore && progressed
+                    if (pageTitle == null) pageTitle = page.title
+
+                    val cachedTags = loadCachedTags(key.siteId, currentRaw)
+                    val visibleCount = countVisible(currentRaw, key.filter, effectiveBlockedTerms, blockedEnabled, cachedTags)
+                    if (currentRaw.isNotEmpty() && visibleCount == 0 && hasMore && autoSkipped < MAX_AUTO_SKIP_FILTERED_PAGES) {
+                        autoSkipped++
+                        continue
+                    }
+                    break
+                }
+
                 loadState.value = ExploreLoadState(
                     loadedKey = key,
                     isLoading = false,
                     isRefreshing = false,
                     authGateRequired = false,
-                    rawItems = page.items.distinctBy { it.compositeKey },
-                    currentPage = 1,
-                    nextPage = page.nextPage,
-                    nextCursor = page.nextCursor,
-                    hasMore = page.hasMore,
-                    pageTitle = page.title,
+                    rawItems = currentRaw,
+                    currentPage = currentPageNum,
+                    nextPage = nextPageNum,
+                    nextCursor = nextCursor,
+                    hasMore = hasMore,
+                    pageTitle = pageTitle,
                 )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
-                val isAuth = error is SiteException.AuthRequired
+                val isAuth = error.isAuthError()
                 loadState.update { current ->
                     if (isRefresh && current.loadedKey == key && !isAuth) {
                         current.copy(
@@ -726,6 +814,61 @@ class ExploreViewModel(
                 }
             }
         }
+    }
+
+    private suspend fun loadCachedTags(
+        siteId: SiteId,
+        items: List<MediaItem>,
+    ): Map<String, List<TagRef>> {
+        val repo = mediaTagCacheRepository ?: return emptyMap()
+        if (items.isEmpty()) return emptyMap()
+        return runCatching {
+            withContext(dispatchers.io) {
+                repo.getTagsBySiteAndIds(siteId, items.map { it.id })
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun countVisible(
+        items: List<MediaItem>,
+        filter: ExploreFilterState,
+        blockedTerms: Collection<String>,
+        blockedEnabled: Boolean,
+        cachedTags: Map<String, List<TagRef>>,
+    ): Int {
+        val adv = filter.advancedFilters
+        return items.count { item ->
+            ContentFilter.isAllowed(
+                item = item,
+                blockedTerms = blockedTerms,
+                tagDictionary = tagDictionary,
+                extraTags = cachedTags[item.compositeKey].orEmpty(),
+                enabled = blockedEnabled,
+            ) && MediaDateParser.matchesDateRange(
+                dateLabel = item.dateLabel,
+                publishedFrom = adv.publishedFrom,
+                publishedTo = adv.publishedTo,
+            )
+        }
+    }
+
+    private fun supportedSortsFor(
+        plugin: SitePlugin?,
+        siteId: SiteId,
+        filter: ExploreFilterState,
+    ): List<FeedSort> {
+        val request = buildFeedRequest(
+            plugin = plugin,
+            siteId = siteId,
+            filter = filter,
+            page = 1,
+            cursor = null,
+            effectiveBlockedTerms = emptyList(),
+        )
+        return plugin?.feedSource?.supportedSorts(request)
+            ?.takeIf { it.isNotEmpty() }
+            ?: plugin?.descriptor?.feedSorts?.takeIf { it.isNotEmpty() }
+            ?: listOf(FeedSort.NEWEST)
     }
 
     private fun normalizeFilterForPlugin(
@@ -754,11 +897,18 @@ class ExploreViewModel(
         } else {
             null
         }
-        return stored.copy(
+        val provisional = stored.copy(
             section = safeSection,
             category = safeCategory,
             language = effectiveLanguage,
         )
+        val supportedSorts = supportedSortsFor(plugin, descriptor.id, provisional)
+        val safeSort = if (provisional.sort == FeedSort.DEFAULT || provisional.sort in supportedSorts) {
+            provisional.sort
+        } else {
+            FeedSort.DEFAULT
+        }
+        return provisional.copy(sort = safeSort)
     }
 
     private fun buildFeedRequest(
@@ -768,6 +918,7 @@ class ExploreViewModel(
         page: Int,
         cursor: String?,
         effectiveBlockedTerms: Collection<String>,
+        blockedTermsEnabled: Boolean = true,
     ): FeedRequest {
         val descriptor = plugin?.descriptor
         val sections = descriptor?.sections?.filterNot { it.isDirectory }.orEmpty()
@@ -797,11 +948,15 @@ class ExploreViewModel(
             page = page,
             cursor = cursor,
             mediaKind = matchedSpec?.mediaKind,
-            advancedFilters = BlockedTermExcludeInjection.apply(
-                filter.advancedFilters,
-                effectiveBlockedTerms,
-                tagDictionary,
-            ),
+            advancedFilters = if (blockedTermsEnabled) {
+                BlockedTermExcludeInjection.apply(
+                    filter.advancedFilters,
+                    effectiveBlockedTerms,
+                    tagDictionary,
+                )
+            } else {
+                filter.advancedFilters
+            },
         )
     }
 

@@ -1,6 +1,8 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -8,6 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -22,11 +27,13 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -42,6 +49,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenLanguageBar
+import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.ComicLanguage
@@ -50,6 +58,8 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.sitespi.SitePlugin
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -59,7 +69,7 @@ fun SiteFeedScreen(
     navigator: BrowseNavigator,
     modifier: Modifier = Modifier,
     viewModel: SiteFeedViewModel = koinViewModel(
-        key = "site_feed_${route.siteId}_${route.section}_${route.category}_${route.query}_${route.scope}",
+        key = "site_feed_${route.siteId}_${route.section}_${route.category}_${route.query}_${route.scope}_${route.sort}_${route.page}_${route.mediaKind}_${route.includeTags.joinToString(",")}",
         parameters = { parametersOf(route) },
     ),
 ) {
@@ -126,6 +136,7 @@ fun SiteFeedScreenContent(
     val pullState = rememberPullToRefreshState()
     var showSortSheet by rememberSaveable { mutableStateOf(false) }
     var actionTargetItem by remember { mutableStateOf<MediaItem?>(null) }
+    var dismissedLimitedNotice by rememberSaveable(uiState.site?.id?.value.orEmpty()) { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -219,6 +230,12 @@ fun SiteFeedScreenContent(
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
         }
 
+        if (uiState.showLimitedTagBlockNotice && !dismissedLimitedNotice) {
+            LimitedTagBlockNoticeBanner(
+                onDismiss = { dismissedLimitedNotice = true },
+            )
+        }
+
         PullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefresh,
@@ -237,12 +254,14 @@ fun SiteFeedScreenContent(
                 .fillMaxWidth(),
         ) {
             val site = uiState.site
+            val isDirectoryFeed = uiState.items.isNotEmpty() && uiState.items.all { it.isDirectoryEntryItem() }
             val feedStage = when {
                 site == null -> "no_site"
                 uiState.authGateRequired -> "auth"
                 uiState.isLoading && uiState.items.isEmpty() -> "loading"
                 uiState.errorMessage != null && uiState.items.isEmpty() -> "error"
                 uiState.items.isEmpty() -> "empty"
+                isDirectoryFeed -> "directory"
                 uiState.effectiveMediaKind == MediaKind.VIDEO -> "video"
                 else -> "gallery"
             }
@@ -273,12 +292,79 @@ fun SiteFeedScreenContent(
                         )
                     }
                     "empty" -> {
-                        RavenEmptyState(
-                            title = "暂无列表内容",
-                            message = "当前分类或标签下没有匹配作品。",
-                            actionLabel = "重新加载",
-                            onActionClick = onRefresh,
-                        )
+                        if (uiState.filteredOutCount > 0 && uiState.hasMore) {
+                            FilteredEmptyWithMoreState(
+                                filteredOutCount = uiState.filteredOutCount,
+                                isLoadingMore = uiState.isLoadingMore,
+                                onLoadNextPage = onLoadNextPage,
+                                onManageBlockedTerms = site?.let { activeSite ->
+                                    { navigator.openBlockedTerms(activeSite.id) }
+                                },
+                            )
+                        } else {
+                            RavenEmptyState(
+                                title = "暂无列表内容",
+                                message = "当前分类或标签下没有匹配作品。",
+                                actionLabel = "重新加载",
+                                onActionClick = onRefresh,
+                            )
+                        }
+                    }
+                    "directory" -> {
+                        val activeSite = site ?: return@RavenContentCrossfade
+                        val dirListState = rememberLazyListState()
+                        LaunchedEffect(
+                            dirListState,
+                            uiState.hasMore,
+                            uiState.isLoadingMore,
+                            uiState.paginationErrorMessage,
+                            uiState.items.size,
+                        ) {
+                            snapshotFlow {
+                                val total = dirListState.layoutInfo.totalItemsCount
+                                val lastVisible = dirListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                total > 0 && lastVisible >= total - 3
+                            }
+                                .distinctUntilChanged()
+                                .filter { it }
+                                .collect {
+                                    if (uiState.hasMore && !uiState.isLoadingMore && uiState.paginationErrorMessage == null) {
+                                        onLoadNextPage()
+                                    }
+                                }
+                        }
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                state = dirListState,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("site_feed_directory_list"),
+                            ) {
+                                items(uiState.items, key = { it.compositeKey }) { item ->
+                                    DirectoryJumpCard(
+                                        title = item.title,
+                                        subtitle = "${activeSite.displayName} · 目录入口",
+                                        onClick = { navigator.openSearchResultItem(plugin, item) },
+                                    )
+                                }
+                                item(key = "site_feed_dir_footer") {
+                                    BrowsePaginationFooter(
+                                        isLoadingMore = uiState.isLoadingMore,
+                                        errorMessage = uiState.paginationErrorMessage,
+                                        hasMore = uiState.hasMore,
+                                        onRetry = onLoadNextPage,
+                                    )
+                                }
+                            }
+                            RavenScrollToTopButton(
+                                listState = dirListState,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 18.dp, bottom = 22.dp),
+                            )
+                        }
                     }
                     "video" -> {
                         ExploreVideoGrid(

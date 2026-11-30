@@ -3,6 +3,7 @@ package com.raven.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.BlockedTermExcludeInjection
 import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryAccess
@@ -13,6 +14,7 @@ import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.model.AppSettings
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.LikedMedia
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.LibraryTagPreference
@@ -77,15 +79,31 @@ class ExploreRecommendationsViewModel(
     private val tasteAdjustments = tastePreferences.adjustments
     private val visibilityFlow = privateLibrary?.observe() ?: kotlinx.coroutines.flow.flowOf<PrivateLibraryVisibility?>(null)
 
+    private val blockedGroupedFlow = blockedTermsRepository.observeAllGrouped()
+    private val cachedTagsFlow = mediaTagCacheRepository.observeAllTags()
+
     private val recommendationInputsFlow = combine(
         likesFlow,
         recommendationState,
         settingsFlow,
         tasteAdjustments,
-        visibilityFlow,
-    ) { likes, recState, appSettings, adjustments, visibility ->
-        val filteredItems = if (visibility == null) recState.items else {
-            recState.items.filter { rec -> visibility.allowsMedia(rec.item.siteId, rec.item.id) }
+        combine(visibilityFlow, blockedGroupedFlow, cachedTagsFlow) { vis, blocked, cached ->
+            Triple(vis, blocked, cached)
+        },
+    ) { likes, recState, appSettings, adjustments, (visibility, blockedBySite, cachedTags) ->
+        val blockedEnabled = appSettings.blockedTermsEnabled
+        val globalBlocked = blockedBySite[SiteId.GLOBAL].orEmpty()
+        val filteredItems = recState.items.filter { rec ->
+            val allowedByVisibility = visibility == null || visibility.allowsMedia(rec.item.siteId, rec.item.id)
+            if (!allowedByVisibility) return@filter false
+            val siteBlocked = (globalBlocked + blockedBySite[rec.item.siteId].orEmpty()).distinct()
+            ContentFilter.isAllowed(
+                item = rec.item,
+                blockedTerms = siteBlocked,
+                tagDictionary = tagDictionary,
+                extraTags = cachedTags[rec.item.compositeKey].orEmpty(),
+                enabled = blockedEnabled,
+            )
         }
         RecommendationInputs(
             likes = likes,
@@ -212,30 +230,43 @@ class ExploreRecommendationsViewModel(
             try {
                 val appSettings = runCatching { preferencesRepository.currentSettings() }.getOrNull()
                 val translateTags = appSettings?.translateTags ?: true
-                val blockedGlobal = runCatching {
-                    blockedTermsRepository.observeGlobalTerms().first().orEmpty()
-                }.getOrDefault(emptySet())
+                val blockedEnabled = appSettings?.blockedTermsEnabled ?: true
+                val blockedGlobal = if (blockedEnabled) {
+                    runCatching {
+                        blockedTermsRepository.observeGlobalTerms().first().orEmpty()
+                    }.getOrDefault(emptySet())
+                } else {
+                    emptySet()
+                }
                 val cachedTags = runCatching {
                     mediaTagCacheRepository.observeAllTags().first().orEmpty()
                 }.getOrDefault(emptyMap())
 
                 val candidates = if (localOnly) recommendationCandidates.value.orEmpty() else {
-                    fetchRecommendationCandidates(appSettings?.activeSiteId).also { recommendationCandidates.value = it }
+                    fetchRecommendationCandidates(
+                        activeSite = appSettings?.activeSiteId,
+                        blockedEnabled = blockedEnabled,
+                        blockedGlobal = blockedGlobal,
+                    ).also { recommendationCandidates.value = it }
                 }
                 val adjustments = tasteAdjustments.first()
 
-                val blockedBySite = candidates
-                    .map { it.siteId }
-                    .distinct()
-                    .associateWith { siteId ->
-                        try {
-                            blockedTermsRepository.observeEffectiveTermsBySite(siteId).first().orEmpty()
-                        } catch (ce: kotlinx.coroutines.CancellationException) {
-                            throw ce
-                        } catch (_: Throwable) {
-                            blockedGlobal
+                val blockedBySite = if (!blockedEnabled) {
+                    emptyMap()
+                } else {
+                    candidates
+                        .map { it.siteId }
+                        .distinct()
+                        .associateWith { siteId ->
+                            try {
+                                blockedTermsRepository.observeEffectiveTermsBySite(siteId).first().orEmpty()
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (_: Throwable) {
+                                blockedGlobal
+                            }
                         }
-                    }
+                }
 
                 val allowedCandidates = candidates.filter { item ->
                     val siteBlocked = blockedBySite[item.siteId] ?: blockedGlobal
@@ -247,6 +278,7 @@ class ExploreRecommendationsViewModel(
                             blockedTerms = siteBlocked,
                             tagDictionary = tagDictionary,
                             extraTags = tags,
+                            enabled = blockedEnabled,
                         )
                 }
 
@@ -295,19 +327,44 @@ class ExploreRecommendationsViewModel(
         }
     }
 
-    private suspend fun fetchRecommendationCandidates(activeSite: SiteId?): List<MediaItem> = coroutineScope {
+    private suspend fun fetchRecommendationCandidates(
+        activeSite: SiteId?,
+        blockedEnabled: Boolean,
+        blockedGlobal: Collection<String>,
+    ): List<MediaItem> = coroutineScope {
         val policy = privateLibrary?.current(includeUnlocked = true)
         // Public browse requests never contain liked tags, local history, or adjustments.
         siteRegistry.allPlugins()
             .filter { plugin ->
-                !plugin.id.isLocal && plugin.feedSource != null && policy?.allowsSite(plugin.id) != false
+                !plugin.id.isLocal &&
+                    plugin.feedSource != null &&
+                    !plugin.authProvider.requiresAuthGate &&
+                    policy?.allowsSite(plugin.id) != false
             }
             .sortedByDescending { it.id == activeSite }
             .take(3)
             .map { plugin ->
                 async {
                     try {
-                        plugin.feedSource?.loadFeed(FeedRequest(siteId = plugin.id))?.items.orEmpty()
+                        val effectiveBlocked = if (blockedEnabled) {
+                            runCatching {
+                                blockedTermsRepository.observeEffectiveTermsBySite(plugin.id).first()
+                            }.getOrDefault(blockedGlobal)
+                        } else {
+                            emptyList()
+                        }
+                        val filters = if (blockedEnabled) {
+                            BlockedTermExcludeInjection.apply(
+                                AdvancedSearchFilters(),
+                                effectiveBlocked,
+                                tagDictionary,
+                            )
+                        } else {
+                            AdvancedSearchFilters()
+                        }
+                        plugin.feedSource?.loadFeed(
+                            FeedRequest(siteId = plugin.id, advancedFilters = filters),
+                        )?.items.orEmpty()
                             .filter { item -> policy?.allowsMedia(item.siteId, item.id) != false }
                     } catch (cancelled: CancellationException) {
                         throw cancelled

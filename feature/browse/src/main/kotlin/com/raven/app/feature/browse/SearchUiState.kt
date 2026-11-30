@@ -33,6 +33,7 @@ data class CrossSiteBucketState(
     val hasMore: Boolean = false,
     val isLoadingMore: Boolean = false,
     val errorMessage: String? = null,
+    val filteredOutCount: Int = 0,
 )
 
 data class SearchUiState(
@@ -75,6 +76,8 @@ data class SearchUiState(
     val singleSiteError: String? = null,
     val singleSitePaginationError: String? = null,
     val hasSearchedSingleSite: Boolean = false,
+    val singleSiteFilteredOutCount: Int = 0,
+    val showLimitedTagBlockNotice: Boolean = false,
     // Cross-site search state
     val selectedCrossSiteIds: List<SiteId> = emptyList(),
     val crossSiteBuckets: List<CrossSiteBucketState> = emptyList(),
@@ -99,6 +102,12 @@ data class SearchUiState(
 
     val isCrossSiteSearching: Boolean
         get() = crossSiteBuckets.any { it.status == CrossSiteStatus.LOADING }
+
+    val crossSiteCompletedCount: Int
+        get() = crossSiteBuckets.count { it.status != CrossSiteStatus.LOADING && it.status != CrossSiteStatus.IDLE }
+
+    val crossSiteErrorCount: Int
+        get() = crossSiteBuckets.count { it.status == CrossSiteStatus.ERROR || it.status == CrossSiteStatus.AUTH_REQUIRED }
 
     val canSaveCurrentSearch: Boolean
         get() = query.isNotBlank() || !advancedFilters.isEmpty

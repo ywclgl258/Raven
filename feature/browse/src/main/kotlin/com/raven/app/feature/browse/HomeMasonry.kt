@@ -64,6 +64,7 @@ import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.ComicLanguage
@@ -91,21 +92,26 @@ internal fun GalleryMasonryHome(
     onDismissRestoredPosition: () -> Unit,
     onItemLongClick: (MediaItem) -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    safeCoverMode: Boolean = LocalSafeCoverMode.current,
+    onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
-    val gridState = key(activeSite.id) { rememberLazyStaggeredGridState() }
+    val gridState = key(activeSite.id, uiState.comicLanguage) { rememberLazyStaggeredGridState() }
     val coroutineScope = rememberCoroutineScope()
     val pullState = rememberPullToRefreshState()
     val restoredHost = snackbarHostState
     var showQuickPrefsSheet by rememberSaveable { mutableStateOf(false) }
-    var isRestoringPosition by remember(activeSite.id) { mutableStateOf(false) }
+    var isRestoringPosition by remember(activeSite.id, uiState.comicLanguage) { mutableStateOf(false) }
+    var dismissedLimitedNotice by rememberSaveable(activeSite.id.value) { mutableStateOf(false) }
     val aspectRatioCache = remember(activeSite.id) { mutableStateMapOf<String, Float>() }
+    val showSiteSwitchCard = uiState.showSiteSwitchTutorial && !uiState.showHomeTutorial
+    val showLimitedNotice = uiState.showLimitedTagBlockNotice && !dismissedLimitedNotice
 
-    // Collapsible language bar state driven by vertical scroll direction
-    var languageBarVisible by remember(activeSite.id) { mutableStateOf(true) }
+    // Collapsible language bar state driven by vertical scroll direction; reset when switching language
+    var languageBarVisible by remember(activeSite.id, uiState.comicLanguage) { mutableStateOf(true) }
 
-    LaunchedEffect(gridState, uiState.supportsLanguageFilter, activeSite.id) {
+    LaunchedEffect(gridState, uiState.supportsLanguageFilter, activeSite.id, uiState.comicLanguage) {
         if (!uiState.supportsLanguageFilter) return@LaunchedEffect
         var previousIndex = 0
         var previousOffset = 0
@@ -152,17 +158,19 @@ internal fun GalleryMasonryHome(
     val currentGalleryPage by rememberUpdatedState(uiState.currentPage)
     val currentGalleryHasMore by rememberUpdatedState(uiState.hasMore)
     val currentGalleryIsLoadingMore by rememberUpdatedState(uiState.isLoadingMore)
-    LaunchedEffect(gridState, activeSite.id) {
+    val currentGalleryPaginationError by rememberUpdatedState(uiState.paginationErrorMessage)
+    val currentGalleryRestored by rememberUpdatedState(uiState.restoredPosition)
+    val currentHasResume by rememberUpdatedState(uiState.resumeReading != null)
+    val currentHasAdditionalReading by rememberUpdatedState(uiState.continueReading.size > 1)
+    LaunchedEffect(gridState, activeSite.id, uiState.comicLanguage) {
         snapshotFlow {
             gridState.layoutInfo.visibleItemsInfo
                 .firstNotNullOfOrNull { info -> (info.key as? String)?.takeIf { it.isNotEmpty() } }
         }
             .distinctUntilChanged()
             .collect { itemKey ->
-                if (itemKey == null) return@collect
-                // Staggered-grid item keys are `MediaItem.compositeKey` ("site:id"); chrome rows
-                // (resume card, continue-reading shelf, restored-anchor banner, footer) use keys
-                // that never collide with a composite key, so a non-match simply skips the save.
+                if (itemKey == null || isRestoringPosition) return@collect
+                if (currentGalleryRestored != null && currentGalleryPage <= 1) return@collect
                 val anchor = currentGalleryItems.firstOrNull { it.compositeKey == itemKey } ?: return@collect
                 onSaveBrowsePosition(anchor.id, currentGalleryPage, "")
             }
@@ -186,6 +194,12 @@ internal fun GalleryMasonryHome(
                 }
             },
             actions = {
+                if (onToggleSafeCoverMode != null) {
+                    BossKeyTopBarButton(
+                        safeCoverMode = safeCoverMode,
+                        onToggle = onToggleSafeCoverMode,
+                    )
+                }
                 IconButton(
                     onClick = {
                         feedback.perform(RavenFeedbackEffect.TAP)
@@ -228,7 +242,7 @@ internal fun GalleryMasonryHome(
 
         val motionReduced = LocalMotionReduced.current
         AnimatedVisibility(
-            visible = uiState.showSiteSwitchTutorial,
+            visible = showSiteSwitchCard,
             enter = if (motionReduced) {
                 EnterTransition.None
             } else {
@@ -247,6 +261,12 @@ internal fun GalleryMasonryHome(
                 onOpenSwitcher = onOpenSiteSwitcher,
                 onDismiss = onDismissTutorial,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+
+        if (showLimitedNotice) {
+            LimitedTagBlockNoticeBanner(
+                onDismiss = { dismissedLimitedNotice = true },
             )
         }
 
@@ -304,12 +324,21 @@ internal fun GalleryMasonryHome(
                         )
                     }
                     HomeStreamStage.EMPTY -> {
-                        RavenEmptyState(
-                            title = "暂无作品",
-                            message = "当前语言或屏蔽词条件下暂无内容，可切换语言或下拉刷新。",
-                            actionLabel = "重新加载",
-                            onActionClick = onRefresh,
-                        )
+                        if (uiState.filteredOutCount > 0 && uiState.hasMore) {
+                            FilteredEmptyWithMoreState(
+                                filteredOutCount = uiState.filteredOutCount,
+                                isLoadingMore = uiState.isLoadingMore,
+                                onLoadNextPage = onLoadNextPage,
+                                onManageBlockedTerms = { navigator.openBlockedTerms(activeSite.id) },
+                            )
+                        } else {
+                            RavenEmptyState(
+                                title = "暂无作品",
+                                message = "当前语言或屏蔽词条件下暂无内容，可切换语言或下拉刷新。",
+                                actionLabel = "重新加载",
+                                onActionClick = onRefresh,
+                            )
+                        }
                     }
                     HomeStreamStage.CONTENT -> {
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -385,13 +414,7 @@ internal fun GalleryMasonryHome(
                                                 coverUrl = progress.coverUrl,
                                                 pageCount = progress.totalPages,
                                             )
-                                            val siteLabel = uiState.allSites
-                                                .firstOrNull { it.id == progress.siteId }
-                                                ?.displayName
-                                            val badge = listOfNotNull(
-                                                siteLabel,
-                                                chapterTitle ?: progress.kind.displayLabel(),
-                                            ).joinToString(" · ")
+                                            val badge = chapterTitle ?: progress.kind.displayLabel()
                                             RavenGalleryCard(
                                                 item = readingItem,
                                                 onClick = {
@@ -403,6 +426,7 @@ internal fun GalleryMasonryHome(
                                                     )
                                                 },
                                                 onLongClick = { onItemLongClick(readingItem) },
+                                                aspectRatioOverride = 0.72f,
                                                 progressFraction = progress.progressFraction,
                                                 badgeText = badge,
                                                 modifier = Modifier.width(148.dp),
@@ -432,10 +456,12 @@ internal fun GalleryMasonryHome(
                                                             readItems = { currentGalleryItems },
                                                             hasMore = { currentGalleryHasMore },
                                                             isLoadingMore = { currentGalleryIsLoadingMore },
+                                                            paginationError = { currentGalleryPaginationError },
                                                             onLoadNextPage = onLoadNextPage,
                                                             onFound = { itemIndex ->
-                                                                val headerCount = (if (uiState.resumeReading != null) 1 else 0) +
-                                                                    (if (additionalReading.isNotEmpty()) 1 else 0) + 1
+                                                                val headerCount = (if (currentHasResume) 1 else 0) +
+                                                                    (if (currentHasAdditionalReading) 1 else 0) +
+                                                                    (if (currentGalleryRestored != null) 1 else 0)
                                                                 scope.launch { gridState.animateScrollToItem(headerCount + itemIndex) }
                                                             },
                                                             host = host,
@@ -461,7 +487,7 @@ internal fun GalleryMasonryHome(
                                     onLongClick = { onItemLongClick(item) },
                                     aspectRatioOverride = aspectRatioCache[item.compositeKey],
                                     onAspectRatioResolved = { ratio ->
-                                        aspectRatioCache[item.compositeKey] = ratio
+                                        recordBoundedAspectRatio(aspectRatioCache, item.compositeKey, ratio)
                                     },
                                     progressFraction = uiState.readingProgressMap[item.id],
                                     badgeText = item.language?.takeIf { it.isNotBlank() },

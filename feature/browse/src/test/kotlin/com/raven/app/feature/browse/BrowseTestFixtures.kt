@@ -207,29 +207,44 @@ internal class BrowseTestHarness(
 internal class FakeSitePlugin(
     override val descriptor: SiteDescriptor,
     private val homeHandler: (suspend (ComicLanguage) -> HomeFeed)? = null,
+    private val homeWithExcludeHandler: (suspend (ComicLanguage, List<String>) -> HomeFeed)? = null,
     private val feedHandler: (suspend (FeedRequest) -> FeedPage)? = null,
     private val searchHandler: (suspend (FeedRequest) -> FeedPage)? = null,
     private val directoryHandler: (suspend (section: String, page: Int, query: String?) -> List<DirectoryEntry>)? = null,
     private val directorySectionsList: List<SiteSectionSpec> = emptyList(),
     private val supportedScopesSet: Set<SearchScope> = descriptor.searchScopes.toSet(),
     private val supportedFiltersSet: Set<AdvancedFilterField> = descriptor.supportedFilters,
+    private val supportedFeedSortsProvider: ((FeedRequest) -> List<FeedSort>)? = null,
     private val supportedSearchSortsProvider: ((SearchScope) -> List<FeedSort>)? = null,
     private val supportsExcludeTagsFlag: Boolean = false,
     private val isDirectorySearchFlag: Boolean = false,
+    private val isDirectorySearchByScope: ((SearchScope) -> Boolean)? = null,
     private val requiresAuthGateFlag: Boolean = descriptor.networkProfile.requiresAuthGate,
     var isAuthenticated: Boolean = !requiresAuthGateFlag,
     var authUsername: String? = null,
 ) : SitePlugin {
 
     val homeRequests = mutableListOf<ComicLanguage>()
+    val homeExcludeRequests = mutableListOf<Pair<ComicLanguage, List<String>>>()
     val feedRequests = mutableListOf<FeedRequest>()
     val searchRequests = mutableListOf<FeedRequest>()
 
-    override val feedSource: FeedSource? = if (homeHandler != null || feedHandler != null) {
+    override val feedSource: FeedSource? = if (homeHandler != null || homeWithExcludeHandler != null || feedHandler != null) {
         object : FeedSource {
             override suspend fun loadHome(language: ComicLanguage): HomeFeed {
                 homeRequests.add(language)
-                return homeHandler?.invoke(language) ?: HomeFeed(siteId = descriptor.id)
+                return homeHandler?.invoke(language)
+                    ?: homeWithExcludeHandler?.invoke(language, emptyList())
+                    ?: HomeFeed(siteId = descriptor.id)
+            }
+
+            override suspend fun loadHome(language: ComicLanguage, excludeTags: List<String>): HomeFeed {
+                homeExcludeRequests.add(language to excludeTags)
+                if (homeWithExcludeHandler != null) {
+                    homeRequests.add(language)
+                    return homeWithExcludeHandler.invoke(language, excludeTags)
+                }
+                return loadHome(language)
             }
 
             override suspend fun loadFeed(request: FeedRequest): FeedPage {
@@ -237,7 +252,8 @@ internal class FakeSitePlugin(
                 return feedHandler?.invoke(request) ?: FeedPage(items = emptyList())
             }
 
-            override fun supportedSorts(request: FeedRequest): List<FeedSort> = descriptor.feedSorts
+            override fun supportedSorts(request: FeedRequest): List<FeedSort> =
+                supportedFeedSortsProvider?.invoke(request) ?: descriptor.feedSorts
         }
     } else {
         null
@@ -254,6 +270,8 @@ internal class FakeSitePlugin(
             override val supportedFilters: Set<AdvancedFilterField> = supportedFiltersSet
             override val supportsExcludeTags: Boolean = supportsExcludeTagsFlag
             override val isDirectorySearch: Boolean = isDirectorySearchFlag
+            override fun isDirectorySearch(scope: SearchScope): Boolean =
+                isDirectorySearchByScope?.invoke(scope) ?: isDirectorySearchFlag
             override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
                 supportedSearchSortsProvider?.invoke(scope) ?: emptyList()
         }

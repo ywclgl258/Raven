@@ -80,6 +80,7 @@ import com.raven.app.core.designsystem.component.displayLabel
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
@@ -121,6 +122,8 @@ fun ExploreScreen(
     modifier: Modifier = Modifier,
     viewModel: ExploreViewModel = koinViewModel(),
     recommendationsViewModel: ExploreRecommendationsViewModel = koinViewModel(),
+    safeCoverMode: Boolean = LocalSafeCoverMode.current,
+    onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val shelves by viewModel.shelfPickerShelves.collectAsStateWithLifecycle()
@@ -165,6 +168,8 @@ fun ExploreScreen(
         onDownloadMedia = viewModel::downloadMedia,
         actionMessage = actionMessage,
         onDismissActionMessage = viewModel::clearActionMessage,
+        safeCoverMode = safeCoverMode,
+        onToggleSafeCoverMode = onToggleSafeCoverMode,
         modifier = modifier,
     )
 }
@@ -207,6 +212,8 @@ fun ExploreScreenContent(
     onInspectShelfTarget: (MediaItem?) -> Unit = {},
     onToggleShelfMembership: (shelfId: String, item: MediaItem, add: Boolean) -> Unit = { _, _, _ -> },
     onCreateShelfAndAdd: (name: String, item: MediaItem) -> Unit = { _, _ -> },
+    safeCoverMode: Boolean = LocalSafeCoverMode.current,
+    onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val pullState = rememberPullToRefreshState()
@@ -221,7 +228,9 @@ fun ExploreScreenContent(
     }
 
     val advancedFilters = uiState.filter.advancedFilters
-    val advancedFilterCount = advancedFilters.activeFilterCount(uiState.filter.language)
+    val advancedFilterCount = advancedFilters.activeFilterCount(
+        language = if (uiState.supportsLanguageFilter) ComicLanguage.ALL else uiState.filter.language,
+    )
     val hasDateFilter = !advancedFilters.publishedFrom.isNullOrBlank() ||
         !advancedFilters.publishedTo.isNullOrBlank()
     val dateChipLabel = if (hasDateFilter) {
@@ -233,6 +242,7 @@ fun ExploreScreenContent(
     }
 
     val activeSite = uiState.activeSite
+    var dismissedLimitedNotice by rememberSaveable(activeSite?.id?.value.orEmpty()) { mutableStateOf(false) }
 
     val feedContent: @Composable () -> Unit = {
     Column(
@@ -262,6 +272,12 @@ fun ExploreScreenContent(
                 }
             },
             actions = {
+                if (onToggleSafeCoverMode != null) {
+                    BossKeyTopBarButton(
+                        safeCoverMode = safeCoverMode,
+                        onToggle = onToggleSafeCoverMode,
+                    )
+                }
                 IconButton(
                     onClick = onRefresh,
                     modifier = Modifier.testTag("explore_refresh_button"),
@@ -275,12 +291,13 @@ fun ExploreScreenContent(
                 }
                 IconButton(
                     onClick = onClearFilters,
+                    enabled = uiState.hasActiveFilter,
                     modifier = Modifier.testTag("explore_reset_filters_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.RestartAlt,
                         contentDescription = "重置筛选",
-                        tint = colors.inkPrimary,
+                        tint = if (uiState.hasActiveFilter) colors.inkPrimary else colors.inkTertiary,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -317,7 +334,11 @@ fun ExploreScreenContent(
                 if (uiState.availableSorts.size > 1) {
                     item(key = "filter_sort") {
                         val sortSelected = uiState.filter.sort != FeedSort.DEFAULT
-                        val sortLabel = if (sortSelected) uiState.filter.sort.displayLabel() else "排序"
+                        val sortLabel = if (sortSelected) {
+                            uiState.filter.sort.displayLabel(uiState.effectiveMediaKind)
+                        } else {
+                            "排序"
+                        }
                         RavenFilterChip(
                             label = sortLabel,
                             selected = sortSelected,
@@ -338,15 +359,16 @@ fun ExploreScreenContent(
                             modifier = Modifier.testTag("explore_advanced_chip"),
                         )
                     }
-                    item(key = "filter_date") {
-                        RavenFilterChip(
-                            label = dateChipLabel,
-                            selected = hasDateFilter,
-                            leadingIcon = Icons.Outlined.DateRange,
-                            onClick = { activeSheet = ExploreSheetKind.DATE },
-                            modifier = Modifier.testTag("explore_date_chip"),
-                        )
-                    }
+                }
+
+                item(key = "filter_date") {
+                    RavenFilterChip(
+                        label = dateChipLabel,
+                        selected = hasDateFilter,
+                        leadingIcon = Icons.Outlined.DateRange,
+                        onClick = { activeSheet = ExploreSheetKind.DATE },
+                        modifier = Modifier.testTag("explore_date_chip"),
+                    )
                 }
 
                 if (uiState.supportsLanguageFilter) {
@@ -436,6 +458,12 @@ fun ExploreScreenContent(
             }
 
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+
+            if (uiState.showLimitedTagBlockNotice && !dismissedLimitedNotice) {
+                LimitedTagBlockNoticeBanner(
+                    onDismiss = { dismissedLimitedNotice = true },
+                )
+            }
         }
 
         PullToRefreshBox(
@@ -493,12 +521,23 @@ fun ExploreScreenContent(
                         )
                     }
                     "empty" -> {
-                        RavenEmptyState(
-                            title = "暂无匹配内容",
-                            message = "可尝试切换分类、排序或清除当前筛选条件。",
-                            actionLabel = if (uiState.hasActiveFilter) "重置筛选" else "重新加载",
-                            onActionClick = if (uiState.hasActiveFilter) onClearFilters else onRefresh,
-                        )
+                        if (uiState.filteredOutCount > 0 && uiState.hasMore) {
+                            FilteredEmptyWithMoreState(
+                                filteredOutCount = uiState.filteredOutCount,
+                                isLoadingMore = uiState.isLoadingMore,
+                                onLoadNextPage = onLoadNextPage,
+                                onManageBlockedTerms = activeSite?.let { site ->
+                                    { navigator.openBlockedTerms(site.id) }
+                                },
+                            )
+                        } else {
+                            RavenEmptyState(
+                                title = "暂无匹配内容",
+                                message = "可尝试切换分类、排序或清除当前筛选条件。",
+                                actionLabel = if (uiState.hasActiveFilter) "重置筛选" else "重新加载",
+                                onActionClick = if (uiState.hasActiveFilter) onClearFilters else onRefresh,
+                            )
+                        }
                     }
                     "video" -> {
                         val site = activeSite ?: return@RavenContentCrossfade
@@ -610,6 +649,8 @@ fun ExploreScreenContent(
             onSelectSite = onSelectSite,
             onTogglePinSite = onTogglePinSite,
             onDismissRequest = { showSiteSwitcher = false },
+            safeCoverMode = safeCoverMode,
+            onToggleSafeCoverMode = onToggleSafeCoverMode,
         )
     }
 

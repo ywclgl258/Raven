@@ -4,13 +4,14 @@ package com.raven.app.feature.browse
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -21,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkAdded
@@ -163,41 +163,50 @@ internal fun SearchDiscoveryPanel(
                         savedSearches.forEach { saved ->
                             Row(
                                 modifier = Modifier
-                                    .heightIn(min = 38.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RavenShapes.PillShape)
                                     .background(colors.surface1)
                                     .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
-                                    .combinedClickable(
-                                        onClick = { onApplySavedSearch(saved) },
-                                        onLongClick = { onDeleteSavedSearch(saved.id) },
-                                    )
-                                    .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
                                     .testTag("saved_search_chip_${saved.id}"),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(
-                                    text = saved.name,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.inkPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (saved.siteIds.size > 1) {
+                                Row(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clickable(role = Role.Button) { onApplySavedSearch(saved) }
+                                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
                                     Text(
-                                        text = "${saved.siteIds.size}站",
-                                        style = MaterialTheme.typography.labelSmall.tabular(),
-                                        color = colors.crimson,
+                                        text = saved.name,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colors.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (saved.siteIds.size > 1) {
+                                        Text(
+                                            text = "${saved.siteIds.size}站",
+                                            style = MaterialTheme.typography.labelSmall.tabular(),
+                                            color = colors.crimson,
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .clickable(role = Role.Button) { onDeleteSavedSearch(saved.id) }
+                                        .testTag("saved_search_delete_${saved.id}"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "删除 ${saved.name}",
+                                        tint = colors.inkTertiary,
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "删除 ${saved.name}",
-                                    tint = colors.inkTertiary,
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clickable { onDeleteSavedSearch(saved.id) },
-                                )
                             }
                         }
                     }
@@ -250,45 +259,60 @@ internal fun SearchDiscoveryPanel(
                             val historySiteKey = if (entry.siteId.isGlobal) "global" else entry.siteId.value
                             Row(
                                 modifier = Modifier
-                                    .heightIn(min = 36.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RavenShapes.PillShape)
                                     .background(colors.surface1)
                                     .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
-                                    .clickable { onSelectHistory(entry) }
-                                    .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
                                     .testTag(
                                         "search_history_chip_${historySiteKey}_" +
                                             "${entry.scope.name.lowercase()}_${entry.query}",
                                     ),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(
-                                    text = historySiteLabel(entry, siteShortNames),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (entry.siteId.isGlobal) colors.crimson else colors.inkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = if (entry.scope != SearchScope.ALL) {
-                                        "${entry.scope.displayLabel()}:${entry.query}"
-                                    } else {
-                                        entry.query
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.inkPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "删除历史记录",
-                                    tint = colors.inkTertiary,
+                                Row(
                                     modifier = Modifier
-                                        .size(15.dp)
-                                        .clickable { onRemoveHistory(entry) },
-                                )
+                                        .heightIn(min = 48.dp)
+                                        .clickable(role = Role.Button) { onSelectHistory(entry) }
+                                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = historySiteLabel(entry, siteShortNames),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (entry.siteId.isGlobal) colors.crimson else colors.inkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (entry.scope != SearchScope.ALL) {
+                                            "${entry.scope.displayLabel()}:${entry.query}"
+                                        } else {
+                                            entry.query
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .clickable(role = Role.Button) { onRemoveHistory(entry) }
+                                        .testTag(
+                                            "search_history_delete_${historySiteKey}_" +
+                                                "${entry.scope.name.lowercase()}_${entry.query}",
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "删除历史记录",
+                                        tint = colors.inkTertiary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                     }

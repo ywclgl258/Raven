@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,6 +82,7 @@ internal fun SearchSortPickerSheet(
     localSorts: List<FeedSort>,
     onSelectSort: (FeedSort) -> Unit,
     onDismiss: () -> Unit,
+    activeSitePrimaryKind: MediaKind? = null,
 ) {
     val colors = LocalRavenColors.current
     val subtitle = when (mode) {
@@ -107,7 +109,7 @@ internal fun SearchSortPickerSheet(
                         if (idx > 0) RavenGroupedDivider()
                         val selected = selectedSort == sort
                         RavenGroupedRow(
-                            title = sort.displayLabel(),
+                            title = sort.displayLabel(activeSitePrimaryKind),
                             trailingContent = if (selected) {
                                 {
                                     Icon(
@@ -135,7 +137,7 @@ internal fun SearchSortPickerSheet(
                         if (idx > 0) RavenGroupedDivider()
                         val selected = selectedSort == sort
                         RavenGroupedRow(
-                            title = sort.displayLabel(),
+                            title = sort.displayLabel(activeSitePrimaryKind),
                             trailingContent = if (selected) {
                                 {
                                     Icon(
@@ -259,6 +261,7 @@ internal fun CrossSiteSourceSelectorBar(
     onSelectAll: () -> Unit,
     onOpenSourceSheet: () -> Unit,
     onToggleKind: (MediaKind) -> Unit,
+    onInsertExcludeSyntax: (() -> Unit)? = null,
 ) {
     val selectedSet = remember(selectedSiteIds) { selectedSiteIds.toSet() }
     val allSelected = selectedSet.size == searchableSites.size
@@ -274,7 +277,7 @@ internal fun CrossSiteSourceSelectorBar(
             kindGroups.size == 1 -> "来源 · ${selectedSet.size} 站"
             else -> {
                 val fullySelected = kindGroups.filter { (_, sites) -> sites.all { it.id in selectedSet } }
-                if (fullySelected.size == 1) {
+                if (fullySelected.size == 1 && selectedSet.size == fullySelected.first().second.size) {
                     "来源 · ${fullySelected.first().first.displayLabel()}"
                 } else {
                     "来源 · ${selectedSet.size} 站"
@@ -309,6 +312,17 @@ internal fun CrossSiteSourceSelectorBar(
                 onClick = onOpenDateRangeSheet,
                 modifier = Modifier.testTag("search_date_chip"),
             )
+        }
+        if (onInsertExcludeSyntax != null) {
+            item(key = "search_exclude_syntax_chip") {
+                RavenFilterChip(
+                    label = "-排除",
+                    selected = false,
+                    leadingIcon = Icons.Outlined.RemoveCircleOutline,
+                    onClick = onInsertExcludeSyntax,
+                    modifier = Modifier.testTag("search_exclude_syntax_chip"),
+                )
+            }
         }
         item(key = "cross_select_all") {
             RavenFilterChip(

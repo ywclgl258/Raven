@@ -167,22 +167,22 @@ internal fun BrowseAuthGateCard(
 
         RavenButtonRow(
             secondary = { buttonModifier ->
-                RavenPrimaryButton(
-                    text = "前往登录",
-                    onClick = onOpenAccount,
-                    modifier = buttonModifier.testTag("auth_gate_login_button"),
-                    variant = RavenPrimaryButtonVariant.Cta,
-                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
-                    maxLines = 2,
-                )
-            },
-            primary = { buttonModifier ->
                 RavenSecondaryButton(
                     text = "重新检测",
                     onClick = onRefreshStatus,
                     modifier = buttonModifier.testTag("auth_gate_refresh_button"),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     leadingIcon = Icons.Rounded.Refresh,
+                    maxLines = 2,
+                )
+            },
+            primary = { buttonModifier ->
+                RavenPrimaryButton(
+                    text = "前往登录",
+                    onClick = onOpenAccount,
+                    modifier = buttonModifier.testTag("auth_gate_login_button"),
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
                     maxLines = 2,
                 )
             },
@@ -237,7 +237,7 @@ internal fun SiteSwitchTutorialCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "切换 $siteCount 个视频/漫画/写真站点",
+                    text = "切换 $siteCount 个视频/漫画/写真/音声站点",
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.inkPrimary,
                 )

@@ -95,7 +95,7 @@ class BrowseBlockedTermInjectionTest {
                 )
                 assertTrue(
                     "blocked term should land in excludeTags",
-                    pagedRequest!!.advancedFilters.excludeTags.contains("big-breasts"),
+                    pagedRequest!!.advancedFilters.excludeTags.contains("big breasts"),
                 )
                 cancelAndIgnoreRemainingEvents()
             }
@@ -130,7 +130,7 @@ class BrowseBlockedTermInjectionTest {
             val initialRequest = plugin.feedRequests.firstOrNull()
             assertTrue(
                 "explore trigger-load request should carry the blocked term",
-                initialRequest != null && initialRequest.advancedFilters.excludeTags.contains("big-breasts"),
+                initialRequest != null && initialRequest.advancedFilters.excludeTags.contains("big breasts"),
             )
         }
 }

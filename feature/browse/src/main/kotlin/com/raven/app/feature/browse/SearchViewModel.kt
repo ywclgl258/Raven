@@ -37,21 +37,14 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -59,11 +52,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchViewModel(
@@ -182,6 +171,7 @@ class SearchViewModel(
         tagDictionary = tagDictionary,
         inputState = { inputState.value },
         currentGeneration = { searchGeneration },
+        mediaTagCache = mediaTagCacheRepository,
     )
 
     private val crossSiteRunner = CrossSiteSearchRunner(
@@ -209,14 +199,32 @@ class SearchViewModel(
     val shelfPickerShelves: StateFlow<List<ShelfWithSummary>> get() = shelfController.shelves
     val inspectedShelfIds: StateFlow<Set<String>> get() = shelfController.inspectedShelfIds
 
-    private val activeSiteIdFlow = combine(preferencesRepository.settings, manualSiteOverride, ::resolveSearchSiteId)
-        .distinctUntilChanged()
+    private val activeSiteIdFlow = combine(
+        preferencesRepository.settings,
+        manualSiteOverride,
+        visibilityFlow,
+        ::resolveSearchSiteId,
+    ).distinctUntilChanged()
+
+    private val activeEffectiveBlockedFlow = activeSiteIdFlow.flatMapLatest { siteId ->
+        blockedTermsRepository.observeEffectiveTermsBySite(siteId)
+    }
+
+    private val discoveryBlockedFlow = combine(
+        preferencesRepository.settings.map { it.blockedTermsEnabled }.distinctUntilChanged(),
+        activeEffectiveBlockedFlow,
+    ) { enabled, terms -> if (enabled) terms else emptyList() }.distinctUntilChanged()
 
     private val discoveryController = SearchDiscoveryController(
         dispatchers = dispatchers,
         siteRegistry = siteRegistry,
         activeSiteIdFlow = activeSiteIdFlow,
+        visibilityFlow = visibilityFlow,
+        effectiveBlockedFlow = discoveryBlockedFlow,
+        tagDictionary = tagDictionary,
     )
+
+    internal fun cachedDiscoverySiteIdsForTest(): Set<SiteId> = discoveryController.cachedSiteIdsForTest()
 
     private val cachedTagsFlow = mediaTagCacheRepository?.observeAllTags() ?: flowOf(emptyMap())
     private val dictRevisionFlow = tagDictionaryRepository?.observeRevision() ?: flowOf(0L)
@@ -257,10 +265,6 @@ class SearchViewModel(
             cachedTagsByKey = cachedTags,
             dictRevision = dictRevision,
         )
-    }
-
-    private val activeEffectiveBlockedFlow = activeSiteIdFlow.flatMapLatest { siteId ->
-        blockedTermsRepository.observeEffectiveTermsBySite(siteId)
     }
 
     private val dbContextFlow = combine(
@@ -340,9 +344,22 @@ class SearchViewModel(
         searchGeneration++
         singleSiteRunner.cancel()
         crossSiteRunner.cancelAll()
-        inputState.update { it.copy(mode = mode, crossSiteFilterSiteId = null) }
-        val q = inputState.value.query.trim()
-        if (q.isNotEmpty()) {
+        val snapshot = inputState.value
+        val q = snapshot.query.trim()
+        val staleSubmitted = q.isEmpty() || q != snapshot.submittedQuery
+        if (mode == SearchMode.CROSS_SITE && staleSubmitted) {
+            crossSiteRunner.reset()
+        } else if (mode == SearchMode.SINGLE_SITE && (staleSubmitted || (q.isEmpty() && snapshot.advancedFilters.isEmpty))) {
+            singleSiteRunner.reset(uiState.value.activeSite?.id)
+        }
+        inputState.update {
+            it.copy(
+                mode = mode,
+                submittedQuery = if (q.isEmpty()) "" else it.submittedQuery,
+                crossSiteFilterSiteId = null,
+            )
+        }
+        if (q.isNotEmpty() || (mode == SearchMode.SINGLE_SITE && !snapshot.advancedFilters.isEmpty)) {
             submitSearch()
         }
     }
@@ -536,14 +553,16 @@ class SearchViewModel(
      * 选择集合等于全部可搜索站点时持久化为空列表（空列表语义即「全部」）。
      */
     fun toggleCrossSearchSitesByKind(kind: MediaKind) {
-        val kindIds = searchableDescriptors.filter { it.primaryKind == kind }.map { it.id }
-        if (kindIds.isEmpty()) return
         viewModelScope.launch {
             crossSitesMutex.withLock {
+                val allowed = visibleSearchableDescriptors()
+                val allowedIds = allowed.mapTo(HashSet()) { it.id }
+                val kindIds = allowed.filter { it.primaryKind == kind }.map { it.id }
+                if (kindIds.isEmpty()) return@withLock
                 val settings = preferencesRepository.currentSettings()
                 val current = (initialCrossSiteIds.value ?: settings.crossSearchSiteIds)
-                    .filter { it in searchableIdSet }
-                    .ifEmpty { searchableDescriptors.map { it.id } }
+                    .filter { it in allowedIds }
+                    .ifEmpty { allowed.map { it.id } }
                 val kindSet = kindIds.toSet()
                 val next = if (current.toSet().containsAll(kindSet)) {
                     val remaining = current.filterNot { it in kindSet }
@@ -551,7 +570,9 @@ class SearchViewModel(
                 } else {
                     (current + kindIds).distinct()
                 }
-                preferencesRepository.setCrossSearchSiteIds(normalizeCrossSiteSelection(next))
+                preferencesRepository.setCrossSearchSiteIds(
+                    normalizeCrossSiteSelection(next, allowed, allowedIds),
+                )
                 initialCrossSiteIds.value = null
             }
         }
@@ -559,18 +580,25 @@ class SearchViewModel(
 
     /** 一次性应用来源选择（来源面板「应用」按钮）。空集合视为无效，保持原选择。 */
     fun applyCrossSearchSites(siteIds: Collection<SiteId>) {
-        val cleaned = siteIds.distinct().filter { it in searchableIdSet }
-        if (cleaned.isEmpty()) return
         viewModelScope.launch {
             crossSitesMutex.withLock {
-                preferencesRepository.setCrossSearchSiteIds(normalizeCrossSiteSelection(cleaned))
+                val allowed = visibleSearchableDescriptors()
+                val allowedIds = allowed.mapTo(HashSet()) { it.id }
+                val cleaned = siteIds.distinct().filter { it in allowedIds }
+                if (cleaned.isEmpty()) return@withLock
+                preferencesRepository.setCrossSearchSiteIds(
+                    normalizeCrossSiteSelection(cleaned, allowed, allowedIds),
+                )
                 initialCrossSiteIds.value = null
             }
         }
     }
 
-    private fun normalizeCrossSiteSelection(ids: List<SiteId>): List<SiteId> =
-        normalizeCrossSiteSelection(ids, searchableDescriptors, searchableIdSet)
+    private fun normalizeCrossSiteSelection(ids: List<SiteId>): List<SiteId> {
+        val allowed = visibleSearchableDescriptors()
+        val allowedIds = allowed.mapTo(HashSet()) { it.id }
+        return normalizeCrossSiteSelection(ids.filter { it in allowedIds }, allowed, allowedIds)
+    }
 
     fun toggleCrossSiteResultFilter(siteId: SiteId) {
         inputState.update { current ->
@@ -588,6 +616,11 @@ class SearchViewModel(
         searchGeneration++
         singleSiteRunner.cancel()
         crossSiteRunner.cancelAll()
+        if (targetMode == SearchMode.CROSS_SITE) {
+            crossSiteRunner.reset()
+        } else {
+            singleSiteRunner.reset(entry.siteId)
+        }
         inputState.update {
             it.copy(
                 mode = targetMode,
@@ -607,7 +640,6 @@ class SearchViewModel(
                 submitSearch(overrideMode = SearchMode.SINGLE_SITE)
             } else {
                 manualSiteOverride.value = siteId
-                singleSiteRunner.reset(siteId)
                 viewModelScope.launch {
                     preferencesRepository.selectActiveSiteAndRecordOpen(siteId)
                     submitSearch(overrideMode = SearchMode.SINGLE_SITE, overrideSingleSiteId = siteId)
@@ -618,15 +650,13 @@ class SearchViewModel(
 
     fun removeHistoryEntry(entry: SearchHistoryEntry) {
         viewModelScope.launch {
-            searchHistoryRepository.removeEntry(entry.siteId, entry.query, entry.scope)
+            searchHistoryRepository.removeByQueryAndScope(entry.query, entry.scope)
         }
     }
 
     fun clearSiteHistory() {
         viewModelScope.launch {
-            val siteId = resolveSearchSiteId(preferencesRepository.currentSettings())
-            searchHistoryRepository.clearSite(siteId)
-            searchHistoryRepository.clearSite(SiteId.GLOBAL)
+            searchHistoryRepository.clearAll()
         }
     }
 
@@ -692,12 +722,18 @@ class SearchViewModel(
     }
 
     fun applySavedSearch(savedSearch: SavedSearch) {
-        val validSites = savedSearch.siteIds.filter { it in searchableIdSet }
+        val allowedIds = visibleSearchableDescriptors().mapTo(HashSet()) { it.id }
+        val validSites = savedSearch.siteIds.filter { it in allowedIds }
         val targetMode = if (validSites.size > 1) SearchMode.CROSS_SITE else SearchMode.SINGLE_SITE
 
         searchGeneration++
         singleSiteRunner.cancel()
         crossSiteRunner.cancelAll()
+        if (targetMode == SearchMode.CROSS_SITE) {
+            crossSiteRunner.reset()
+        } else {
+            singleSiteRunner.reset(validSites.firstOrNull())
+        }
         viewModelScope.launch {
             if (targetMode == SearchMode.SINGLE_SITE && validSites.size == 1) {
                 manualSiteOverride.value = validSites.first()
@@ -784,7 +820,12 @@ class SearchViewModel(
                 .ifEmpty { allowed.map { it.id } }
 
             val historySiteId = if (mode == SearchMode.CROSS_SITE) SiteId.GLOBAL else activeSiteId
-            if (trimmedQuery.isNotEmpty() && !settings.incognitoMode) {
+            val isIncognito = if (mode == SearchMode.CROSS_SITE) {
+                settings.incognitoMode
+            } else {
+                settings.isIncognitoForSite(activeSiteId)
+            }
+            if (trimmedQuery.isNotEmpty() && !isIncognito) {
                 searchHistoryRepository.recordSearch(historySiteId, trimmedQuery, currentInput.scope)
             }
             // Re-check after the suspending history write, then hand the generation to the worker so
@@ -792,14 +833,14 @@ class SearchViewModel(
             if (generation != searchGeneration) return@launch
 
             when (mode) {
-                SearchMode.SINGLE_SITE -> runSingleSiteSearch(
+                SearchMode.SINGLE_SITE -> singleSiteRunner.start(
                     targetSiteId = activeSiteId,
                     query = trimmedQuery,
                     inputSnapshot = currentInput,
                     siteLanguage = settings.languageFor(activeSiteId),
                     generation = generation,
                 )
-                SearchMode.CROSS_SITE -> runCrossSiteSearch(
+                SearchMode.CROSS_SITE -> crossSiteRunner.start(
                     targetSiteIds = selectedCross,
                     query = trimmedQuery,
                     requestedSort = currentInput.sort.takeUnless { it == FeedSort.DEFAULT } ?: FeedSort.RELEVANCE,
@@ -811,45 +852,9 @@ class SearchViewModel(
 
     fun loadNextSingleSitePage() = singleSiteRunner.loadNextPage()
 
-    private fun runSingleSiteSearch(
-        targetSiteId: SiteId,
-        query: String,
-        inputSnapshot: SearchInputState,
-        siteLanguage: ComicLanguage,
-        generation: Long = searchGeneration,
-    ) = singleSiteRunner.start(
-        targetSiteId = targetSiteId,
-        query = query,
-        inputSnapshot = inputSnapshot,
-        siteLanguage = siteLanguage,
-        generation = generation,
-    )
-
-    private fun runCrossSiteSearch(
-        targetSiteIds: List<SiteId>,
-        query: String,
-        requestedSort: FeedSort,
-        generation: Long = searchGeneration,
-    ) = crossSiteRunner.start(
-        targetSiteIds = targetSiteIds,
-        query = query,
-        requestedSort = requestedSort,
-        generation = generation,
-    )
-
     fun retryCrossSite(siteId: SiteId) = crossSiteRunner.retry(siteId)
 
     fun loadMoreCrossSite(siteId: SiteId) = crossSiteRunner.loadMore(siteId)
-
-    private fun buildServerExcludeFilters(
-        plugin: SitePlugin,
-        baseFilters: AdvancedSearchFilters,
-        effectiveBlockedTerms: Collection<String>,
-    ): AdvancedSearchFilters =
-        serverExcludeFiltersFor(plugin, baseFilters, effectiveBlockedTerms, tagDictionary)
-
-    private fun interleaveBuckets(buckets: List<CrossSiteBucketState>): List<MediaItem> =
-        interleaveCrossSiteBuckets(buckets)
 
     private fun resolveActiveSiteId(preferred: SiteId): SiteId =
         resolveActiveSite(preferred, siteRegistry, allDescriptors)
@@ -857,7 +862,7 @@ class SearchViewModel(
     companion object {
         const val MAX_CONCURRENT_CROSS_SITE_SEARCHES: Int = 3
         const val MAX_HISTORY_CHIPS: Int = 30
-        const val MAX_SERVER_EXCLUDE_BLOCKED_TERMS: Int = 12
+        const val MAX_SERVER_EXCLUDE_BLOCKED_TERMS: Int = BlockedTermExcludeInjection.MAX_SERVER_EXCLUDE_BLOCKED_TERMS
         const val DISCOVERY_CACHE_TTL_MS: Long = 10L * 60_000L
         const val MAX_TRENDING_TAGS: Int = 12
         const val MAX_HOT_TAG_RANKING: Int = 10

@@ -92,9 +92,17 @@ data class HomeUiState(
     val showHomeTutorial: Boolean = false,
     val restoredPosition: BrowsePosition? = null,
     val fromCache: Boolean = false,
+    val filteredOutCount: Int = 0,
+    val showLimitedTagBlockNotice: Boolean = false,
 ) {
     val isVideoHome: Boolean
         get() = activeSite?.primaryKind == MediaKind.VIDEO
+
+    val isAudioHome: Boolean
+        get() = activeSite?.primaryKind == MediaKind.AUDIO
+
+    val usesCinemaLayout: Boolean
+        get() = isVideoHome || isAudioHome || heroItems.isNotEmpty() || sections.isNotEmpty()
 
     val isEmpty: Boolean
         get() = heroItems.isEmpty() && sections.isEmpty() && primaryItems.isEmpty()
@@ -198,8 +206,9 @@ class HomeViewModel(
     )
 
     val downloadStates: StateFlow<Map<String, MediaCardDownloadState>> =
-        preferencesRepository.settings
-            .map { resolveActiveSiteId(it.activeSiteId) }
+        combine(preferencesRepository.settings, visibilityFlow) { settings, policy ->
+            resolveActiveSiteId(settings.activeSiteId, policy)
+        }
             .distinctUntilChanged()
             .flatMapLatest { siteId ->
                 mediaActions?.downloadStatesFlow(siteId) ?: flowOf(emptyMap())
@@ -263,18 +272,19 @@ class HomeViewModel(
     }
 
     val uiState: StateFlow<HomeUiState> = combine(
-        preferencesRepository.settings,
+        combine(preferencesRepository.settings, visibilityFlow) { settings, policy -> settings to policy },
         siteLocalContextFlow,
         feedState,
         showSiteSwitchTutorial,
         dismissedRestoreKey,
-    ) { settings, local, network, tutorialVisible, dismissedKey ->
-        val siteId = resolveActiveSiteId(settings.activeSiteId)
+    ) { (settings, policy), local, network, tutorialVisible, dismissedKey ->
+        val siteId = resolveActiveSiteId(settings.activeSiteId, policy)
         val plugin = siteRegistry.get(siteId)
         val descriptor = plugin?.descriptor
         val supportsLanguage = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
         val effectiveLanguage = if (supportsLanguage) settings.languageFor(siteId) else ComicLanguage.ALL
         val translateTags = settings.translateTags
+        val blockedEnabled = settings.blockedTermsEnabled
         val expectedKey = siteId to effectiveLanguage
         val isAligned = network.loadedKey == expectedKey
 
@@ -286,6 +296,7 @@ class HomeViewModel(
                 blockedTerms = blocked,
                 tagDictionary = tagDictionary,
                 extraTags = cachedTags[item.compositeKey].orEmpty(),
+                enabled = blockedEnabled,
             )
         }
 
@@ -295,6 +306,11 @@ class HomeViewModel(
                 .withLocalizedTags(tagDictionary, translateTags)
         } else {
             emptyList()
+        }
+        val filteredOutCount = if (isAligned) {
+            (network.rawPrimaryItems.size - filteredPrimary.size).coerceAtLeast(0)
+        } else {
+            0
         }
 
         val filteredSections = if (isAligned) {
@@ -316,7 +332,10 @@ class HomeViewModel(
         } else {
             emptyList()
         }
-        val effectiveHero = if (descriptor?.primaryKind == MediaKind.VIDEO && rawHero.isEmpty()) {
+        val effectiveHero = if (
+            (descriptor?.primaryKind == MediaKind.VIDEO || descriptor?.primaryKind == MediaKind.AUDIO) &&
+            rawHero.isEmpty()
+        ) {
             filteredPrimary.take(5)
         } else {
             rawHero
@@ -374,7 +393,7 @@ class HomeViewModel(
             it.throughPage > 1 && dismissedKey != posKey
         }
 
-        val visibleSites = visibleDescriptors()
+        val visibleSites = visibleDescriptors(policy)
         HomeUiState(
             activeSite = descriptor,
             allSites = settings.sortSitesByUsage(visibleSites) { it.id },
@@ -406,6 +425,12 @@ class HomeViewModel(
             showHomeTutorial = !settings.hasSeenTutorial(FeatureTutorialIds.HOME_BROWSE),
             restoredPosition = restored,
             fromCache = isAligned && network.fromCache,
+            filteredOutCount = filteredOutCount,
+            showLimitedTagBlockNotice = shouldShowLimitedTagBlockNotice(
+                descriptor = descriptor,
+                blockedTermsEnabled = blockedEnabled,
+                effectiveBlockedTerms = blocked,
+            ),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -526,13 +551,16 @@ class HomeViewModel(
         paginateJob?.cancel()
         paginateJob = viewModelScope.launch {
             feedState.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
-            val nextPageNumber = snapshot.nextPage ?: (snapshot.currentPage + 1)
-            // Inject the loaded site's blocked terms so plugins that omit tags from payloads
-            // still drop blocked works server-side. Client ContentFilter stays as fallback.
-            val effectiveBlockedTerms = withContext(dispatchers.io) {
-                runCatching {
-                    blockedTermsRepository.observeEffectiveTermsBySite(siteId).first()
-                }.getOrDefault(emptyList())
+            val settings = preferencesRepository.currentSettings()
+            val blockedEnabled = settings.blockedTermsEnabled
+            val effectiveBlockedTerms = if (blockedEnabled) {
+                withContext(dispatchers.io) {
+                    runCatching {
+                        blockedTermsRepository.observeEffectiveTermsBySite(siteId).first()
+                    }.getOrDefault(emptyList())
+                }
+            } else {
+                emptyList()
             }
             val baseRequest = snapshot.paginationBaseRequest ?: FeedRequest(
                 siteId = siteId,
@@ -540,33 +568,67 @@ class HomeViewModel(
                 sort = FeedSort.NEWEST,
                 language = language,
             )
-            val request = baseRequest.copy(
-                siteId = siteId,
-                language = language,
-                page = nextPageNumber,
-                cursor = snapshot.nextCursor,
-                advancedFilters = BlockedTermExcludeInjection.apply(
-                    baseRequest.advancedFilters,
-                    effectiveBlockedTerms,
-                    tagDictionary,
-                ),
-            )
+            var currentRaw = snapshot.rawPrimaryItems
+            var currentPageNum = snapshot.currentPage
+            var nextPageNumber = snapshot.nextPage ?: (snapshot.currentPage + 1)
+            var nextCursor = snapshot.nextCursor
+            var hasMore = snapshot.hasMore
+            var extraSkips = 0
+            var initialVisibleCount = -1
+
             try {
-                val page = withContext(dispatchers.io) { feedSource.loadFeed(request) }
-                feedState.update { state ->
-                    if (state.loadedKey != loadedKey) return@update state
-                    val merged = mergeUniqueMediaItems(state.rawPrimaryItems, page.items)
-                    val progressed = merged.size > state.rawPrimaryItems.size ||
-                        (page.nextCursor != null && page.nextCursor != state.nextCursor)
-                    state.copy(
-                        isLoadingMore = false,
-                        paginationErrorMessage = null,
-                        rawPrimaryItems = merged,
-                        currentPage = nextPageNumber,
-                        nextPage = page.nextPage,
-                        nextCursor = page.nextCursor,
-                        hasMore = page.hasMore && progressed,
+                while (true) {
+                    val request = baseRequest.copy(
+                        siteId = siteId,
+                        language = language,
+                        page = nextPageNumber,
+                        cursor = nextCursor,
+                        advancedFilters = if (blockedEnabled) {
+                            BlockedTermExcludeInjection.apply(
+                                baseRequest.advancedFilters,
+                                effectiveBlockedTerms,
+                                tagDictionary,
+                            )
+                        } else {
+                            baseRequest.advancedFilters.copy(excludeTags = emptyList())
+                        },
                     )
+                    val page = withContext(dispatchers.io) { feedSource.loadFeed(request) }
+                    val merged = mergeUniqueMediaItems(currentRaw, page.items)
+                    val progressed = merged.size > currentRaw.size ||
+                        (page.nextCursor != null && page.nextCursor != nextCursor)
+                    val nextHasMore = page.hasMore && progressed
+                    val cachedTags = loadCachedTags(siteId, merged)
+                    if (initialVisibleCount < 0) {
+                        initialVisibleCount = countAllowed(currentRaw, effectiveBlockedTerms, blockedEnabled, cachedTags)
+                    }
+                    val visibleAfter = countAllowed(merged, effectiveBlockedTerms, blockedEnabled, cachedTags)
+
+                    currentRaw = merged
+                    currentPageNum = nextPageNumber
+                    nextPageNumber = page.nextPage ?: (currentPageNum + 1)
+                    nextCursor = page.nextCursor
+                    hasMore = nextHasMore
+
+                    val pageFilteredEmpty = page.items.isNotEmpty() && visibleAfter <= initialVisibleCount
+                    if (pageFilteredEmpty && hasMore && extraSkips < MAX_AUTO_SKIP_FILTERED_PAGES) {
+                        extraSkips++
+                        continue
+                    }
+
+                    feedState.update { state ->
+                        if (state.loadedKey != loadedKey) return@update state
+                        state.copy(
+                            isLoadingMore = false,
+                            paginationErrorMessage = null,
+                            rawPrimaryItems = currentRaw,
+                            currentPage = currentPageNum,
+                            nextPage = page.nextPage,
+                            nextCursor = nextCursor,
+                            hasMore = hasMore,
+                        )
+                    }
+                    break
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -575,6 +637,10 @@ class HomeViewModel(
                     if (state.loadedKey != loadedKey) return@update state
                     state.copy(
                         isLoadingMore = false,
+                        rawPrimaryItems = currentRaw,
+                        currentPage = currentPageNum,
+                        nextCursor = nextCursor,
+                        hasMore = hasMore,
                         paginationErrorMessage = error.toBrowseErrorMessage(),
                     )
                 }
@@ -627,17 +693,21 @@ class HomeViewModel(
     ) {
         val cleanWorkId = workId.trim()
         if (cleanWorkId.isEmpty()) return
-        // Incognito promises "pause saving history, search and browse progress". Resolve the flag
-        // synchronously so a mode toggle or site switch during the debounce cannot slip a write in.
+        // Incognito (global or per-site) pauses saving browse progress.
         val settings = appSettingsSnapshot.value
-        if (settings.incognitoMode) return
+        val siteId = resolveActiveSiteId(settings.activeSiteId)
+        if (settings.isIncognitoForSite(siteId)) return
         // Capture site + language at scroll time: waiting until the debounce fires lets a rapid
         // site switch pair this work id with the *new* site's key (cross-site contamination).
-        val siteId = resolveActiveSiteId(settings.activeSiteId)
         val supportsLang = siteRegistry.get(siteId)?.descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
         val language = if (supportsLang) settings.languageFor(siteId) else ComicLanguage.ALL
         val key = homePositionKey(siteId, language)
         val clampedPage = throughPage.coerceAtLeast(1)
+        // Never overwrite an active multi-page restored anchor while still browsing page 1.
+        val existingRestored = uiState.value.restoredPosition
+        if (clampedPage <= 1 && existingRestored != null && existingRestored.positionKey == key && existingRestored.throughPage > 1) {
+            return
+        }
         browsePositionJob?.cancel()
         browsePositionJob = viewModelScope.launch {
             delay(BROWSE_POSITION_DEBOUNCE_MS)
@@ -718,18 +788,35 @@ class HomeViewModel(
                     }
                 }
 
-                val homeFeed = withContext(dispatchers.io) { feedSource.loadHome(language) }
-                val primaryPage = homeFeed.primaryFeedPage
-                val primaryItems = primaryPage?.items
-                    ?: homeFeed.sections.lastOrNull { !it.isRanked }?.items
-                    ?: emptyList()
-                // Home payloads omit tags on several plugins, so the pagination request carries the
-                // site's blocked terms into `excludeTags`; plugins then drop them server-side.
-                val effectiveBlockedTerms = withContext(dispatchers.io) {
-                    runCatching {
-                        blockedTermsRepository.observeEffectiveTermsBySite(siteId).first()
-                    }.getOrDefault(emptyList())
+                val settings = preferencesRepository.currentSettings()
+                val blockedEnabled = settings.blockedTermsEnabled
+                val effectiveBlockedTerms = if (blockedEnabled) {
+                    withContext(dispatchers.io) {
+                        runCatching {
+                            blockedTermsRepository.observeEffectiveTermsBySite(siteId).first()
+                        }.getOrDefault(emptyList())
+                    }
+                } else {
+                    emptyList()
                 }
+                val homeExcludeTags = if (blockedEnabled) {
+                    BlockedTermExcludeInjection.merge(
+                        existingExcludeTags = emptyList(),
+                        effectiveBlockedTerms = effectiveBlockedTerms,
+                        tagDictionary = tagDictionary,
+                    )
+                } else {
+                    emptyList()
+                }
+                val homeFeed = withContext(dispatchers.io) {
+                    feedSource.loadHome(language, homeExcludeTags)
+                }
+                val primaryPage = homeFeed.primaryFeedPage
+                var primaryItems = (
+                    primaryPage?.items
+                        ?: homeFeed.sections.lastOrNull { !it.isRanked }?.items
+                        ?: emptyList()
+                    ).distinctBy { it.compositeKey }
                 val baseRequest = homeFeed.sections
                     .lastOrNull { !it.isRanked && it.seeAllRequest != null }
                     ?.seeAllRequest
@@ -740,32 +827,73 @@ class HomeViewModel(
                         language = language,
                     )
                 val injectedBaseRequest = baseRequest.copy(
-                    advancedFilters = BlockedTermExcludeInjection.apply(
-                        baseRequest.advancedFilters,
-                        effectiveBlockedTerms,
-                        tagDictionary,
-                    ),
+                    advancedFilters = if (blockedEnabled) {
+                        BlockedTermExcludeInjection.apply(
+                            baseRequest.advancedFilters,
+                            effectiveBlockedTerms,
+                            tagDictionary,
+                        )
+                    } else {
+                        baseRequest.advancedFilters
+                    },
                 )
+                val heroItems = homeFeed.heroItems.distinctBy { it.compositeKey }
+                var currentPageNum = 1
+                var nextPageNum = primaryPage?.nextPage
+                var nextCursor = primaryPage?.nextCursor
+                var hasMore = primaryPage?.hasMore ?: false
+                var autoSkipped = 0
+
+                while (primaryItems.isNotEmpty() && hasMore && autoSkipped < MAX_AUTO_SKIP_FILTERED_PAGES) {
+                    val allCandidates = primaryItems + heroItems + homeFeed.sections.flatMap { it.items }
+                    val cachedTags = loadCachedTags(siteId, allCandidates)
+                    val visiblePrimary = countAllowed(primaryItems, effectiveBlockedTerms, blockedEnabled, cachedTags)
+                    val visibleHero = countAllowed(heroItems, effectiveBlockedTerms, blockedEnabled, cachedTags)
+                    val visibleSection = homeFeed.sections.sumOf { sec ->
+                        countAllowed(sec.items, effectiveBlockedTerms, blockedEnabled, cachedTags)
+                    }
+                    if (visiblePrimary > 0 || visibleHero > 0 || visibleSection > 0) break
+                    val pageToLoad = nextPageNum ?: (currentPageNum + 1)
+                    val nextPage = withContext(dispatchers.io) {
+                        feedSource.loadFeed(
+                            injectedBaseRequest.copy(
+                                siteId = siteId,
+                                language = language,
+                                page = pageToLoad,
+                                cursor = nextCursor,
+                            ),
+                        )
+                    }
+                    val merged = mergeUniqueMediaItems(primaryItems, nextPage.items)
+                    val progressed = merged.size > primaryItems.size ||
+                        (nextPage.nextCursor != null && nextPage.nextCursor != nextCursor)
+                    primaryItems = merged
+                    currentPageNum = pageToLoad
+                    nextPageNum = nextPage.nextPage
+                    nextCursor = nextPage.nextCursor
+                    hasMore = nextPage.hasMore && progressed
+                    autoSkipped++
+                }
 
                 feedState.value = HomeFeedLoadState(
                     loadedKey = key,
                     isLoading = false,
                     isRefreshing = false,
                     authGateRequired = false,
-                    rawHeroItems = homeFeed.heroItems.distinctBy { it.compositeKey },
+                    rawHeroItems = heroItems,
                     rawSections = homeFeed.sections,
-                    rawPrimaryItems = primaryItems.distinctBy { it.compositeKey },
+                    rawPrimaryItems = primaryItems,
                     paginationBaseRequest = injectedBaseRequest,
-                    currentPage = 1,
-                    nextPage = primaryPage?.nextPage,
-                    nextCursor = primaryPage?.nextCursor,
-                    hasMore = primaryPage?.hasMore ?: false,
+                    currentPage = currentPageNum,
+                    nextPage = nextPageNum,
+                    nextCursor = nextCursor,
+                    hasMore = hasMore,
                     fromCache = homeFeed.fromCache,
                 )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
-                val isAuth = error is SiteException.AuthRequired
+                val isAuth = error.isAuthError()
                 feedState.update { current ->
                     if (isRefresh && current.loadedKey == key && !isAuth) {
                         current.copy(
@@ -785,6 +913,34 @@ class HomeViewModel(
                 }
             }
         }
+    }
+
+    private suspend fun loadCachedTags(
+        siteId: SiteId,
+        items: List<MediaItem>,
+    ): Map<String, List<TagRef>> {
+        val repo = mediaTagCacheRepository ?: return emptyMap()
+        if (items.isEmpty()) return emptyMap()
+        return runCatching {
+            withContext(dispatchers.io) {
+                repo.getTagsBySiteAndIds(siteId, items.map { it.id })
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun countAllowed(
+        items: List<MediaItem>,
+        blockedTerms: Collection<String>,
+        blockedEnabled: Boolean,
+        cachedTags: Map<String, List<TagRef>>,
+    ): Int = items.count { item ->
+        ContentFilter.isAllowed(
+            item = item,
+            blockedTerms = blockedTerms,
+            tagDictionary = tagDictionary,
+            extraTags = cachedTags[item.compositeKey].orEmpty(),
+            enabled = blockedEnabled,
+        )
     }
 
     private fun resolveActiveSiteId(

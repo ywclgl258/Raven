@@ -396,6 +396,8 @@ internal fun AdvancedSearchFilterSheet(
 
             RavenGroupedDivider()
 
+            val dateValidation = validateDateRangeInputs(publishedFromInput, publishedToInput)
+
             RavenButtonRow(
                 modifier = Modifier.padding(bottom = 8.dp),
                 secondary = { buttonModifier ->
@@ -410,6 +412,7 @@ internal fun AdvancedSearchFilterSheet(
                 primary = { buttonModifier ->
                     RavenPrimaryButton(
                         text = "应用筛选",
+                        enabled = dateValidation.canApply,
                         onClick = {
                             val finalInclude = if (includeInput.isNotBlank()) {
                                 (includeTags + includeInput.trim()).distinct()
@@ -421,11 +424,19 @@ internal fun AdvancedSearchFilterSheet(
                             } else {
                                 excludeTags
                             }
-                            val cleanFrom = publishedFromInput.trim().takeIf {
-                                MediaDateParser.parseIsoDateToEpochDay(it) != null
+                            val rawMinDur = minDurInput.toIntOrNull()?.takeIf { it > 0 }
+                            val rawMaxDur = maxDurInput.toIntOrNull()?.takeIf { it > 0 }
+                            val (minDur, maxDur) = if (rawMinDur != null && rawMaxDur != null && rawMinDur > rawMaxDur) {
+                                rawMaxDur to rawMinDur
+                            } else {
+                                rawMinDur to rawMaxDur
                             }
-                            val cleanTo = publishedToInput.trim().takeIf {
-                                MediaDateParser.parseIsoDateToEpochDay(it) != null
+                            val rawMinPages = minPagesInput.toIntOrNull()?.takeIf { it > 0 }
+                            val rawMaxPages = maxPagesInput.toIntOrNull()?.takeIf { it > 0 }
+                            val (minPages, maxPages) = if (rawMinPages != null && rawMaxPages != null && rawMinPages > rawMaxPages) {
+                                rawMaxPages to rawMinPages
+                            } else {
+                                rawMinPages to rawMaxPages
                             }
                             val filters = AdvancedSearchFilters(
                                 includeTags = finalInclude,
@@ -434,13 +445,13 @@ internal fun AdvancedSearchFilterSheet(
                                 brand = brandInput.trim().takeIf { it.isNotBlank() },
                                 year = yearInput.toIntOrNull()?.takeIf { it in 1900..2200 },
                                 month = monthInput.toIntOrNull()?.takeIf { it in 1..12 },
-                                minDurationMinutes = minDurInput.toIntOrNull()?.takeIf { it > 0 },
-                                maxDurationMinutes = maxDurInput.toIntOrNull()?.takeIf { it > 0 },
-                                minPages = minPagesInput.toIntOrNull()?.takeIf { it > 0 },
-                                maxPages = maxPagesInput.toIntOrNull()?.takeIf { it > 0 },
+                                minDurationMinutes = minDur,
+                                maxDurationMinutes = maxDur,
+                                minPages = minPages,
+                                maxPages = maxPages,
                                 minRating = minRating?.takeIf { it in 1..5 },
-                                publishedFrom = cleanFrom,
-                                publishedTo = cleanTo,
+                                publishedFrom = dateValidation.normalizedFrom,
+                                publishedTo = dateValidation.normalizedTo,
                             )
                             onApply(filters, selectedLanguage)
                             onDismiss()
@@ -678,6 +689,49 @@ internal fun SaveSearchSheet(
     }
 }
 
+internal data class DateRangeValidation(
+    val fromValid: Boolean,
+    val toValid: Boolean,
+    val isRangeInverted: Boolean,
+    val normalizedFrom: String?,
+    val normalizedTo: String?,
+) {
+    val canApply: Boolean get() = fromValid && toValid && !isRangeInverted
+}
+
+/**
+ * Normalizes manual date input: preserves digits and `-` (max 10 chars) and automatically
+ * expands 8 consecutive digits like `20260101` into ISO `2026-01-01`.
+ */
+internal fun normalizeDateRangeInput(raw: String): String {
+    val filtered = raw.filter { it.isDigit() || it == '-' }.take(10)
+    return if (filtered.length == 8 && filtered.all(Char::isDigit)) {
+        "${filtered.substring(0, 4)}-${filtered.substring(4, 6)}-${filtered.substring(6, 8)}"
+    } else {
+        filtered
+    }
+}
+
+internal fun validateDateRangeInputs(
+    fromInput: String,
+    toInput: String,
+): DateRangeValidation {
+    val cleanFrom = normalizeDateRangeInput(fromInput.trim())
+    val cleanTo = normalizeDateRangeInput(toInput.trim())
+    val fromDay = if (cleanFrom.isBlank()) null else MediaDateParser.parseIsoDateToEpochDay(cleanFrom)
+    val toDay = if (cleanTo.isBlank()) null else MediaDateParser.parseIsoDateToEpochDay(cleanTo)
+    val fromValid = cleanFrom.isBlank() || fromDay != null
+    val toValid = cleanTo.isBlank() || toDay != null
+    val inverted = fromDay != null && toDay != null && fromDay > toDay
+    return DateRangeValidation(
+        fromValid = fromValid,
+        toValid = toValid,
+        isRangeInverted = inverted,
+        normalizedFrom = cleanFrom.takeIf { it.isNotBlank() && fromDay != null },
+        normalizedTo = cleanTo.takeIf { it.isNotBlank() && toDay != null },
+    )
+}
+
 /**
  * Shared published date-range editor (`不限 / 近7天 / 近30天 / 近半年 / 近一年` + `YYYY-MM-DD` bounds).
  */
@@ -703,8 +757,7 @@ internal fun DateRangeFilterEditorBlock(
         )
     }
 
-    val fromValid = fromInput.isBlank() || MediaDateParser.parseIsoDateToEpochDay(fromInput) != null
-    val toValid = toInput.isBlank() || MediaDateParser.parseIsoDateToEpochDay(toInput) != null
+    val validation = validateDateRangeInputs(fromInput, toInput)
 
     Column(
         modifier = Modifier
@@ -732,18 +785,18 @@ internal fun DateRangeFilterEditorBlock(
         ) {
             CompactSheetTextField(
                 value = fromInput,
-                onValueChange = { raw -> onFromChange(raw.filter { it.isDigit() || it == '-' }.take(10)) },
+                onValueChange = { raw -> onFromChange(normalizeDateRangeInput(raw)) },
                 placeholder = "开始 YYYY-MM-DD",
-                keyboardType = KeyboardType.Number,
+                keyboardType = KeyboardType.Ascii,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("date_range_from_input"),
             )
             CompactSheetTextField(
                 value = toInput,
-                onValueChange = { raw -> onToChange(raw.filter { it.isDigit() || it == '-' }.take(10)) },
+                onValueChange = { raw -> onToChange(normalizeDateRangeInput(raw)) },
                 placeholder = "结束 YYYY-MM-DD",
-                keyboardType = KeyboardType.Number,
+                keyboardType = KeyboardType.Ascii,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("date_range_to_input"),
@@ -751,14 +804,16 @@ internal fun DateRangeFilterEditorBlock(
         }
 
         val hintText = when {
-            !fromValid || !toValid -> "请按 YYYY-MM-DD 格式填写有效日期（例如 $todayIso）"
+            !validation.fromValid || !validation.toValid ->
+                "请按 YYYY-MM-DD 格式填写有效日期，或直接输入 8 位数字（如 ${todayIso.replace("-", "")}）"
+            validation.isRangeInverted -> "开始日期不能晚于结束日期，请调整后再应用"
             fromInput.isBlank() && toInput.isBlank() -> "设置后仅展示发布日期在选定范围内的作品"
             else -> "仅展示 ${fromInput.ifBlank { "最早" }} 至 ${toInput.ifBlank { "今天" }} 之间的作品"
         }
         Text(
             text = hintText,
             style = MaterialTheme.typography.bodySmall,
-            color = if (!fromValid || !toValid) colors.error else colors.inkTertiary,
+            color = if (!validation.canApply) colors.error else colors.inkTertiary,
         )
     }
 }
@@ -776,6 +831,7 @@ internal fun SearchDateRangeSheet(
 ) {
     var fromInput by remember(initialFrom) { mutableStateOf(initialFrom.orEmpty()) }
     var toInput by remember(initialTo) { mutableStateOf(initialTo.orEmpty()) }
+    val validation = validateDateRangeInputs(fromInput, toInput)
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -827,14 +883,9 @@ internal fun SearchDateRangeSheet(
                 primary = { buttonModifier ->
                     RavenPrimaryButton(
                         text = "仅看该日期内作品",
+                        enabled = validation.canApply,
                         onClick = {
-                            val cleanFrom = fromInput.trim().takeIf {
-                                MediaDateParser.parseIsoDateToEpochDay(it) != null
-                            }
-                            val cleanTo = toInput.trim().takeIf {
-                                MediaDateParser.parseIsoDateToEpochDay(it) != null
-                            }
-                            onApply(cleanFrom, cleanTo)
+                            onApply(validation.normalizedFrom, validation.normalizedTo)
                             onDismiss()
                         },
                         modifier = buttonModifier.testTag("date_range_apply_button"),
