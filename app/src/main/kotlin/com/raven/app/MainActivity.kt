@@ -14,20 +14,27 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.view.KeyEvent
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -41,25 +48,30 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.media.download.VideoDownloadService
+import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.ravenImageRequestDecorator
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.player.PlayerLaunchArgs
+import com.raven.app.feature.reader.ReaderWindowSession
 import com.raven.app.feature.settings.AppLockSessionCoordinator
+import com.raven.app.feature.settings.LauncherAppearance
 import com.raven.app.feature.settings.RavenPrivacyGate
 import com.raven.app.feature.settings.RavenUpdateInstaller
 import com.raven.app.feature.settings.auth.SiteAuthActivity
 import java.io.File
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 
 /**
  * Primary single-top Activity hosting the entire Raven adaptive navigation shell, Type-Safe
- * 25-route [NavHost], incoming `ACTION_SEND` URL resolver sheet,
+ * 31-route [NavHost], incoming `ACTION_SEND` URL resolver sheet,
  * FileProvider sharing, APK installer handoff, and Reader window/hardware-key controls.
  */
 class MainActivity : ComponentActivity(), MainActivityHostActions {
@@ -70,17 +82,27 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     private val subscriptionRepository: SubscriptionRepository by inject()
     private val appLockCoordinator: AppLockSessionCoordinator by inject()
     private val privateLibrary: PrivateLibraryAccess by inject()
+    private val galleryPageRepository: GalleryPageRepository by inject()
+    private val launcherAppearance: LauncherAppearance by inject()
 
     private var pendingNavigationRoute by mutableStateOf<RavenRoute?>(null)
     private var pendingSharedLink by mutableStateOf<SharedLinkPrompt?>(null)
     private var pendingLauncherShortcut by mutableStateOf<LauncherShortcut?>(null)
+    private val hostNotices = MutableSharedFlow<HostNotice>(extraBufferCapacity = 8)
 
     private var pendingInstallApk: File? = null
+    private var biometricCancelSignal: CancellationSignal? = null
 
     private var volumeKeyHandler: ((up: Boolean, isLongPress: Boolean) -> Boolean)? = null
     private var volumeKeyConsumedDown: Boolean = false
     private var volumeLongPressTriggered: Boolean = false
     private var readerKeyboardHandler: ((KeyEvent) -> Boolean)? = null
+    private val readerWindowController = ReaderWindowHostController(
+        applySystemBarsVisible = ::setSystemBarsVisible,
+        applyReaderBrightness = ::setReaderBrightness,
+        applyKeepScreenOn = ::setKeepScreenOn,
+        applyVolumeKeyHandler = ::registerVolumeKeyHandler,
+    )
 
     private val unknownSourcesLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -132,15 +154,34 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
             )
             val startupUpdate by StartupUpdateNotifier.latestUpdate.collectAsStateWithLifecycle()
             val lockState by appLockCoordinator.state.collectAsStateWithLifecycle()
+            val safeCoverMode = lockState.safeCoverMode || lockState.isDecoySession
+            val hostSnackbarState = remember { SnackbarHostState() }
+
+            LaunchedEffect(Unit) {
+                hostNotices.collect { notice ->
+                    hostSnackbarState.currentSnackbarData?.dismiss()
+                    val result = hostSnackbarState.showSnackbar(
+                        message = notice.message,
+                        actionLabel = notice.actionLabel,
+                        duration = notice.duration,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        notice.onAction?.invoke()
+                    }
+                }
+            }
+
             LaunchedEffect(startupUpdate?.release?.tagName, lockState.isLocked, lockState.lockInitialized) {
                 val available = startupUpdate ?: return@LaunchedEffect
                 if (lockState.isLocked || !lockState.lockInitialized) return@LaunchedEffect
                 if (!StartupUpdateNotifier.consumeToastFor(available.release.tagName)) return@LaunchedEffect
-                Toast.makeText(
-                    this@MainActivity,
-                    "发现新版本 ${available.release.tagName}，可在设置中查看",
-                    Toast.LENGTH_LONG,
-                ).show()
+                postHostNotice(
+                    message = "发现新版本 ${available.release.tagName}，可在设置中查看",
+                    actionLabel = "查看",
+                    duration = SnackbarDuration.Long,
+                ) {
+                    pendingNavigationRoute = RavenRoute.Settings()
+                }
             }
 
             val privateSession by privateLibrary.session.collectAsState()
@@ -152,12 +193,27 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
                 }
             }
 
+            val toggleSafeCoverMode: () -> Unit = remember(appLockCoordinator, safeCoverMode) {
+                { appLockCoordinator.setSafeCoverMode(!safeCoverMode) }
+            }
+            val exitIncognito: () -> Unit = remember(preferencesRepository, galleryPageRepository) {
+                {
+                    lifecycleScope.launch {
+                        preferencesRepository.setIncognitoMode(false)
+                        galleryPageRepository.clearIncognitoCache()
+                        postHostNotice(getString(R.string.shortcut_incognito_off))
+                    }
+                }
+            }
+
             RavenTheme(
                 reduceTransparency = appSettings.reduceTransparency,
                 uiSoundEffectsEnabled = appSettings.uiSoundEffectsEnabled,
+                safeCoverMode = safeCoverMode,
             ) {
                 CompositionLocalProvider(
                     LocalRavenImageRequestDecorator provides ::ravenImageRequestDecorator,
+                    LocalSafeCoverMode provides safeCoverMode,
                 ) {
                     RavenPrivacyGate(
                         coordinator = appLockCoordinator,
@@ -171,18 +227,27 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
                             openLauncherShortcut(shortcut)
                             pendingLauncherShortcut = null
                         }
-                        key(privateSession.revision) {
-                            RavenAppShell(
-                                siteRegistry = siteRegistry,
-                                hostActions = this@MainActivity,
-                                unreadInboxCount = unreadCount,
-                                isIncognito = appSettings.incognitoMode,
-                                navController = rememberNavController(),
-                                pendingNavigationRoute = pendingNavigationRoute,
-                                onConsumeNavigationRoute = { pendingNavigationRoute = null },
-                                pendingSharedLink = pendingSharedLink,
-                                onDismissSharedLink = { pendingSharedLink = null },
-                                privateLibrary = privateLibrary,
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            key(privateSession.revision) {
+                                RavenAppShell(
+                                    siteRegistry = siteRegistry,
+                                    hostActions = this@MainActivity,
+                                    unreadInboxCount = unreadCount,
+                                    isIncognito = appSettings.incognitoMode,
+                                    onExitIncognito = exitIncognito,
+                                    safeCoverMode = safeCoverMode,
+                                    onToggleSafeCoverMode = toggleSafeCoverMode,
+                                    navController = rememberNavController(),
+                                    pendingNavigationRoute = pendingNavigationRoute,
+                                    onConsumeNavigationRoute = { pendingNavigationRoute = null },
+                                    pendingSharedLink = pendingSharedLink,
+                                    onDismissSharedLink = { pendingSharedLink = null },
+                                    privateLibrary = privateLibrary,
+                                )
+                            }
+                            RavenHostSnackbarHost(
+                                hostState = hostSnackbarState,
+                                modifier = Modifier.align(Alignment.BottomCenter),
                             )
                         }
                     }
@@ -206,6 +271,28 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         resumePendingInstall()
     }
 
+    override fun onStop() {
+        biometricCancelSignal?.cancel()
+        biometricCancelSignal = null
+        super.onStop()
+    }
+
+    private fun postHostNotice(
+        message: String,
+        actionLabel: String? = null,
+        duration: SnackbarDuration = SnackbarDuration.Short,
+        onAction: (() -> Unit)? = null,
+    ) {
+        hostNotices.tryEmit(
+            HostNotice(
+                message = message,
+                actionLabel = actionLabel,
+                duration = duration,
+                onAction = onAction,
+            ),
+        )
+    }
+
     private fun resumePendingInstall() {
         val apk = pendingInstallApk ?: return
         val lock = appLockCoordinator.state.value
@@ -227,9 +314,13 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
 
     @RequiresApi(Build.VERSION_CODES.P)
     private fun triggerBiometricUnlock() {
+        biometricCancelSignal?.cancel()
         val signal = CancellationSignal()
+        biometricCancelSignal = signal
+        val activeAlias = launcherAppearance.activeAlias.value
+        val aliasLabel = runCatching { launcherAppearance.label(activeAlias) }.getOrNull()
         val prompt = BiometricPrompt.Builder(this)
-            .setTitle("解锁 Raven")
+            .setTitle(resolveBiometricPromptTitle(activeAlias, aliasLabel))
             .setSubtitle("请验证生物识别以继续使用")
             .setNegativeButton("改用 PIN 密码", mainExecutor) { _, _ -> }
             .build()
@@ -238,10 +329,12 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
             mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                    if (biometricCancelSignal === signal) biometricCancelSignal = null
                     appLockCoordinator.onBiometricUnlocked()
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                    if (biometricCancelSignal === signal) biometricCancelSignal = null
                     if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
                         errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED
                     ) {
@@ -381,6 +474,9 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         }
     }
 
+    override fun acquireReaderWindowSession(sessionToken: String): ReaderWindowSession =
+        readerWindowController.acquireSession(sessionToken)
+
     override fun shareFiles(uris: List<Uri>, mimeType: String, subject: String) {
         if (uris.isEmpty()) return
         val resolvedMime = mimeType.ifBlank { "image/*" }
@@ -399,7 +495,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
                 putExtra(Intent.EXTRA_SUBJECT, subject)
             }
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            val clip = ClipData.newUri(contentResolver, subject.ifBlank { "Raven" }, uris.first())
+            val clip = ClipData.newUri(contentResolver, subject.ifBlank { "分享" }, uris.first())
             for (index in 1 until uris.size) {
                 clip.addItem(ClipData.Item(uris[index]))
             }
@@ -409,13 +505,13 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         runCatching {
             startActivity(Intent.createChooser(shareIntent, subject.ifBlank { "分享" }))
         }.onFailure {
-            Toast.makeText(this, "未找到可用的分享应用", Toast.LENGTH_SHORT).show()
+            postHostNotice("未找到可用的分享应用")
         }
     }
 
     override fun openAppUpdateInstaller(apkFile: File) {
         if (!apkFile.isFile) {
-            Toast.makeText(this, "未找到已校验的安装包文件", Toast.LENGTH_SHORT).show()
+            postHostNotice("未找到已校验的安装包文件")
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -428,7 +524,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
                 )
             }.onFailure {
                 pendingInstallApk = null
-                Toast.makeText(this, "无法打开安装未知应用权限页面", Toast.LENGTH_SHORT).show()
+                postHostNotice("无法打开安装未知应用权限页面")
             }
             return
         }
@@ -439,7 +535,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         runCatching {
             startActivity(RavenUpdateInstaller.createInstallIntent(this, apkFile))
         }.onFailure {
-            Toast.makeText(this, "无法启动系统安装程序", Toast.LENGTH_SHORT).show()
+            postHostNotice("无法启动系统安装程序")
         }
     }
 
@@ -461,8 +557,11 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
             LauncherShortcut.INCOGNITO -> {
                 val enabled = !preferencesRepository.settings.first().incognitoMode
                 preferencesRepository.setIncognitoMode(enabled)
+                if (!enabled) {
+                    galleryPageRepository.clearIncognitoCache()
+                }
                 val message = if (enabled) R.string.shortcut_incognito_on else R.string.shortcut_incognito_off
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                postHostNotice(getString(message))
             }
             LauncherShortcut.CONTINUE_LATEST -> {
                 when (val target = historyRepository.observeShortcutHistory().first()) {
@@ -537,4 +636,24 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         const val STATE_OPEN_UPDATE_INBOX = "pending_open_update_inbox"
         const val STATE_LAUNCHER_SHORTCUT = "pending_launcher_shortcut"
     }
+}
+
+/**
+ * Resolves a neutral biometric prompt title that never leaks the real brand name ("Raven"/"渡鸦")
+ * under either default or disguised launcher aliases.
+ */
+internal fun resolveBiometricPromptTitle(
+    activeAlias: LauncherAppearance.Alias,
+    aliasLabel: String? = null,
+): String {
+    if (activeAlias != LauncherAppearance.Alias.DEFAULT) {
+        val clean = aliasLabel?.trim().orEmpty()
+        if (clean.isNotEmpty() &&
+            !clean.contains("Raven", ignoreCase = true) &&
+            !clean.contains("渡鸦")
+        ) {
+            return "解锁 $clean"
+        }
+    }
+    return "验证身份以继续"
 }

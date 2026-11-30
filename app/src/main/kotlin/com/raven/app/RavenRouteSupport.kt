@@ -14,6 +14,7 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.player.PlayerLaunchArgs
+import com.raven.app.feature.reader.ReaderWindowSession
 import java.io.File
 
 /** 路由契约辅助：作品/连载 ID 解析、`ReaderParent` 恢复、搜索路由构造与阅读器导航规划。从 `RavenNavHost.kt` 拆出，包名与语义不变。 */
@@ -149,6 +150,7 @@ interface MainActivityHostActions {
     fun setReaderBrightness(value: Float)
     fun setKeepScreenOn(enabled: Boolean)
     fun registerVolumeKeyHandler(handler: ((up: Boolean, isLongPress: Boolean) -> Boolean)?)
+    fun acquireReaderWindowSession(sessionToken: String): ReaderWindowSession
     fun registerReaderKeyboardHandler(handler: (android.view.KeyEvent) -> Boolean): () -> Unit
     fun shareFiles(uris: List<Uri>, mimeType: String, subject: String)
     fun openAppUpdateInstaller(apkFile: File)

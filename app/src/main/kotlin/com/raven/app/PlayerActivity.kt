@@ -13,12 +13,14 @@ import android.os.Bundle
 import android.util.Rational
 import android.view.KeyEvent
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -26,6 +28,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -37,6 +41,7 @@ import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.PlayerSessionController
@@ -57,6 +62,7 @@ import com.raven.app.feature.settings.RavenPrivacyGate
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -94,11 +100,14 @@ class PlayerActivity : ComponentActivity() {
     private var hasInteractiveOverlay by mutableStateOf(true)
     private var isFullscreen by mutableStateOf(false)
     private var suppressAutoPipOnce: Boolean = false
+    private var suppressBackgroundAudioOnce: Boolean = false
+    private var backgroundAudioHandedOff: Boolean = false
     private var documentPickerOpen: Boolean = false
     private var latestVideoBounds: android.graphics.Rect? = null
     private var latestAppSettings: AppSettings = AppSettings()
     private var pipLockTimerJob: Job? = null
     private var playerKeyboardHandler: ((KeyEvent) -> Boolean)? = null
+    private val hostNotices = MutableSharedFlow<HostNotice>(extraBufferCapacity = 4)
 
     private val playerNavigator: PlayerNavigator = object : PlayerNavigator {
         override fun openTagFeed(siteId: SiteId, tag: TagRef) {
@@ -122,15 +131,19 @@ class PlayerActivity : ComponentActivity() {
 
         override fun openExternalUrl(url: String) {
             if (!UrlSanitizer.isSafeHttpUrl(url, allowHttp = true)) {
-                Toast.makeText(this@PlayerActivity, "已拦截不安全的外部链接协议", Toast.LENGTH_SHORT).show()
+                hostNotices.tryEmit(HostNotice("已拦截不安全的外部链接协议"))
                 return
             }
             suppressAutoPipOnce = true
+            suppressBackgroundAudioOnce = true
+            updatePipParams()
             runCatching {
                 startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
             }.onFailure {
                 suppressAutoPipOnce = false
-                Toast.makeText(this@PlayerActivity, "无法打开外部链接", Toast.LENGTH_SHORT).show()
+                suppressBackgroundAudioOnce = false
+                updatePipParams()
+                hostNotices.tryEmit(HostNotice("无法打开外部链接"))
             }
         }
 
@@ -209,6 +222,12 @@ class PlayerActivity : ComponentActivity() {
             args.writeToIntent(intent)
         }
 
+        override fun suppressAutoPipAndBackgroundOnce() {
+            suppressAutoPipOnce = true
+            suppressBackgroundAudioOnce = true
+            updatePipParams()
+        }
+
         override fun onClose() {
             finish()
         }
@@ -255,8 +274,20 @@ class PlayerActivity : ComponentActivity() {
             val appSettings = loadedSettings ?: AppSettings()
             latestAppSettings = appSettings
             val lockState by appLockCoordinator.state.collectAsStateWithLifecycle()
-            val visibility by remember { privateLibrary.observe() }.collectAsState(initial = null)
+            val safeCoverMode = lockState.safeCoverMode || lockState.isDecoySession
+            val visibility by remember { privateLibrary.observe() }
+                .collectAsState(initial = privateLibrary.snapshot())
             val privateSession by privateLibrary.session.collectAsState()
+            val hostSnackbarState = remember { SnackbarHostState() }
+            LaunchedEffect(Unit) {
+                hostNotices.collect { notice ->
+                    hostSnackbarState.currentSnackbarData?.dismiss()
+                    hostSnackbarState.showSnackbar(
+                        message = notice.message,
+                        duration = notice.duration,
+                    )
+                }
+            }
             val target = deferredLaunchArgs ?: activeLaunchArgs ?: initialLaunchArgs
             val canShowPlayback = target != null && visibility?.allowsMedia(target.siteId, target.mediaId) == true
             LaunchedEffect(visibility, canShowPlayback) {
@@ -289,9 +320,11 @@ class PlayerActivity : ComponentActivity() {
             RavenTheme(
                 reduceTransparency = appSettings.reduceTransparency,
                 uiSoundEffectsEnabled = appSettings.uiSoundEffectsEnabled,
+                safeCoverMode = safeCoverMode,
             ) {
                 CompositionLocalProvider(
                     LocalRavenImageRequestDecorator provides ::ravenImageRequestDecorator,
+                    LocalSafeCoverMode provides safeCoverMode,
                 ) {
                     RavenPrivacyGate(coordinator = appLockCoordinator) {
                         if (!canShowPlayback) return@RavenPrivacyGate
@@ -326,20 +359,26 @@ class PlayerActivity : ComponentActivity() {
                             updatePlayerRefreshRate()
                         }
 
-                        VideoPlayerScreen(
-                            viewModel = playerViewModel,
-                            navigator = playerNavigator,
-                            isInPipMode = isInPipMode,
-                            isFullscreen = isFullscreen,
-                            onVideoBoundsChanged = { bounds ->
-                                latestVideoBounds = bounds
-                                updatePipParams(bounds)
-                            },
-                            onInteractiveOverlayChanged = { active ->
-                                hasInteractiveOverlay = active
-                            },
-                            registerKeyboardHandler = { playerKeyboardHandler = it },
-                        )
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            VideoPlayerScreen(
+                                viewModel = playerViewModel,
+                                navigator = playerNavigator,
+                                isInPipMode = isInPipMode,
+                                isFullscreen = isFullscreen,
+                                onVideoBoundsChanged = { bounds ->
+                                    latestVideoBounds = bounds
+                                    updatePipParams(bounds)
+                                },
+                                onInteractiveOverlayChanged = { active ->
+                                    hasInteractiveOverlay = active
+                                },
+                                registerKeyboardHandler = { playerKeyboardHandler = it },
+                            )
+                            RavenHostSnackbarHost(
+                                hostState = hostSnackbarState,
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            )
+                        }
                     }
                 }
             }
@@ -381,7 +420,17 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        backgroundAudioHandedOff = false
         playbackController.setPlaybackHostVisible(true)
+    }
+
+    override fun onPause() {
+        // Screen-off / power-button locks bypass onUserLeaveHint() on many Android builds;
+        // initiate the foreground-service handoff while the Activity is still foreground-eligible.
+        if (!isChangingConfigurations && !isFinishing && latestAppSettings.backgroundAudioPlayback) {
+            tryStartBackgroundAudioHandoff()
+        }
+        super.onPause()
     }
 
     override fun onStop() {
@@ -389,16 +438,33 @@ class PlayerActivity : ComponentActivity() {
             val inPip = isInPipMode ||
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode)
             playbackController.setPlaybackHostVisible(inPip && !isFinishing)
-            val keepBackgroundAudio = !isFinishing && !inPip && latestAppSettings.backgroundAudioPlayback &&
-                !appLockCoordinator.state.value.isLocked && startBackgroundPlayback()
+            val keepBackgroundAudio = !isFinishing && !inPip && !suppressBackgroundAudioOnce &&
+                latestAppSettings.backgroundAudioPlayback && !appLockCoordinator.state.value.isLocked &&
+                (backgroundAudioHandedOff || tryStartBackgroundAudioHandoff())
             playerViewModel.onBackgrounded(isInPipMode = inPip && !isFinishing, keepBackgroundAudio = keepBackgroundAudio)
+            suppressBackgroundAudioOnce = false
         }
         super.onStop()
     }
 
     override fun onDestroy() {
-        if (playerDelegate.isInitialized()) playerViewModel.releaseLanCast()
+        if (!isChangingConfigurations && playerDelegate.isInitialized()) {
+            playerViewModel.releaseLanCast()
+        }
         super.onDestroy()
+    }
+
+    private fun tryStartBackgroundAudioHandoff(): Boolean {
+        if (backgroundAudioHandedOff) return true
+        if (suppressBackgroundAudioOnce || documentPickerOpen || isFinishing || isChangingConfigurations) return false
+        if (!playerDelegate.isInitialized() || appLockCoordinator.state.value.isLocked) return false
+        if (!latestAppSettings.backgroundAudioPlayback) return false
+        val inPip = isInPipMode ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode)
+        if (inPip) return false
+        val started = startBackgroundPlayback()
+        if (started) backgroundAudioHandedOff = true
+        return started
     }
 
     private fun startBackgroundPlayback(): Boolean {
@@ -413,11 +479,16 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (backgroundAudioHandedOff) {
+            backgroundAudioHandedOff = false
+            playbackController.setPlaybackHostVisible(true)
+        }
         suppressAutoPipOnce = false
+        suppressBackgroundAudioOnce = false
         if (documentPickerOpen) {
             documentPickerOpen = false
-            updatePipParams()
         }
+        updatePipParams()
         updatePlayerRefreshRate()
     }
 
@@ -438,8 +509,14 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         if (documentPickerOpen || !playerDelegate.isInitialized() || appLockCoordinator.state.value.isLocked ||
-            !canExposePlayback() || latestAppSettings.backgroundAudioPlayback
+            !canExposePlayback()
         ) return
+        if (latestAppSettings.backgroundAudioPlayback) {
+            // Android 12–16 (API 31+) may revoke foreground-service start eligibility by onStop().
+            // Hand off to RavenPlaybackService while the Activity is still leaving the foreground.
+            tryStartBackgroundAudioHandoff()
+            return
+        }
         if (initialLaunchArgs != null &&
             Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S &&
             !isInPictureInPictureMode
@@ -516,7 +593,8 @@ class PlayerActivity : ComponentActivity() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(
-                state.isPlaying && !documentPickerOpen && !appLockCoordinator.state.value.isLocked &&
+                state.isPlaying && !documentPickerOpen && !suppressAutoPipOnce &&
+                    !appLockCoordinator.state.value.isLocked &&
                     canExposePlayback() && !latestAppSettings.backgroundAudioPlayback,
             )
         }

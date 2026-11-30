@@ -12,6 +12,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.UpdateInboxDao
+import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.download.DownloadCoordinator
@@ -50,7 +51,8 @@ class RavenBackgroundMaintenanceWorker(
 
     override suspend fun doWork(): Result = withContext(dispatchers.io) {
         val settings = runStep("Settings read") { preferencesRepository.currentSettings() }
-        val discovered = if (settings?.backgroundSubscriptionSync == true) {
+        val plan = planBackgroundMaintenance(settings)
+        val discovered = if (plan.runSubscriptionSync && settings != null) {
             val subscriptionSync = runStep("Subscription sync") { subscriptionSyncRunner.syncAll() }
             val series = runStep("Series follow sync") { seriesFollowSyncRunner.syncAll() }
             runStep("Series auto-cache") {
@@ -62,11 +64,17 @@ class RavenBackgroundMaintenanceWorker(
             0
         }
 
-        runStep("WebDAV auto-sync") { webDavSyncClient.runAutoSync(webDavCredentialStore) }
-        runStep("Update inbox prune") { updateInboxDao.prune(UpdateInboxDao.MAX_INBOX_ITEMS) }
-        runStep("Offline auto-cleanup") { offlineCleanup.run() }
-        runStep("Temp cache trim") { pruneAppTempCaches(applicationContext) }
-        if (discovered > 0) runStep("Update notification") { notifyAboutUpdates() }
+        if (plan.runWebDavSync) {
+            runStep("WebDAV auto-sync") { webDavSyncClient.runAutoSync(webDavCredentialStore) }
+        }
+        if (plan.runLocalCleanup) {
+            runStep("Update inbox prune") { updateInboxDao.prune(UpdateInboxDao.MAX_INBOX_ITEMS) }
+            runStep("Offline auto-cleanup") { offlineCleanup.run() }
+            runStep("Temp cache trim") { pruneAppTempCaches(applicationContext) }
+        }
+        if (discovered > 0 && plan.runSubscriptionSync) {
+            runStep("Update notification") { notifyAboutUpdates() }
+        }
         Result.success()
     }
 
@@ -139,4 +147,24 @@ class RavenBackgroundMaintenanceWorker(
             }
         }
     }
+}
+
+internal data class MaintenanceExecutionPlan(
+    val runSubscriptionSync: Boolean,
+    val runWebDavSync: Boolean,
+    val runLocalCleanup: Boolean,
+)
+
+/**
+ * Decides which periodic maintenance tasks may execute under current privacy settings:
+ * when `incognitoMode` is active, network-facing subscription/series sync, auto-caching, and
+ * WebDAV cloud sync are skipped while non-sensitive local pruning and `OfflineAutoCleanup` still run.
+ */
+internal fun planBackgroundMaintenance(settings: AppSettings?): MaintenanceExecutionPlan {
+    val incognito = settings?.incognitoMode == true
+    return MaintenanceExecutionPlan(
+        runSubscriptionSync = !incognito && settings?.backgroundSubscriptionSync == true,
+        runWebDavSync = !incognito && settings != null,
+        runLocalCleanup = true,
+    )
 }

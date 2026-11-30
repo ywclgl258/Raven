@@ -84,7 +84,7 @@ private fun updateHistoryShortcut(context: Context, manager: ShortcutManager, al
     val shortcut = ShortcutInfo.Builder(context, HISTORY_SHORTCUT_ID)
         .setActivity(component)
         .setShortLabel(label)
-        .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher_round))
+        .setIcon(Icon.createWithResource(context, R.drawable.ic_shortcut_continue))
         .setIntent(intent)
         .build()
     if (!manager.addDynamicShortcuts(listOf(shortcut)) && existing != null) {

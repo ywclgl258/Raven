@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Adaptive monochrome notes silhouette centered within 66dp safe zone -->
+    <group
+        android:translateX="22"
+        android:translateY="22"
+        android:scaleX="1.3333"
+        android:scaleY="1.3333">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M15,11h18a2,2 0,0 1,2 2v22a2,2 0,0 1,-2 2H15a2,2 0,0 1,-2 -2V13a2,2 0,0 1,2 -2z M18,17h12v2H18z M18,23h12v2H18z M18,29h8v2h-8z" />
+    </group>
+</vector>

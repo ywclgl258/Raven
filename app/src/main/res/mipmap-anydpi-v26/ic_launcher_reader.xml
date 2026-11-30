@@ -4,4 +4,5 @@
     <foreground>
         <inset android:drawable="@drawable/ic_launcher_reader" android:inset="16%" />
     </foreground>
+    <monochrome android:drawable="@drawable/ic_launcher_reader_monochrome" />
 </adaptive-icon>

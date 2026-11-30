@@ -119,4 +119,41 @@ class AppLockSessionCoordinatorTest {
         coordinator.onAppForegrounded(now)
         assertTrue(coordinator.state.value.isLocked)
     }
+
+    @Test
+    fun decoyPinUnlocksIntoEnforcedSafeCoverModeWhileMainPinAllowsTogglingBossKey() = runTest {
+        val store = PrivacyLockStore(
+            cipher = FakeVaultCipher(),
+            storage = InMemoryVaultStorage(),
+        )
+        store.setPin("123456")
+        store.setDecoyPin("654321")
+        val coordinator = AppLockSessionCoordinator(
+            privacyLockStore = store,
+            dispatchers = testDispatchers(UnconfinedTestDispatcher()),
+            elapsedRealtimeMs = { 5_000L },
+        )
+        coordinator.onSettingsLoaded(AppSettings(appLockEnabled = true))
+
+        // Unlock with decoy PIN -> decoy session forces safe cover mode on
+        assertTrue(coordinator.verifyPin("654321", 5_000L))
+        assertFalse(coordinator.state.value.isLocked)
+        assertTrue(coordinator.state.value.isDecoySession)
+        assertTrue(coordinator.state.value.safeCoverMode)
+
+        // Manual Boss Key toggle cannot disable safeCoverMode while in decoy session
+        coordinator.setSafeCoverMode(false)
+        assertTrue(coordinator.state.value.safeCoverMode)
+
+        // Re-lock and unlock with main PIN -> decoy clears and Boss Key toggles freely
+        coordinator.onAppBackgrounded(5_000L)
+        coordinator.onAppForegrounded(65_000L)
+        assertTrue(coordinator.verifyPin("123456", 65_000L))
+        assertFalse(coordinator.state.value.isDecoySession)
+
+        coordinator.setSafeCoverMode(false)
+        assertFalse(coordinator.state.value.safeCoverMode)
+        coordinator.setSafeCoverMode(true)
+        assertTrue(coordinator.state.value.safeCoverMode)
+    }
 }
