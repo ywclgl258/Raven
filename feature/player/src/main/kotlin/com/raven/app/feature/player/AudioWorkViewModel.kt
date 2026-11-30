@@ -388,11 +388,17 @@ class AudioWorkViewModel internal constructor(
                     }
                     return@launch
                 }
-                val detail = withContext(dispatchers.io) { loadDetail() }
+                val detail = withContext(dispatchers.io) {
+                    loadAudioWorkDetail(siteRegistry, siteId, route)
+                }
                 val resolvedMediaId = detail.item.id.ifBlank { route.mediaId }
                 val emptyStreamError = if (detail.streams.isEmpty()) "该作品暂无可播放的音频轨" else null
                 // 音声详情默认保持待播/浏览态（绝不自动起播），仅预读历史听音进度供用户显式点击播放时续播。
-                val saved = if (detail.streams.isNotEmpty()) loadSavedListeningProgress(resolvedMediaId) else null
+                val saved = if (detail.streams.isNotEmpty()) {
+                    loadSavedAudioProgress(historyRepository, dispatchers, siteId, resolvedMediaId, route.mediaId)
+                } else {
+                    null
+                }
                 val (resumeTrack, resumePosMs) = resolveAudioResumeTarget(saved, detail.streams.size)
                 val resumeTarget = if (detail.streams.isNotEmpty() && (resumeTrack > 0 || resumePosMs > 0L)) {
                     AudioResumeTarget(
@@ -425,27 +431,6 @@ class AudioWorkViewModel internal constructor(
         }
     }
 
-    private suspend fun loadDetail(): VideoDetail {
-        val plugin = siteRegistry.get(siteId)
-            ?: throw SiteException.Unsupported("站点不可用：${route.siteId}")
-        val source = plugin.videoSource
-            ?: throw SiteException.Unsupported("站点不提供音声详情解析：${route.siteId}")
-        val url = route.url.ifBlank {
-            throw SiteException.Unsupported("缺少音声作品地址")
-        }
-        return source.loadVideoDetail(url)
-    }
-
-    private suspend fun loadSavedListeningProgress(resolvedMediaId: String): WatchProgress? {
-        val repo = historyRepository ?: return null
-        return runCatching {
-            withContext(dispatchers.io) {
-                repo.getWatchProgress(siteId, resolvedMediaId)
-                    ?: if (resolvedMediaId != route.mediaId) repo.getWatchProgress(siteId, route.mediaId) else null
-            }
-        }.getOrNull()
-    }
-
     private suspend fun isIncognitoNow(): Boolean {
         if (latestAppSettings.value.isIncognitoForSite(siteId)) return true
         val repo = preferencesRepository ?: return false
@@ -468,7 +453,9 @@ class AudioWorkViewModel internal constructor(
         val repo = historyRepository ?: return
         viewModelScope.launch {
             playbackPort.state.collect { playback ->
-                if (playback == null || !isSameWork(playback)) return@collect
+                if (playback == null || !isSameAudioWork(playback, workKey, contentState.value.resolvedCompositeKey)) {
+                    return@collect
+                }
                 if (playback.positionMs <= 0L && playback.currentTrackIndex == 0) return@collect
                 val trackChanged = playback.currentTrackIndex != lastSavedTrackIndex
                 val posDelta = abs(playback.positionMs - lastSavedPositionMs)
@@ -522,28 +509,11 @@ class AudioWorkViewModel internal constructor(
         }
     }
 
-    private fun isSameWork(playback: AudioPlaybackState): Boolean {
-        val resolvedKey = contentState.value.resolvedCompositeKey
-        return playback.compositeKey == workKey || playback.compositeKey == resolvedKey
-    }
-
-    private fun currentMediaItem(): MediaItem {
-        val detailItem = contentState.value.detail?.item
-        return detailItem ?: MediaItem(
-            siteId = siteId,
-            id = route.mediaId,
-            url = route.url,
-            kind = MediaKind.AUDIO,
-            title = route.title.ifBlank { route.mediaId },
-            coverUrl = route.coverUrl,
-        )
-    }
-
     // ---- Personal Library Actions (Favorite & Custom Shelves) ----
 
     fun toggleFavorite() {
         val repo = favoriteRepository ?: return
-        val item = currentMediaItem()
+        val item = resolveAudioMediaItem(contentState.value.detail?.item, siteId, route)
         viewModelScope.launch {
             val added = repo.toggle(
                 FavoriteItem(
@@ -562,7 +532,7 @@ class AudioWorkViewModel internal constructor(
 
     fun setShelfMembership(shelfId: String, add: Boolean) {
         val repo = shelfRepository ?: return
-        val item = currentMediaItem()
+        val item = resolveAudioMediaItem(contentState.value.detail?.item, siteId, route)
         viewModelScope.launch(dispatchers.io) {
             if (add) {
                 repo.addItem(
@@ -588,7 +558,7 @@ class AudioWorkViewModel internal constructor(
         val repo = shelfRepository ?: return
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
-        val item = currentMediaItem()
+        val item = resolveAudioMediaItem(contentState.value.detail?.item, siteId, route)
         viewModelScope.launch(dispatchers.io) {
             val created = repo.createShelf(name = trimmed)
             repo.addItem(
@@ -790,7 +760,8 @@ class AudioWorkViewModel internal constructor(
         loadJob?.cancel()
         val repo = historyRepository
         val playback = playbackPort.state.value
-        if (repo != null && playback != null && isSameWork(playback) &&
+        if (repo != null && playback != null &&
+            isSameAudioWork(playback, workKey, contentState.value.resolvedCompositeKey) &&
             (playback.positionMs > 0L || playback.currentTrackIndex > 0)
         ) {
             backgroundScope.launch {
@@ -827,3 +798,53 @@ class AudioWorkViewModel internal constructor(
             "audio_work_${route.siteId}_${route.mediaId}"
     }
 }
+
+private suspend fun loadAudioWorkDetail(
+    siteRegistry: SiteRegistry,
+    siteId: SiteId,
+    route: RavenRoute.AudioWork,
+): VideoDetail {
+    val plugin = siteRegistry.get(siteId)
+        ?: throw SiteException.Unsupported("站点不可用：${route.siteId}")
+    val source = plugin.videoSource
+        ?: throw SiteException.Unsupported("站点不提供音声详情解析：${route.siteId}")
+    val url = route.url.ifBlank {
+        throw SiteException.Unsupported("缺少音声作品地址")
+    }
+    return source.loadVideoDetail(url)
+}
+
+private suspend fun loadSavedAudioProgress(
+    historyRepository: HistoryRepository?,
+    dispatchers: AppDispatchers,
+    siteId: SiteId,
+    resolvedMediaId: String,
+    routeMediaId: String,
+): WatchProgress? {
+    val repo = historyRepository ?: return null
+    return runCatching {
+        withContext(dispatchers.io) {
+            repo.getWatchProgress(siteId, resolvedMediaId)
+                ?: if (resolvedMediaId != routeMediaId) repo.getWatchProgress(siteId, routeMediaId) else null
+        }
+    }.getOrNull()
+}
+
+private fun isSameAudioWork(
+    playback: AudioPlaybackState,
+    workKey: String,
+    resolvedKey: String,
+): Boolean = playback.compositeKey == workKey || playback.compositeKey == resolvedKey
+
+private fun resolveAudioMediaItem(
+    detailItem: MediaItem?,
+    siteId: SiteId,
+    route: RavenRoute.AudioWork,
+): MediaItem = detailItem ?: MediaItem(
+    siteId = siteId,
+    id = route.mediaId,
+    url = route.url,
+    kind = MediaKind.AUDIO,
+    title = route.title.ifBlank { route.mediaId },
+    coverUrl = route.coverUrl,
+)

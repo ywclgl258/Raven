@@ -357,93 +357,10 @@ internal object PornhubParser {
         val detailScope = doc.select(
             ".video-detailed-info, .video-info-row, .pornstarsWrapper, .categoriesWrapper, .tagsWrapper, .video-action-tab, .userInfo",
         )
-        val authorLinks = detailScope.select(
-            "a[href*='/pornstar/'], a[href*='/model/'], a[href*='/channels/'], a[href*='/users/']",
-        ).ifEmpty {
-            doc.select("a[href*='/pornstar/'], a[href*='/model/'], a[href*='/channels/'], a[href*='/users/']")
-        }
-        val authors = authorLinks.mapNotNull { a ->
-            val rawHref = a.attr("href")
-            val absUrl = VideoSiteSupport.resolveAbsolute(baseUrl, rawHref)
-            val uri = UrlSanitizer.parseUriOrNull(absUrl) ?: return@mapNotNull null
-            val segments = VideoSiteSupport.pathSegments(uri)
-            val typeSegment = segments.getOrNull(0)?.lowercase(Locale.ROOT) ?: return@mapNotNull null
-            if (typeSegment !in AUTHOR_PATH_TYPES) return@mapNotNull null
-            val slug = segments.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val label = HtmlUrlCleaner.cleanText(a.text())
-            if (label.isBlank()) return@mapNotNull null
-            val avatar = VideoSiteSupport.resolveAbsolute(
-                baseUrl,
-                a.selectFirst("img")?.let { it.attr("data-src").ifBlank { it.attr("src") } },
-            )
-            AuthorRef(
-                id = slug,
-                name = label,
-                role = "performer",
-                url = "${baseUrl.trimEnd('/')}/$typeSegment/$slug",
-                avatarUrl = avatar,
-            )
-        }.distinctBy { it.id }.take(12)
-
-        val categoryLinks = detailScope.select("a[href*=categories/], a[href*=video?c=]")
-            .ifEmpty { doc.select("a[href*=categories/], a[href*=video?c=]") }
-        val categories = categoryLinks.mapNotNull { a ->
-            val href = a.attr("href")
-            val slug = href.substringAfter("categories/", href.substringAfter("c=", ""))
-                .substringBefore('&')
-                .substringBefore('?')
-                .trimEnd('/')
-            val label = HtmlUrlCleaner.cleanText(a.text())
-            if (slug.isBlank() || label.isBlank()) return@mapNotNull null
-            TagRef(
-                slug = slug,
-                label = label,
-                namespace = "category",
-                url = VideoSiteSupport.resolveAbsolute(baseUrl, href),
-            )
-        }.distinctBy { it.slug }.take(16)
-
-        val tagLinks = detailScope.select("a[href*=tags/]")
-            .ifEmpty { doc.select("a[href*=tags/]") }
-        val tags = tagLinks.mapNotNull { a ->
-            val href = a.attr("href")
-            val slug = href.substringAfter("tags/").substringBefore('?').substringBefore('#').trimEnd('/')
-            val label = HtmlUrlCleaner.cleanText(a.text())
-            if (slug.isBlank() || label.isBlank()) return@mapNotNull null
-            TagRef(
-                slug = slug,
-                label = label,
-                url = VideoSiteSupport.resolveAbsolute(baseUrl, href),
-            )
-        }.distinctBy { it.slug }.take(16)
-
-        val comments = doc.select("#cmtContent .commentBlock, .commentBlock").mapIndexedNotNull { idx, block ->
-            val author = HtmlUrlCleaner.cleanText(
-                block.selectFirst(".usernameLink, .usernameWrap a, .userName")?.text().orEmpty(),
-            )
-            val body = HtmlUrlCleaner.cleanText(
-                block.selectFirst(".commentMessage span, .commentMessage")?.text().orEmpty(),
-            )
-            if (body.isBlank()) return@mapIndexedNotNull null
-            val time = HtmlUrlCleaner.cleanText(block.selectFirst(".date, .commentDate")?.text().orEmpty())
-            val avatar = VideoSiteSupport.resolveAbsolute(
-                baseUrl,
-                block.selectFirst("img.avatar, .avatarTrigger img, img")?.let {
-                    it.attr("data-src").ifBlank { it.attr("src") }
-                },
-            )
-            val commentLikes = VideoSiteSupport.parseCount(
-                block.selectFirst(".voteTotal, .likes")?.text(),
-            )?.toInt()
-            CommentItem(
-                id = block.attr("data-comment-id").ifBlank { block.id().ifBlank { "phc-$idx" } },
-                author = author.ifBlank { "用户" },
-                body = body,
-                timestampLabel = time,
-                avatarUrl = avatar,
-                likes = commentLikes,
-            )
-        }.take(100)
+        val authors = parseDetailAuthors(detailScope, doc, baseUrl)
+        val categories = parseDetailCategories(detailScope, doc, baseUrl)
+        val tags = parseDetailTags(detailScope, doc, baseUrl)
+        val comments = parseDetailComments(doc, baseUrl)
 
         val related = parseCards(doc, baseUrl).filter { it.id != key }
         val downloadStreams = streams.filterNot { it.isHls }
@@ -477,6 +394,113 @@ internal object PornhubParser {
             seekPreviewVttUrl = seekPreviewVttUrl,
         )
     }
+
+    private fun parseDetailAuthors(
+        detailScope: org.jsoup.select.Elements,
+        doc: Document,
+        baseUrl: String,
+    ): List<AuthorRef> {
+        val authorLinks = detailScope.select(
+            "a[href*='/pornstar/'], a[href*='/model/'], a[href*='/channels/'], a[href*='/users/']",
+        ).ifEmpty {
+            doc.select("a[href*='/pornstar/'], a[href*='/model/'], a[href*='/channels/'], a[href*='/users/']")
+        }
+        return authorLinks.mapNotNull { a ->
+            val rawHref = a.attr("href")
+            val absUrl = VideoSiteSupport.resolveAbsolute(baseUrl, rawHref)
+            val uri = UrlSanitizer.parseUriOrNull(absUrl) ?: return@mapNotNull null
+            val segments = VideoSiteSupport.pathSegments(uri)
+            val typeSegment = segments.getOrNull(0)?.lowercase(Locale.ROOT) ?: return@mapNotNull null
+            if (typeSegment !in AUTHOR_PATH_TYPES) return@mapNotNull null
+            val slug = segments.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val label = HtmlUrlCleaner.cleanText(a.text())
+            if (label.isBlank()) return@mapNotNull null
+            val avatar = VideoSiteSupport.resolveAbsolute(
+                baseUrl,
+                a.selectFirst("img")?.let { it.attr("data-src").ifBlank { it.attr("src") } },
+            )
+            AuthorRef(
+                id = slug,
+                name = label,
+                role = "performer",
+                url = "${baseUrl.trimEnd('/')}/$typeSegment/$slug",
+                avatarUrl = avatar,
+            )
+        }.distinctBy { it.id }.take(12)
+    }
+
+    private fun parseDetailCategories(
+        detailScope: org.jsoup.select.Elements,
+        doc: Document,
+        baseUrl: String,
+    ): List<TagRef> {
+        val categoryLinks = detailScope.select("a[href*=categories/], a[href*=video?c=]")
+            .ifEmpty { doc.select("a[href*=categories/], a[href*=video?c=]") }
+        return categoryLinks.mapNotNull { a ->
+            val href = a.attr("href")
+            val slug = href.substringAfter("categories/", href.substringAfter("c=", ""))
+                .substringBefore('&')
+                .substringBefore('?')
+                .trimEnd('/')
+            val label = HtmlUrlCleaner.cleanText(a.text())
+            if (slug.isBlank() || label.isBlank()) return@mapNotNull null
+            TagRef(
+                slug = slug,
+                label = label,
+                namespace = "category",
+                url = VideoSiteSupport.resolveAbsolute(baseUrl, href),
+            )
+        }.distinctBy { it.slug }.take(16)
+    }
+
+    private fun parseDetailTags(
+        detailScope: org.jsoup.select.Elements,
+        doc: Document,
+        baseUrl: String,
+    ): List<TagRef> {
+        val tagLinks = detailScope.select("a[href*=tags/]")
+            .ifEmpty { doc.select("a[href*=tags/]") }
+        return tagLinks.mapNotNull { a ->
+            val href = a.attr("href")
+            val slug = href.substringAfter("tags/").substringBefore('?').substringBefore('#').trimEnd('/')
+            val label = HtmlUrlCleaner.cleanText(a.text())
+            if (slug.isBlank() || label.isBlank()) return@mapNotNull null
+            TagRef(
+                slug = slug,
+                label = label,
+                url = VideoSiteSupport.resolveAbsolute(baseUrl, href),
+            )
+        }.distinctBy { it.slug }.take(16)
+    }
+
+    private fun parseDetailComments(doc: Document, baseUrl: String): List<CommentItem> =
+        doc.select("#cmtContent .commentBlock, .commentBlock").mapIndexedNotNull { idx, block ->
+            val author = HtmlUrlCleaner.cleanText(
+                block.selectFirst(".usernameLink, .usernameWrap a, .userName")?.text().orEmpty(),
+            )
+            val body = HtmlUrlCleaner.cleanText(
+                block.selectFirst(".commentMessage span, .commentMessage")?.text().orEmpty(),
+            )
+            if (body.isBlank()) return@mapIndexedNotNull null
+            val time = HtmlUrlCleaner.cleanText(block.selectFirst(".date, .commentDate")?.text().orEmpty())
+            val avatar = VideoSiteSupport.resolveAbsolute(
+                baseUrl,
+                block.selectFirst("img.avatar, .avatarTrigger img, img")?.let {
+                    it.attr("data-src").ifBlank { it.attr("src") }
+                },
+            )
+            val commentLikes = VideoSiteSupport.parseCount(
+                block.selectFirst(".voteTotal, .likes")?.text(),
+            )?.toInt()
+            CommentItem(
+                id = block.attr("data-comment-id").ifBlank { block.id().ifBlank { "phc-$idx" } },
+                author = author.ifBlank { "用户" },
+                body = body,
+                timestampLabel = time,
+                avatarUrl = avatar,
+                likes = commentLikes,
+            )
+        }.take(100)
 
     fun totalPages(doc: Document, currentPage: Int): Int {
         val maxFound = doc.select("a[href*=page=], li.page_number a[href]").mapNotNull { a ->

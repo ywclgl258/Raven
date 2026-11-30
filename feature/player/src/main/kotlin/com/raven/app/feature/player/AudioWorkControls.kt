@@ -271,6 +271,66 @@ internal fun AudioTrackRowItem(
     }
 }
 
+private data class AudioPanelDerivedState(
+    val active: Boolean,
+    val isPlaying: Boolean,
+    val isBuffering: Boolean,
+    val isEnded: Boolean,
+    val hasStreams: Boolean,
+    val errorText: String?,
+    val statusLine: String?,
+    val positionMs: Long,
+    val durationMs: Long,
+    val canSeekBack: Boolean,
+    val canSeekForward: Boolean,
+    val canPrev: Boolean,
+    val canNext: Boolean,
+    val trackCount: Int,
+)
+
+private fun resolveAudioPanelState(ui: AudioWorkUiState): AudioPanelDerivedState {
+    val playback = ui.playback
+    val active = playback != null && ui.isLoadedWorkActive
+    val tracks = ui.tracks
+    val previewIndex = ui.previewTrackIndex
+    val currentTrack = tracks.getOrNull(previewIndex)
+    val durationMs = if (active) playback.durationMs else 0L
+    val positionMs = when {
+        active -> playback.positionMs
+        ui.savedResume != null -> ui.savedResume.positionMs
+        else -> 0L
+    }
+    val statusLine = currentTrack?.let { track ->
+        val statusPrefix = when {
+            active && playback.isBuffering -> "缓冲中 · "
+            active -> ""
+            ui.savedResume != null -> "上次听到 · "
+            else -> "准备就绪 · "
+        }
+        "$statusPrefix${previewIndex + 1} / ${tracks.size} · ${track.title}"
+    }
+    val isEnded = active && !playback.isPlaying && !playback.isBuffering &&
+        durationMs > 0L && positionMs >= (durationMs - 500L).coerceAtLeast(0L) &&
+        previewIndex >= tracks.lastIndex.coerceAtLeast(0)
+    val repeatAll = ui.repeatMode == AudioRepeatMode.REPEAT_ALL
+    return AudioPanelDerivedState(
+        active = active,
+        isPlaying = active && playback.isPlaying,
+        isBuffering = active && playback.isBuffering,
+        isEnded = isEnded,
+        hasStreams = tracks.isNotEmpty(),
+        errorText = if (active) playback.errorMessage else ui.loadError,
+        statusLine = statusLine,
+        positionMs = positionMs,
+        durationMs = durationMs,
+        canSeekBack = active && (durationMs > 0L || positionMs > 0L),
+        canSeekForward = active && durationMs > 0L,
+        canPrev = active && tracks.size > 1 && (previewIndex > 0 || repeatAll),
+        canNext = tracks.size > 1 && (!active || previewIndex < tracks.lastIndex || repeatAll),
+        trackCount = tracks.size,
+    )
+}
+
 @Composable
 internal fun AudioPlaybackPanel(
     ui: AudioWorkUiState,
@@ -286,13 +346,7 @@ internal fun AudioPlaybackPanel(
     onRetryPlayback: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val playback = ui.playback
-    val active = playback != null && ui.isLoadedWorkActive
-    val tracks = ui.tracks
-    val hasStreams = tracks.isNotEmpty()
-    val previewIndex = ui.previewTrackIndex
-    val currentTrack = tracks.getOrNull(previewIndex)
-    val errorText = if (active) playback.errorMessage else ui.loadError
+    val panel = resolveAudioPanelState(ui)
 
     Column(
         modifier = Modifier
@@ -302,66 +356,41 @@ internal fun AudioPlaybackPanel(
             .navigationBarsPadding()
             .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
-        if (errorText != null) {
+        if (panel.errorText != null) {
             AudioInlineErrorBanner(
-                message = errorText,
+                message = panel.errorText,
                 onRetry = onRetryPlayback,
             )
             Spacer(modifier = Modifier.height(6.dp))
         }
-        if (currentTrack != null) {
-            val statusPrefix = when {
-                active && playback.isBuffering -> "缓冲中 · "
-                active -> ""
-                ui.savedResume != null -> "上次听到 · "
-                else -> "准备就绪 · "
-            }
+        if (panel.statusLine != null) {
             Text(
-                text = "$statusPrefix${previewIndex + 1} / ${tracks.size} · ${currentTrack.title}",
+                text = panel.statusLine,
                 style = MaterialTheme.typography.labelMedium.tabular(),
-                color = if (active) colors.inkPrimary else colors.inkSecondary,
+                color = if (panel.active) colors.inkPrimary else colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        val durationMs = if (active) playback.durationMs else 0L
-        val positionMs = when {
-            active -> playback.positionMs
-            ui.savedResume != null -> ui.savedResume.positionMs
-            else -> 0L
-        }
-        val isEnded = active && !playback.isPlaying && !playback.isBuffering &&
-            durationMs > 0L && positionMs >= (durationMs - 500L).coerceAtLeast(0L) &&
-            previewIndex >= tracks.lastIndex.coerceAtLeast(0)
-        val canSeekBack = active && (durationMs > 0L || positionMs > 0L)
-        val canSeekForward = active && durationMs > 0L
-        val canPrev = active && tracks.size > 1 &&
-            (previewIndex > 0 || ui.repeatMode == AudioRepeatMode.REPEAT_ALL)
-        val canNext = tracks.size > 1 && (
-            !active ||
-                previewIndex < tracks.lastIndex ||
-                ui.repeatMode == AudioRepeatMode.REPEAT_ALL
-            )
-
         AudioProgressBar(
-            active = active,
-            positionMs = positionMs,
-            durationMs = durationMs,
+            active = panel.active,
+            positionMs = panel.positionMs,
+            durationMs = panel.durationMs,
             onSeekTo = onSeekTo,
         )
         Spacer(modifier = Modifier.height(4.dp))
         AudioTransportRow(
-            active = active,
-            isPlaying = active && playback.isPlaying,
-            isBuffering = active && playback.isBuffering,
-            isEnded = isEnded,
-            hasStreams = hasStreams,
-            canSeekBack = canSeekBack,
-            canSeekForward = canSeekForward,
-            multiTrack = tracks.size > 1,
-            canPrev = canPrev,
-            canNext = canNext,
+            active = panel.active,
+            isPlaying = panel.isPlaying,
+            isBuffering = panel.isBuffering,
+            isEnded = panel.isEnded,
+            hasStreams = panel.hasStreams,
+            canSeekBack = panel.canSeekBack,
+            canSeekForward = panel.canSeekForward,
+            multiTrack = panel.trackCount > 1,
+            canPrev = panel.canPrev,
+            canNext = panel.canNext,
             onPrimaryPlayPause = onPrimaryPlayPause,
             onSeekBy = onSeekBy,
             onPrev = onPrevTrack,
@@ -372,7 +401,7 @@ internal fun AudioPlaybackPanel(
             repeatMode = ui.repeatMode,
             speed = ui.effectiveSpeed,
             sleepTimer = ui.sleepTimer,
-            trackCount = tracks.size,
+            trackCount = panel.trackCount,
             onCycleRepeatMode = onCycleRepeatMode,
             onOpenSpeedSheet = onOpenSpeedSheet,
             onOpenSleepTimerSheet = onOpenSleepTimerSheet,

@@ -329,46 +329,9 @@ internal object Asmr100Parsers {
             lines.add(timeParts.joinToString(" · "))
         }
 
-        val dlCount = workJson.longField("dl_count")?.takeIf { it > 0L }
-        val rate = workJson.doubleField("rate_average_2dp")?.takeIf { it > 0.0 && it <= 5.0 }
-        val rateCount = workJson.intField("rate_count")?.takeIf { it > 0 }
-        val reviewCount = workJson.intField("review_count")?.takeIf { it > 0 }
-        val price = workJson.intField("price")?.takeIf { it > 0 }
-        val statParts = buildList {
-            dlCount?.let { add("销量：$it") }
-            if (rate != null) {
-                val formattedRate = String.format(Locale.ROOT, "%.2f", rate)
-                val suffix = if (rateCount != null) " ($rateCount 评)" else ""
-                add("评分：$formattedRate ★$suffix")
-            }
-            reviewCount?.let { add("评论：$it") }
-            price?.let { add("售价：¥$it") }
-        }
-        if (statParts.isNotEmpty()) {
-            lines.add(statParts.joinToString(" · "))
-        }
-
-        val assetParts = buildList {
-            if (trackSummary.streams.isNotEmpty()) add("${trackSummary.streams.size} 条音轨")
-            if (trackSummary.subtitleCount > 0) add("${trackSummary.subtitleCount} 份字幕")
-            if (trackSummary.scriptCount > 0) add("${trackSummary.scriptCount} 份台本")
-            if (trackSummary.imageCount > 0) add("${trackSummary.imageCount} 张特典图")
-        }
-        if (assetParts.isNotEmpty()) {
-            lines.add("内容：${assetParts.joinToString(" · ")}")
-        }
-
-        val editions = workJson.arrayField("other_language_editions_in_db")
-            ?.mapNotNull { it as? JsonObject }
-            ?.mapNotNull { ed ->
-                val edId = ed.stringField("source_id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val edLang = ed.stringField("lang")?.takeIf { it.isNotBlank() } ?: "其他版本"
-                "$edLang ($edId)"
-            }
-            .orEmpty()
-        if (editions.isNotEmpty()) {
-            lines.add("关联语言版本：${editions.joinToString(" / ")}")
-        }
+        buildDescriptionStatLine(workJson)?.let(lines::add)
+        buildDescriptionAssetLine(trackSummary)?.let(lines::add)
+        buildDescriptionEditionLine(workJson)?.let(lines::add)
 
         return lines.joinToString("\n")
     }
@@ -705,4 +668,45 @@ internal fun JsonObject.i18nName(localeKey: String): String? {
         else -> null
     }
     return raw?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
+}
+
+private fun buildDescriptionStatLine(workJson: JsonObject): String? {
+    val dlCount = workJson.longField("dl_count")?.takeIf { it > 0L }
+    val rate = workJson.doubleField("rate_average_2dp")?.takeIf { it > 0.0 && it <= 5.0 }
+    val rateCount = workJson.intField("rate_count")?.takeIf { it > 0 }
+    val reviewCount = workJson.intField("review_count")?.takeIf { it > 0 }
+    val price = workJson.intField("price")?.takeIf { it > 0 }
+    val statParts = buildList {
+        dlCount?.let { add("销量：$it") }
+        if (rate != null) {
+            val formattedRate = String.format(Locale.ROOT, "%.2f", rate)
+            val suffix = if (rateCount != null) " ($rateCount 评)" else ""
+            add("评分：$formattedRate ★$suffix")
+        }
+        reviewCount?.let { add("评论：$it") }
+        price?.let { add("售价：¥$it") }
+    }
+    return statParts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+private fun buildDescriptionAssetLine(trackSummary: Asmr100TrackSummary): String? {
+    val assetParts = buildList {
+        if (trackSummary.streams.isNotEmpty()) add("${trackSummary.streams.size} 条音轨")
+        if (trackSummary.subtitleCount > 0) add("${trackSummary.subtitleCount} 份字幕")
+        if (trackSummary.scriptCount > 0) add("${trackSummary.scriptCount} 份台本")
+        if (trackSummary.imageCount > 0) add("${trackSummary.imageCount} 张特典图")
+    }
+    return assetParts.takeIf { it.isNotEmpty() }?.let { "内容：${it.joinToString(" · ")}" }
+}
+
+private fun buildDescriptionEditionLine(workJson: JsonObject): String? {
+    val editions = workJson.arrayField("other_language_editions_in_db")
+        ?.mapNotNull { it as? JsonObject }
+        ?.mapNotNull { ed ->
+            val edId = ed.stringField("source_id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val edLang = ed.stringField("lang")?.takeIf { it.isNotBlank() } ?: "其他版本"
+            "$edLang ($edId)"
+        }
+        .orEmpty()
+    return editions.takeIf { it.isNotEmpty() }?.let { "关联语言版本：${it.joinToString(" / ")}" }
 }

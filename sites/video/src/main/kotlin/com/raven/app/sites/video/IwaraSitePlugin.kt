@@ -801,28 +801,8 @@ class IwaraSitePlugin(
             if (request.scope == SearchScope.AUTHOR && query.isNotEmpty()) {
                 params.add("user" to query)
             }
-            val year = request.advancedFilters.year
-            if (year != null && year in 1900..2200) {
-                val month = request.advancedFilters.month?.takeIf { it in 1..12 }
-                val dateVal = if (month != null) "%04d-%02d".format(java.util.Locale.ROOT, year, month) else year.toString()
-                params.add("date" to dateVal)
-            }
-
-            val sort = when {
-                request.section == "popular" -> "popularity"
-                request.section == "liked" || request.section == "image-likes" -> "likes"
-                request.section == "trending" -> "trending"
-                request.section == "views" -> "views"
-                isSearch && (request.sort == FeedSort.RELEVANCE || request.sort == FeedSort.DEFAULT) -> null
-                else -> when (request.sort) {
-                    FeedSort.TRENDING -> "trending"
-                    FeedSort.POPULAR -> "popularity"
-                    FeedSort.VIEWS -> "views"
-                    FeedSort.LIKES, FeedSort.RATING -> "likes"
-                    else -> "date"
-                }
-            }
-            sort?.let { params.add("sort" to it) }
+            resolveIwaraDateParam(request.advancedFilters)?.let { params.add("date" to it) }
+            resolveIwaraFeedSort(request, isSearch)?.let { params.add("sort" to it) }
 
             val queryStr = params.joinToString("&") { (k, v) ->
                 "${HtmlUrlCleaner.encodeQueryParam(k)}=${HtmlUrlCleaner.encodeQueryParam(v)}"
@@ -933,4 +913,25 @@ class IwaraSitePlugin(
 
     private fun requireJsonArray(el: JsonElement): JsonArray =
         el as? JsonArray ?: throw SiteException.ParseError("站点返回了非 JSON 数组结构", siteId = SiteId.IWARA)
+}
+
+private fun resolveIwaraDateParam(filters: com.raven.app.core.model.AdvancedSearchFilters): String? {
+    val year = filters.year?.takeIf { it in 1900..2200 } ?: return null
+    val month = filters.month?.takeIf { it in 1..12 }
+    return if (month != null) "%04d-%02d".format(java.util.Locale.ROOT, year, month) else year.toString()
+}
+
+private fun resolveIwaraFeedSort(request: FeedRequest, isSearch: Boolean): String? = when {
+    request.section == "popular" -> "popularity"
+    request.section == "liked" || request.section == "image-likes" -> "likes"
+    request.section == "trending" -> "trending"
+    request.section == "views" -> "views"
+    isSearch && (request.sort == FeedSort.RELEVANCE || request.sort == FeedSort.DEFAULT) -> null
+    else -> when (request.sort) {
+        FeedSort.TRENDING -> "trending"
+        FeedSort.POPULAR -> "popularity"
+        FeedSort.VIEWS -> "views"
+        FeedSort.LIKES, FeedSort.RATING -> "likes"
+        else -> "date"
+    }
 }

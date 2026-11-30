@@ -201,41 +201,7 @@ internal class EhHtmlParser(
             throw SiteException.ParseError("画廊没有可读取的页码，请检查账号权限或刷新重试", siteId = siteId)
         }
 
-        val tags = mutableListOf<TagRef>()
-        val authors = mutableListOf<AuthorRef>()
-        val characters = mutableListOf<TagRef>()
-        doc.select("#taglist a[href]").forEach { anchor ->
-            val href = anchor.absUrl("href")
-            val resolved = linkResolver.resolve(href) as? ResolvedLink.Feed ?: return@forEach
-            val fullTag = resolved.request.query?.trim().orEmpty()
-            if (fullTag.isEmpty()) return@forEach
-            val namespace = if (fullTag.contains(':')) fullTag.substringBefore(':') else ""
-            val label = if (fullTag.contains(':')) fullTag.substringAfter(':') else fullTag
-            val tagRef = TagRef(slug = fullTag, label = label, namespace = namespace, url = href)
-            if (tags.none { it.slug == tagRef.slug }) {
-                tags.add(tagRef)
-            }
-            when (namespace) {
-                "artist", "group" -> {
-                    if (authors.none { it.id == label }) {
-                        authors.add(AuthorRef(id = label, name = label, role = namespace, url = href))
-                    }
-                }
-                "character" -> {
-                    if (characters.none { it.slug == tagRef.slug }) {
-                        characters.add(tagRef)
-                    }
-                }
-            }
-        }
-
-        val uploader = HtmlUrlCleaner.cleanText(doc.selectFirst("#gdn a")?.text().orEmpty())
-        if (uploader.isNotEmpty()) {
-            val uploaderUrl = ComicUrl.requireParse(descriptor.baseUrl, siteId)
-                .setQueryParameter("f_search", "uploader:\"$uploader\"")
-                .toString()
-            authors.add(0, AuthorRef(id = uploader, name = uploader, role = "uploader", url = uploaderUrl))
-        }
+        val (tags, authors, characters) = parseDetailTaxonomy(doc)
 
         val cover = doc.selectFirst("#gd1 [style]")
             ?.let { ehExtractCssImageUrl(it.attr("style"), canonical) }
@@ -307,6 +273,46 @@ internal class EhHtmlParser(
             previewPageSize = previewPages.size,
             fileSizeLabel = fileSize,
         )
+    }
+
+    private fun parseDetailTaxonomy(
+        doc: Document,
+    ): Triple<List<TagRef>, List<AuthorRef>, List<TagRef>> {
+        val tags = mutableListOf<TagRef>()
+        val authors = mutableListOf<AuthorRef>()
+        val characters = mutableListOf<TagRef>()
+        doc.select("#taglist a[href]").forEach { anchor ->
+            val href = anchor.absUrl("href")
+            val resolved = linkResolver.resolve(href) as? ResolvedLink.Feed ?: return@forEach
+            val fullTag = resolved.request.query?.trim().orEmpty()
+            if (fullTag.isEmpty()) return@forEach
+            val namespace = if (fullTag.contains(':')) fullTag.substringBefore(':') else ""
+            val label = if (fullTag.contains(':')) fullTag.substringAfter(':') else fullTag
+            val tagRef = TagRef(slug = fullTag, label = label, namespace = namespace, url = href)
+            if (tags.none { it.slug == tagRef.slug }) {
+                tags.add(tagRef)
+            }
+            when (namespace) {
+                "artist", "group" -> {
+                    if (authors.none { it.id == label }) {
+                        authors.add(AuthorRef(id = label, name = label, role = namespace, url = href))
+                    }
+                }
+                "character" -> {
+                    if (characters.none { it.slug == tagRef.slug }) {
+                        characters.add(tagRef)
+                    }
+                }
+            }
+        }
+        val uploader = HtmlUrlCleaner.cleanText(doc.selectFirst("#gdn a")?.text().orEmpty())
+        if (uploader.isNotEmpty()) {
+            val uploaderUrl = ComicUrl.requireParse(descriptor.baseUrl, siteId)
+                .setQueryParameter("f_search", "uploader:\"$uploader\"")
+                .toString()
+            authors.add(0, AuthorRef(id = uploader, name = uploader, role = "uploader", url = uploaderUrl))
+        }
+        return Triple(tags, authors, characters)
     }
 
     fun parseComments(doc: Document): List<CommentItem> =

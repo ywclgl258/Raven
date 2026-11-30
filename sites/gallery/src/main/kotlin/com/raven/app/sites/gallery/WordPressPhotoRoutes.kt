@@ -256,161 +256,162 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
         val queryParams = GalleryUrlUtils.queryParameters(uri)
 
         return when (val scheme = config.routeScheme) {
-            is PhotoRouteScheme.WordPressPath -> {
-                val page = extractWpPathPage(segments)
-                val searchQuery = queryParams[scheme.searchQueryParam]?.trim()
-                if (!searchQuery.isNullOrEmpty()) {
-                    return ResolvedLink.Feed(
-                        FeedRequest(siteId = siteId, query = searchQuery, page = page),
-                    )
-                }
-                if (segments.size >= 2 && segments[0].equals("category", ignoreCase = true)) {
-                    return ResolvedLink.Feed(
-                        FeedRequest(siteId = siteId, category = segments[1], page = page),
-                    )
-                }
-                if (segments.size >= 2 && segments[0].equals("tag", ignoreCase = true)) {
-                    return ResolvedLink.Feed(
-                        FeedRequest(siteId = siteId, query = segments[1], scope = SearchScope.TAG, page = page),
-                    )
-                }
-                val catParam = scheme.categoryQueryParam?.let { queryParams[it]?.trim() }
-                if (!catParam.isNullOrEmpty()) {
-                    return ResolvedLink.Feed(
-                        FeedRequest(siteId = siteId, category = catParam, page = page),
-                    )
-                }
-                val baseSegments = stripWpPageSuffix(segments)
-                val popularSegments = scheme.popularPath?.trim('/')?.split('/')?.filter { it.isNotEmpty() }
-                if (popularSegments != null && baseSegments.equalsIgnoreCase(popularSegments)) {
-                    return ResolvedLink.Feed(
-                        FeedRequest(siteId = siteId, section = "popular", sort = FeedSort.POPULAR, page = page),
-                    )
-                }
-                for ((sectionId, mappedPath) in scheme.sectionPaths) {
-                    val targetSegments = mappedPath.trim('/').split('/').filter { it.isNotEmpty() }
-                    if (targetSegments.isNotEmpty() && baseSegments.equalsIgnoreCase(targetSegments)) {
-                        return ResolvedLink.Feed(
-                            FeedRequest(siteId = siteId, section = sectionId, category = sectionId, page = page),
-                        )
-                    }
-                }
-                if (segments.isEmpty() || (segments.size == 2 && segments[0].equals("page", ignoreCase = true) && segments[1].toIntOrNull() != null)) {
-                    return ResolvedLink.Feed(
-                        FeedRequest(siteId = siteId, section = "latest", page = page),
-                    )
-                }
-                null
-            }
+            is PhotoRouteScheme.WordPressPath -> resolveWordPressPathLink(scheme, segments, queryParams)
+            is PhotoRouteScheme.QueryParamWithPathSearch -> resolveQueryParamPathLink(scheme, segments, queryParams)
+            is PhotoRouteScheme.GalleryEpicRoutes -> resolveGalleryEpicLink(path, queryParams, httpsUrl)
+        }
+    }
 
-            is PhotoRouteScheme.QueryParamWithPathSearch -> {
-                val queryPage = queryParams[scheme.pageQueryParam]?.toIntOrNull()?.takeIf { it > 0 } ?: 1
-                if (segments.size >= 2 && segments[0].equals("search", ignoreCase = true)) {
-                    val page = extractWpPathPage(segments)
-                    return ResolvedLink.Feed(
-                        FeedRequest(siteId = siteId, query = segments[1], page = page),
-                    )
-                }
-                if (segments.size >= 2 && segments[0].equals("pages", ignoreCase = true)) {
-                    val slug = segments[1]
-                    return if (slug.equals("popular", ignoreCase = true)) {
-                        ResolvedLink.Feed(
-                            FeedRequest(siteId = siteId, section = "popular", sort = FeedSort.POPULAR, page = queryPage),
-                        )
-                    } else {
-                        ResolvedLink.Feed(
-                            FeedRequest(siteId = siteId, section = slug, category = slug, page = queryPage),
-                        )
-                    }
-                }
-                if (segments.size >= 2 && segments[0].equals("tag", ignoreCase = true)) {
-                    return ResolvedLink.Feed(
-                        FeedRequest(siteId = siteId, query = segments[1], scope = SearchScope.TAG, page = queryPage),
-                    )
-                }
-                if (segments.isEmpty()) {
-                    return ResolvedLink.Feed(
-                        FeedRequest(siteId = siteId, section = "latest", page = queryPage),
-                    )
-                }
-                null
-            }
-
-            is PhotoRouteScheme.GalleryEpicRoutes -> {
-                GALLERY_EPIC_COSERS_REGEX.matchEntire(path)?.let { match ->
-                    val page = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
-                    val coserQuery = queryParams["coserName"].orEmpty().trim()
-                    val dirSection = "cosers:$page:$coserQuery"
-                    return ResolvedLink.Directory(
-                        siteId = siteId,
-                        section = dirSection,
-                        canonicalUrl = httpsUrl,
-                    )
-                }
-                GALLERY_EPIC_COSER_REGEX.matchEntire(path)?.let { match ->
-                    val coserId = match.groupValues[1]
-                    val page = match.groupValues[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
-                    return ResolvedLink.Feed(
-                        FeedRequest(
-                            siteId = siteId,
-                            section = "coser",
-                            category = coserId,
-                            query = coserId,
-                            scope = SearchScope.AUTHOR,
-                            page = page,
-                        ),
-                    )
-                }
-                GALLERY_EPIC_CHARACTER_REGEX.matchEntire(path)?.let { match ->
-                    val charId = match.groupValues[1]
-                    return ResolvedLink.Feed(
-                        FeedRequest(
-                            siteId = siteId,
-                            section = "character",
-                            category = charId,
-                            query = charId,
-                            scope = SearchScope.CHARACTER,
-                            page = 1,
-                        ),
-                    )
-                }
-                GALLERY_EPIC_PARODY_REGEX.matchEntire(path)?.let { match ->
-                    val parodyId = match.groupValues[1]
-                    return ResolvedLink.Directory(
-                        siteId = siteId,
-                        section = "series:$parodyId",
-                        canonicalUrl = "${descriptor.baseUrl}/en/parody/$parodyId",
-                    )
-                }
-                if (GALLERY_EPIC_PARODIES_REGEX.matches(path)) {
-                    return ResolvedLink.Directory(
-                        siteId = siteId,
-                        section = "parodies",
-                        canonicalUrl = "${descriptor.baseUrl}/en/parodies",
-                    )
-                }
-                GALLERY_EPIC_CHARACTERS_REGEX.matchEntire(path)?.let { match ->
-                    val page = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: 1
-                    return ResolvedLink.Directory(
-                        siteId = siteId,
-                        section = if (page > 1) "characters:$page" else "characters",
-                        canonicalUrl = "${descriptor.baseUrl}/en/characters/$page",
-                    )
-                }
-                GALLERY_EPIC_COSPLAYS_REGEX.matchEntire(path)?.let { match ->
-                    val page = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
-                    return ResolvedLink.Feed(
-                        FeedRequest(siteId = siteId, section = "latest", page = page),
-                    )
-                }
-                if (GALLERY_EPIC_HOME_REGEX.matches(path)) {
-                    return ResolvedLink.Feed(
-                        FeedRequest(siteId = siteId, section = "latest", page = 1),
-                    )
-                }
-                null
+    private fun resolveWordPressPathLink(
+        scheme: PhotoRouteScheme.WordPressPath,
+        segments: List<String>,
+        queryParams: Map<String, String>,
+    ): ResolvedLink? {
+        val page = extractWpPathPage(segments)
+        val searchQuery = queryParams[scheme.searchQueryParam]?.trim()
+        if (!searchQuery.isNullOrEmpty()) {
+            return ResolvedLink.Feed(FeedRequest(siteId = siteId, query = searchQuery, page = page))
+        }
+        if (segments.size >= 2 && segments[0].equals("category", ignoreCase = true)) {
+            return ResolvedLink.Feed(FeedRequest(siteId = siteId, category = segments[1], page = page))
+        }
+        if (segments.size >= 2 && segments[0].equals("tag", ignoreCase = true)) {
+            return ResolvedLink.Feed(
+                FeedRequest(siteId = siteId, query = segments[1], scope = SearchScope.TAG, page = page),
+            )
+        }
+        val catParam = scheme.categoryQueryParam?.let { queryParams[it]?.trim() }
+        if (!catParam.isNullOrEmpty()) {
+            return ResolvedLink.Feed(FeedRequest(siteId = siteId, category = catParam, page = page))
+        }
+        val baseSegments = stripWpPageSuffix(segments)
+        val popularSegments = scheme.popularPath?.trim('/')?.split('/')?.filter { it.isNotEmpty() }
+        if (popularSegments != null && baseSegments.equalsIgnoreCase(popularSegments)) {
+            return ResolvedLink.Feed(
+                FeedRequest(siteId = siteId, section = "popular", sort = FeedSort.POPULAR, page = page),
+            )
+        }
+        for ((sectionId, mappedPath) in scheme.sectionPaths) {
+            val targetSegments = mappedPath.trim('/').split('/').filter { it.isNotEmpty() }
+            if (targetSegments.isNotEmpty() && baseSegments.equalsIgnoreCase(targetSegments)) {
+                return ResolvedLink.Feed(
+                    FeedRequest(siteId = siteId, section = sectionId, category = sectionId, page = page),
+                )
             }
         }
+        if (segments.isEmpty() ||
+            (segments.size == 2 && segments[0].equals("page", ignoreCase = true) && segments[1].toIntOrNull() != null)
+        ) {
+            return ResolvedLink.Feed(FeedRequest(siteId = siteId, section = "latest", page = page))
+        }
+        return null
+    }
+
+    private fun resolveQueryParamPathLink(
+        scheme: PhotoRouteScheme.QueryParamWithPathSearch,
+        segments: List<String>,
+        queryParams: Map<String, String>,
+    ): ResolvedLink? {
+        val queryPage = queryParams[scheme.pageQueryParam]?.toIntOrNull()?.takeIf { it > 0 } ?: 1
+        if (segments.size >= 2 && segments[0].equals("search", ignoreCase = true)) {
+            val page = extractWpPathPage(segments)
+            return ResolvedLink.Feed(FeedRequest(siteId = siteId, query = segments[1], page = page))
+        }
+        if (segments.size >= 2 && segments[0].equals("pages", ignoreCase = true)) {
+            val slug = segments[1]
+            return if (slug.equals("popular", ignoreCase = true)) {
+                ResolvedLink.Feed(
+                    FeedRequest(siteId = siteId, section = "popular", sort = FeedSort.POPULAR, page = queryPage),
+                )
+            } else {
+                ResolvedLink.Feed(
+                    FeedRequest(siteId = siteId, section = slug, category = slug, page = queryPage),
+                )
+            }
+        }
+        if (segments.size >= 2 && segments[0].equals("tag", ignoreCase = true)) {
+            return ResolvedLink.Feed(
+                FeedRequest(siteId = siteId, query = segments[1], scope = SearchScope.TAG, page = queryPage),
+            )
+        }
+        if (segments.isEmpty()) {
+            return ResolvedLink.Feed(FeedRequest(siteId = siteId, section = "latest", page = queryPage))
+        }
+        return null
+    }
+
+    private fun resolveGalleryEpicLink(
+        path: String,
+        queryParams: Map<String, String>,
+        httpsUrl: String,
+    ): ResolvedLink? {
+        GALLERY_EPIC_COSERS_REGEX.matchEntire(path)?.let { match ->
+            val page = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+            val coserQuery = queryParams["coserName"].orEmpty().trim()
+            return ResolvedLink.Directory(
+                siteId = siteId,
+                section = "cosers:$page:$coserQuery",
+                canonicalUrl = httpsUrl,
+            )
+        }
+        GALLERY_EPIC_COSER_REGEX.matchEntire(path)?.let { match ->
+            val coserId = match.groupValues[1]
+            val page = match.groupValues[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
+            return ResolvedLink.Feed(
+                FeedRequest(
+                    siteId = siteId,
+                    section = "coser",
+                    category = coserId,
+                    query = coserId,
+                    scope = SearchScope.AUTHOR,
+                    page = page,
+                ),
+            )
+        }
+        GALLERY_EPIC_CHARACTER_REGEX.matchEntire(path)?.let { match ->
+            val charId = match.groupValues[1]
+            return ResolvedLink.Feed(
+                FeedRequest(
+                    siteId = siteId,
+                    section = "character",
+                    category = charId,
+                    query = charId,
+                    scope = SearchScope.CHARACTER,
+                    page = 1,
+                ),
+            )
+        }
+        GALLERY_EPIC_PARODY_REGEX.matchEntire(path)?.let { match ->
+            val parodyId = match.groupValues[1]
+            return ResolvedLink.Directory(
+                siteId = siteId,
+                section = "series:$parodyId",
+                canonicalUrl = "${descriptor.baseUrl}/en/parody/$parodyId",
+            )
+        }
+        if (GALLERY_EPIC_PARODIES_REGEX.matches(path)) {
+            return ResolvedLink.Directory(
+                siteId = siteId,
+                section = "parodies",
+                canonicalUrl = "${descriptor.baseUrl}/en/parodies",
+            )
+        }
+        GALLERY_EPIC_CHARACTERS_REGEX.matchEntire(path)?.let { match ->
+            val page = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: 1
+            return ResolvedLink.Directory(
+                siteId = siteId,
+                section = if (page > 1) "characters:$page" else "characters",
+                canonicalUrl = "${descriptor.baseUrl}/en/characters/$page",
+            )
+        }
+        GALLERY_EPIC_COSPLAYS_REGEX.matchEntire(path)?.let { match ->
+            val page = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+            return ResolvedLink.Feed(FeedRequest(siteId = siteId, section = "latest", page = page))
+        }
+        if (GALLERY_EPIC_HOME_REGEX.matches(path)) {
+            return ResolvedLink.Feed(FeedRequest(siteId = siteId, section = "latest", page = 1))
+        }
+        return null
     }
 
     private fun stripWpPageSuffix(segments: List<String>): List<String> {

@@ -14,6 +14,7 @@ import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.JsExtractor
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 /**
@@ -143,6 +144,13 @@ internal object R34vParser {
         return emptyMap()
     }
 
+    private data class R34vTaxonomy(
+        val tags: List<TagRef>,
+        val characters: List<TagRef>,
+        val categories: List<TagRef>,
+        val authors: List<AuthorRef>,
+    )
+
     fun parseDetail(
         html: String,
         fallbackUrl: String,
@@ -156,96 +164,12 @@ internal object R34vParser {
         if (id.isBlank()) {
             throw SiteException.ParseError("详情页无法识别：缺少视频 ID", siteId = SiteId.R34V)
         }
-        val streamKeys = listOf("video_url", "video_alt_url", "video_alt_url2", "video_alt_url3", "video_alt_url4")
-        val streams = streamKeys.mapNotNull { key ->
-            val rawUrl = fv[key]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, rawUrl)
-            if (resolved.isBlank()) return@mapNotNull null
-            val label = HtmlUrlCleaner.cleanText(fv["${key}_text"].orEmpty()).ifBlank { "原画" }
-            val isHls = resolved.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
-            VideoStream(
-                quality = label,
-                label = label,
-                url = resolved,
-                isHls = isHls,
-                mimeTypeHint = if (isHls) "application/vnd.apple.mpegurl" else "video/mp4",
-            )
-        }.distinctBy { it.label }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
+        val streams = parseDetailStreams(fv, baseUrl)
         if (streams.isEmpty()) {
             throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.R34V)
         }
 
-        val tags = mutableListOf<TagRef>()
-        val characters = mutableListOf<TagRef>()
-        val categories = mutableListOf<TagRef>()
-        val authors = mutableListOf<AuthorRef>()
-
-        val headingNames = mapOf(
-            "characters" to "characters",
-            "categories" to "categories",
-            "channel" to "channels",
-            "channels" to "channels",
-            "artists" to "artists",
-            "artist" to "artists",
-            "tags" to "tags",
-        )
-        for (heading in doc.select(".vp-group__title")) {
-            val bucket = headingNames[heading.text().lowercase().trim()] ?: continue
-            var next = heading.nextElementSibling()
-            while (next != null && !next.hasClass("vp-group__title")) {
-                val links = next.select("a[href]").toMutableList()
-                if (next.tagName() == "a") links.add(next)
-                for (a in links) {
-                    val m = groupLinkRegex.find(a.attr("href")) ?: continue
-                    val slug = m.groupValues[2]
-                    val label = a.cleanText().ifBlank { slug.replace('-', ' ') }
-                    val resolved = VideoSiteSupport.resolveAbsolute(
-                        baseUrl,
-                        a.attr("href").replace("/characters/", "/tags/"),
-                    )
-                    when (bucket) {
-                        "characters" -> if (characters.none { it.slug == slug }) {
-                            characters.add(TagRef(slug = slug, label = label, namespace = "character", url = resolved))
-                        }
-                        "categories" -> if (categories.none { it.slug == slug }) {
-                            categories.add(TagRef(slug = slug, label = label, namespace = "category", url = resolved))
-                        }
-                        "channels" -> if (categories.none { it.slug == slug && it.namespace == "channel" }) {
-                            categories.add(TagRef(slug = slug, label = label, namespace = "channel", url = resolved))
-                        }
-                        "artists" -> if (authors.none { it.id == slug }) {
-                            authors.add(AuthorRef(id = slug, name = label, role = "artist", url = resolved))
-                        }
-                        "tags" -> if (tags.none { it.slug == slug }) {
-                            tags.add(TagRef(slug = slug, label = label, url = resolved))
-                        }
-                    }
-                }
-                next = next.nextElementSibling()
-            }
-        }
-
-        if (tags.isEmpty() && categories.isEmpty() && authors.isEmpty() && characters.isEmpty()) {
-            for (a in doc.select("[data-suggest-type=tag] a[href*=/tags/]")) {
-                val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
-                if (slug.isNotBlank() && tags.none { it.slug == slug }) {
-                    tags.add(TagRef(slug = slug, label = a.cleanText().ifBlank { slug }, url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href"))))
-                }
-            }
-            for (a in doc.select("[data-suggest-type=category] a[href*=/categories/]")) {
-                val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
-                if (slug.isNotBlank() && categories.none { it.slug == slug }) {
-                    categories.add(TagRef(slug = slug, label = a.cleanText().ifBlank { slug }, namespace = "category", url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href"))))
-                }
-            }
-            for (a in doc.select("[data-suggest-type=model] a[href*=/models/]")) {
-                val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
-                if (slug.isNotBlank() && authors.none { it.id == slug }) {
-                    authors.add(AuthorRef(id = slug, name = a.cleanText().ifBlank { slug }, role = "artist", url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href"))))
-                }
-            }
-        }
-
+        val taxonomy = parseDetailTaxonomy(doc, baseUrl)
         val jsonLd = VideoSiteSupport.extractJsonLdVideoMetadata(doc)
         val canonical = doc.selectFirst("link[rel=canonical]")?.attr("href").orEmpty()
             .ifBlank { doc.selectFirst("meta[property=og:url]")?.attr("content").orEmpty() }
@@ -295,7 +219,184 @@ internal object R34vParser {
             emptyList()
         }
 
-        val comments = doc.select("#tab_comments .comment_item, #tab_comments .comment-item, #tab_comments .comment")
+        val comments = parseDetailComments(doc, baseUrl)
+        val downloadStreams = parseDownloadStreams(doc, baseUrl)
+        val title = doc.selectFirst("h1").cleanText()
+            .ifBlank { HtmlUrlCleaner.cleanText(fv["video_title"].orEmpty()) }
+            .ifBlank { jsonLd?.title.orEmpty() }
+            .ifBlank { "Video $id" }
+        val coverUrl = VideoSiteSupport.resolveAbsolute(
+            baseUrl,
+            fv["preview_url"]?.takeIf { it.isNotBlank() } ?: jsonLd?.thumbnailUrl,
+        )
+
+        val item = MediaItem(
+            siteId = SiteId.R34V,
+            id = id,
+            url = canonical,
+            kind = MediaKind.VIDEO,
+            title = title,
+            coverUrl = coverUrl,
+            durationSeconds = durationSeconds,
+            views = views,
+            likes = likes,
+            rating = rating,
+            dateLabel = dateLabel,
+            author = taxonomy.authors.firstOrNull(),
+            tags = taxonomy.tags,
+        )
+
+        return VideoDetail(
+            item = item,
+            description = description,
+            streams = streams,
+            downloadStreams = downloadStreams,
+            tags = taxonomy.tags,
+            authors = taxonomy.authors,
+            characters = taxonomy.characters,
+            categories = taxonomy.categories,
+            comments = comments,
+            related = related,
+            seekPreviewVttUrl = seekPreviewVttUrl,
+        )
+    }
+
+    private fun parseDetailStreams(fv: Map<String, String>, baseUrl: String): List<VideoStream> {
+        val streamKeys = listOf("video_url", "video_alt_url", "video_alt_url2", "video_alt_url3", "video_alt_url4")
+        return streamKeys.mapNotNull { key ->
+            val rawUrl = fv[key]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, rawUrl)
+            if (resolved.isBlank()) return@mapNotNull null
+            val label = HtmlUrlCleaner.cleanText(fv["${key}_text"].orEmpty()).ifBlank { "原画" }
+            val isHls = resolved.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+            VideoStream(
+                quality = label,
+                label = label,
+                url = resolved,
+                isHls = isHls,
+                mimeTypeHint = if (isHls) "application/vnd.apple.mpegurl" else "video/mp4",
+            )
+        }.distinctBy { it.label }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
+    }
+
+    private fun parseDetailTaxonomy(doc: Document, baseUrl: String): R34vTaxonomy {
+        val tags = mutableListOf<TagRef>()
+        val characters = mutableListOf<TagRef>()
+        val categories = mutableListOf<TagRef>()
+        val authors = mutableListOf<AuthorRef>()
+
+        val headingNames = mapOf(
+            "characters" to "characters",
+            "categories" to "categories",
+            "channel" to "channels",
+            "channels" to "channels",
+            "artists" to "artists",
+            "artist" to "artists",
+            "tags" to "tags",
+        )
+        for (heading in doc.select(".vp-group__title")) {
+            val bucket = headingNames[heading.text().lowercase().trim()] ?: continue
+            var next = heading.nextElementSibling()
+            while (next != null && !next.hasClass("vp-group__title")) {
+                val links = next.select("a[href]").toMutableList()
+                if (next.tagName() == "a") links.add(next)
+                for (a in links) {
+                    val m = groupLinkRegex.find(a.attr("href")) ?: continue
+                    addTaxonomyLink(bucket, m.groupValues[2], a, baseUrl, tags, characters, categories, authors)
+                }
+                next = next.nextElementSibling()
+            }
+        }
+
+        if (tags.isEmpty() && categories.isEmpty() && authors.isEmpty() && characters.isEmpty()) {
+            populateFallbackTaxonomy(doc, baseUrl, tags, categories, authors)
+        }
+        return R34vTaxonomy(tags = tags, characters = characters, categories = categories, authors = authors)
+    }
+
+    private fun addTaxonomyLink(
+        bucket: String,
+        slug: String,
+        anchor: Element,
+        baseUrl: String,
+        tags: MutableList<TagRef>,
+        characters: MutableList<TagRef>,
+        categories: MutableList<TagRef>,
+        authors: MutableList<AuthorRef>,
+    ) {
+        val label = anchor.cleanText().ifBlank { slug.replace('-', ' ') }
+        val resolved = VideoSiteSupport.resolveAbsolute(
+            baseUrl,
+            anchor.attr("href").replace("/characters/", "/tags/"),
+        )
+        when (bucket) {
+            "characters" -> if (characters.none { it.slug == slug }) {
+                characters.add(TagRef(slug = slug, label = label, namespace = "character", url = resolved))
+            }
+            "categories" -> if (categories.none { it.slug == slug }) {
+                categories.add(TagRef(slug = slug, label = label, namespace = "category", url = resolved))
+            }
+            "channels" -> if (categories.none { it.slug == slug && it.namespace == "channel" }) {
+                categories.add(TagRef(slug = slug, label = label, namespace = "channel", url = resolved))
+            }
+            "artists" -> if (authors.none { it.id == slug }) {
+                authors.add(AuthorRef(id = slug, name = label, role = "artist", url = resolved))
+            }
+            "tags" -> if (tags.none { it.slug == slug }) {
+                tags.add(TagRef(slug = slug, label = label, url = resolved))
+            }
+        }
+    }
+
+    private fun populateFallbackTaxonomy(
+        doc: Document,
+        baseUrl: String,
+        tags: MutableList<TagRef>,
+        categories: MutableList<TagRef>,
+        authors: MutableList<AuthorRef>,
+    ) {
+        for (a in doc.select("[data-suggest-type=tag] a[href*=/tags/]")) {
+            val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
+            if (slug.isNotBlank() && tags.none { it.slug == slug }) {
+                tags.add(
+                    TagRef(
+                        slug = slug,
+                        label = a.cleanText().ifBlank { slug },
+                        url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href")),
+                    ),
+                )
+            }
+        }
+        for (a in doc.select("[data-suggest-type=category] a[href*=/categories/]")) {
+            val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
+            if (slug.isNotBlank() && categories.none { it.slug == slug }) {
+                categories.add(
+                    TagRef(
+                        slug = slug,
+                        label = a.cleanText().ifBlank { slug },
+                        namespace = "category",
+                        url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href")),
+                    ),
+                )
+            }
+        }
+        for (a in doc.select("[data-suggest-type=model] a[href*=/models/]")) {
+            val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
+            if (slug.isNotBlank() && authors.none { it.id == slug }) {
+                authors.add(
+                    AuthorRef(
+                        id = slug,
+                        name = a.cleanText().ifBlank { slug },
+                        role = "artist",
+                        url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href")),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun parseDetailComments(doc: Document, baseUrl: String): List<CommentItem> =
+        doc.select("#tab_comments .comment_item, #tab_comments .comment-item, #tab_comments .comment")
             .mapIndexedNotNull { idx, item ->
                 val author = item.selectFirst("a[href*=/members/], .comment_author, .author").cleanText()
                 val body = item.selectFirst(".comment_text, .comment-text, .text, .message").cleanText()
@@ -315,7 +416,8 @@ internal object R34vParser {
                 )
             }.take(100)
 
-        val downloadStreams = doc.select("a[href*=download=true]").mapNotNull { a ->
+    private fun parseDownloadStreams(doc: Document, baseUrl: String): List<VideoStream> =
+        doc.select("a[href*=download=true]").mapNotNull { a ->
             val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href"))
             if (resolved.isBlank()) return@mapNotNull null
             val label = downloadQualityRegex.find(a.attr("href"))?.groupValues?.get(1)?.let { "${it}p" }
@@ -329,45 +431,4 @@ internal object R34vParser {
                 mimeTypeHint = "video/mp4",
             )
         }.distinctBy { it.label }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
-
-        val title = doc.selectFirst("h1").cleanText()
-            .ifBlank { HtmlUrlCleaner.cleanText(fv["video_title"].orEmpty()) }
-            .ifBlank { jsonLd?.title.orEmpty() }
-            .ifBlank { "Video $id" }
-
-        val coverUrl = VideoSiteSupport.resolveAbsolute(
-            baseUrl,
-            fv["preview_url"]?.takeIf { it.isNotBlank() } ?: jsonLd?.thumbnailUrl,
-        )
-
-        val item = MediaItem(
-            siteId = SiteId.R34V,
-            id = id,
-            url = canonical,
-            kind = MediaKind.VIDEO,
-            title = title,
-            coverUrl = coverUrl,
-            durationSeconds = durationSeconds,
-            views = views,
-            likes = likes,
-            rating = rating,
-            dateLabel = dateLabel,
-            author = authors.firstOrNull(),
-            tags = tags,
-        )
-
-        return VideoDetail(
-            item = item,
-            description = description,
-            streams = streams,
-            downloadStreams = downloadStreams,
-            tags = tags,
-            authors = authors,
-            characters = characters,
-            categories = categories,
-            comments = comments,
-            related = related,
-            seekPreviewVttUrl = seekPreviewVttUrl,
-        )
-    }
 }

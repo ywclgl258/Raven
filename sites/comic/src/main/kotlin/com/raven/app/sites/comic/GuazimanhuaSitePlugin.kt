@@ -444,35 +444,8 @@ class GuazimanhuaSitePlugin(
                     dateLabel = node.safeString("dateModified").ifBlank { node.safeString("datePublished") }
                         .takeIf { it.isNotBlank() }
                 }
-                when (val authorEl = node["author"]) {
-                    is JsonObject -> {
-                        val name = HtmlUrlCleaner.cleanText(authorEl.safeString("name"))
-                        if (name.isNotBlank()) authors.putIfAbsent(name, AuthorRef(id = name, name = name))
-                    }
-                    is JsonArray -> authorEl.forEach { el ->
-                        val name = when (el) {
-                            is JsonObject -> HtmlUrlCleaner.cleanText(el.safeString("name"))
-                            else -> HtmlUrlCleaner.cleanText(el.safePrimitiveContent().orEmpty())
-                        }
-                        if (name.isNotBlank()) authors.putIfAbsent(name, AuthorRef(id = name, name = name))
-                    }
-                    else -> {
-                        val name = HtmlUrlCleaner.cleanText(authorEl.safePrimitiveContent().orEmpty())
-                        if (name.isNotBlank()) authors.putIfAbsent(name, AuthorRef(id = name, name = name))
-                    }
-                }
-                when (val genreEl = node["genre"]) {
-                    is JsonArray -> genreEl.forEach { el ->
-                        val g = HtmlUrlCleaner.cleanText(el.safePrimitiveContent().orEmpty())
-                        if (g.isNotBlank()) tags.putIfAbsent(g, TagRef(slug = g, label = g))
-                    }
-                    else -> {
-                        genreEl.safePrimitiveContent().orEmpty().split(',', '、', '/')
-                            .map { HtmlUrlCleaner.cleanText(it) }
-                            .filter { it.isNotBlank() }
-                            .forEach { g -> tags.putIfAbsent(g, TagRef(slug = g, label = g)) }
-                    }
-                }
+                mergeGuaziJsonLdAuthors(node["author"], authors)
+                mergeGuaziJsonLdGenres(node["genre"], tags)
             }
         }
 
@@ -778,5 +751,46 @@ class GuazimanhuaSitePlugin(
                 mediaDomains = setOf("img.guazicdn.com"),
             ),
         )
+    }
+}
+
+private fun mergeGuaziJsonLdAuthors(
+    authorEl: kotlinx.serialization.json.JsonElement?,
+    authors: MutableMap<String, AuthorRef>,
+) {
+    when (authorEl) {
+        is JsonObject -> {
+            val name = HtmlUrlCleaner.cleanText(authorEl.safeString("name"))
+            if (name.isNotBlank()) authors.putIfAbsent(name, AuthorRef(id = name, name = name))
+        }
+        is JsonArray -> authorEl.forEach { el ->
+            val name = when (el) {
+                is JsonObject -> HtmlUrlCleaner.cleanText(el.safeString("name"))
+                else -> HtmlUrlCleaner.cleanText(el.safePrimitiveContent().orEmpty())
+            }
+            if (name.isNotBlank()) authors.putIfAbsent(name, AuthorRef(id = name, name = name))
+        }
+        else -> {
+            val name = HtmlUrlCleaner.cleanText(authorEl.safePrimitiveContent().orEmpty())
+            if (name.isNotBlank()) authors.putIfAbsent(name, AuthorRef(id = name, name = name))
+        }
+    }
+}
+
+private fun mergeGuaziJsonLdGenres(
+    genreEl: kotlinx.serialization.json.JsonElement?,
+    tags: MutableMap<String, TagRef>,
+) {
+    when (genreEl) {
+        is JsonArray -> genreEl.forEach { el ->
+            val g = HtmlUrlCleaner.cleanText(el.safePrimitiveContent().orEmpty())
+            if (g.isNotBlank()) tags.putIfAbsent(g, TagRef(slug = g, label = g))
+        }
+        else -> {
+            genreEl.safePrimitiveContent().orEmpty().split(',', '、', '/')
+                .map { HtmlUrlCleaner.cleanText(it) }
+                .filter { it.isNotBlank() }
+                .forEach { g -> tags.putIfAbsent(g, TagRef(slug = g, label = g)) }
+        }
     }
 }

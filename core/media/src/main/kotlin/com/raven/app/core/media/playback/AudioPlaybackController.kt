@@ -258,7 +258,7 @@ class AudioPlaybackController(
         }
 
         val mediaSources = request.streams.mapIndexed { index, stream ->
-            buildMediaSource(request, index, stream)
+            buildAudioMediaSource(transportFactory, request, index, stream)
         }
         val startIndex = request.startTrackIndex.coerceIn(0, request.streams.lastIndex)
         exo.setMediaSources(mediaSources, startIndex, request.startPositionMs.coerceAtLeast(0L))
@@ -456,37 +456,6 @@ class AudioPlaybackController(
         }
     }
 
-    private fun buildMediaSource(
-        request: AudioWorkPlayback,
-        index: Int,
-        stream: VideoStream,
-    ): MediaSource {
-        val mimeHint = transportFactory.resolveMimeTypeHint(request.siteId, stream.url, stream.mimeTypeHint)
-        val label = request.trackLabels.getOrNull(index)?.takeIf { it.isNotBlank() }
-            ?: if (request.streams.size > 1) "音轨 ${index + 1}" else request.title
-        val item = MediaItem.Builder()
-            .setUri(stream.url.toUri())
-            .setMediaId("${request.mediaId}:$index")
-            .setMimeType(mimeHint)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(label)
-                    .setArtist(request.title)
-                    .setArtworkUri(playbackArtworkUri(request.coverUrl))
-                    .build(),
-            )
-            .build()
-        val factory = transportFactory.createFactory(request.siteId, stream.headers)
-        val isHls = stream.isHls || mimeHint == MimeTypes.APPLICATION_M3U8
-        return if (isHls) {
-            HlsMediaSource.Factory(factory)
-                .setAllowChunklessPreparation(true)
-                .createMediaSource(item)
-        } else {
-            DefaultMediaSourceFactory(factory).createMediaSource(item)
-        }
-    }
-
     private fun ensurePlayer(): ExoPlayer {
         player?.let { return it }
         val audioAttributes = AudioAttributes.Builder()
@@ -510,7 +479,7 @@ class AudioPlaybackController(
         sessionPlayer = bridge
         val sessionBuilder = MediaSession.Builder(appContext, bridge)
             .setId("raven_audio_${System.identityHashCode(this)}")
-            .setSessionActivity(sessionActivity())
+            .setSessionActivity(buildAudioSessionActivity(appContext))
             .setMediaButtonPreferences(buildAudioMediaButtonSpecs().toCommandButtons(appContext))
         val resolvedBitmapLoader = artworkBitmapLoader ?: resolveSharedMediaBitmapLoader()
         if (resolvedBitmapLoader != null) {
@@ -580,19 +549,6 @@ class AudioPlaybackController(
             privateLibrary.snapshot(includeUnlocked = false)?.allowsMedia(work.siteId, work.mediaId) != true,
         launcherDisguised = DownloadNotifications.isLauncherDisguised(appContext),
     )
-
-    private fun sessionActivity(): PendingIntent {
-        val launch = Intent(Intent.ACTION_MAIN)
-            .setClassName(appContext.packageName, "com.raven.app.MainActivity")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(EXTRA_OPEN_ACTIVE_AUDIO_WORK, true)
-        return PendingIntent.getActivity(
-            appContext,
-            AUDIO_SESSION_ACTIVITY_REQUEST_CODE,
-            launch,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
 
     private fun startAudioService() {
         if (serviceStartPending) return
@@ -675,8 +631,53 @@ class AudioPlaybackController(
         const val EXTRA_OPEN_ACTIVE_AUDIO_WORK: String = "com.raven.app.extra.OPEN_ACTIVE_AUDIO_WORK"
         private const val POSITION_POLL_MS: Long = 500L
         private const val SLEEP_TIMER_POLL_MS: Long = 1_000L
-        private const val AUDIO_SESSION_ACTIVITY_REQUEST_CODE: Int = 1001
+        internal const val AUDIO_SESSION_ACTIVITY_REQUEST_CODE: Int = 1001
     }
+}
+
+private fun buildAudioMediaSource(
+    transportFactory: MediaTransportDataSourceFactory,
+    request: AudioWorkPlayback,
+    index: Int,
+    stream: VideoStream,
+): MediaSource {
+    val mimeHint = transportFactory.resolveMimeTypeHint(request.siteId, stream.url, stream.mimeTypeHint)
+    val label = request.trackLabels.getOrNull(index)?.takeIf { it.isNotBlank() }
+        ?: if (request.streams.size > 1) "音轨 ${index + 1}" else request.title
+    val item = MediaItem.Builder()
+        .setUri(stream.url.toUri())
+        .setMediaId("${request.mediaId}:$index")
+        .setMimeType(mimeHint)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(label)
+                .setArtist(request.title)
+                .setArtworkUri(playbackArtworkUri(request.coverUrl))
+                .build(),
+        )
+        .build()
+    val factory = transportFactory.createFactory(request.siteId, stream.headers)
+    val isHls = stream.isHls || mimeHint == MimeTypes.APPLICATION_M3U8
+    return if (isHls) {
+        HlsMediaSource.Factory(factory)
+            .setAllowChunklessPreparation(true)
+            .createMediaSource(item)
+    } else {
+        DefaultMediaSourceFactory(factory).createMediaSource(item)
+    }
+}
+
+private fun buildAudioSessionActivity(appContext: Context): PendingIntent {
+    val launch = Intent(Intent.ACTION_MAIN)
+        .setClassName(appContext.packageName, "com.raven.app.MainActivity")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra(AudioPlaybackController.EXTRA_OPEN_ACTIVE_AUDIO_WORK, true)
+    return PendingIntent.getActivity(
+        appContext,
+        AudioPlaybackController.AUDIO_SESSION_ACTIVITY_REQUEST_CODE,
+        launch,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 }
 
 internal fun normalizeAudioSleepMinutes(minutes: Int): Int? =

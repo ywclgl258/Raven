@@ -95,91 +95,12 @@ internal object HanimeParser {
     ): VideoDetail {
         val id = HanimeSitePlugin.videoId(fallbackUrl)
             ?: throw SiteException.ParseError("详情页无法识别：缺少视频 ID", siteId = SiteId.HANIME1)
-
-        val sourceTags = doc.select("video#player source[src], video source[src]")
-        val directVideoTags = if (sourceTags.isEmpty()) {
-            doc.select("video#player[src], video[src]")
-        } else {
-            emptyList()
-        }
-        val streams = (sourceTags.ifEmpty { directVideoTags }).mapNotNull { src ->
-            val rawUrl = src.attr("src").ifBlank { src.absUrl("src") }.trim()
-            val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, rawUrl)
-            if (!resolved.startsWith("http")) return@mapNotNull null
-            val size = src.attr("size").trim()
-            val type = src.attr("type").trim()
-            val cleanPath = resolved.substringBefore('?').substringBefore('#')
-            val isHls = cleanPath.endsWith(".m3u8", ignoreCase = true) ||
-                type.contains("mpegurl", ignoreCase = true)
-            // `size` may be 1080, 1920x1080, or the 2K/4K aliases; fall back to explicit resolution
-            // tokens in the filename only (never misread numeric video IDs like 9001.mp4 as height).
-            val height = VideoSiteSupport.parseStreamHeight(size)
-                .takeIf { it > 0 }
-                ?: VideoSiteSupport.parseStreamHeightFromFilename(cleanPath.substringAfterLast('/'))
-            val label = when {
-                height > 0 -> "${height}p"
-                isHls -> "自动"
-                else -> "原画"
-            }
-            val resolvedMimeHint = when {
-                isHls -> "application/vnd.apple.mpegurl"
-                type.startsWith("video/", ignoreCase = true) -> type.substringBefore(';').trim().lowercase(Locale.ROOT)
-                cleanPath.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
-                cleanPath.endsWith(".webm", ignoreCase = true) -> "video/webm"
-                else -> null
-            }
-            VideoStream(
-                quality = label,
-                label = label,
-                url = resolved,
-                isHls = isHls,
-                mimeTypeHint = resolvedMimeHint,
-            )
-        }.distinctBy { it.url }.let { parsed ->
-            // Two sources at the same tier (e.g. 1080p HLS + 1080p MP4) must stay selectable.
-            val used = mutableSetOf<String>()
-            parsed.map { stream ->
-                if (used.add(stream.label)) {
-                    stream
-                } else {
-                    val suffix = if (stream.isHls) " · HLS" else " · MP4"
-                    val label = "${stream.label}$suffix"
-                    stream.copy(quality = label, label = label)
-                }
-            }
-        }.ifEmpty {
-            val html = doc.outerHtml()
-            val scriptSource = JsExtractor.extractJsStringVar(html, "source")
-                ?: sourceLiteralRegex.find(html)?.groupValues?.get(2)?.let { JsExtractor.unescapeJsString(it) }
-            if (!scriptSource.isNullOrBlank() && scriptSource.startsWith("http")) {
-                val cleanScriptPath = scriptSource.substringBefore('?').substringBefore('#')
-                val isHls = cleanScriptPath.endsWith(".m3u8", ignoreCase = true)
-                val scriptMimeHint = when {
-                    isHls -> "application/vnd.apple.mpegurl"
-                    cleanScriptPath.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
-                    cleanScriptPath.endsWith(".webm", ignoreCase = true) -> "video/webm"
-                    else -> null
-                }
-                listOf(
-                    VideoStream(
-                        quality = if (isHls) "auto" else "原画",
-                        label = if (isHls) "自动" else "原画",
-                        url = scriptSource,
-                        isHls = isHls,
-                        mimeTypeHint = scriptMimeHint,
-                    ),
-                )
-            } else {
-                emptyList()
-            }
-        }.distinctBy { it.label }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
-
+        val streams = parseDetailStreams(doc, baseUrl)
         if (streams.isEmpty()) {
             throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.HANIME1)
         }
 
         val jsonLd = VideoSiteSupport.extractJsonLdVideoMetadata(doc)
-
         val heading = HtmlUrlCleaner.cleanText(
             doc.getElementById("shareBtn-title")?.text().orEmpty()
                 .ifBlank { doc.selectFirst("h1")?.text().orEmpty() }
@@ -211,53 +132,9 @@ internal object HanimeParser {
             null
         }
 
-        val tags = doc.select("div.single-video-tag > a")
-            .map { HtmlUrlCleaner.cleanText(it.text()) }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .map { tag ->
-                TagRef(
-                    slug = slugify(tag),
-                    label = tag,
-                    url = "${baseUrl.trimEnd('/')}/search?tags[]=${HtmlUrlCleaner.encodeQueryParam(tag)}",
-                )
-            }
-
-        val categories = doc.select("a[href*='genre=']").mapNotNull { anchor ->
-            val rawHref = anchor.attr("href")
-            val rawGenre = genreParamRegex.find(rawHref)?.groupValues?.get(1) ?: return@mapNotNull null
-            val decoded = HtmlUrlCleaner.cleanText(HtmlUrlCleaner.decodeUrlComponent(rawGenre))
-            if (decoded.isBlank() || decoded !in HanimeSitePlugin.genreKeys) return@mapNotNull null
-            val label = HtmlUrlCleaner.cleanText(anchor.text()).ifBlank { decoded }
-            TagRef(
-                slug = decoded,
-                label = label,
-                namespace = "category",
-                url = "${baseUrl.trimEnd('/')}/search?genre=${HtmlUrlCleaner.encodeQueryParam(decoded)}",
-            )
-        }.distinctBy { it.slug }
-
-        val artistEl = doc.getElementById("video-artist-name")
-        val artistName = HtmlUrlCleaner.cleanText(artistEl?.text().orEmpty())
-        val artistAvatar = VideoSiteSupport.resolveAbsolute(
-            baseUrl,
-            doc.selectFirst("img#video-artist-avatar, .video-artist-avatar img")?.attr("src"),
-        )
-        val authors = if (artistName.isNotBlank()) {
-            val artistUrl = VideoSiteSupport.resolveAbsolute(baseUrl, artistEl?.attr("href"))
-                .ifBlank { "${baseUrl.trimEnd('/')}/search?brands[]=${HtmlUrlCleaner.encodeQueryParam(artistName)}" }
-            listOf(
-                AuthorRef(
-                    id = slugify(artistName),
-                    name = artistName,
-                    role = "brand",
-                    url = artistUrl,
-                    avatarUrl = artistAvatar,
-                ),
-            )
-        } else {
-            emptyList()
-        }
+        val tags = parseDetailTags(doc, baseUrl)
+        val categories = parseDetailCategories(doc, baseUrl)
+        val authors = parseDetailAuthors(doc, baseUrl)
 
         val captionEl = doc.selectFirst("div[class^=video-caption-text]")
         val description = HtmlUrlCleaner.cleanText(
@@ -302,6 +179,128 @@ internal object HanimeParser {
             categories = categories,
             comments = comments,
             related = related,
+        )
+    }
+
+    private fun parseDetailStreams(doc: Document, baseUrl: String): List<VideoStream> {
+        val sourceTags = doc.select("video#player source[src], video source[src]")
+        val directVideoTags = if (sourceTags.isEmpty()) {
+            doc.select("video#player[src], video[src]")
+        } else {
+            emptyList()
+        }
+        return (sourceTags.ifEmpty { directVideoTags }).mapNotNull { src ->
+            val rawUrl = src.attr("src").ifBlank { src.absUrl("src") }.trim()
+            val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, rawUrl)
+            if (!resolved.startsWith("http")) return@mapNotNull null
+            val size = src.attr("size").trim()
+            val type = src.attr("type").trim()
+            val cleanPath = resolved.substringBefore('?').substringBefore('#')
+            val isHls = cleanPath.endsWith(".m3u8", ignoreCase = true) ||
+                type.contains("mpegurl", ignoreCase = true)
+            val height = VideoSiteSupport.parseStreamHeight(size)
+                .takeIf { it > 0 }
+                ?: VideoSiteSupport.parseStreamHeightFromFilename(cleanPath.substringAfterLast('/'))
+            val label = when {
+                height > 0 -> "${height}p"
+                isHls -> "自动"
+                else -> "原画"
+            }
+            VideoStream(
+                quality = label,
+                label = label,
+                url = resolved,
+                isHls = isHls,
+                mimeTypeHint = resolveStreamMimeHint(cleanPath, type, isHls),
+            )
+        }.distinctBy { it.url }.let { parsed ->
+            val used = mutableSetOf<String>()
+            parsed.map { stream ->
+                if (used.add(stream.label)) {
+                    stream
+                } else {
+                    val suffix = if (stream.isHls) " · HLS" else " · MP4"
+                    val label = "${stream.label}$suffix"
+                    stream.copy(quality = label, label = label)
+                }
+            }
+        }.ifEmpty {
+            extractFallbackScriptStreams(doc)
+        }.distinctBy { it.label }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
+    }
+
+    private fun extractFallbackScriptStreams(doc: Document): List<VideoStream> {
+        val html = doc.outerHtml()
+        val scriptSource = JsExtractor.extractJsStringVar(html, "source")
+            ?: sourceLiteralRegex.find(html)?.groupValues?.get(2)?.let { JsExtractor.unescapeJsString(it) }
+        if (scriptSource.isNullOrBlank() || !scriptSource.startsWith("http")) return emptyList()
+        val cleanScriptPath = scriptSource.substringBefore('?').substringBefore('#')
+        val isHls = cleanScriptPath.endsWith(".m3u8", ignoreCase = true)
+        return listOf(
+            VideoStream(
+                quality = if (isHls) "auto" else "原画",
+                label = if (isHls) "自动" else "原画",
+                url = scriptSource,
+                isHls = isHls,
+                mimeTypeHint = resolveStreamMimeHint(cleanScriptPath, "", isHls),
+            ),
+        )
+    }
+
+    private fun resolveStreamMimeHint(cleanPath: String, type: String, isHls: Boolean): String? = when {
+        isHls -> "application/vnd.apple.mpegurl"
+        type.startsWith("video/", ignoreCase = true) -> type.substringBefore(';').trim().lowercase(Locale.ROOT)
+        cleanPath.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
+        cleanPath.endsWith(".webm", ignoreCase = true) -> "video/webm"
+        else -> null
+    }
+
+    private fun parseDetailTags(doc: Document, baseUrl: String): List<TagRef> =
+        doc.select("div.single-video-tag > a")
+            .map { HtmlUrlCleaner.cleanText(it.text()) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .map { tag ->
+                TagRef(
+                    slug = slugify(tag),
+                    label = tag,
+                    url = "${baseUrl.trimEnd('/')}/search?tags[]=${HtmlUrlCleaner.encodeQueryParam(tag)}",
+                )
+            }
+
+    private fun parseDetailCategories(doc: Document, baseUrl: String): List<TagRef> =
+        doc.select("a[href*='genre=']").mapNotNull { anchor ->
+            val rawHref = anchor.attr("href")
+            val rawGenre = genreParamRegex.find(rawHref)?.groupValues?.get(1) ?: return@mapNotNull null
+            val decoded = HtmlUrlCleaner.cleanText(HtmlUrlCleaner.decodeUrlComponent(rawGenre))
+            if (decoded.isBlank() || decoded !in HanimeSitePlugin.genreKeys) return@mapNotNull null
+            val label = HtmlUrlCleaner.cleanText(anchor.text()).ifBlank { decoded }
+            TagRef(
+                slug = decoded,
+                label = label,
+                namespace = "category",
+                url = "${baseUrl.trimEnd('/')}/search?genre=${HtmlUrlCleaner.encodeQueryParam(decoded)}",
+            )
+        }.distinctBy { it.slug }
+
+    private fun parseDetailAuthors(doc: Document, baseUrl: String): List<AuthorRef> {
+        val artistEl = doc.getElementById("video-artist-name")
+        val artistName = HtmlUrlCleaner.cleanText(artistEl?.text().orEmpty())
+        if (artistName.isBlank()) return emptyList()
+        val artistAvatar = VideoSiteSupport.resolveAbsolute(
+            baseUrl,
+            doc.selectFirst("img#video-artist-avatar, .video-artist-avatar img")?.attr("src"),
+        )
+        val artistUrl = VideoSiteSupport.resolveAbsolute(baseUrl, artistEl?.attr("href"))
+            .ifBlank { "${baseUrl.trimEnd('/')}/search?brands[]=${HtmlUrlCleaner.encodeQueryParam(artistName)}" }
+        return listOf(
+            AuthorRef(
+                id = slugify(artistName),
+                name = artistName,
+                role = "brand",
+                url = artistUrl,
+                avatarUrl = artistAvatar,
+            ),
         )
     }
 
