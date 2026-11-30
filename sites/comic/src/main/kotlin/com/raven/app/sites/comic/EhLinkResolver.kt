@@ -71,10 +71,31 @@ internal class EhLinkResolver(
                 )
             }
         }
+        if (segments.firstOrNull() == "uploader" && segments.size >= 2) {
+            val uploader = segments.drop(1).joinToString("/").replace('+', ' ').trim()
+            if (uploader.isNotBlank()) {
+                return ResolvedLink.Feed(
+                    FeedRequest(
+                        siteId = siteId,
+                        query = uploader,
+                        scope = SearchScope.AUTHOR,
+                    ),
+                )
+            }
+        }
         if (parsed.encodedPath == "/popular" || parsed.encodedPath == "/popular/") {
             return ResolvedLink.Feed(
                 FeedRequest(siteId = siteId, section = "popular", sort = FeedSort.POPULAR),
             )
+        }
+        if (parsed.encodedPath == "/toplist.php") {
+            return ResolvedLink.Feed(FeedRequest(siteId = siteId, section = "toplist"))
+        }
+        if (parsed.encodedPath == "/watched" || parsed.encodedPath == "/watched/") {
+            return ResolvedLink.Feed(FeedRequest(siteId = siteId, section = "watched"))
+        }
+        if (parsed.encodedPath == "/mytags" || parsed.encodedPath == "/mytags/") {
+            return ResolvedLink.Feed(FeedRequest(siteId = siteId, section = "mytags"))
         }
         parsed.queryParameter("f_search")?.takeIf { it.isNotBlank() }?.let { query ->
             val uploaderMatch = UPLOADER_QUERY_REGEX.matchEntire(query.trim())

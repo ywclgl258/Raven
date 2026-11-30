@@ -1,6 +1,8 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
@@ -30,6 +32,7 @@ import com.raven.app.core.sitespi.MirrorHostGroup
 import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
@@ -83,6 +86,11 @@ class RelamanhuaSitePlugin(
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
     override val hostRouter: HostRouter = apiRouter
+
+    override val seriesSource: SeriesSource = object : SeriesSource {
+        override suspend fun loadChapters(seriesId: String): List<MediaItem> =
+            loadChapterFeed(seriesId.trim(), forceRefresh = true).items
+    }
 
     override val authProvider: AuthProvider = object : AuthProvider {
         override val mode: AuthMode = AuthMode.JwtBearer
@@ -222,6 +230,8 @@ class RelamanhuaSitePlugin(
                     CopyHotApiSupport.parseComicSummary(comic, SiteId.RELAMANHUA, descriptor.baseUrl, WEB_COMIC_PREFIX)
                 }
                 val recs = parseSummaryList(discover.safeObject("recs")?.safeArray("list"))
+                val rankDay = parseSummaryList(discover.safeObject("rankDayComics")?.safeArray("list"))
+                val finished = parseSummaryList(discover.safeObject("finishComics")?.safeArray("list"))
                 val primary = loadFeed(FeedRequest(siteId = SiteId.RELAMANHUA, section = "latest", page = 1))
                 val sections = buildList {
                     if (recs.isNotEmpty()) {
@@ -231,6 +241,27 @@ class RelamanhuaSitePlugin(
                                 title = "免费推荐",
                                 items = recs,
                                 seeAllRequest = FeedRequest(siteId = SiteId.RELAMANHUA, section = "recs"),
+                            ),
+                        )
+                    }
+                    if (rankDay.isNotEmpty()) {
+                        add(
+                            FeedSection(
+                                id = "rank_day",
+                                title = "日榜热门",
+                                items = rankDay,
+                                seeAllRequest = FeedRequest(siteId = SiteId.RELAMANHUA, section = "rank_day"),
+                                isRanked = true,
+                            ),
+                        )
+                    }
+                    if (finished.isNotEmpty()) {
+                        add(
+                            FeedSection(
+                                id = "finish",
+                                title = "已完结",
+                                items = finished,
+                                seeAllRequest = FeedRequest(siteId = SiteId.RELAMANHUA, section = "finish"),
                             ),
                         )
                     }
@@ -250,7 +281,7 @@ class RelamanhuaSitePlugin(
             val page = request.page.coerceAtLeast(1)
             val query = request.query?.trim().orEmpty()
             if (query.isNotEmpty()) {
-                return searchComics(query, page, request.scope)
+                return searchComics(query, page, request.scope, request.sort)
             }
             val section = request.section?.trim()?.lowercase().orEmpty()
             if (section == "chapters") {
@@ -279,8 +310,13 @@ class RelamanhuaSitePlugin(
                     title = "推荐",
                 )
             }
+            if (section == "rank_day" || section == "rank_week" || section == "rank_month" || section == "rank_total") {
+                return loadRankFeed(section, page)
+            }
 
+            val isFinish = section == "finish"
             val theme = section.removePrefix("theme_").takeIf { section.startsWith("theme_") }
+                ?: CopyHotApiSupport.resolveThemeSlug(request.category ?: request.advancedFilters.category)
             val ordering = if (section == "popular" || request.sort == FeedSort.POPULAR) {
                 "-popular"
             } else {
@@ -293,6 +329,7 @@ class RelamanhuaSitePlugin(
                 add("limit" to PAGE_SIZE.toString())
                 add("offset" to offset.toString())
                 if (theme != null) add("theme" to theme)
+                if (isFinish) add("top" to "finish")
             }
             val results = api("comics", params)
             val items = parseSummaryList(results.safeArray("list"))
@@ -302,6 +339,7 @@ class RelamanhuaSitePlugin(
             val total = results.safeInt("total") ?: 0
             val resolvedOffset = results.safeInt("offset") ?: offset
             val title = when {
+                isFinish -> "已完结"
                 theme != null -> CopyHotApiSupport.THEMES.firstOrNull { it.first == theme }?.second ?: theme
                 ordering == "-popular" -> "人气"
                 else -> "最近更新"
@@ -315,12 +353,12 @@ class RelamanhuaSitePlugin(
             )
         }
 
-        override fun supportedSorts(request: FeedRequest): List<FeedSort> =
-            if (request.section.equals("chapters", ignoreCase = true)) {
-                emptyList()
-            } else {
-                listOf(FeedSort.NEWEST, FeedSort.POPULAR)
-            }
+        override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
+            request.section.equals("chapters", ignoreCase = true) -> emptyList()
+            request.section?.startsWith("rank_") == true || request.section == "recs" -> listOf(FeedSort.POPULAR)
+            !request.query.isNullOrBlank() -> searchSource.supportedSearchSorts(request.scope)
+            else -> listOf(FeedSort.NEWEST, FeedSort.POPULAR)
+        }
     }
 
     override val searchSource: SearchSource = object : SearchSource {
@@ -329,10 +367,17 @@ class RelamanhuaSitePlugin(
             if (query.isEmpty()) {
                 throw SiteException.ParseError("热辣漫画搜索关键词不能为空", siteId = SiteId.RELAMANHUA)
             }
-            return searchComics(query, request.page.coerceAtLeast(1), request.scope)
+            return searchComics(query, request.page.coerceAtLeast(1), request.scope, request.sort)
         }
 
-        override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.AUTHOR)
+        override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR)
+
+        override val supportedFilters: Set<AdvancedFilterField> = setOf(AdvancedFilterField.CATEGORY)
+
+        override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = when (scope) {
+            SearchScope.AUTHOR, SearchScope.TAG -> listOf(FeedSort.POPULAR, FeedSort.NEWEST)
+            else -> listOf(FeedSort.RELEVANCE)
+        }
     }
 
     override val gallerySource: GallerySource = object : GallerySource {
@@ -378,6 +423,11 @@ class RelamanhuaSitePlugin(
                 "${descriptor.baseUrl}$WEB_COMIC_PREFIX/$pathWord"
             }
             val hasMultipleChapters = chapters.size > 1 || (directChapterUuid != null && chaptersResult.isFailure)
+            val comments = if (directChapterUuid == null && !metadata.comicUuid.isNullOrBlank()) {
+                fetchComments(metadata.comicUuid)
+            } else {
+                emptyList()
+            }
             return GalleryDetail(
                 item = MediaItem(
                     siteId = SiteId.RELAMANHUA,
@@ -395,6 +445,9 @@ class RelamanhuaSitePlugin(
                         put("comicId", pathWord)
                         put("chapterUuid", target?.uuid.orEmpty())
                         put("chapterName", target?.displayTitle.orEmpty())
+                        metadata.statusLabel?.let { put("status", it) }
+                        metadata.regionLabel?.let { put("region", it) }
+                        metadata.lastChapterName?.let { put("lastChapter", it) }
                     },
                 ),
                 description = metadata.description,
@@ -402,6 +455,8 @@ class RelamanhuaSitePlugin(
                 pages = pages,
                 tags = metadata.tags,
                 authors = metadata.authors,
+                categories = metadata.categories,
+                comments = comments,
                 chaptersUrl = if (hasMultipleChapters) "${descriptor.baseUrl}$WEB_COMIC_PREFIX/$pathWord#chapters" else null,
             )
         }
@@ -502,21 +557,73 @@ class RelamanhuaSitePlugin(
     // Internal API & Parsing
     // -------------------------------------------------------------------------
 
-    private suspend fun searchComics(query: String, page: Int, scope: SearchScope): FeedPage {
+    private suspend fun loadRankFeed(section: String, page: Int): FeedPage {
+        val dateType = when (section) {
+            "rank_week" -> "week"
+            "rank_month" -> "month"
+            "rank_total" -> "total"
+            else -> "day"
+        }
+        val title = when (dateType) {
+            "week" -> "周榜"
+            "month" -> "月榜"
+            "total" -> "总榜"
+            else -> "日榜"
+        }
         val offset = (page - 1) * PAGE_SIZE
-        val results = if (scope == SearchScope.AUTHOR) {
-            api(
+        val results = api(
+            path = "ranks",
+            query = listOf(
+                "type" to "1",
+                "date_type" to dateType,
+                "audience_type" to "male",
+                "limit" to PAGE_SIZE.toString(),
+                "offset" to offset.toString(),
+                "platform" to "3",
+            ),
+        )
+        val items = parseSummaryList(results.safeArray("list"))
+        val total = results.safeInt("total") ?: items.size
+        return FeedPage(
+            items = items,
+            hasMore = offset + items.size < total && items.isNotEmpty(),
+            nextPage = if (offset + items.size < total && items.isNotEmpty()) page + 1 else null,
+            totalCount = total,
+            title = title,
+        )
+    }
+
+    private suspend fun searchComics(
+        query: String,
+        page: Int,
+        scope: SearchScope,
+        sort: FeedSort = FeedSort.DEFAULT,
+    ): FeedPage {
+        val offset = (page - 1) * PAGE_SIZE
+        val ordering = if (sort == FeedSort.NEWEST) "-datetime_updated" else "-popular"
+        val resolvedTheme = if (scope == SearchScope.TAG) CopyHotApiSupport.resolveThemeSlug(query) else null
+        val results = when {
+            scope == SearchScope.AUTHOR -> api(
                 path = "comics",
                 query = listOf(
                     "free_type" to "1",
-                    "ordering" to "-popular",
+                    "ordering" to ordering,
                     "author" to query,
                     "limit" to PAGE_SIZE.toString(),
                     "offset" to offset.toString(),
                 ),
             )
-        } else {
-            api(
+            resolvedTheme != null -> api(
+                path = "comics",
+                query = listOf(
+                    "free_type" to "1",
+                    "ordering" to ordering,
+                    "theme" to resolvedTheme,
+                    "limit" to PAGE_SIZE.toString(),
+                    "offset" to offset.toString(),
+                ),
+            )
+            else -> api(
                 path = "search/comic",
                 query = listOf(
                     "platform" to "3",
@@ -540,6 +647,20 @@ class RelamanhuaSitePlugin(
         )
     }
 
+    private suspend fun fetchComments(comicUuid: String): List<CommentItem> =
+        runCatching {
+            val results = api(
+                path = "comments",
+                query = listOf(
+                    "comic_id" to comicUuid,
+                    "limit" to "20",
+                    "offset" to "0",
+                    "platform" to "3",
+                ),
+            )
+            CopyHotApiSupport.parseComments(results)
+        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
+
     private fun parseSummaryList(array: JsonArray?): List<MediaItem> =
         array.orEmpty().mapNotNull { el ->
             (el as? JsonObject)?.let {
@@ -556,8 +677,11 @@ class RelamanhuaSitePlugin(
         pathWord: String,
         groups: JsonObject?,
         throwIfAllFailed: Boolean = true,
+        forceRefresh: Boolean = false,
     ): List<CopyHotApiSupport.ChapterEntry> {
-        chapterListCache.get(pathWord)?.let { return it }
+        if (!forceRefresh) {
+            chapterListCache.get(pathWord)?.let { return it }
+        }
         val groupPairs = groups?.values?.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val gPath = obj.safeString("path_word").takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -602,6 +726,7 @@ class RelamanhuaSitePlugin(
                     val chapter = element as? JsonObject ?: return@forEach
                     val uuid = chapter.safeString("uuid").takeIf { it.isNotBlank() } ?: return@forEach
                     val name = chapter.safeString("name").ifBlank { uuid }
+                    val created = chapter.safeString("datetime_created").takeIf { it.isNotBlank() }
                     collected.putIfAbsent(
                         uuid,
                         CopyHotApiSupport.ChapterEntry(
@@ -609,6 +734,7 @@ class RelamanhuaSitePlugin(
                             name = name,
                             groupPathWord = groupPath,
                             groupName = groupName,
+                            datetimeCreated = created,
                         ),
                     )
                 }
@@ -638,9 +764,9 @@ class RelamanhuaSitePlugin(
         return chapters
     }
 
-    private suspend fun loadChapterFeed(pathWord: String): FeedPage {
+    private suspend fun loadChapterFeed(pathWord: String, forceRefresh: Boolean = false): FeedPage {
         val results = fetchComicDetailResults(pathWord)
-        val chapters = loadChapters(pathWord, results.safeObject("groups"), throwIfAllFailed = true)
+        val chapters = loadChapters(pathWord, results.safeObject("groups"), throwIfAllFailed = true, forceRefresh = forceRefresh)
         val items = chapters.map { chapter ->
             MediaItem(
                 siteId = SiteId.RELAMANHUA,
@@ -648,6 +774,7 @@ class RelamanhuaSitePlugin(
                 url = "${descriptor.baseUrl}/v2h5/comicContent/$pathWord/${chapter.uuid}",
                 kind = MediaKind.SERIAL_COMIC,
                 title = chapter.displayTitle,
+                dateLabel = chapter.datetimeCreated,
                 extra = mapOf("comicId" to pathWord, "chapterUuid" to chapter.uuid),
             )
         }
@@ -802,6 +929,7 @@ class RelamanhuaSitePlugin(
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
+                SiteCapability.COMMENTS,
                 SiteCapability.AUTH,
                 SiteCapability.MIRRORS,
                 SiteCapability.LISTING_TAGS,
@@ -811,11 +939,17 @@ class RelamanhuaSitePlugin(
                 add(SiteSectionSpec("latest", "最近更新", defaultSort = FeedSort.NEWEST))
                 add(SiteSectionSpec("popular", "人气", defaultSort = FeedSort.POPULAR))
                 add(SiteSectionSpec("recs", "推荐", defaultSort = FeedSort.POPULAR))
+                add(SiteSectionSpec("finish", "已完结", defaultSort = FeedSort.NEWEST))
+                add(SiteSectionSpec("rank_day", "日榜", defaultSort = FeedSort.POPULAR))
+                add(SiteSectionSpec("rank_week", "周榜", defaultSort = FeedSort.POPULAR))
+                add(SiteSectionSpec("rank_month", "月榜", defaultSort = FeedSort.POPULAR))
+                add(SiteSectionSpec("rank_total", "总榜", defaultSort = FeedSort.POPULAR))
                 CopyHotApiSupport.THEMES.forEach { (slug, title) ->
                     add(SiteSectionSpec("theme_$slug", title, category = "theme_$slug"))
                 }
             },
-            searchScopes = listOf(SearchScope.ALL, SearchScope.AUTHOR),
+            searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
+            supportedFilters = setOf(AdvancedFilterField.CATEGORY),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "$BASE_URL/",

@@ -3,7 +3,6 @@ package com.raven.app.sites.comic
 import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
-import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -11,7 +10,6 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.HomeFeed
-import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
@@ -20,13 +18,11 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
-import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
@@ -40,7 +36,6 @@ import kotlinx.coroutines.CancellationException
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.net.ProtocolException
-import java.util.Locale
 
 /**
  * Shared protocol engine powering both [EhentaiSitePlugin] and [ExhentaiSitePlugin].
@@ -64,6 +59,7 @@ class EhSharedEngine(
     private val previewPageCache = LruCache<String, List<GalleryPage>>(maxEntries = 64)
     private val linkResolver = EhLinkResolver(descriptor, siteId)
     private val feedQuery = EhFeedQuery(descriptor, siteId)
+    private val htmlParser = EhHtmlParser(descriptor, siteId, requiresAuthGate, linkResolver)
 
     override val mode: AuthMode = AuthMode.WebViewCookie(
         loginUrl = OFFICIAL_LOGIN_URL,
@@ -77,6 +73,7 @@ class EhSharedEngine(
         SearchScope.ALL,
         SearchScope.TAG,
         SearchScope.AUTHOR,
+        SearchScope.CHARACTER,
     )
 
     override val supportedFilters: Set<AdvancedFilterField> = SUPPORTED_FILTERS
@@ -433,43 +430,7 @@ class EhSharedEngine(
         return response.bodyText()
     }
 
-    internal fun checkAccess(body: String) {
-        if (body.contains("Image View Limit Exceeded", ignoreCase = true)) {
-            throw SiteException.QuotaExceeded(
-                message = "原站图片配额已用尽，请稍后重试",
-                siteId = siteId,
-            )
-        }
-        if (body.contains("temporarily banned", ignoreCase = true) ||
-            body.contains("excessive pageloads", ignoreCase = true)
-        ) {
-            throw SiteException.RateLimited(
-                message = "原站访问频率已受限，请稍后重试",
-                siteId = siteId,
-            )
-        }
-        if (body.contains("This gallery has been removed", ignoreCase = true) ||
-            body.contains("pining for the fjords", ignoreCase = true)
-        ) {
-            throw SiteException.NotFound(
-                message = "该画廊已被原站移除",
-                siteId = siteId,
-            )
-        }
-        if (requiresAuthGate) {
-            val hasHtml = body.contains("<html", ignoreCase = true)
-            val hasGalleryGrid = body.contains("class=\"itg", ignoreCase = true) ||
-                body.contains("id=\"gn\"", ignoreCase = true) ||
-                body.contains("id=\"img\"", ignoreCase = true)
-            val isLoginPrompt = body.contains("act=Login", ignoreCase = true) && !hasGalleryGrid
-            if ((!hasHtml && !hasGalleryGrid) || isLoginPrompt) {
-                throw SiteException.AuthRequired(
-                    message = "ExHentai 会话已失效或账号暂无访问权限，请重新登录",
-                    siteId = siteId,
-                )
-            }
-        }
-    }
+    internal fun checkAccess(body: String) = htmlParser.checkAccess(body)
 
     internal fun parseFeed(
         body: String,
@@ -477,317 +438,24 @@ class EhSharedEngine(
         page: Int,
         clientLanguage: ComicLanguage,
         heading: String,
-    ): FeedPage {
-        checkAccess(body)
-        val doc = Jsoup.parse(body, baseUrl)
-        val rows = (doc.select("table.itg tr") + doc.select(".itg .gl1t")).distinct()
-        val parsed = rows.mapNotNull { row ->
-            val anchor = row.selectFirst(".glname a[href*=/g/], a[href*=/g/]") ?: return@mapNotNull null
-            val canonical = canonicalGalleryUrl(anchor.absUrl("href")) ?: return@mapNotNull null
-            val gid = GALLERY_PATH_REGEX.find(ComicUrl.requireParse(canonical, siteId).encodedPath)
-                ?.groupValues?.get(1) ?: return@mapNotNull null
-            val title = HtmlUrlCleaner.cleanText(
-                row.selectFirst(".glink")?.text().orEmpty()
-                    .ifBlank { anchor.attr("title") }
-                    .ifBlank { anchor.text() },
-            )
-            if (title.isBlank()) return@mapNotNull null
+    ): FeedPage = htmlParser.parseFeed(body, baseUrl, page, clientLanguage, heading)
 
-            val imageEl = row.selectFirst(".glthumb img, .gl3t img, img")
-            val thumb = imageEl?.let { img ->
-                resolveHttps(img.attr("data-src").ifBlank { img.attr("src") }, baseUrl)
-            }.orEmpty()
-            val width = extractImageDimension(imageEl, "width")
-            val height = extractImageDimension(imageEl, "height")
-            val aspectRatio = if (width > 0 && height > 0) width.toFloat() / height.toFloat() else null
-            val pageCount = PAGES_COUNT_REGEX.find(row.text())
-                ?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
-            val categoryText = HtmlUrlCleaner.cleanText(row.selectFirst(".cn, .cs")?.text().orEmpty())
-            val languageTags = row.select("[title^=language:]")
-                .map { it.attr("title").substringAfter(':').trim().lowercase() }
-                .filter { it.isNotEmpty() && it != "translated" }
-            val listingTags = parseListingTags(row, categoryText)
-            val extra = buildMap {
-                if (categoryText.isNotEmpty()) put("category", categoryText)
-            }
-
-            MediaItem(
-                siteId = siteId,
-                id = gid,
-                url = canonical,
-                kind = MediaKind.COMIC,
-                title = title,
-                coverUrl = thumb,
-                coverAspectRatio = aspectRatio,
-                pageCount = pageCount,
-                language = languageTags.firstOrNull(),
-                tags = listingTags,
-                extra = extra,
-            ) to languageTags
-        }.distinctBy { it.first.id }
-
-        val isExplicitEmpty = body.contains("No hits found", ignoreCase = true) ||
-            body.contains("No unfiltered results", ignoreCase = true)
-        if (parsed.isEmpty() && !isExplicitEmpty) {
-            if (requiresAuthGate) {
-                throw SiteException.AuthRequired(
-                    message = "ExHentai 未返回画廊，请检查本站会话和账号权限",
-                    siteId = siteId,
-                )
-            }
-            throw SiteException.ParseError(
-                message = "原站未返回可识别的画廊列表，请稍后重试",
-                siteId = siteId,
-            )
-        }
-
-        val nextCursor = extractNextCursor(doc, baseUrl)
-        val requiredLanguages = clientLanguage.languageKeys()
-        val filteredItems = parsed
-            .filter { (_, langs) -> requiredLanguages.isEmpty() || langs.any(requiredLanguages::contains) }
-            .map { it.first }
-
-        return FeedPage(
-            items = filteredItems,
-            nextPage = if (nextCursor != null) page + 1 else null,
-            nextCursor = nextCursor,
-            hasMore = nextCursor != null,
-            title = heading,
-        )
-    }
-
-    private fun parseListingTags(row: org.jsoup.nodes.Element, categoryText: String): List<TagRef> {
-        val result = ArrayList<TagRef>()
-        val seen = HashSet<String>()
-        for (el in row.select(".gt[title], .gtl[title]")) {
-            val raw = el.attr("title").trim()
-            if (raw.isEmpty()) continue
-            val colonIdx = raw.indexOf(':')
-            val namespace = if (colonIdx > 0) raw.substring(0, colonIdx).trim().lowercase() else ""
-            val label = if (colonIdx > 0) raw.substring(colonIdx + 1).trim() else raw
-            if (label.isEmpty()) continue
-            val slug = if (namespace.isNotEmpty()) "$namespace:$label" else label
-            if (seen.add(slug.lowercase())) {
-                result.add(TagRef(slug = slug, label = label, namespace = namespace))
-            }
-        }
-        if (categoryText.isNotEmpty()) {
-            val catSlug = categoryText.lowercase()
-            if (seen.add("category:$catSlug")) {
-                result.add(TagRef(slug = catSlug, label = categoryText, namespace = "category"))
-            }
-        }
-        return result
-    }
-
-    internal fun parseGalleryDetail(body: String, canonicalUrl: String): GalleryDetail {
-        checkAccess(body)
-        val canonical = canonicalGalleryUrl(canonicalUrl)
-            ?: throw SiteException.ParseError("画廊地址无效：$canonicalUrl", siteId = siteId)
-        val doc = Jsoup.parse(body, canonical)
-        val title = HtmlUrlCleaner.cleanText(
-            doc.selectFirst("#gn")?.text().orEmpty()
-                .ifBlank { doc.selectFirst("#gj")?.text().orEmpty() },
-        )
-        if (title.isBlank()) {
-            throw SiteException.ParseError("原站未返回画廊详情，请检查会话或内容访问权限", siteId = siteId)
-        }
-        val japaneseTitle = HtmlUrlCleaner.cleanText(doc.selectFirst("#gj")?.text().orEmpty())
-
-        val info = doc.select("#gdd tr").mapNotNull { row ->
-            val cells = row.select("td")
-            if (cells.size >= 2) {
-                cells[0].text().trim().removeSuffix(":") to HtmlUrlCleaner.cleanText(cells[1].text())
-            } else {
-                null
-            }
-        }.toMap()
-
-        val previewPages = parsePreviewLinks(doc)
-        val pageCount = info["Length"]
-            ?.let { DIGITS_REGEX.find(it)?.value?.replace(",", "")?.toIntOrNull() }
-            ?: previewPages.lastOrNull()?.index
-            ?: 0
-        if (pageCount <= 0 || previewPages.isEmpty()) {
-            throw SiteException.ParseError("画廊没有可读取的页码，请检查账号权限或刷新重试", siteId = siteId)
-        }
-
-        val tags = mutableListOf<TagRef>()
-        val authors = mutableListOf<AuthorRef>()
-        val characters = mutableListOf<TagRef>()
-        doc.select("#taglist a[href]").forEach { anchor ->
-            val href = anchor.absUrl("href")
-            val resolved = resolve(href) as? ResolvedLink.Feed ?: return@forEach
-            val fullTag = resolved.request.query?.trim().orEmpty()
-            if (fullTag.isEmpty()) return@forEach
-            val namespace = if (fullTag.contains(':')) fullTag.substringBefore(':') else ""
-            val label = if (fullTag.contains(':')) fullTag.substringAfter(':') else fullTag
-            val tagRef = TagRef(slug = fullTag, label = label, namespace = namespace, url = href)
-            if (tags.none { it.slug == tagRef.slug }) {
-                tags.add(tagRef)
-            }
-            when (namespace) {
-                "artist", "group" -> {
-                    if (authors.none { it.id == label }) {
-                        authors.add(AuthorRef(id = label, name = label, role = namespace, url = href))
-                    }
-                }
-                "character" -> {
-                    if (characters.none { it.slug == tagRef.slug }) {
-                        characters.add(tagRef)
-                    }
-                }
-            }
-        }
-
-        val uploader = HtmlUrlCleaner.cleanText(doc.selectFirst("#gdn a")?.text().orEmpty())
-        if (uploader.isNotEmpty()) {
-            val uploaderUrl = ComicUrl.requireParse(descriptor.baseUrl, siteId)
-                .setQueryParameter("f_search", "uploader:\"$uploader\"")
-                .toString()
-            authors.add(0, AuthorRef(id = uploader, name = uploader, role = "uploader", url = uploaderUrl))
-        }
-
-        val cover = doc.selectFirst("#gd1 [style]")
-            ?.let { extractCssImageUrl(it.attr("style"), canonical) }
-            .orEmpty()
-        val categoryLabel = HtmlUrlCleaner.cleanText(doc.selectFirst("#gdc .cn, #gdc .cs")?.text().orEmpty())
-        val categories = if (categoryLabel.isNotEmpty()) {
-            val catKey = resolveCategoryKey(categoryLabel) ?: categoryLabel.lowercase()
-            listOf(TagRef(slug = catKey, label = categoryLabel, namespace = "category"))
-        } else {
-            emptyList()
-        }
-        val gid = GALLERY_PATH_REGEX.find(ComicUrl.requireParse(canonical, siteId).encodedPath)!!
-            .groupValues[1]
-        val ratingLabel = HtmlUrlCleaner.cleanText(doc.selectFirst("#rating_label")?.text().orEmpty())
-        val ratingFloat = FLOAT_REGEX.find(ratingLabel)?.value?.toFloatOrNull()
-        val language = info["Language"].orEmpty()
-        val posted = info["Posted"].orEmpty()
-        val fileSize = info["File Size"].orEmpty().ifBlank { null }
-
-        val description = buildList {
-            if (japaneseTitle.isNotEmpty() && japaneseTitle != title) add(japaneseTitle)
-            val meta = listOfNotNull(
-                categoryLabel.takeIf { it.isNotEmpty() },
-                posted.takeIf { it.isNotEmpty() },
-                fileSize,
-            ).joinToString(" · ")
-            if (meta.isNotEmpty()) add(meta)
-        }.joinToString("\n")
-
-        val item = MediaItem(
-            siteId = siteId,
-            id = gid,
-            url = canonical,
-            kind = MediaKind.COMIC,
-            title = title,
-            coverUrl = cover,
-            pageCount = pageCount,
-            rating = ratingFloat,
-            dateLabel = posted.ifBlank { null },
-            author = authors.firstOrNull(),
-            tags = tags,
-            language = language.ifBlank { null },
-            extra = buildMap {
-                if (japaneseTitle.isNotEmpty()) put("japaneseTitle", japaneseTitle)
-                if (categoryLabel.isNotEmpty()) put("category", categoryLabel)
-                if (ratingLabel.isNotEmpty()) put("ratingLabel", ratingLabel)
-            },
-        )
-
-        return GalleryDetail(
-            item = item,
-            description = description,
-            pageCount = pageCount,
-            pages = previewPages,
-            tags = tags,
-            authors = authors,
-            characters = characters,
-            categories = categories,
-            previewPageSize = previewPages.size,
-            fileSizeLabel = fileSize,
-        )
-    }
+    internal fun parseGalleryDetail(body: String, canonicalUrl: String): GalleryDetail =
+        htmlParser.parseGalleryDetail(body, canonicalUrl)
 
     internal fun parsePreviewLinks(doc: Document): List<GalleryPage> =
-        doc.select("#gdt a[href]").mapNotNull { anchor ->
-            val href = anchor.absUrl("href")
-            val index = extractPageIndex(href) ?: return@mapNotNull null
-            val thumb = anchor.selectFirst("img")?.let { img ->
-                resolveHttps(img.attr("data-src").ifBlank { img.attr("src") }, href)
-            }
-            GalleryPage(
-                index = index,
-                pageUrl = href,
-                thumbUrl = thumb?.takeIf { it.isNotEmpty() },
-            )
-        }.distinctBy { it.index }.sortedBy { it.index }
+        htmlParser.parsePreviewLinks(doc)
 
     internal fun parsePageImage(
         body: String,
         pageUrl: String,
         expectedIndex: Int,
         preferOriginal: Boolean,
-    ): GalleryPage {
-        checkAccess(body)
-        val doc = Jsoup.parse(body, pageUrl)
-        val displayUrl = doc.selectFirst("img#img")?.attr("src")?.let { resolveHttps(it, pageUrl) }.orEmpty()
-        if (displayUrl.contains("509.gif", ignoreCase = true) ||
-            displayUrl.contains("509s.gif", ignoreCase = true)
-        ) {
-            throw SiteException.QuotaExceeded("原站图片配额已用尽，请稍后重试", siteId = siteId)
-        }
-        if (displayUrl.isBlank()) {
-            throw SiteException.ParseError("原站未返回 HTTPS 图片地址，请重试此页", siteId = siteId)
-        }
-
-        val reloadToken = NL_TOKEN_REGEX.find(body)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
-        val originalUrl = doc.selectFirst("a[href*=fullimg.php]")
-            ?.absUrl("href")
-            ?.takeIf { ComicUrl.parseStrictHttps(it) != null }
-        val originalSize = ORIGINAL_SIZE_REGEX.find(doc.body().text())
-            ?.groupValues?.get(1)
-            ?.let { HtmlUrlCleaner.cleanText(it) }
-            ?.takeIf { it.isNotBlank() }
-
-        val chosenImageUrl = if (preferOriginal && !originalUrl.isNullOrBlank()) originalUrl else displayUrl
-
-        return GalleryPage(
-            index = expectedIndex,
-            pageUrl = pageUrl,
-            imageUrl = chosenImageUrl,
-            originalImageUrl = originalUrl,
-            reloadToken = reloadToken,
-            originalSizeLabel = originalSize,
-        )
-    }
-
-    private fun extractNextCursor(doc: Document, baseUrl: String): String? =
-        ehExtractNextCursor(doc, baseUrl, descriptor)
+    ): GalleryPage = htmlParser.parsePageImage(body, pageUrl, expectedIndex, preferOriginal)
 
     private fun canonicalGalleryUrl(raw: String): String? = ehCanonicalGalleryUrl(raw, descriptor)
 
     private fun extractPageIndex(raw: String): Int? = ehExtractPageIndex(raw, descriptor)
-
-    private fun resolveHttps(raw: String, baseUrl: String): String = ehResolveHttps(raw, baseUrl)
-
-    private fun extractCssImageUrl(style: String, baseUrl: String): String = ehExtractCssImageUrl(style, baseUrl)
-
-    private fun extractImageDimension(element: org.jsoup.nodes.Element?, attr: String): Int {
-        if (element == null) return 0
-        element.attr(attr).toIntOrNull()?.takeIf { it > 0 }?.let { return it }
-        val style = element.attr("style")
-        if (style.isNotBlank()) {
-            val regex = when (attr.lowercase(Locale.ROOT)) {
-                "width" -> STYLE_WIDTH_REGEX
-                "height" -> STYLE_HEIGHT_REGEX
-                else -> return 0
-            }
-            regex.find(style)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
-        }
-        return 0
-    }
 
     private fun previewCacheKey(canonical: String, bucket: Int): String = "$canonical|p=$bucket"
 
@@ -862,6 +530,7 @@ class EhSharedEngine(
             SiteCapability.TAGS,
             SiteCapability.AUTHORS,
             SiteCapability.CHARACTERS,
+            SiteCapability.COMMENTS,
             SiteCapability.AUTH,
             SiteCapability.COOKIE_IMPORT,
             SiteCapability.LANGUAGE_FILTER,
@@ -889,17 +558,9 @@ class EhSharedEngine(
         internal val GALLERY_PATH_REGEX = Regex("^/g/(\\d+)/([a-fA-F0-9]+)/?$")
         internal val IMAGE_PATH_REGEX = Regex("^/s/([a-fA-F0-9]+)/(\\d+)-(\\d+)/?$")
         private val PASS_HASH_REGEX = Regex("^[A-Za-z0-9_-]{16,128}$")
-        private val PAGES_COUNT_REGEX = Regex("""([\d,]+)\s+pages?""", RegexOption.IGNORE_CASE)
-        private val DIGITS_REGEX = Regex("""[\d,]+""")
-        private val FLOAT_REGEX = Regex("""\d+(?:\.\d+)?""")
         internal val CSS_URL_REGEX = Regex("""url\(\s*['"]?([^)'"\s]+)""")
         internal val STYLE_WIDTH_REGEX = Regex("""width\s*:\s*(\d+)px""", RegexOption.IGNORE_CASE)
         internal val STYLE_HEIGHT_REGEX = Regex("""height\s*:\s*(\d+)px""", RegexOption.IGNORE_CASE)
-        private val NL_TOKEN_REGEX = Regex("""nl\(['"]([A-Za-z0-9-]+)['"]\)""")
-        private val ORIGINAL_SIZE_REGEX = Regex(
-            """(?:Load|Download)\s+original[^,]*,\s*size:\s*([\d.]+\s*[KMGT]?B)""",
-            RegexOption.IGNORE_CASE,
-        )
 
         fun computeFCats(categoryBit: Int): Int = ALL_CATEGORIES_MASK xor categoryBit
 
@@ -971,7 +632,7 @@ class EhSharedEngine(
             accessNote = accessNote,
             feedSorts = listOf(FeedSort.NEWEST),
             sections = buildSections(),
-            searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
+            searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR, SearchScope.CHARACTER),
             supportedFilters = SUPPORTED_FILTERS,
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.RAVEN_API_UA,

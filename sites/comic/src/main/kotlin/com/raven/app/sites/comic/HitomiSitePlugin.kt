@@ -2,10 +2,11 @@ package com.raven.app.sites.comic
 
 import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.model.AdvancedFilterField
-import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
@@ -19,12 +20,10 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.DualLanguageMerger
 import com.raven.app.core.sitespi.DualMergeStrategy
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
-import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
@@ -47,14 +46,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -71,6 +63,7 @@ class HitomiSitePlugin(
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val parser = HitomiParser(descriptor, json)
     private val routingMutex = Mutex()
     private val routingCache = LruCache<String, RoutingConfig>(
         maxEntries = 1,
@@ -92,9 +85,9 @@ class HitomiSitePlugin(
             excludeTags: List<String>,
         ): HomeFeed {
             val filters = if (excludeTags.isEmpty()) {
-                com.raven.app.core.model.AdvancedSearchFilters()
+                AdvancedSearchFilters()
             } else {
-                com.raven.app.core.model.AdvancedSearchFilters(excludeTags = excludeTags)
+                AdvancedSearchFilters(excludeTags = excludeTags)
             }
             val page = loadFeed(
                 FeedRequest(
@@ -105,13 +98,63 @@ class HitomiSitePlugin(
                     advancedFilters = filters,
                 ),
             )
-            return HomeFeed(siteId = SiteId.HITOMI, primaryFeedPage = page)
+            val popular = runCatching {
+                loadFeed(
+                    FeedRequest(
+                        siteId = SiteId.HITOMI,
+                        section = "popular_today",
+                        sort = FeedSort.POPULAR,
+                        language = language,
+                        page = 1,
+                        advancedFilters = filters,
+                    ),
+                )
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                ?.takeIf { it.items.isNotEmpty() }
+                ?: runCatching {
+                    loadFeed(
+                        FeedRequest(
+                            siteId = SiteId.HITOMI,
+                            section = "popular",
+                            sort = FeedSort.POPULAR,
+                            language = language,
+                            page = 1,
+                            advancedFilters = filters,
+                        ),
+                    )
+                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+
+            val sections = buildList {
+                if (popular != null && popular.items.isNotEmpty()) {
+                    add(
+                        FeedSection(
+                            id = "popular_today",
+                            title = popular.title ?: "今日热门",
+                            items = popular.items,
+                            seeAllRequest = FeedRequest(
+                                siteId = SiteId.HITOMI,
+                                section = "popular_today",
+                                sort = FeedSort.POPULAR,
+                                language = language,
+                            ),
+                            isRanked = true,
+                        ),
+                    )
+                }
+            }
+            return HomeFeed(
+                siteId = SiteId.HITOMI,
+                heroItems = popular?.items?.take(6).orEmpty(),
+                sections = sections,
+                primaryFeedPage = page,
+            )
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage = executeFeed(request)
 
         override fun supportedSorts(request: FeedRequest): List<FeedSort> =
-            listOf(FeedSort.NEWEST, FeedSort.OLDEST, FeedSort.POPULAR)
+            if (isPopularSection(request)) listOf(FeedSort.POPULAR)
+            else listOf(FeedSort.NEWEST, FeedSort.OLDEST, FeedSort.POPULAR)
     }
 
     override val searchSource: SearchSource = object : SearchSource {
@@ -124,11 +167,7 @@ class HitomiSitePlugin(
             SearchScope.CHARACTER,
         )
 
-        override val supportedFilters: Set<AdvancedFilterField> = setOf(
-            AdvancedFilterField.INCLUDE_TAGS,
-            AdvancedFilterField.EXCLUDE_TAGS,
-            AdvancedFilterField.LANGUAGE,
-        )
+        override val supportedFilters: Set<AdvancedFilterField> = SUPPORTED_FILTERS
 
         override val supportsExcludeTags: Boolean = true
 
@@ -137,12 +176,30 @@ class HitomiSitePlugin(
     }
 
     override val gallerySource: GallerySource = object : GallerySource {
-        override suspend fun loadGalleryDetail(url: String): GalleryDetail {
+        override suspend fun loadGalleryDetail(url: String): GalleryDetail = coroutineScope {
             val id = extractGalleryId(url)
                 ?: throw SiteException.ParseError("无法识别 Hitomi 画廊地址：$url", siteId = SiteId.HITOMI)
             val info = fetchGalleryInfo(id, forceRefresh = false)
             val routing = fetchRouting(forceRefresh = false)
-            return parseGalleryDetail(info, routing)
+            val relatedIds = parser.extractRelatedIds(info, selfId = id, limit = MAX_RELATED_ITEMS)
+            val related = if (relatedIds.isNotEmpty()) {
+                val permits = Semaphore(CONCURRENT_METADATA_PERMITS)
+                relatedIds.map { relatedId ->
+                    async {
+                        permits.withPermit {
+                            runCatching {
+                                parseGalleryDetail(
+                                    fetchGalleryInfo(relatedId.toString(), forceRefresh = false),
+                                    routing,
+                                ).item
+                            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                        }
+                    }
+                }.awaitAll().filterNotNull()
+            } else {
+                emptyList()
+            }
+            parser.parseGalleryDetail(info, routing, related)
         }
 
         override suspend fun loadGalleryPage(
@@ -220,6 +277,7 @@ class HitomiSitePlugin(
                     FeedRequest(siteId = SiteId.HITOMI, query = query, scope = SearchScope.ALL),
                 )
             }
+            parser.resolveFacetLink(parsed)?.let { return ResolvedLink.Feed(it) }
             return null
         }
     }
@@ -234,6 +292,7 @@ class HitomiSitePlugin(
         }
         val query = buildQuery(request)
         val popular = isPopularRequest(request)
+        val popularPeriod = resolvePopularPeriod(request)
         val oldest = !popular && request.sort == FeedSort.OLDEST
         val languages = request.language.languageKeys()
         val singlePositiveFacet = if (query.isBlank()) {
@@ -248,7 +307,7 @@ class HitomiSitePlugin(
         var hasMore: Boolean
 
         if (query.isBlank() && languages.size > 1 && !oldest) {
-            val merged = mergeDualLanguageNozomi(request, popular)
+            val merged = mergeDualLanguageNozomi(request, popular, popularPeriod)
             pageIds = merged.items
             nextCursor = merged.nextCursor
             hasMore = merged.hasMore
@@ -257,7 +316,7 @@ class HitomiSitePlugin(
             (query.isBlank() && languages.size == 1)
         ) {
             val facet = languages.singleOrNull()?.let { "language:$it" } ?: singlePositiveFacet.orEmpty()
-            val url = nozomiUrl(facet, popular)
+            val url = HitomiProtocol.nozomiUrl(facet, popular, popularPeriod)
             if (oldest) {
                 val probe = fetchBinary(url = url, offset = 0L, length = 4, allowMissing = true)
                 val totalBytes = probe.totalBytes
@@ -289,7 +348,7 @@ class HitomiSitePlugin(
                 hasMore = request.page < computedTotalPages && pageIds.isNotEmpty()
             }
         } else {
-            val allIds = executeSearch(query, popular, request.language, oldest = oldest)
+            val allIds = executeSearch(query, popular, request.language, oldest = oldest, popularPeriod = popularPeriod)
             val start = (request.page - 1) * PAGE_SIZE
             pageIds = if (start < allIds.size) allIds.subList(start, minOf(start + PAGE_SIZE, allIds.size)) else emptyList()
             val computedTotalPages = ((allIds.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
@@ -333,13 +392,14 @@ class HitomiSitePlugin(
     private suspend fun mergeDualLanguageNozomi(
         request: FeedRequest,
         popular: Boolean,
+        popularPeriod: String = "year",
     ): com.raven.app.core.sitespi.MergedPage<Int> {
         val strategy = if (popular) DualMergeStrategy.INTERLEAVED else DualMergeStrategy.DESCENDING_NUMERIC_ID
 
         suspend fun fetchNozomiPage(lang: String, page: Int): StreamSlice<Int> {
             val offset = (page - 1L) * PAGE_BYTES
             val payload = fetchBinary(
-                url = nozomiUrl("language:$lang", popular),
+                url = HitomiProtocol.nozomiUrl("language:$lang", popular, popularPeriod),
                 offset = offset,
                 length = PAGE_BYTES,
                 allowMissing = true,
@@ -365,8 +425,9 @@ class HitomiSitePlugin(
         popular: Boolean,
         language: ComicLanguage,
         oldest: Boolean = false,
+        popularPeriod: String = "year",
     ): List<Int> {
-        val cacheKey = "$query|$popular|$oldest|${language.name}"
+        val cacheKey = "$query|$popular|$popularPeriod|$oldest|${language.name}"
         searchCache.get(cacheKey)?.let { return it }
 
         val terms = if (query.isBlank()) emptyList() else parseTerms(query)
@@ -408,7 +469,7 @@ class HitomiSitePlugin(
         val matchedSet = included.orEmpty()
         val ordered = when {
             popular -> {
-                val popBytes = fetchBinary(nozomiUrl("", popular = true)).bytes
+                val popBytes = fetchBinary(HitomiProtocol.nozomiUrl("", popular = true, period = popularPeriod)).bytes
                 orderedMatches(popBytes, matchedSet)
             }
             oldest -> matchedSet.sorted()
@@ -612,175 +673,20 @@ class HitomiSitePlugin(
         val value: String,
     )
 
-    internal fun parseGalleryInfoScript(script: String, expectedId: String): JsonObject {
-        val match = GALLERY_INFO_REGEX.matchEntire(script)
-            ?: throw SiteException.ParseError("Hitomi 画廊信息格式已变化", siteId = SiteId.HITOMI)
-        val rawJson = match.groupValues[1].trim().removeSuffix(";")
-        val obj = try {
-            json.parseToJsonElement(rawJson) as? JsonObject
-        } catch (e: Exception) {
-            throw SiteException.ParseError("Hitomi 画廊 JSON 解析失败：${e.message}", siteId = SiteId.HITOMI, cause = e)
-        } ?: throw SiteException.ParseError("Hitomi 画廊信息非 JSON 对象", siteId = SiteId.HITOMI)
+    internal fun parseGalleryInfoScript(script: String, expectedId: String): JsonObject =
+        parser.parseGalleryInfoScript(script, expectedId)
 
-        if (obj.stringOrEmpty("id") != expectedId) {
-            throw SiteException.ParseError("Hitomi 返回的画廊编号不一致", siteId = SiteId.HITOMI)
-        }
-        val blocked = (obj["blocked"] as? JsonPrimitive)?.booleanOrNull == true ||
-            (obj["blocked"] as? JsonPrimitive)?.intOrNull == 1 ||
-            obj.stringOrEmpty("blocked").equals("true", ignoreCase = true) ||
-            obj.stringOrEmpty("blocked") == "1"
-        if (blocked) {
-            throw SiteException.Forbidden(message = "原站不允许访问此画廊", siteId = SiteId.HITOMI)
-        }
-        return obj
-    }
+    internal fun parseGalleryDetail(obj: JsonObject, routing: RoutingConfig): GalleryDetail =
+        parser.parseGalleryDetail(obj, routing)
 
-    internal fun parseGalleryDetail(obj: JsonObject, routing: RoutingConfig): GalleryDetail {
-        val id = obj.stringOrEmpty("id")
-        if (!DIGITS_ONLY_REGEX.matches(id)) {
-            throw SiteException.ParseError("Hitomi 画廊编号无效：$id", siteId = SiteId.HITOMI)
-        }
-        val files = obj["files"]?.asArrayOrNull()
-            ?: throw SiteException.ParseError("Hitomi 未返回图页", siteId = SiteId.HITOMI)
-        if (files.isEmpty()) {
-            throw SiteException.ParseError("此条目没有漫画图页", siteId = SiteId.HITOMI)
-        }
-
-        val firstFile = files[0].asObjectOrNull()
-            ?: throw SiteException.ParseError("Hitomi 首页图元数据无效", siteId = SiteId.HITOMI)
-        val firstHash = firstFile.stringOrEmpty("hash")
-        val coverWidth = firstFile.intOrZero("width")
-        val coverHeight = firstFile.intOrZero("height")
-        val aspectRatio = if (coverWidth > 0 && coverHeight > 0) coverWidth.toFloat() / coverHeight.toFloat() else null
-
-        val title = HtmlUrlCleaner.cleanText(
-            obj.stringOrEmpty("title").ifBlank { obj.stringOrEmpty("japanese_title") },
-        )
-        val japaneseTitle = HtmlUrlCleaner.cleanText(obj.stringOrEmpty("japanese_title"))
-        val language = HtmlUrlCleaner.cleanText(
-            obj.stringOrEmpty("language_localname").ifBlank { obj.stringOrEmpty("language") },
-        )
-        val type = HtmlUrlCleaner.cleanText(obj.stringOrEmpty("type"))
-        val date = HtmlUrlCleaner.cleanText(obj.stringOrEmpty("date"))
-
-        val pages = files.mapIndexed { idx, el ->
-            val fileObj = el.asObjectOrNull()
-                ?: throw SiteException.ParseError("Hitomi 第 ${idx + 1} 页元数据无效", siteId = SiteId.HITOMI)
-            val hash = fileObj.stringOrEmpty("hash")
-            val pageNum = idx + 1
-            GalleryPage(
-                index = pageNum,
-                pageUrl = "${descriptor.baseUrl}/reader/$id.html#$pageNum",
-                imageUrl = routing.imageUrl(hash),
-                thumbUrl = routing.thumbUrl(hash),
-                width = fileObj.intOrZero("width").takeIf { it > 0 },
-                height = fileObj.intOrZero("height").takeIf { it > 0 },
-            )
-        }
-
-        val tags = mutableListOf<TagRef>()
-        val authors = mutableListOf<AuthorRef>()
-        val characters = mutableListOf<TagRef>()
-        val categories = if (type.isNotEmpty()) {
-            listOf(TagRef(slug = type.lowercase(), label = CATEGORIES[type.lowercase()] ?: type, namespace = "type"))
-        } else {
-            emptyList()
-        }
-
-        val facetSpecs = listOf(
-            Triple("artists", "artist", "artist"),
-            Triple("groups", "group", "group"),
-            Triple("parodys", "parody", "series"),
-            Triple("characters", "character", "character"),
-            Triple("tags", "tag", "tag"),
-        )
-        for ((arrayKey, propKey, defaultField) in facetSpecs) {
-            obj[arrayKey]?.asArrayOrNull()?.forEach { raw ->
-                val itemObj = raw.asObjectOrNull() ?: return@forEach
-                val name = HtmlUrlCleaner.cleanText(itemObj.stringOrEmpty(propKey))
-                if (name.isEmpty()) return@forEach
-                val namespace = when {
-                    arrayKey == "tags" && itemObj.stringOrEmpty("female") == "1" -> "female"
-                    arrayKey == "tags" && itemObj.stringOrEmpty("male") == "1" -> "male"
-                    else -> defaultField
-                }
-                val facetQuery = "$namespace:${name.replace(' ', '_')}"
-                val searchUrl = ComicUrl.requireParse(descriptor.baseUrl, SiteId.HITOMI)
-                    .addPathSegment("search.html")
-                    .addQueryParameter("query", facetQuery)
-                    .toString()
-
-                val tagRef = TagRef(slug = facetQuery, label = name, namespace = namespace, url = searchUrl)
-                tags.add(tagRef)
-                when (arrayKey) {
-                    "artists" -> authors.add(AuthorRef(id = name, name = name, role = "artist", url = searchUrl))
-                    "groups" -> authors.add(AuthorRef(id = name, name = name, role = "group", url = searchUrl))
-                    "characters" -> characters.add(tagRef)
-                }
-            }
-        }
-
-        val description = buildList {
-            if (japaneseTitle.isNotEmpty() && japaneseTitle != title) add(japaneseTitle)
-            val meta = listOf(type, date).filter { it.isNotEmpty() }.joinToString(" · ")
-            if (meta.isNotEmpty()) add(meta)
-        }.joinToString("\n")
-
-        val item = MediaItem(
-            siteId = SiteId.HITOMI,
-            id = id,
-            url = "${descriptor.baseUrl}/galleries/$id.html",
-            kind = MediaKind.COMIC,
-            title = title.ifBlank { "Gallery $id" },
-            coverUrl = routing.thumbUrl(firstHash),
-            coverAspectRatio = aspectRatio,
-            pageCount = pages.size,
-            dateLabel = date.ifBlank { null },
-            author = authors.firstOrNull(),
-            tags = tags,
-            language = language.ifBlank { null },
-            extra = buildMap {
-                if (type.isNotEmpty()) put("type", type)
-                if (japaneseTitle.isNotEmpty()) put("japaneseTitle", japaneseTitle)
-            },
-        )
-
-        return GalleryDetail(
-            item = item,
-            description = description,
-            pageCount = pages.size,
-            pages = pages,
-            tags = tags,
-            authors = authors,
-            characters = characters,
-            categories = categories,
-        )
-    }
-
-    internal fun parsePageImage(obj: JsonObject, page: Int, routing: RoutingConfig): GalleryPage {
-        val files = obj["files"]?.asArrayOrNull()
-            ?: throw SiteException.ParseError("Hitomi 未返回图页", siteId = SiteId.HITOMI)
-        if (page !in 1..files.size) {
-            throw SiteException.NotFound("页码超出范围：$page / ${files.size}", siteId = SiteId.HITOMI)
-        }
-        val id = obj.stringOrEmpty("id")
-        val fileObj = files[page - 1].asObjectOrNull()
-            ?: throw SiteException.ParseError("Hitomi 图页元数据无效", siteId = SiteId.HITOMI)
-        val hash = fileObj.stringOrEmpty("hash")
-        return GalleryPage(
-            index = page,
-            pageUrl = "${descriptor.baseUrl}/reader/$id.html#$page",
-            imageUrl = routing.imageUrl(hash),
-            thumbUrl = routing.thumbUrl(hash),
-            width = fileObj.intOrZero("width").takeIf { it > 0 },
-            height = fileObj.intOrZero("height").takeIf { it > 0 },
-        )
-    }
+    internal fun parsePageImage(obj: JsonObject, page: Int, routing: RoutingConfig): GalleryPage =
+        parser.parsePageImage(obj, page, routing)
 
     internal fun buildQuery(request: FeedRequest): String {
         val raw = request.query?.trim().orEmpty()
         val categoryValue = request.category?.trim()?.takeIf { it.isNotEmpty() }
             ?: request.section?.takeIf { it in CATEGORIES }
+            ?: request.advancedFilters.category?.trim()?.takeIf { it.isNotEmpty() }
         val parts = mutableListOf<String>()
         if (categoryValue != null) {
             parts.add("type:${categoryValue.lowercase().replace(' ', '_')}")
@@ -843,14 +749,23 @@ class HitomiSitePlugin(
         return "$prefix$normalized"
     }
 
+    private fun isPopularSection(request: FeedRequest): Boolean =
+        request.section?.lowercase() in POPULAR_SECTION_PERIODS
+
     private fun isPopularRequest(request: FeedRequest): Boolean =
-        request.section.equals("popular", ignoreCase = true) || request.sort == FeedSort.POPULAR
+        isPopularSection(request) || request.sort == FeedSort.POPULAR
+
+    private fun resolvePopularPeriod(request: FeedRequest): String =
+        POPULAR_SECTION_PERIODS[request.section?.lowercase()] ?: "year"
 
     private fun feedHeading(request: FeedRequest): String {
         val category = request.category
         val section = request.section
         val query = request.query
         return when {
+            section.equals("popular_today", ignoreCase = true) -> "今日热门"
+            section.equals("popular_week", ignoreCase = true) -> "本周热门"
+            section.equals("popular_month", ignoreCase = true) -> "本月热门"
             section.equals("popular", ignoreCase = true) -> "年度热门"
             !category.isNullOrBlank() -> CATEGORIES[category.lowercase()] ?: category
             section != null && section in CATEGORIES -> CATEGORIES[section] ?: section
@@ -872,17 +787,6 @@ class HitomiSitePlugin(
         return id to page
     }
 
-    private fun JsonElement.asObjectOrNull(): JsonObject? = this as? JsonObject
-    private fun JsonElement.asArrayOrNull(): JsonArray? = this as? JsonArray
-    private fun JsonObject.stringOrEmpty(key: String): String =
-        (this[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull.orEmpty()
-
-    private fun JsonObject.intOrZero(key: String): Int {
-        val prim = this[key] as? JsonPrimitive ?: return 0
-        if (prim is JsonNull) return 0
-        return prim.intOrNull ?: prim.contentOrNull?.toIntOrNull() ?: 0
-    }
-
     companion object {
         const val CDN_BASE: String = "https://ltn.gold-usergeneratedcontent.net"
         const val PAGE_SIZE: Int = 12
@@ -898,21 +802,35 @@ class HitomiSitePlugin(
         private const val MAX_QUERY_TERMS = 6
         private const val MAX_PAGE = 1_000_000
         private const val CONCURRENT_METADATA_PERMITS = 3
+        private const val MAX_RELATED_ITEMS = 6
 
         private val CONTENT_RANGE_REGEX = Regex("""bytes (\d+)-(\d+)/(\d+)""")
         private val INDEX_VERSION_REGEX = Regex("""^[0-9]{1,24}$""")
         private val SHA256_HASH_REGEX = Regex("""^[0-9a-f]{64}$""")
-        private val DIGITS_ONLY_REGEX = Regex("""^\d+$""")
-        private val GALLERY_INFO_REGEX = Regex("""^\s*var\s+galleryinfo\s*=\s*([\s\S]+?)\s*;?\s*$""")
-        private val GALLERY_PATH_REGEX = Regex("""^/(?:galleries/(\d+)|(?:doujinshi|manga|cg|gamecg|artistcg)/[^/]+-(\d+))\.html$""")
+        private val GALLERY_PATH_REGEX = Regex("""^/(?:galleries/(\d+)|(?:doujinshi|manga|cg|gamecg|artistcg|imageset)/[^/]+-(\d+))\.html$""")
         private val READER_PATH_REGEX = Regex("""^/reader/(\d+)\.html$""")
         private val HITOMI_TERM_SEPARATOR_REGEX = Regex("[_\\-\\s]+")
+
+        private val POPULAR_SECTION_PERIODS: Map<String, String> = mapOf(
+            "popular_today" to "today",
+            "popular_week" to "week",
+            "popular_month" to "month",
+            "popular" to "year",
+        )
 
         val CATEGORIES: LinkedHashMap<String, String> = linkedMapOf(
             "doujinshi" to "同人志",
             "manga" to "漫画",
             "artistcg" to "画师 CG",
             "gamecg" to "游戏 CG",
+            "imageset" to "图集",
+        )
+
+        val SUPPORTED_FILTERS: Set<AdvancedFilterField> = setOf(
+            AdvancedFilterField.INCLUDE_TAGS,
+            AdvancedFilterField.EXCLUDE_TAGS,
+            AdvancedFilterField.CATEGORY,
+            AdvancedFilterField.LANGUAGE,
         )
 
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
@@ -930,6 +848,7 @@ class HitomiSitePlugin(
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
                 SiteCapability.CHARACTERS,
+                SiteCapability.RELATED,
                 SiteCapability.LANGUAGE_FILTER,
                 SiteCapability.LISTING_TAGS,
                 SiteCapability.SERVER_EXCLUDE_TAGS,
@@ -937,17 +856,16 @@ class HitomiSitePlugin(
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.OLDEST, FeedSort.POPULAR),
             sections = buildList {
                 add(SiteSectionSpec(id = "latest", title = "最新画廊", defaultSort = FeedSort.NEWEST))
+                add(SiteSectionSpec(id = "popular_today", title = "今日热门", defaultSort = FeedSort.POPULAR))
+                add(SiteSectionSpec(id = "popular_week", title = "本周热门", defaultSort = FeedSort.POPULAR))
+                add(SiteSectionSpec(id = "popular_month", title = "本月热门", defaultSort = FeedSort.POPULAR))
                 add(SiteSectionSpec(id = "popular", title = "年度热门", defaultSort = FeedSort.POPULAR))
                 CATEGORIES.forEach { (key, label) ->
                     add(SiteSectionSpec(id = key, title = label, category = key, defaultSort = FeedSort.NEWEST))
                 }
             },
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR, SearchScope.CHARACTER),
-            supportedFilters = setOf(
-                AdvancedFilterField.INCLUDE_TAGS,
-                AdvancedFilterField.EXCLUDE_TAGS,
-                AdvancedFilterField.LANGUAGE,
-            ),
+            supportedFilters = SUPPORTED_FILTERS,
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.RAVEN_API_UA,
                 referer = "https://hitomi.la/",

@@ -150,11 +150,14 @@ internal object HitomiProtocol {
         }
     }
 
-    fun nozomiUrl(facet: String, popular: Boolean = false): String {
+    private val VALID_POPULAR_PERIODS = setOf("today", "week", "month", "year")
+
+    fun nozomiUrl(facet: String, popular: Boolean = false, period: String = "year"): String {
+        val safePeriod = period.lowercase().takeIf { it in VALID_POPULAR_PERIODS } ?: "year"
         val base = ComicUrl.requireParse(HitomiSitePlugin.CDN_BASE, SiteId.HITOMI)
         if (facet.isBlank()) {
             return if (popular) {
-                base.addPathSegments("popular/year-all.nozomi").toString()
+                base.addPathSegments("popular/$safePeriod-all.nozomi").toString()
             } else {
                 base.addPathSegment("index-all.nozomi").toString()
             }
@@ -166,14 +169,14 @@ internal object HitomiProtocol {
         }
         return if (field == "language") {
             if (popular) {
-                base.addPathSegments("popular/year-$value.nozomi").toString()
+                base.addPathSegments("popular/$safePeriod-$value.nozomi").toString()
             } else {
                 base.addPathSegment("index-$value.nozomi").toString()
             }
         } else {
             val dir = if (field == "female" || field == "male") "tag" else field
             var builder = base.addPathSegment(dir)
-            if (popular) builder = builder.addPathSegments("popular/year")
+            if (popular) builder = builder.addPathSegments("popular/$safePeriod")
             val fileName = "${if (field == "female" || field == "male") facet else value}-all.nozomi"
             builder.addPathSegment(fileName).toString()
         }

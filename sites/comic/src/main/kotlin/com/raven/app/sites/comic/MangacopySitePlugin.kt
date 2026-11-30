@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.GalleryDetail
@@ -112,6 +113,11 @@ class MangacopySitePlugin(
                 "${descriptor.baseUrl}/comic/$pathWord"
             }
             val hasMultipleChapters = chapters.size > 1 || (directChapterUuid != null && chaptersResult.isFailure)
+            val comments = if (directChapterUuid == null && !metadata.comicUuid.isNullOrBlank()) {
+                catalog.fetchComments(metadata.comicUuid)
+            } else {
+                emptyList()
+            }
             return GalleryDetail(
                 item = MediaItem(
                     siteId = SiteId.MANGACOPY,
@@ -129,6 +135,9 @@ class MangacopySitePlugin(
                         put("comicId", pathWord)
                         put("chapterUuid", target?.uuid.orEmpty())
                         put("chapterName", target?.displayTitle.orEmpty())
+                        metadata.statusLabel?.let { put("status", it) }
+                        metadata.regionLabel?.let { put("region", it) }
+                        metadata.lastChapterName?.let { put("lastChapter", it) }
                     },
                 ),
                 description = metadata.description,
@@ -136,6 +145,8 @@ class MangacopySitePlugin(
                 pages = pages,
                 tags = metadata.tags,
                 authors = metadata.authors,
+                categories = metadata.categories,
+                comments = comments,
                 chaptersUrl = if (hasMultipleChapters) "${descriptor.baseUrl}/comic/$pathWord#chapters" else null,
             )
         }
@@ -371,6 +382,7 @@ class MangacopySitePlugin(
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
+                SiteCapability.COMMENTS,
                 SiteCapability.AUTH,
                 SiteCapability.MIRRORS,
                 SiteCapability.LISTING_TAGS,
@@ -389,7 +401,8 @@ class MangacopySitePlugin(
                     add(SiteSectionSpec("theme_$slug", title, category = "theme_$slug"))
                 }
             },
-            searchScopes = listOf(SearchScope.ALL, SearchScope.AUTHOR),
+            searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
+            supportedFilters = setOf(AdvancedFilterField.CATEGORY),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "$BASE_URL/",

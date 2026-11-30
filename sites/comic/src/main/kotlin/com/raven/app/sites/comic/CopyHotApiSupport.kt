@@ -1,6 +1,7 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
@@ -102,6 +103,10 @@ internal object CopyHotApiSupport {
         val statusLabel: String?,
         val popular: Long?,
         val updatedAt: String?,
+        val comicUuid: String? = null,
+        val regionLabel: String? = null,
+        val lastChapterName: String? = null,
+        val categories: List<TagRef> = emptyList(),
     )
 
     data class ChapterEntry(
@@ -109,6 +114,7 @@ internal object CopyHotApiSupport {
         val name: String,
         val groupPathWord: String = "default",
         val groupName: String = "",
+        val datetimeCreated: String? = null,
     ) {
         val displayTitle: String
             get() = if (groupPathWord == "default" || groupName.isBlank()) {
@@ -117,6 +123,38 @@ internal object CopyHotApiSupport {
                 "[$groupName] $name"
             }
     }
+
+    private val ASCII_SLUG_REGEX = Regex("""^[a-z0-9_-]{2,40}$""")
+
+    fun resolveThemeSlug(raw: String?): String? {
+        val cleaned = raw?.trim()?.removePrefix("theme_")?.trim().orEmpty()
+        if (cleaned.isEmpty()) return null
+        THEMES.firstOrNull { it.first.equals(cleaned, ignoreCase = true) || it.second.equals(cleaned, ignoreCase = true) }
+            ?.let { return it.first }
+        val lower = cleaned.lowercase(Locale.ROOT)
+        return if (ASCII_SLUG_REGEX.matches(lower)) lower else null
+    }
+
+    fun parseComments(results: JsonObject): List<CommentItem> =
+        results.safeArray("list").orEmpty().mapIndexedNotNull { idx, el ->
+            val obj = el as? JsonObject ?: return@mapIndexedNotNull null
+            val body = HtmlUrlCleaner.cleanText(obj.safeString("comment").ifBlank { obj.safeString("content") })
+            if (body.isBlank()) return@mapIndexedNotNull null
+            val author = HtmlUrlCleaner.cleanText(
+                obj.safeString("user_name").ifBlank { obj.safeString("nickname") },
+            ).ifBlank { "匿名" }
+            val avatar = obj.safeString("user_avatar")
+            val time = obj.safeString("create_at").ifBlank { obj.safeString("datetime_created") }
+            val id = obj.safeString("id").ifBlank { obj.safeInt("id")?.toString().orEmpty() }
+                .ifBlank { "c-${idx + 1}" }
+            CommentItem(
+                id = id,
+                author = author,
+                body = body,
+                timestampLabel = time,
+                avatarUrl = avatar,
+            )
+        }
 
     fun md5Hex(input: String): String {
         val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
@@ -305,6 +343,12 @@ internal object CopyHotApiSupport {
                 append(brief)
             }
         }
+        val comicUuid = comic.safeString("uuid").takeIf { it.isNotBlank() }
+        val lastChapterName = comic.safeObject("last_chapter")?.safeString("name")?.takeIf { it.isNotBlank() }
+        val categories = buildList {
+            if (!regionLabel.isNullOrBlank()) add(TagRef(slug = regionLabel, label = regionLabel, namespace = "region"))
+            if (!statusLabel.isNullOrBlank()) add(TagRef(slug = statusLabel, label = statusLabel, namespace = "status"))
+        }
         return ComicMetadata(
             authors = authors,
             tags = tags,
@@ -312,6 +356,10 @@ internal object CopyHotApiSupport {
             statusLabel = statusLabel,
             popular = comic.safeLong("popular")?.takeIf { it > 0 },
             updatedAt = comic.safeString("datetime_updated").takeIf { it.isNotBlank() },
+            comicUuid = comicUuid,
+            regionLabel = regionLabel,
+            lastChapterName = lastChapterName,
+            categories = categories,
         )
     }
 

@@ -185,7 +185,11 @@ internal class EhFeedQuery(
                 if (query.startsWith("uploader:", ignoreCase = true)) query
                 else "uploader:\"${query.replace("\"", "\\\"")}\""
             }
-            SearchScope.TAG, SearchScope.CHARACTER -> formatSearchTag(query, exclude = false) ?: query
+            SearchScope.TAG -> formatSearchTag(query, exclude = false) ?: query
+            SearchScope.CHARACTER -> {
+                val withNs = if (query.contains(':') || query.contains('"')) query else "character:$query"
+                formatSearchTag(withNs, exclude = false) ?: withNs
+            }
             SearchScope.ALL -> query
         }
     }

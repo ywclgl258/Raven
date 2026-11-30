@@ -1,6 +1,8 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
@@ -112,7 +114,7 @@ internal class CopyCatalogSource(
         val page = request.page.coerceAtLeast(1)
         val query = request.query?.trim().orEmpty()
         if (query.isNotEmpty()) {
-            return searchComics(query, page, request.scope)
+            return searchComics(query, page, request.scope, request.sort)
         }
         val section = request.section?.trim()?.lowercase().orEmpty()
         if (section == "chapters") {
@@ -127,12 +129,13 @@ internal class CopyCatalogSource(
             "finish" -> loadComicsFeed(
                 page = page,
                 ordering = if (request.sort == FeedSort.POPULAR) "-popular" else "-datetime_updated",
-                theme = null,
+                theme = CopyHotApiSupport.resolveThemeSlug(request.category ?: request.advancedFilters.category),
                 top = "finish",
                 title = "已完结",
             )
             else -> {
                 val theme = section.removePrefix("theme_").takeIf { section.startsWith("theme_") }
+                    ?: CopyHotApiSupport.resolveThemeSlug(request.category ?: request.advancedFilters.category)
                 val ordering = if (section == "popular" || request.sort == FeedSort.POPULAR) {
                     "-popular"
                 } else {
@@ -154,12 +157,12 @@ internal class CopyCatalogSource(
         }
     }
 
-    override fun supportedSorts(request: FeedRequest): List<FeedSort> =
-        if (request.section.equals("chapters", ignoreCase = true)) {
-            emptyList()
-        } else {
-            listOf(FeedSort.NEWEST, FeedSort.POPULAR)
-        }
+    override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
+        request.section.equals("chapters", ignoreCase = true) -> emptyList()
+        request.section?.startsWith("rank_") == true || request.section == "recs" -> listOf(FeedSort.POPULAR)
+        !request.query.isNullOrBlank() -> supportedSearchSorts(request.scope)
+        else -> listOf(FeedSort.NEWEST, FeedSort.POPULAR)
+    }
 
     override suspend fun loadChapters(seriesId: String): List<MediaItem> {
         return loadChapterFeed(seriesId.trim(), forceRefresh = true).items
@@ -170,10 +173,17 @@ internal class CopyCatalogSource(
         if (query.isEmpty()) {
             throw SiteException.ParseError("拷贝漫画搜索关键词不能为空", siteId = SiteId.MANGACOPY)
         }
-        return searchComics(query, request.page.coerceAtLeast(1), request.scope)
+        return searchComics(query, request.page.coerceAtLeast(1), request.scope, request.sort)
     }
 
-    override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.AUTHOR)
+    override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR)
+
+    override val supportedFilters: Set<AdvancedFilterField> = setOf(AdvancedFilterField.CATEGORY)
+
+    override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = when (scope) {
+        SearchScope.AUTHOR, SearchScope.TAG -> listOf(FeedSort.POPULAR, FeedSort.NEWEST)
+        else -> listOf(FeedSort.RELEVANCE)
+    }
 
     private suspend fun loadComicsFeed(
         page: Int,
@@ -265,22 +275,39 @@ internal class CopyCatalogSource(
         )
     }
 
-    private suspend fun searchComics(query: String, page: Int, scope: SearchScope): FeedPage {
+    private suspend fun searchComics(
+        query: String,
+        page: Int,
+        scope: SearchScope,
+        sort: FeedSort = FeedSort.DEFAULT,
+    ): FeedPage {
         val offset = (page - 1) * PAGE_SIZE
-        val results = if (scope == SearchScope.AUTHOR) {
-            apiCopyOrHot(
+        val ordering = if (sort == FeedSort.NEWEST) "-datetime_updated" else "-popular"
+        val resolvedTheme = if (scope == SearchScope.TAG) CopyHotApiSupport.resolveThemeSlug(query) else null
+        val results = when {
+            scope == SearchScope.AUTHOR -> apiCopyOrHot(
                 "comics",
                 listOf(
                     "free_type" to "1",
-                    "ordering" to "-popular",
+                    "ordering" to ordering,
                     "author" to query,
                     "limit" to PAGE_SIZE.toString(),
                     "offset" to offset.toString(),
                     "platform" to "3",
                 ),
             )
-        } else {
-            apiCopyOrHot(
+            resolvedTheme != null -> apiCopyOrHot(
+                "comics",
+                listOf(
+                    "free_type" to "1",
+                    "ordering" to ordering,
+                    "theme" to resolvedTheme,
+                    "limit" to PAGE_SIZE.toString(),
+                    "offset" to offset.toString(),
+                    "platform" to "3",
+                ),
+            )
+            else -> apiCopyOrHot(
                 "search/comic",
                 listOf(
                     "platform" to "3",
@@ -303,6 +330,20 @@ internal class CopyCatalogSource(
             title = query,
         )
     }
+
+    suspend fun fetchComments(comicUuid: String): List<CommentItem> =
+        runCatching {
+            val results = apiCopyOrHot(
+                "comments",
+                listOf(
+                    "comic_id" to comicUuid,
+                    "limit" to "20",
+                    "offset" to "0",
+                    "platform" to "3",
+                ),
+            )
+            CopyHotApiSupport.parseComments(results)
+        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
 
     suspend fun fetchComicDetailResults(pathWord: String): JsonObject =
         detailCache.getOrPutSuspend(pathWord) {
@@ -364,6 +405,7 @@ internal class CopyCatalogSource(
                     val chapter = element as? JsonObject ?: return@forEach
                     val uuid = chapter.safeString("uuid").takeIf { it.isNotBlank() } ?: return@forEach
                     val name = chapter.safeString("name").ifBlank { uuid }
+                    val created = chapter.safeString("datetime_created").takeIf { it.isNotBlank() }
                     collected.putIfAbsent(
                         uuid,
                         CopyHotApiSupport.ChapterEntry(
@@ -371,6 +413,7 @@ internal class CopyCatalogSource(
                             name = name,
                             groupPathWord = groupPath,
                             groupName = groupName,
+                            datetimeCreated = created,
                         ),
                     )
                 }
@@ -412,6 +455,7 @@ internal class CopyCatalogSource(
                 url = "${descriptor.baseUrl}/comic/$pathWord/chapter/${chapter.uuid}",
                 kind = MediaKind.SERIAL_COMIC,
                 title = chapter.displayTitle,
+                dateLabel = chapter.datetimeCreated,
                 extra = mapOf("comicId" to pathWord, "chapterUuid" to chapter.uuid),
             )
         }

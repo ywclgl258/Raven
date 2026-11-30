@@ -5,6 +5,7 @@ import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
@@ -58,7 +59,55 @@ class WnacgSitePlugin(
             val page = loadFeed(
                 FeedRequest(siteId = SiteId.WNACG, section = "latest", language = language, page = 1),
             )
-            return HomeFeed(siteId = SiteId.WNACG, primaryFeedPage = page)
+            val doujinshi = runCatching {
+                loadFeed(
+                    FeedRequest(siteId = SiteId.WNACG, section = "5", category = "5", language = language, page = 1),
+                )
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            val tankobon = runCatching {
+                loadFeed(
+                    FeedRequest(siteId = SiteId.WNACG, section = "6", category = "6", language = language, page = 1),
+                )
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+
+            val sections = buildList {
+                if (doujinshi != null && doujinshi.items.isNotEmpty()) {
+                    add(
+                        FeedSection(
+                            id = "5",
+                            title = "同人志",
+                            items = doujinshi.items,
+                            seeAllRequest = FeedRequest(
+                                siteId = SiteId.WNACG,
+                                section = "5",
+                                category = "5",
+                                language = language,
+                            ),
+                        ),
+                    )
+                }
+                if (tankobon != null && tankobon.items.isNotEmpty()) {
+                    add(
+                        FeedSection(
+                            id = "6",
+                            title = "单行本",
+                            items = tankobon.items,
+                            seeAllRequest = FeedRequest(
+                                siteId = SiteId.WNACG,
+                                section = "6",
+                                category = "6",
+                                language = language,
+                            ),
+                        ),
+                    )
+                }
+            }
+            return HomeFeed(
+                siteId = SiteId.WNACG,
+                heroItems = page.items.take(6),
+                sections = sections,
+                primaryFeedPage = page,
+            )
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage = executeFeed(request)
@@ -117,13 +166,25 @@ class WnacgSitePlugin(
         ): GalleryPage {
             val identity = parsePageIdentity(pageUrl)
                 ?: throw SiteException.ParseError("无法识别 WNACG 图页地址：$pageUrl", siteId = SiteId.WNACG)
+            val cdnOffset = ComicUrl.parse(pageUrl)?.queryParameter("cdn")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
             val urls = if (forceReload) {
                 loadGalleryImageUrls(identity.canonical, forceReload = true)
             } else {
                 imageListCache.get(identity.canonical)
                     ?: loadGalleryImageUrls(identity.canonical, forceReload = false)
             }.also { imageListCache.put(identity.canonical, it) }
-            return buildGalleryPage(identity, urls)
+            return buildGalleryPage(identity, urls, cdnOffset)
+        }
+
+        override fun reloadUrlOnError(cause: SiteException, page: GalleryPage): String? {
+            if (cause is SiteException.NotFound || cause is SiteException.AuthRequired) return null
+            if (cause is SiteException.Forbidden && cause.isChallenge) return null
+            val parsed = ComicUrl.parseStrictHttps(page.pageUrl) ?: return null
+            if (!isSiteUrl(parsed)) return null
+            val currentCdn = parsed.queryParameter("cdn")?.toIntOrNull() ?: 0
+            val nextCdn = currentCdn + 1
+            if (nextCdn >= IMAGE_HOST_LIST.size) return null
+            return parsed.setQueryParameter("cdn", nextCdn.toString()).toString()
         }
     }
 
@@ -323,32 +384,12 @@ class WnacgSitePlugin(
     ): FeedPage {
         val base = ComicUrl.requireParse(url, SiteId.WNACG)
         val doc = Jsoup.parse(body, url)
-        val entries = doc.select(".gallary_item").mapNotNull { card ->
-            val link = card.selectFirst(".title > a[href]") ?: return@mapNotNull null
-            val resolvedHref = base.resolve(link.attr("href"))?.toString() ?: return@mapNotNull null
-            val canonical = canonicalGalleryUrl(resolvedHref) ?: return@mapNotNull null
-            val title = HtmlUrlCleaner.cleanText(
-                link.text().ifBlank { link.attr("title") },
-            )
-            if (title.isBlank()) return@mapNotNull null
-            val coverUrl = extractCoverUrl(base, card.selectFirst("img"))
-            val infoText = card.selectFirst(".info_col")?.text().orEmpty()
-            val pageCount = CARD_COUNT_REGEX.find(infoText)
-                ?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
-            MediaItem(
-                siteId = SiteId.WNACG,
-                id = extractGalleryId(canonical),
-                url = canonical,
-                kind = MediaKind.COMIC,
-                title = title,
-                coverUrl = coverUrl,
-                pageCount = pageCount,
-            )
-        }.distinctBy { it.id }
+        val entries = parseGalleryCards(doc, base)
 
-        val isExplicitEmptySearch = base.encodedPath == "/search/index.php" &&
+        val isExplicitEmptySearch = (base.encodedPath == "/search/index.php" &&
             doc.select("#bodywrap .result > b")
-                .any { it.text().replace(",", "").trim().toLongOrNull() == 0L }
+                .any { it.text().replace(",", "").trim().toLongOrNull() == 0L }) ||
+            EMPTY_STATE_MARKERS.any { body.contains(it, ignoreCase = true) }
 
         if (entries.isEmpty() && !isExplicitEmptySearch) {
             throw SiteException.ParseError("WNACG 未返回可识别的画廊列表", siteId = SiteId.WNACG)
@@ -374,13 +415,53 @@ class WnacgSitePlugin(
                     }
                 }
             }
+        val totalPages = extractPaginatorTotalPages(doc, currentPage, hasNext)
 
         return FeedPage(
             items = entries,
             nextPage = if (hasNext) nextPage else null,
             hasMore = hasNext,
+            totalPages = totalPages,
             title = heading,
         )
+    }
+
+    private fun parseGalleryCards(doc: org.jsoup.nodes.Document, base: ComicUrl): List<MediaItem> =
+        doc.select(".gallary_item").mapNotNull { card ->
+            val link = card.selectFirst(".title > a[href]") ?: return@mapNotNull null
+            val resolvedHref = base.resolve(link.attr("href"))?.toString() ?: return@mapNotNull null
+            val canonical = canonicalGalleryUrl(resolvedHref) ?: return@mapNotNull null
+            val title = HtmlUrlCleaner.cleanText(
+                link.text().ifBlank { link.attr("title") },
+            )
+            if (title.isBlank()) return@mapNotNull null
+            val coverUrl = extractCoverUrl(base, card.selectFirst("img"))
+            val infoText = card.selectFirst(".info_col")?.text().orEmpty()
+            val pageCount = CARD_COUNT_REGEX.find(infoText)
+                ?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+            val dateLabel = CARD_DATE_REGEX.find(infoText)?.groupValues?.get(1)
+            MediaItem(
+                siteId = SiteId.WNACG,
+                id = extractGalleryId(canonical),
+                url = canonical,
+                kind = MediaKind.COMIC,
+                title = title,
+                coverUrl = coverUrl,
+                pageCount = pageCount,
+                dateLabel = dateLabel,
+            )
+        }.distinctBy { it.id }
+
+    private fun extractPaginatorTotalPages(
+        doc: org.jsoup.nodes.Document,
+        currentPage: Int,
+        hasNext: Boolean,
+    ): Int? {
+        val nums = doc.select(".paginator a, .paginator span.thispage")
+            .mapNotNull { it.text().trim().toIntOrNull() }
+            .filter { it > 0 }
+        val maxNum = nums.maxOrNull() ?: return null
+        return maxOf(maxNum, if (hasNext) currentPage + 1 else currentPage)
     }
 
     internal fun parseGalleryDetail(
@@ -408,6 +489,12 @@ class WnacgSitePlugin(
         val categoryLabel = infoLabels
             .firstOrNull { it.startsWith("分類：") || it.startsWith("分类：") }
             ?.substringAfter('：')?.trim().orEmpty()
+        val language = detectLanguage(categoryLabel)
+        val detailDate = infoLabels.firstNotNullOfOrNull { label ->
+            CARD_DATE_REGEX.find(label)?.groupValues?.get(1)
+        } ?: doc.select(".uwconn p").firstNotNullOfOrNull { p ->
+            CARD_DATE_REGEX.find(p.text())?.groupValues?.get(1)
+        }
         val description = doc.select(".uwconn p")
             .firstOrNull { text ->
                 val t = text.text().trim()
@@ -461,16 +548,20 @@ class WnacgSitePlugin(
         }
 
         val coverUrl = extractCoverUrl(base, doc.selectFirst(".uwthumb img")).ifBlank { imageUrls.first() }
+        val galleryId = extractGalleryId(canonical)
+        val related = parseGalleryCards(doc, base).filterNot { it.id == galleryId }
         val item = MediaItem(
             siteId = SiteId.WNACG,
-            id = extractGalleryId(canonical),
+            id = galleryId,
             url = canonical,
             kind = MediaKind.COMIC,
             title = title,
             coverUrl = coverUrl,
             pageCount = pages.size,
+            dateLabel = detailDate,
             author = authors.firstOrNull(),
             tags = tags,
+            language = language,
             extra = buildMap {
                 if (categoryLabel.isNotEmpty()) put("category", categoryLabel)
             },
@@ -484,6 +575,7 @@ class WnacgSitePlugin(
             tags = tags,
             authors = authors,
             categories = categories,
+            related = related,
         )
     }
 
@@ -545,16 +637,41 @@ class WnacgSitePlugin(
         return PageIdentity(canonical = canonical, index = index)
     }
 
-    private fun buildGalleryPage(identity: PageIdentity, urls: List<String>): GalleryPage {
+    private fun buildGalleryPage(identity: PageIdentity, urls: List<String>, cdnOffset: Int = 0): GalleryPage {
         val idx = identity.index
         if (idx !in 1..urls.size) {
             throw SiteException.NotFound("页码超出范围：$idx / ${urls.size}", siteId = SiteId.WNACG)
         }
+        val rawImageUrl = urls[idx - 1]
+        val finalImageUrl = if (cdnOffset > 0) rotateImageHost(rawImageUrl, cdnOffset) else rawImageUrl
+        val pageUrl = if (cdnOffset > 0) {
+            "${identity.canonical}?cdn=$cdnOffset#$idx"
+        } else {
+            "${identity.canonical}#$idx"
+        }
         return GalleryPage(
             index = idx,
-            pageUrl = "${identity.canonical}#$idx",
-            imageUrl = urls[idx - 1],
+            pageUrl = pageUrl,
+            imageUrl = finalImageUrl,
         )
+    }
+
+    private fun rotateImageHost(rawUrl: String, cdnOffset: Int): String {
+        val parsed = ComicUrl.parseStrictHttps(rawUrl) ?: return rawUrl
+        val currentIndex = IMAGE_HOST_LIST.indexOfFirst { it.equals(parsed.host, ignoreCase = true) }
+        val nextIndex = if (currentIndex >= 0) {
+            (currentIndex + cdnOffset) % IMAGE_HOST_LIST.size
+        } else {
+            cdnOffset % IMAGE_HOST_LIST.size
+        }
+        return parsed.withHost(IMAGE_HOST_LIST[nextIndex]).toString()
+    }
+
+    private fun detectLanguage(categoryLabel: String): String? = when {
+        categoryLabel.contains("漢化") || categoryLabel.contains("汉化") || categoryLabel.contains("中文") -> "chinese"
+        categoryLabel.contains("日語") || categoryLabel.contains("日语") || categoryLabel.contains("生肉") -> "japanese"
+        categoryLabel.contains("English", ignoreCase = true) || categoryLabel.contains("英語") || categoryLabel.contains("英语") -> "english"
+        else -> null
     }
 
     internal fun canonicalGalleryUrl(raw: String): String? {
@@ -643,7 +760,9 @@ class WnacgSitePlugin(
         private const val DUAL_MERGE_PAGE_SIZE = 12
 
         val COVER_HOSTS: Set<String> = setOf("t2.wnimg1.ru", "t3.wnimg1.ru", "t4.qy0.ru")
-        val IMAGE_HOSTS: Set<String> = setOf("img2.wnimg1.ru", "img5.wnimg1.ru", "img5.qy0.ru")
+        val IMAGE_HOST_LIST: List<String> = listOf("img2.wnimg1.ru", "img5.wnimg1.ru", "img5.qy0.ru")
+        val IMAGE_HOSTS: Set<String> = IMAGE_HOST_LIST.toSet()
+        private val EMPTY_STATE_MARKERS: List<String> = listOf("沒有找到", "没有找到", "沒有相符", "没有相符")
         private val COVER_HOST_REGEX = Regex("""^t\d+\.(?:wnimg1|qy0)\.ru$""", RegexOption.IGNORE_CASE)
         private val IMAGE_HOST_REGEX = Regex("""^(?:img|t)\d+\.(?:wnimg1|qy0)\.ru$""", RegexOption.IGNORE_CASE)
 
@@ -680,6 +799,7 @@ class WnacgSitePlugin(
         private val TAG_PATH_REGEX = Regex("""^/albums-index(?:-page-([1-9][0-9]*))?-tag-(.+)\.html$""")
         private val CATE_PATH_REGEX = Regex("""^/albums-index(?:-page-([1-9][0-9]*))?-cate-([1-9][0-9]*)\.html$""")
         private val CARD_COUNT_REGEX = Regex("""([0-9][0-9,]*)\s*[張张][圖图]片""")
+        private val CARD_DATE_REGEX = Regex("""(\d{4}-\d{2}-\d{2})""")
         private val DETAIL_COUNT_REGEX = Regex("""^([0-9][0-9,]*)""")
         private val IMAGE_EXTENSION_REGEX = Regex("""\.(?:jpe?g|png|webp|gif|avif)$""", RegexOption.IGNORE_CASE)
 
@@ -705,6 +825,7 @@ class WnacgSitePlugin(
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
+                SiteCapability.RELATED,
                 SiteCapability.LANGUAGE_FILTER,
             ),
             feedSorts = listOf(FeedSort.NEWEST),

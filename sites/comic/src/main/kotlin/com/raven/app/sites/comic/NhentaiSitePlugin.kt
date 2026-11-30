@@ -7,6 +7,7 @@ import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
@@ -94,14 +95,50 @@ class NhentaiSitePlugin(
                     advancedFilters = filters,
                 ),
             )
-            return HomeFeed(siteId = SiteId.NHENTAI, primaryFeedPage = page)
+            val popular = runCatching {
+                loadFeed(
+                    FeedRequest(
+                        siteId = SiteId.NHENTAI,
+                        section = "popular",
+                        sort = FeedSort.TRENDING,
+                        language = language,
+                        page = 1,
+                        advancedFilters = filters,
+                    ),
+                )
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            val sections = buildList {
+                if (popular != null && popular.items.isNotEmpty()) {
+                    add(
+                        FeedSection(
+                            id = "popular",
+                            title = "今日热门",
+                            items = popular.items,
+                            seeAllRequest = FeedRequest(
+                                siteId = SiteId.NHENTAI,
+                                section = "popular",
+                                sort = FeedSort.TRENDING,
+                                language = language,
+                            ),
+                            isRanked = true,
+                        ),
+                    )
+                }
+            }
+            return HomeFeed(
+                siteId = SiteId.NHENTAI,
+                heroItems = popular?.items?.take(6).orEmpty(),
+                sections = sections,
+                primaryFeedPage = page,
+            )
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage = executeFeed(request)
 
-        override fun supportedSorts(request: FeedRequest): List<FeedSort> =
-            if (isPopularSection(request)) listOf(FeedSort.POPULAR)
-            else listOf(FeedSort.NEWEST, FeedSort.POPULAR, FeedSort.TRENDING)
+        override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
+            isPopularSection(request) || isPopularWeekSection(request) -> listOf(FeedSort.POPULAR)
+            else -> listOf(FeedSort.NEWEST, FeedSort.POPULAR, FeedSort.TRENDING)
+        }
     }
 
     override val searchSource: SearchSource = object : SearchSource {
@@ -128,7 +165,9 @@ class NhentaiSitePlugin(
                 ?: throw SiteException.ParseError("无法识别 nhentai 画廊地址：$url", siteId = SiteId.NHENTAI)
             val info = fetchGalleryInfo(id, forceRefresh = false)
             val cdn = fetchCdn(forceRefresh = false)
-            return parseGalleryDetail(info, cdn)
+            val detail = parseGalleryDetail(info, cdn)
+            val related = fetchRelatedGalleries(id, cdn)
+            return if (related.isNotEmpty()) detail.copy(related = related) else detail
         }
 
         override suspend fun loadGalleryPage(
@@ -153,11 +192,27 @@ class NhentaiSitePlugin(
         ): GalleryPage {
             val (id, page) = extractPageIdentity(pageUrl)
                 ?: throw SiteException.ParseError("无法识别 nhentai 页码：$pageUrl", siteId = SiteId.NHENTAI)
-            val reloadQuery = ComicUrl.parse(pageUrl)?.queryParameter("reload") == "1"
+            val parsedUrl = ComicUrl.parse(pageUrl)
+            val reloadQuery = parsedUrl?.queryParameter("reload") == "1"
+            val cdnOffset = parsedUrl?.queryParameter("cdn")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
             val refresh = forceReload || reloadQuery
             val info = fetchGalleryInfo(id, forceRefresh = refresh)
             val cdn = fetchCdn(forceRefresh = refresh)
-            return parsePageImage(info, page, cdn)
+            return parsePageImage(info, page, cdn, cdnOffset)
+        }
+
+        override fun reloadUrlOnError(cause: SiteException, page: GalleryPage): String? {
+            if (cause is SiteException.NotFound || cause is SiteException.AuthRequired) return null
+            if (cause is SiteException.Forbidden && cause.isChallenge) return null
+            val parsed = ComicUrl.parseStrictHttps(page.pageUrl) ?: return null
+            if (!descriptor.matchesHost(parsed.host)) return null
+            val currentOffset = parsed.queryParameter("cdn")?.toIntOrNull() ?: 0
+            val nextOffset = currentOffset + 1
+            if (nextOffset > MAX_CDN_ROTATION_ATTEMPTS) return null
+            return parsed
+                .setQueryParameter("cdn", nextOffset.toString())
+                .setQueryParameter("reload", "1")
+                .toString()
         }
     }
 
@@ -254,6 +309,7 @@ class NhentaiSitePlugin(
 
     private suspend fun loadDualLanguageFeed(request: FeedRequest): FeedPage {
         val isPopular = isPopularSection(request) ||
+            isPopularWeekSection(request) ||
             request.sort == FeedSort.POPULAR ||
             request.sort == FeedSort.TRENDING
         val strategy = if (isPopular) DualMergeStrategy.INTERLEAVED else DualMergeStrategy.DESCENDING_NUMERIC_ID
@@ -332,12 +388,14 @@ class NhentaiSitePlugin(
 
         val base = ComicUrl.requireParse("${descriptor.baseUrl}/api/v2", SiteId.NHENTAI)
         val popularSection = isPopularSection(request)
+        val popularWeekSection = isPopularWeekSection(request)
         return when {
             popularSection && terms.isEmpty() -> {
                 base.addPathSegments("galleries/popular").toString()
             }
-            terms.isNotEmpty() || request.sort == FeedSort.POPULAR || request.sort == FeedSort.TRENDING -> {
+            terms.isNotEmpty() || popularWeekSection || request.sort == FeedSort.POPULAR || request.sort == FeedSort.TRENDING -> {
                 val sortParam = when {
+                    popularWeekSection -> "popular-week"
                     popularSection || request.sort == FeedSort.TRENDING -> "popular-today"
                     request.sort == FeedSort.POPULAR -> "popular"
                     else -> "date"
@@ -418,6 +476,19 @@ class NhentaiSitePlugin(
         galleryCache.put(id, obj)
         return obj
     }
+
+    private suspend fun fetchRelatedGalleries(id: String, cdn: NhentaiCdn): List<MediaItem> =
+        runCatching {
+            val element = fetchJson("${descriptor.baseUrl}/api/v2/galleries/$id/related")
+            val array = when (element) {
+                is JsonArray -> element
+                is JsonObject -> element["result"]?.asArrayOrNull()
+                else -> null
+            }.orEmpty()
+            array.mapNotNull { el ->
+                (el as? JsonObject)?.let { obj -> runCatching { parseMediaItem(obj, cdn) }.getOrNull() }
+            }.filter { it.id != id }.distinctBy { it.id }
+        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
 
     private suspend fun fetchJson(url: String): JsonElement {
         val response = try {
@@ -600,7 +671,11 @@ class NhentaiSitePlugin(
             tags.add(tagRef)
             when (type) {
                 "language" -> if (name != "translated") languages.add(name)
-                "artist" -> authors.add(AuthorRef(id = name, name = name, role = "artist", url = searchUrl))
+                "artist", "group" -> {
+                    if (authors.none { it.id == name && it.role == type }) {
+                        authors.add(AuthorRef(id = name, name = name, role = type, url = searchUrl))
+                    }
+                }
                 "character" -> characters.add(tagRef)
                 "category" -> categories.add(tagRef)
             }
@@ -638,7 +713,12 @@ class NhentaiSitePlugin(
         )
     }
 
-    internal fun parsePageImage(obj: JsonObject, page: Int, cdn: NhentaiCdn): GalleryPage {
+    internal fun parsePageImage(
+        obj: JsonObject,
+        page: Int,
+        cdn: NhentaiCdn,
+        cdnOffset: Int = 0,
+    ): GalleryPage {
         val pagesArray = obj["pages"]?.asArrayOrNull()
             ?: throw SiteException.ParseError("nhentai 未返回图页", siteId = SiteId.NHENTAI)
         if (page !in 1..pagesArray.size) {
@@ -650,14 +730,23 @@ class NhentaiSitePlugin(
         }
         val id = obj.stringOrEmpty("id")
         val mediaId = obj.stringOrEmpty("media_id")
-        val server = cdn.images[(page - 1) % cdn.images.size]
+        val server = cdn.images[((page - 1) + cdnOffset.coerceAtLeast(0)) % cdn.images.size]
         val imageUrl = buildValidatedMediaUrl(server, pageObj.stringOrEmpty("path"), mediaId)
+        val thumbPath = pageObj.stringOrEmpty("thumbnail").ifBlank { pageObj.stringOrEmpty("thumb_path") }
+        val thumbUrl = if (thumbPath.isNotBlank()) {
+            runCatching { buildValidatedMediaUrl(cdn.thumbs.first(), thumbPath, mediaId) }.getOrNull()
+        } else {
+            null
+        }
         val width = pageObj.intOrZero("width").takeIf { it > 0 }
         val height = pageObj.intOrZero("height").takeIf { it > 0 }
+        val basePageUrl = "${descriptor.baseUrl}/g/$id/$page/"
+        val resolvedPageUrl = if (cdnOffset > 0) "$basePageUrl?cdn=$cdnOffset" else basePageUrl
         return GalleryPage(
             index = page,
-            pageUrl = "${descriptor.baseUrl}/g/$id/$page/",
+            pageUrl = resolvedPageUrl,
             imageUrl = imageUrl,
+            thumbUrl = thumbUrl,
             width = width,
             height = height,
         )
@@ -699,6 +788,7 @@ class NhentaiSitePlugin(
 
         val numPages = obj.intOrZero("num_pages").takeIf { it > 0 }
         val numFavorites = obj.longOrNull("num_favorites")
+        val uploadDate = obj.longOrNull("upload_date")?.takeIf { it > 0L }?.let(::formatEpochSecondsDate)
 
         return MediaItem(
             siteId = SiteId.NHENTAI,
@@ -710,6 +800,7 @@ class NhentaiSitePlugin(
             coverAspectRatio = aspectRatio,
             pageCount = numPages,
             likes = numFavorites,
+            dateLabel = uploadDate,
         )
     }
 
@@ -737,17 +828,28 @@ class NhentaiSitePlugin(
     private fun isPopularSection(request: FeedRequest): Boolean =
         request.section.equals("popular", ignoreCase = true)
 
+    private fun isPopularWeekSection(request: FeedRequest): Boolean =
+        request.section.equals("popular_week", ignoreCase = true)
+
     private fun feedHeading(request: FeedRequest): String {
         val category = request.category
         val section = request.section
         val query = request.query
         return when {
             isPopularSection(request) -> "今日热门"
+            isPopularWeekSection(request) -> "本周热门"
             !category.isNullOrBlank() -> CATEGORIES[category.lowercase()] ?: category
             section != null && section in CATEGORIES -> CATEGORIES[section] ?: section
             !query.isNullOrBlank() -> query
             else -> "最新画廊"
         }
+    }
+
+    private fun formatEpochSecondsDate(epochSeconds: Long): String {
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        return fmt.format(java.util.Date(epochSeconds * 1000L))
     }
 
     private fun validatePage(page: Int) {
@@ -783,6 +885,7 @@ class NhentaiSitePlugin(
         private const val CDN_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val DUAL_STREAM_CACHE_TTL_MS = 3 * 60 * 1000L
         private const val DUAL_MERGE_PAGE_SIZE = 24
+        private const val MAX_CDN_ROTATION_ATTEMPTS = 3
         private val TAG_SEPARATOR_REGEX = Regex("[_\\-\\s]+")
         private val NHENTAI_NAMESPACES = setOf(
             "tag", "artist", "character", "parody", "group", "language", "category", "pages", "uploaded",
@@ -804,6 +907,9 @@ class NhentaiSitePlugin(
             "manga" to "漫画",
             "artistcg" to "画师 CG",
             "gamecg" to "游戏 CG",
+            "western" to "西方",
+            "imageset" to "图集",
+            "cosplay" to "Cosplay",
         )
 
         val SUPPORTED_FILTERS: Set<AdvancedFilterField> = setOf(
@@ -829,6 +935,7 @@ class NhentaiSitePlugin(
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
                 SiteCapability.CHARACTERS,
+                SiteCapability.RELATED,
                 SiteCapability.LANGUAGE_FILTER,
                 SiteCapability.SERVER_EXCLUDE_TAGS,
             ),
@@ -836,6 +943,7 @@ class NhentaiSitePlugin(
             sections = buildList {
                 add(SiteSectionSpec(id = "latest", title = "最新画廊", defaultSort = FeedSort.NEWEST))
                 add(SiteSectionSpec(id = "popular", title = "今日热门", defaultSort = FeedSort.POPULAR))
+                add(SiteSectionSpec(id = "popular_week", title = "本周热门", defaultSort = FeedSort.POPULAR))
                 CATEGORIES.forEach { (key, label) ->
                     add(SiteSectionSpec(id = key, title = label, category = key, defaultSort = FeedSort.NEWEST))
                 }

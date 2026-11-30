@@ -2,8 +2,10 @@ package com.raven.app.sites.comic
 
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
@@ -21,7 +23,6 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HostRouter
-import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.ImageUnscrambler
 import com.raven.app.core.sitespi.JmcomicStripMath
@@ -30,6 +31,7 @@ import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
@@ -37,7 +39,6 @@ import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
 
 /**
  * JMComic (`SiteId.JMCOMIC`) comic plugin.
@@ -64,15 +65,68 @@ class JmcomicSitePlugin(
     private val chapterCache = LruCache<String, ParsedChapter>(maxEntries = 16, clockMs = clockMs)
     private val routeLock = Any()
     private var lastObservedRouteKey: String? = null
+    private val htmlParser = JmcomicHtmlParser(
+        descriptor = descriptor,
+        parseIdentity = ::parseIdentity,
+        parseFeedLink = ::parseFeedLink,
+        validateMediaUrl = ::validateMediaUrl,
+        canonicalResourceUrl = ::canonicalResourceUrl,
+        buildPageUrl = ::buildPageUrl,
+    )
 
     override val hostRouter: HostRouter = mirrorRouter
 
     override val imageUnscrambler: ImageUnscrambler = JmcomicStripMath
 
+    override val seriesSource: SeriesSource = object : SeriesSource {
+        override suspend fun loadChapters(seriesId: String): List<MediaItem> {
+            val cleanId = seriesId.trim()
+            if (!isValidId(cleanId)) {
+                throw SiteException.ParseError("无法识别禁漫天堂漫画编号：$seriesId", siteId = SiteId.JMCOMIC)
+            }
+            return withMirror { host ->
+                val doc = fetchDocument(canonicalResourceUrl(ResourceIdentity("album", cleanId)), host)
+                buildChapterFeed(parseAlbum(doc, cleanId)).items
+            }
+        }
+    }
+
     override val feedSource: FeedSource = object : FeedSource {
         override suspend fun loadHome(language: ComicLanguage): HomeFeed {
             val page = loadFeed(FeedRequest(siteId = SiteId.JMCOMIC, section = "latest", page = 1))
-            return HomeFeed(siteId = SiteId.JMCOMIC, primaryFeedPage = page)
+            val popular = runCatching {
+                loadFeed(
+                    FeedRequest(
+                        siteId = SiteId.JMCOMIC,
+                        section = "latest",
+                        sort = FeedSort.POPULAR,
+                        page = 1,
+                    ),
+                )
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            val sections = buildList {
+                if (popular != null && popular.items.isNotEmpty()) {
+                    add(
+                        FeedSection(
+                            id = "popular",
+                            title = "热门排行",
+                            items = popular.items,
+                            seeAllRequest = FeedRequest(
+                                siteId = SiteId.JMCOMIC,
+                                section = "latest",
+                                sort = FeedSort.POPULAR,
+                            ),
+                            isRanked = true,
+                        ),
+                    )
+                }
+            }
+            return HomeFeed(
+                siteId = SiteId.JMCOMIC,
+                heroItems = popular?.items?.take(6) ?: page.items.take(6),
+                sections = sections,
+                primaryFeedPage = page,
+            )
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage = executeFeed(request)
@@ -87,7 +141,11 @@ class JmcomicSitePlugin(
     override val searchSource: SearchSource = object : SearchSource {
         override suspend fun search(request: FeedRequest): FeedPage = executeFeed(request)
 
-        override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL)
+        override val supportedScopes: Set<SearchScope> = setOf(
+            SearchScope.ALL,
+            SearchScope.TAG,
+            SearchScope.AUTHOR,
+        )
 
         override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = SEARCH_SORTS
     }
@@ -142,8 +200,19 @@ class JmcomicSitePlugin(
             val pageIndex = parsePositiveInt(parsed.fragment)
                 ?: throw SiteException.ParseError("无法识别禁漫天堂图页编号：$pageUrl", siteId = SiteId.JMCOMIC)
             val reloadFlag = forceReload || parsed.queryParameter("reload") == "1"
+            val cdnOffset = parsed.queryParameter("cdn")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
             val chapter = loadChapter(identity.id, forceReload = reloadFlag)
-            return buildGalleryPage(chapter, pageIndex)
+            return buildGalleryPage(chapter, pageIndex, cdnOffset)
+        }
+
+        override fun reloadUrlOnError(cause: SiteException, page: GalleryPage): String? {
+            if (cause is SiteException.NotFound || cause is SiteException.AuthRequired) return null
+            if (cause is SiteException.Forbidden && cause.isChallenge) return null
+            val parsed = parseSiteUrl(page.pageUrl) ?: return null
+            val currentCdn = parsed.queryParameter("cdn")?.toIntOrNull() ?: 0
+            val nextCdn = currentCdn + 1
+            if (nextCdn >= CDN_HOST_LIST.size) return null
+            return parsed.setQueryParameter("cdn", nextCdn.toString()).toString()
         }
     }
 
@@ -259,7 +328,7 @@ class JmcomicSitePlugin(
                 kind = SiteRequestKind.PROBE,
             )
             val finalParsed = parseSiteUrl(doc.location())
-            finalParsed != null && parseCards(doc).isNotEmpty()
+            finalParsed != null && htmlParser.hasCards(doc)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -399,6 +468,11 @@ class JmcomicSitePlugin(
         if (query.isNotEmpty()) {
             builder = builder.addPathSegments("search/photos")
                 .addQueryParameter("search_query", query)
+            when (request.scope) {
+                SearchScope.AUTHOR -> builder = builder.addQueryParameter("main_tag", "2")
+                SearchScope.TAG -> builder = builder.addQueryParameter("main_tag", "3")
+                else -> Unit
+            }
             if (sortParam != null) builder = builder.addQueryParameter("o", sortParam)
             if (request.page > 1) builder = builder.addQueryParameter("page", request.page.toString())
             return builder.toString()
@@ -424,6 +498,9 @@ class JmcomicSitePlugin(
         val description: String,
         val tags: List<TagRef> = emptyList(),
         val authors: List<AuthorRef> = emptyList(),
+        val characters: List<TagRef> = emptyList(),
+        val related: List<MediaItem> = emptyList(),
+        val comments: List<CommentItem> = emptyList(),
     )
     internal data class ParsedPage(
         val imageUrl: String,
@@ -436,306 +513,52 @@ class JmcomicSitePlugin(
         val referer: String,
         val pages: List<ParsedPage>,
     )
-    private data class Card(
-        val identity: ResourceIdentity,
-        val title: String,
-        val coverUrl: String,
-        val author: AuthorRef? = null,
-        val tags: List<TagRef> = emptyList(),
-    )
 
-    internal fun parseFeed(doc: Document, request: FeedRequest, heading: String): FeedPage {
-        val base = ComicUrl.requireParse(doc.location(), SiteId.JMCOMIC)
-        val isEmptySearch = base.encodedPath == SEARCH_PATH &&
-            doc.select("span.text-danger").any { it.text().trim() == "查無A漫." } &&
-            doc.select("h3").any { text ->
-                val t = text.text().trim()
-                t.startsWith("找不到和") && t.endsWith("相符的內容")
-            }
+    internal fun parseFeed(doc: Document, request: FeedRequest, heading: String): FeedPage =
+        htmlParser.parseFeed(doc, request, heading)
 
-        val entries = if (isEmptySearch) {
-            emptyList()
-        } else {
-            parseCards(doc).map { card ->
-                buildMediaItem(
-                    identity = card.identity,
-                    title = card.title,
-                    coverUrl = card.coverUrl,
-                    author = card.author,
-                    tags = card.tags,
-                )
-            }.distinctBy { it.id }
-        }
+    internal fun parseAlbum(doc: Document, expectedId: String): ParsedAlbum =
+        htmlParser.parseAlbum(doc, expectedId)
 
-        if (entries.isEmpty() && !isEmptySearch) {
-            throw SiteException.Network("禁漫天堂未返回可识别的漫画列表", siteId = SiteId.JMCOMIC)
-        }
+    internal fun buildChapterFeed(album: ParsedAlbum): FeedPage =
+        htmlParser.buildChapterFeed(album)
 
-        val activeFeed = parseFeedLink(base)
-            ?: throw SiteException.ParseError("无法识别禁漫天堂列表地址：${doc.location()}", siteId = SiteId.JMCOMIC)
-        val nextPage = if (request.page < Int.MAX_VALUE) request.page + 1 else null
-        val hasNext = entries.isNotEmpty() && nextPage != null &&
-            doc.select(".pagination a[href], .pagination option[value]").any { el ->
-                val attr = if (el.tagName().equals("option", ignoreCase = true)) "value" else "href"
-                val target = base.resolve(el.attr(attr)) ?: return@any false
-                parseFeedLink(target) == activeFeed.copy(page = nextPage)
-            }
+    internal fun parseChapter(doc: Document, chapterId: String): ParsedChapter =
+        htmlParser.parseChapter(doc, chapterId)
 
-        return FeedPage(
-            items = entries,
-            nextPage = if (hasNext) nextPage else null,
-            hasMore = hasNext,
-            title = heading,
-        )
-    }
+    internal fun buildGalleryDetail(album: ParsedAlbum?, chapter: ParsedChapter): GalleryDetail =
+        htmlParser.buildGalleryDetail(album, chapter)
 
-    private fun parseCards(doc: Document): List<Card> {
-        val base = ComicUrl.parse(doc.location()) ?: return emptyList()
-        return doc.select(".list-col").mapNotNull { card ->
-            val overlay = card.selectFirst(".thumb-overlay-albums, .thumb-overlay") ?: return@mapNotNull null
-            val link = overlay.selectFirst("a[href]") ?: return@mapNotNull null
-            val resolved = base.resolve(link.attr("href")) ?: return@mapNotNull null
-            val identity = parseIdentity(resolved)?.takeIf { it.kind == "album" } ?: return@mapNotNull null
-            val title = HtmlUrlCleaner.cleanText(card.selectFirst(".video-title")?.text().orEmpty())
-            if (title.isBlank()) return@mapNotNull null
-            val tags = parseTagAnchors(card.select(".tags a, .label-tags a"))
-            val author = parseAuthorAnchor(
-                card.selectFirst(".title-truncate a[href*='/search/photos'], .author a, a[data-type=author]"),
-            )
-            Card(
-                identity = identity,
-                title = title,
-                coverUrl = extractCoverUrl(base, overlay.selectFirst("img")),
-                author = author,
-                tags = tags,
-            )
-        }
-    }
-
-    internal fun parseAlbum(doc: Document, expectedId: String): ParsedAlbum {
-        val base = ComicUrl.requireParse(doc.location(), SiteId.JMCOMIC)
-        val title = HtmlUrlCleaner.cleanText(doc.selectFirst("#book-name")?.text().orEmpty())
-        if (title.isBlank()) {
-            throw SiteException.Network("禁漫天堂未返回可识别的漫画详情", siteId = SiteId.JMCOMIC)
-        }
-        val expectedIdentity = ResourceIdentity("album", expectedId)
-        if (parseIdentity(base) != expectedIdentity) {
-            throw SiteException.ParseError("禁漫天堂返回了其他漫画", siteId = SiteId.JMCOMIC)
-        }
-
-        val episodes = doc.select("#episode-block .episode a[href]").mapNotNull { anchor ->
-            val chapterId = extractChapterId(base, anchor) ?: return@mapNotNull null
-            val label = HtmlUrlCleaner.cleanText(anchor.text()).ifBlank { "章节 $chapterId" }
-            Episode(chapterId, label)
-        }.distinctBy { it.id }
-
-        val readingId = doc.select("a.reading[href]")
-            .firstNotNullOfOrNull { extractChapterId(base, it) }
-            ?: episodes.firstOrNull()?.id
-            ?: throw SiteException.ParseError("禁漫天堂未提供公开阅读入口", siteId = SiteId.JMCOMIC)
-
-        val coverUrl = doc.select("img[itemprop=image]")
-            .asSequence()
-            .map { extractCoverUrl(base, it) }
-            .firstOrNull { it.isNotEmpty() }
-            .orEmpty()
-
-        val description = HtmlUrlCleaner.cleanText(
-            doc.selectFirst("meta[name=description]")?.attr("content").orEmpty(),
-        )
-
-        val detailTags = parseTagAnchors(
-            doc.select(
-                "span[data-type=tags] a, #intro-block .tag-block a, .tag-block a[href*='/search/photos'], .tags a",
-            ),
-        )
-        val detailAuthors = doc.select("span[data-type=author] a, #intro-block .author-block a")
-            .mapNotNull(::parseAuthorAnchor)
-            .distinctBy { it.id }
-
-        return ParsedAlbum(
-            item = buildMediaItem(
-                identity = expectedIdentity,
-                title = title,
-                coverUrl = coverUrl,
-                author = detailAuthors.firstOrNull(),
-                tags = detailTags,
-            ),
-            readingId = readingId,
-            episodes = episodes,
-            description = description,
-            tags = detailTags,
-            authors = detailAuthors,
-        )
-    }
-
-    private fun parseTagAnchors(elements: org.jsoup.select.Elements): List<TagRef> {
-        val result = ArrayList<TagRef>()
-        val seen = HashSet<String>()
-        for (anchor in elements) {
-            val label = HtmlUrlCleaner.cleanText(anchor.text()).removePrefix("#").trim()
-            if (label.isEmpty()) continue
-            val key = label.lowercase()
-            if (seen.add(key)) {
-                result.add(TagRef(slug = label, label = label))
-            }
-        }
-        return result
-    }
-
-    private fun parseAuthorAnchor(anchor: Element?): AuthorRef? {
-        if (anchor == null) return null
-        val name = HtmlUrlCleaner.cleanText(anchor.text()).trim()
-        if (name.isEmpty()) return null
-        return AuthorRef(id = name, name = name, role = "author")
-    }
-
-    internal fun buildChapterFeed(album: ParsedAlbum): FeedPage {
-        val items = album.episodes.map { episode ->
-            buildMediaItem(
-                identity = ResourceIdentity("photo", episode.id),
-                title = "${album.item.title} · ${episode.title}",
-                coverUrl = album.item.coverUrl,
-            )
-        }
-        return FeedPage(
-            items = items,
-            nextPage = null,
-            hasMore = false,
-            totalCount = items.size,
-            totalPages = 1,
-            title = "全部章节",
-        )
-    }
-
-    internal fun parseChapter(doc: Document, chapterId: String): ParsedChapter {
-        val base = ComicUrl.requireParse(doc.location(), SiteId.JMCOMIC)
-        if (parseIdentity(base) != ResourceIdentity("photo", chapterId)) {
-            throw SiteException.ParseError("禁漫天堂返回了其他章节", siteId = SiteId.JMCOMIC)
-        }
-        val title = HtmlUrlCleaner.cleanText(doc.selectFirst("h1.pull-left")?.text().orEmpty())
-        val images = doc.select("img[id^=album_photo]")
-        if (title.isBlank() || images.isEmpty()) {
-            throw SiteException.ParseError("禁漫天堂未返回可识别的公开图页", siteId = SiteId.JMCOMIC)
-        }
-
-        val vars = HashMap<String, String>()
-        doc.select("script:not([src])").forEach { scriptEl ->
-            SCRIPT_VAR_REGEX.findAll(scriptEl.data()).forEach { m ->
-                vars[m.groupValues[1]] = m.groupValues[3]
-            }
-        }
-        if (vars["aid"] != null && vars["aid"] != chapterId) {
-            throw SiteException.ParseError("禁漫天堂返回了其他章节脚本参数", siteId = SiteId.JMCOMIC)
-        }
-
-        val indexedPages = images.map { img ->
-            val pageIdx = img.attr("data-page").toIntOrNull()?.takeIf { it >= 0 }
-                ?: throw SiteException.ParseError("禁漫天堂图页编号无效", siteId = SiteId.JMCOMIC)
-            val rawOriginal = img.attr("data-original")
-            val mediaUrl = validateMediaUrl(base, rawOriginal)
-                ?: throw SiteException.ParseError("JMComic 第 ${pageIdx + 1} 页返回未知图源", siteId = SiteId.JMCOMIC)
-            val segments = mediaUrl.pathSegments
-            if (segments.size != 4 ||
-                segments.take(3) != listOf("media", "photos", chapterId) ||
-                !MEDIA_FILE_REGEX.matches(segments.last())
-            ) {
-                throw SiteException.ParseError(
-                    "JMComic 第 ${pageIdx + 1} 页的图片路径与当前章节不匹配",
-                    siteId = SiteId.JMCOMIC,
-                )
-            }
-
-            val filename = segments.last()
-            val container = img.parent()?.takeIf { it.hasClass("scramble-page") }
-            val (strips, seed) = if (container == null || vars["speed"] == "1" || filename.endsWith(".gif", ignoreCase = true)) {
-                0 to null
-            } else {
-                val scrambleId = vars["scramble_id"]?.toLongOrNull()
-                    ?: throw SiteException.ParseError("禁漫天堂图页缺少公开显示参数", siteId = SiteId.JMCOMIC)
-                if (vars["aid"] != chapterId || container.id() != filename) {
-                    throw SiteException.ParseError("禁漫天堂图页显示参数与图片地址不符", siteId = SiteId.JMCOMIC)
-                }
-                val filenameStem = filename.substringBefore('.')
-                val computedStrips = JmcomicStripMath.computeStripCount(
-                    chapterId = chapterId.toLong(),
-                    scrambleId = scrambleId,
-                    filenameStem = filenameStem,
-                )
-                val seedValue = if (computedStrips > 0) "$chapterId:$scrambleId:$filenameStem" else null
-                computedStrips to seedValue
-            }
-
-            pageIdx to ParsedPage(
-                imageUrl = mediaUrl.toString(),
-                stripCount = strips,
-                unscrambleSeed = seed,
-            )
-        }.distinct().sortedBy { it.first }
-
-        if (!indexedPages.withIndex().all { it.index == it.value.first }) {
-            throw SiteException.ParseError("禁漫天堂图页列表不完整或编号重复", siteId = SiteId.JMCOMIC)
-        }
-
-        return ParsedChapter(
-            id = chapterId,
-            title = title,
-            referer = base.toString(),
-            pages = indexedPages.map { it.second },
-        )
-    }
-
-    internal fun buildGalleryDetail(album: ParsedAlbum?, chapter: ParsedChapter): GalleryDetail {
-        val count = chapter.pages.size
-        val baseItem = album?.item ?: buildMediaItem(
-            identity = ResourceIdentity("photo", chapter.id),
-            title = chapter.title,
-            coverUrl = "",
-        )
-        val pages = chapter.pages.mapIndexed { idx, p ->
-            val pageNum = idx + 1
-            GalleryPage(
-                index = pageNum,
-                pageUrl = buildPageUrl(chapter.id, pageNum),
-                imageUrl = p.imageUrl,
-                stripCount = p.stripCount,
-                unscrambleSeed = p.unscrambleSeed,
-            )
-        }
-        val chaptersUrl = if (album != null && album.episodes.size > 1) {
-            "${album.item.url}#$CHAPTERS_FRAGMENT"
-        } else {
-            null
-        }
-        return GalleryDetail(
-            item = baseItem.copy(
-                pageCount = count,
-                extra = baseItem.extra + buildMap {
-                    put("chapterId", chapter.id)
-                    put("imageReferer", chapter.referer)
-                },
-            ),
-            description = album?.description.orEmpty(),
-            tags = album?.tags.orEmpty(),
-            authors = album?.authors.orEmpty(),
-            pageCount = count,
-            pages = pages,
-            chaptersUrl = chaptersUrl,
-        )
-    }
-
-    internal fun buildGalleryPage(chapter: ParsedChapter, pageIndex: Int): GalleryPage {
+    internal fun buildGalleryPage(
+        chapter: ParsedChapter,
+        pageIndex: Int,
+        cdnOffset: Int = 0,
+    ): GalleryPage {
         if (pageIndex !in 1..chapter.pages.size) {
             throw SiteException.NotFound("页码超出范围：$pageIndex / ${chapter.pages.size}", siteId = SiteId.JMCOMIC)
         }
         val p = chapter.pages[pageIndex - 1]
+        val finalImageUrl = if (cdnOffset > 0) rotateCdnHost(p.imageUrl, cdnOffset) else p.imageUrl
+        val baseUrl = canonicalResourceUrl(ResourceIdentity("photo", chapter.id))
+        val pageUrl = if (cdnOffset > 0) "$baseUrl?cdn=$cdnOffset#$pageIndex" else "$baseUrl#$pageIndex"
         return GalleryPage(
             index = pageIndex,
-            pageUrl = buildPageUrl(chapter.id, pageIndex),
-            imageUrl = p.imageUrl,
+            pageUrl = pageUrl,
+            imageUrl = finalImageUrl,
             stripCount = p.stripCount,
             unscrambleSeed = p.unscrambleSeed,
         )
+    }
+
+    private fun rotateCdnHost(rawUrl: String, cdnOffset: Int): String {
+        val parsed = ComicUrl.parseStrictHttps(rawUrl) ?: return rawUrl
+        val currentIdx = CDN_HOST_LIST.indexOfFirst { it.equals(parsed.host, ignoreCase = true) }
+        val nextIdx = if (currentIdx >= 0) {
+            (currentIdx + cdnOffset) % CDN_HOST_LIST.size
+        } else {
+            cdnOffset % CDN_HOST_LIST.size
+        }
+        return parsed.withHost(CDN_HOST_LIST[nextIdx]).toString()
     }
 
     // -------------------------------------------------------------------------
@@ -759,7 +582,12 @@ class JmcomicSitePlugin(
             url.encodedPath == SEARCH_PATH -> {
                 val query = url.queryParameter("search_query")?.takeIf { it.isNotBlank() } ?: return null
                 val sort = parseSortQueryParam(url.queryParameter("o")) ?: FeedSort.RELEVANCE
-                FeedRequest(siteId = SiteId.JMCOMIC, query = query, sort = sort, page = page)
+                val scope = when (url.queryParameter("main_tag")) {
+                    "2" -> SearchScope.AUTHOR
+                    "3" -> SearchScope.TAG
+                    else -> SearchScope.ALL
+                }
+                FeedRequest(siteId = SiteId.JMCOMIC, query = query, scope = scope, sort = sort, page = page)
             }
             url.encodedPath == CATALOGUE_PATH -> {
                 val oParam = url.queryParameter("o")
@@ -803,38 +631,6 @@ class JmcomicSitePlugin(
 
     private fun buildPageUrl(chapterId: String, pageIndex: Int): String =
         "${canonicalResourceUrl(ResourceIdentity("photo", chapterId))}#$pageIndex"
-
-    private fun buildMediaItem(
-        identity: ResourceIdentity,
-        title: String,
-        coverUrl: String,
-        author: AuthorRef? = null,
-        tags: List<TagRef> = emptyList(),
-    ): MediaItem = MediaItem(
-        siteId = SiteId.JMCOMIC,
-        id = if (identity.kind == "album") identity.id else "chapter-${identity.id}",
-        url = canonicalResourceUrl(identity),
-        kind = MediaKind.COMIC,
-        title = title,
-        coverUrl = coverUrl,
-        author = author,
-        tags = tags,
-    )
-
-    private fun extractChapterId(base: ComicUrl, anchor: Element): String? =
-        base.resolve(anchor.attr("href"))?.let(::parseIdentity)?.takeIf { it.kind == "photo" }?.id
-
-    private fun extractCoverUrl(base: ComicUrl, img: Element?): String {
-        if (img == null) return ""
-        for (attr in COVER_ATTRS) {
-            val resolved = validateMediaUrl(base, img.attr(attr)) ?: continue
-            val segs = resolved.pathSegments
-            if (segs.size == 3 && segs.take(2) == listOf("media", "albums") && COVER_FILE_REGEX.matches(segs.last())) {
-                return resolved.toString()
-            }
-        }
-        return ""
-    }
 
     private fun validateMediaUrl(base: ComicUrl, raw: String): ComicUrl? {
         val trimmed = raw.trim().takeIf { it.isNotEmpty() } ?: return null
@@ -896,7 +692,7 @@ class JmcomicSitePlugin(
             "18comic.vip",
         )
 
-        val CDN_HOSTS: Set<String> = setOf(
+        val CDN_HOST_LIST: List<String> = listOf(
             "cdn-msp.18comic.ink",
             "cdn-msp2.18comic.ink",
             "cdn-msp3.18comic.ink",
@@ -904,6 +700,7 @@ class JmcomicSitePlugin(
             "cdn-msp2.jmcomic-zzz.one",
             "cdn-msp3.jmcomic-zzz.one",
         )
+        val CDN_HOSTS: Set<String> = CDN_HOST_LIST.toSet()
         private val CDN_HOST_REGEX = Regex(
             """^cdn-msp\d*\.(?:18comic\.(?:ink|vip)|jmcomic-zzz\.(?:one|org))$""",
             RegexOption.IGNORE_CASE,
@@ -919,14 +716,8 @@ class JmcomicSitePlugin(
         private val CATEGORY_SLUGS: Set<String> = CATEGORIES.keys
 
         private val REDIRECT_CODES: Set<Int> = setOf(301, 302, 303, 307, 308)
-        private val COVER_ATTRS: List<String> = listOf("data-original", "data-src", "src")
         private val RESOURCE_PATH_REGEX = Regex("""^/(album|photo)/([1-9][0-9]*)(?:/[^/]+)?/?$""")
         private val POSITIVE_ID_REGEX = Regex("""^[1-9][0-9]*$""")
-        private val MEDIA_FILE_REGEX = Regex("""^[0-9]+\.(?:jpe?g|png|gif|webp|avif)$""", RegexOption.IGNORE_CASE)
-        private val COVER_FILE_REGEX =
-            Regex("""^[0-9]+(?:_[0-9]+x[0-9]+)?\.(?:jpe?g|png|gif|webp|avif)$""", RegexOption.IGNORE_CASE)
-        private val SCRIPT_VAR_REGEX =
-            Regex("""(?:^|(?<=[;\r\n]))\s*(?:var|let|const)\s+(scramble_id|aid|speed)\s*=\s*(['"]?)([0-9]*)\2\s*;""")
 
         val SEARCH_SORTS: List<FeedSort> = listOf(
             FeedSort.RELEVANCE,
@@ -966,6 +757,9 @@ class JmcomicSitePlugin(
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
+                SiteCapability.CHARACTERS,
+                SiteCapability.COMMENTS,
+                SiteCapability.RELATED,
                 SiteCapability.MIRRORS,
                 SiteCapability.LISTING_TAGS,
             ),
@@ -977,7 +771,7 @@ class JmcomicSitePlugin(
                     add(SiteSectionSpec(id = key, title = title, category = key, defaultSort = FeedSort.NEWEST))
                 }
             },
-            searchScopes = listOf(SearchScope.ALL),
+            searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "https://${ALL_HOSTS.first()}/",

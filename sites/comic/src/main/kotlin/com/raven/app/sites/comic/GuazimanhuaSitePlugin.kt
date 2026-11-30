@@ -1,8 +1,10 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
@@ -16,6 +18,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
@@ -23,6 +26,7 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
@@ -50,10 +54,52 @@ class GuazimanhuaSitePlugin(
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
+    override val seriesSource: SeriesSource = object : SeriesSource {
+        override suspend fun loadChapters(seriesId: String): List<MediaItem> {
+            val cleanId = seriesId.trim()
+            if (cleanId.isEmpty() || !cleanId.all(Char::isDigit)) {
+                throw SiteException.ParseError("无法识别瓜子漫画编号：$seriesId", siteId = SiteId.GUAZIMANHUA)
+            }
+            return buildChapterFeed(cleanId, allowCache = false).items
+        }
+    }
+
     override val feedSource: FeedSource = object : FeedSource {
         override suspend fun loadHome(language: ComicLanguage): HomeFeed {
             val page = loadFeed(FeedRequest(siteId = SiteId.GUAZIMANHUA, section = "latest", page = 1))
-            return HomeFeed(siteId = SiteId.GUAZIMANHUA, primaryFeedPage = page)
+            val popular = runCatching {
+                loadFeed(
+                    FeedRequest(
+                        siteId = SiteId.GUAZIMANHUA,
+                        section = "popular",
+                        sort = FeedSort.POPULAR,
+                        page = 1,
+                    ),
+                )
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            val sections = buildList {
+                if (popular != null && popular.items.isNotEmpty()) {
+                    add(
+                        FeedSection(
+                            id = "popular",
+                            title = "人气榜",
+                            items = popular.items,
+                            seeAllRequest = FeedRequest(
+                                siteId = SiteId.GUAZIMANHUA,
+                                section = "popular",
+                                sort = FeedSort.POPULAR,
+                            ),
+                            isRanked = true,
+                        ),
+                    )
+                }
+            }
+            return HomeFeed(
+                siteId = SiteId.GUAZIMANHUA,
+                heroItems = popular?.items?.take(6) ?: page.items.take(6),
+                sections = sections,
+                primaryFeedPage = page,
+            )
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
@@ -107,6 +153,7 @@ class GuazimanhuaSitePlugin(
     override val searchSource: SearchSource = object : SearchSource {
         override suspend fun search(request: FeedRequest): FeedPage = feedSource.loadFeed(request)
         override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL)
+        override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = FEED_SORTS
     }
 
     override val gallerySource: GallerySource = object : GallerySource {
@@ -122,6 +169,7 @@ class GuazimanhuaSitePlugin(
             val title = HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
                 .ifBlank { "漫画 $comicId" }
             val coverUrl = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty()
+            val meta = parseComicMetadata(doc)
             val chapters = parseChapterEntries(doc)
             val firstChapter = chapters.firstOrNull()
             val pages = if (firstChapter != null) {
@@ -129,6 +177,7 @@ class GuazimanhuaSitePlugin(
             } else {
                 emptyList()
             }
+            val related = parseComicCards(doc).filterNot { it.id == comicId }
             return GalleryDetail(
                 item = MediaItem(
                     siteId = SiteId.GUAZIMANHUA,
@@ -138,13 +187,23 @@ class GuazimanhuaSitePlugin(
                     title = title,
                     coverUrl = coverUrl,
                     pageCount = pages.size,
+                    dateLabel = meta.dateLabel,
+                    author = meta.authors.firstOrNull(),
+                    tags = meta.tags,
                     extra = buildMap {
+                        put("comicId", comicId)
                         put("chapterId", firstChapter?.id.orEmpty())
                         put("chapterTitle", firstChapter?.title.orEmpty())
+                        meta.statusLabel?.let { put("status", it) }
                     },
                 ),
+                description = meta.description,
                 pageCount = pages.size.coerceAtLeast(1),
                 pages = pages,
+                tags = meta.tags,
+                authors = meta.authors,
+                categories = meta.categories,
+                related = related,
                 chaptersUrl = if (chapters.size > 1) "$canonical#$CHAPTERS_FRAGMENT" else null,
             )
         }
@@ -205,6 +264,29 @@ class GuazimanhuaSitePlugin(
 
         override fun resolve(url: String): ResolvedLink? {
             val parsed = ComicUrl.parse(url)?.takeIf { descriptor.matchesHost(it.host) } ?: return null
+            if (parsed.encodedPath.endsWith("/category.php") || parsed.encodedPath.endsWith("/search.php")) {
+                val keyword = parsed.queryParameter("keyword")?.ifBlank { null }
+                    ?: parsed.queryParameter("q")?.ifBlank { null }
+                val cid = parsed.queryParameter("cid")?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+                val page = parsed.queryParameter("page")?.toIntOrNull()?.takeIf { it > 0 } ?: 1
+                val sort = when (parsed.queryParameter("sort")?.lowercase()) {
+                    "hits" -> FeedSort.POPULAR
+                    "daily" -> FeedSort.TRENDING
+                    "score" -> FeedSort.RATING
+                    "update" -> FeedSort.NEWEST
+                    else -> FeedSort.DEFAULT
+                }
+                if (keyword != null) {
+                    return ResolvedLink.Feed(
+                        FeedRequest(siteId = SiteId.GUAZIMANHUA, query = keyword, sort = sort, page = page),
+                    )
+                }
+                if (cid != null) {
+                    return ResolvedLink.Feed(
+                        FeedRequest(siteId = SiteId.GUAZIMANHUA, section = "cid_$cid", category = "cid_$cid", sort = sort, page = page),
+                    )
+                }
+            }
             val id = extractComicId(parsed.toString()) ?: return null
             if (parsed.fragment.equals(CHAPTERS_FRAGMENT, ignoreCase = true)) {
                 return ResolvedLink.Feed(
@@ -337,6 +419,129 @@ class GuazimanhuaSitePlugin(
         return seen.values.sortedBy { it.id.toLongOrNull() ?: Long.MAX_VALUE }
     }
 
+    private data class GuaziMeta(
+        val authors: List<AuthorRef>,
+        val tags: List<TagRef>,
+        val categories: List<TagRef>,
+        val statusLabel: String?,
+        val dateLabel: String?,
+        val description: String,
+    )
+
+    private fun parseComicMetadata(doc: org.jsoup.nodes.Document): GuaziMeta {
+        val authors = LinkedHashMap<String, AuthorRef>()
+        val tags = LinkedHashMap<String, TagRef>()
+        var jsonDesc = ""
+        var dateLabel: String? = null
+
+        doc.select("script[type=application/ld+json]").forEach { script ->
+            val root = runCatching { json.parseToJsonElement(script.data()) }.getOrNull() ?: return@forEach
+            collectCreativeWorkNodes(root).forEach { node ->
+                if (jsonDesc.isBlank()) {
+                    jsonDesc = HtmlUrlCleaner.cleanText(node.safeString("description"))
+                }
+                if (dateLabel == null) {
+                    dateLabel = node.safeString("dateModified").ifBlank { node.safeString("datePublished") }
+                        .takeIf { it.isNotBlank() }
+                }
+                when (val authorEl = node["author"]) {
+                    is JsonObject -> {
+                        val name = HtmlUrlCleaner.cleanText(authorEl.safeString("name"))
+                        if (name.isNotBlank()) authors.putIfAbsent(name, AuthorRef(id = name, name = name))
+                    }
+                    is JsonArray -> authorEl.forEach { el ->
+                        val name = when (el) {
+                            is JsonObject -> HtmlUrlCleaner.cleanText(el.safeString("name"))
+                            else -> HtmlUrlCleaner.cleanText(el.safePrimitiveContent().orEmpty())
+                        }
+                        if (name.isNotBlank()) authors.putIfAbsent(name, AuthorRef(id = name, name = name))
+                    }
+                    else -> {
+                        val name = HtmlUrlCleaner.cleanText(authorEl.safePrimitiveContent().orEmpty())
+                        if (name.isNotBlank()) authors.putIfAbsent(name, AuthorRef(id = name, name = name))
+                    }
+                }
+                when (val genreEl = node["genre"]) {
+                    is JsonArray -> genreEl.forEach { el ->
+                        val g = HtmlUrlCleaner.cleanText(el.safePrimitiveContent().orEmpty())
+                        if (g.isNotBlank()) tags.putIfAbsent(g, TagRef(slug = g, label = g))
+                    }
+                    else -> {
+                        genreEl.safePrimitiveContent().orEmpty().split(',', '、', '/')
+                            .map { HtmlUrlCleaner.cleanText(it) }
+                            .filter { it.isNotBlank() }
+                            .forEach { g -> tags.putIfAbsent(g, TagRef(slug = g, label = g)) }
+                    }
+                }
+            }
+        }
+
+        doc.select("a[href*='category.php?cid=']").forEach { anchor ->
+            val label = HtmlUrlCleaner.cleanText(anchor.text())
+            val cid = anchor.attr("href").substringAfter("cid=", "").substringBefore("&")
+                .takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            if (label.isNotBlank()) {
+                val slug = cid?.let { "cid_$it" } ?: label
+                tags.putIfAbsent(label, TagRef(slug = slug, label = label, url = anchor.absUrl("href")))
+            }
+        }
+        doc.select(".comic-author a, .author a, a[href*='author']").forEach { anchor ->
+            val name = HtmlUrlCleaner.cleanText(anchor.text())
+            if (name.isNotBlank()) authors.putIfAbsent(name, AuthorRef(id = name, name = name, url = anchor.absUrl("href")))
+        }
+        val infoText = doc.select(".comic-info, .detail-info, .comic-meta, .meta").text()
+        val statusLabel = when {
+            infoText.contains("已完结") || infoText.contains("已完結") -> "已完结"
+            infoText.contains("连载中") || infoText.contains("連載中") -> "连载中"
+            else -> null
+        }
+        val domDesc = HtmlUrlCleaner.cleanText(
+            doc.selectFirst(".comic-intro, .intro, .comic-desc, .summary, p.description")?.text().orEmpty()
+                .ifBlank { doc.selectFirst("meta[name=description]")?.attr("content").orEmpty() },
+        )
+        val brief = jsonDesc.ifBlank { domDesc }
+        val description = buildString {
+            if (!statusLabel.isNullOrBlank()) append(statusLabel)
+            if (brief.isNotEmpty()) {
+                if (isNotEmpty()) append("\n\n")
+                append(brief)
+            }
+        }
+        val categories = if (!statusLabel.isNullOrBlank()) {
+            listOf(TagRef(slug = statusLabel, label = statusLabel, namespace = "status"))
+        } else {
+            emptyList()
+        }
+        return GuaziMeta(
+            authors = authors.values.toList(),
+            tags = tags.values.toList(),
+            categories = categories,
+            statusLabel = statusLabel,
+            dateLabel = dateLabel,
+            description = description,
+        )
+    }
+
+    private fun collectCreativeWorkNodes(element: kotlinx.serialization.json.JsonElement): List<JsonObject> {
+        val out = mutableListOf<JsonObject>()
+        when (element) {
+            is JsonArray -> element.forEach { out += collectCreativeWorkNodes(it) }
+            is JsonObject -> {
+                val type = element.safeString("@type")
+                if (type.equals("ComicStory", ignoreCase = true) ||
+                    type.equals("Book", ignoreCase = true) ||
+                    type.equals("CreativeWork", ignoreCase = true) ||
+                    type.equals("ComicSeries", ignoreCase = true)
+                ) {
+                    out += element
+                }
+                element.values.forEach { out += collectCreativeWorkNodes(it) }
+            }
+            else -> Unit
+        }
+        return out
+    }
+
     private fun collectChapterNodes(element: kotlinx.serialization.json.JsonElement): List<JsonObject> {
         val out = mutableListOf<JsonObject>()
         when (element) {
@@ -403,6 +608,16 @@ class GuazimanhuaSitePlugin(
             val imageUrl = match.value.replace("&amp;", "&")
             seen.putIfAbsent(imageUrl, seen.size + 1)
         }
+        if (seen.isEmpty()) {
+            val doc = Jsoup.parse(html, url)
+            doc.select(".reader-images img, .chapter-images img").forEach { img ->
+                val resolved = resolveImageSource(img)
+                val parsed = ComicUrl.parseStrictHttps(resolved)
+                if (parsed != null && descriptor.matchesMediaHost(parsed.host)) {
+                    seen.putIfAbsent(resolved, seen.size + 1)
+                }
+            }
+        }
         return seen.map { (imageUrl, index) ->
             GalleryPage(
                 index = index,
@@ -461,9 +676,9 @@ class GuazimanhuaSitePlugin(
     // 章节 Feed（供阅读器/详情页展示章节列表）
     // -------------------------------------------------------------------------
 
-    private suspend fun buildChapterFeed(comicId: String): FeedPage {
+    private suspend fun buildChapterFeed(comicId: String, allowCache: Boolean = true): FeedPage {
         val canonical = "${descriptor.baseUrl}/comic.php?id=$comicId"
-        val html = fetchHtml(canonical)
+        val html = fetchHtml(canonical, allowCache = allowCache)
         val doc = Jsoup.parse(html, canonical)
         val chapters = parseChapterEntries(doc)
         val items = chapters.map { chapter ->
@@ -545,7 +760,14 @@ class GuazimanhuaSitePlugin(
             supportedKinds = setOf(MediaKind.SERIAL_COMIC),
             defaultHost = "www.guazimanhua.com",
             accessNote = "连载国漫站点，详情页自动打开第一章",
-            capabilities = setOf(SiteCapability.FEED, SiteCapability.SEARCH),
+            capabilities = setOf(
+                SiteCapability.FEED,
+                SiteCapability.EXPLORE,
+                SiteCapability.SEARCH,
+                SiteCapability.TAGS,
+                SiteCapability.AUTHORS,
+                SiteCapability.RELATED,
+            ),
             feedSorts = FEED_SORTS,
             sections = SECTIONS,
             searchScopes = listOf(SearchScope.ALL),

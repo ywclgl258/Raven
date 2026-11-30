@@ -1,6 +1,6 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -18,11 +18,9 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HostRouter
-import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
@@ -31,13 +29,13 @@ import com.raven.app.core.sitespi.MediaTransportHook
 import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -88,7 +86,7 @@ class Manwa2SitePlugin(
         ttlMs = DETAIL_CACHE_TTL_MS,
         clockMs = clockMs,
     )
-    private val chapterListCache = LruCache<String, List<ChapterEntry>>(
+    private val chapterListCache = LruCache<String, List<Manwa2Parser.ChapterEntry>>(
         maxEntries = 64,
         ttlMs = DETAIL_CACHE_TTL_MS,
         clockMs = clockMs,
@@ -101,7 +99,18 @@ class Manwa2SitePlugin(
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
+    private val parser = Manwa2Parser(
+        descriptor = descriptor,
+        extractComicId = ::extractComicId,
+        rewriteImageHost = ::rewriteImageHost,
+    )
+
     override val hostRouter: HostRouter = mirrorRouter
+
+    override val seriesSource: SeriesSource = object : SeriesSource {
+        override suspend fun loadChapters(seriesId: String): List<MediaItem> =
+            loadChapterFeed(seriesId.trim(), forceRefresh = true).items
+    }
 
     override val mediaTransportHook: MediaTransportHook =
         ManwaImageAesProtocol.createTransportHook(
@@ -140,7 +149,11 @@ class Manwa2SitePlugin(
             val page = request.page.coerceAtLeast(1)
             val query = request.query?.trim().orEmpty()
             if (query.isNotEmpty()) {
-                return searchComics(query, page)
+                return if (request.scope == SearchScope.TAG) {
+                    loadCategoryFeed(section = "", page = page, sort = request.sort, tag = query)
+                } else {
+                    searchComics(query, page)
+                }
             }
             val section = request.section?.trim()?.lowercase().orEmpty()
             if (section == "chapters") {
@@ -148,15 +161,19 @@ class Manwa2SitePlugin(
                     ?: throw SiteException.ParseError("章节请求缺少作品编号", siteId = SiteId.MANWA2)
                 return loadChapterFeed(comicId)
             }
-            return loadCategoryFeed(section, page, request.sort)
+            val effectiveSection = section.takeIf { it.isNotBlank() }
+                ?: request.category?.trim()?.lowercase().orEmpty().ifBlank {
+                    request.advancedFilters.category?.trim()?.lowercase().orEmpty()
+                }
+            val filterTag = request.advancedFilters.includeTags.firstOrNull()?.trim().orEmpty()
+            return loadCategoryFeed(effectiveSection, page, request.sort, tag = filterTag)
         }
 
-        override fun supportedSorts(request: FeedRequest): List<FeedSort> =
-            if (request.section.equals("chapters", ignoreCase = true)) {
-                emptyList()
-            } else {
-                listOf(FeedSort.NEWEST, FeedSort.POPULAR)
-            }
+        override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
+            request.section.equals("chapters", ignoreCase = true) -> emptyList()
+            !request.query.isNullOrBlank() -> searchSource.supportedSearchSorts(request.scope)
+            else -> listOf(FeedSort.NEWEST, FeedSort.POPULAR)
+        }
     }
 
     override val searchSource: SearchSource = object : SearchSource {
@@ -165,10 +182,25 @@ class Manwa2SitePlugin(
             if (query.isEmpty()) {
                 throw SiteException.ParseError("漫蛙2搜索关键词不能为空", siteId = SiteId.MANWA2)
             }
-            return searchComics(query, request.page.coerceAtLeast(1))
+            val page = request.page.coerceAtLeast(1)
+            return if (request.scope == SearchScope.TAG) {
+                loadCategoryFeed(section = "", page = page, sort = request.sort, tag = query)
+            } else {
+                searchComics(query, page)
+            }
         }
 
-        override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL)
+        override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.TAG)
+
+        override val supportedFilters: Set<AdvancedFilterField> = setOf(
+            AdvancedFilterField.INCLUDE_TAGS,
+            AdvancedFilterField.CATEGORY,
+        )
+
+        override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = when (scope) {
+            SearchScope.TAG -> listOf(FeedSort.NEWEST, FeedSort.POPULAR)
+            else -> listOf(FeedSort.RELEVANCE)
+        }
     }
 
     override val gallerySource: GallerySource = object : GallerySource {
@@ -179,7 +211,7 @@ class Manwa2SitePlugin(
             val comicId = extractComicId(url)
                 ?: throw SiteException.ParseError("无法识别漫蛙2作品地址：$url", siteId = SiteId.MANWA2)
             val detailObj = fetchComicDetail(comicId)
-            val meta = parseComicMeta(detailObj, comicId)
+            val meta = parser.parseComicMeta(detailObj, comicId)
             val chapters = fetchChapters(comicId)
             val first = chapters.firstOrNull()
             val cdnIdx = parseCdnIndex(url)
@@ -205,12 +237,14 @@ class Manwa2SitePlugin(
                     pageCount = pages.size,
                     views = meta.views,
                     likes = meta.likes,
+                    dateLabel = meta.dateLabel,
                     author = meta.authors.firstOrNull(),
                     tags = meta.tags,
                     extra = buildMap {
                         put("comicId", comicId)
                         put("chapterId", first?.id.orEmpty())
                         put("chapterName", first?.title.orEmpty())
+                        meta.statusLabel?.let { put("status", it) }
                     },
                 ),
                 description = meta.description,
@@ -218,6 +252,8 @@ class Manwa2SitePlugin(
                 pages = pages,
                 tags = meta.tags,
                 authors = meta.authors,
+                categories = meta.categories,
+                related = meta.related,
                 chaptersUrl = if (chapters.size > 1) "${descriptor.baseUrl}/comic/$comicId#chapters" else null,
             )
         }
@@ -337,7 +373,12 @@ class Manwa2SitePlugin(
     // Internal API, Redirect Host Resolution & HTML Fallback
     // -------------------------------------------------------------------------
 
-    private suspend fun loadCategoryFeed(section: String, page: Int, sort: FeedSort): FeedPage {
+    private suspend fun loadCategoryFeed(
+        section: String,
+        page: Int,
+        sort: FeedSort,
+        tag: String = "",
+    ): FeedPage {
         val sortCode = if (section == "popular" || sort == FeedSort.POPULAR) 1 else 2
         val statusCode = when (section) {
             "ongoing" -> 1
@@ -360,7 +401,7 @@ class Manwa2SitePlugin(
             put("comic", buildJsonObject {
                 put("status", statusCode)
                 put("areaId", areaId)
-                put("tag", "")
+                put("tag", tag)
                 put("typeId", 1)
                 put("level", 0)
                 put("day", 0)
@@ -370,6 +411,7 @@ class Manwa2SitePlugin(
         }.toString()
 
         val actualHost = resolveActualHost()
+        val heading = tag.ifBlank { sectionTitle(section) }
         val postResult = runCatching {
             val resp = httpClient.postJson(
                 url = "https://$actualHost/api/cate",
@@ -385,18 +427,18 @@ class Manwa2SitePlugin(
                 throw SiteException.ParseError("漫蛙2分类接口返回 $code：${root.safeString("msg")}", siteId = SiteId.MANWA2)
             }
             val data = root.safeObject("data") ?: throw SiteException.ParseError("漫蛙2分类数据为空", siteId = SiteId.MANWA2)
-            val list = data.safeArray("list").orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseCateComic) }
+            val list = data.safeArray("list").orEmpty().mapNotNull { (it as? JsonObject)?.let(parser::parseCateComic) }
             val total = data.safeInt("total") ?: list.size
             FeedPage(
                 items = list,
                 hasMore = page * PAGE_SIZE < total && list.isNotEmpty(),
                 nextPage = if (page * PAGE_SIZE < total && list.isNotEmpty()) page + 1 else null,
                 totalCount = total,
-                title = sectionTitle(section),
+                title = heading,
             )
         }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
-        if (postResult != null && postResult.items.isNotEmpty()) {
+        if (postResult != null && (postResult.items.isNotEmpty() || tag.isNotBlank())) {
             return postResult
         }
 
@@ -409,7 +451,7 @@ class Manwa2SitePlugin(
         )
         htmlResp.throwIfNotSuccessful(SiteId.MANWA2, descriptor.displayName)
         val doc = Jsoup.parse(htmlResp.bodyText(), "https://$actualHost")
-        val items = parseCateHtmlCards(doc, actualHost)
+        val items = parser.parseCateHtmlCards(doc, actualHost)
         if (items.isEmpty()) {
             throw SiteException.ParseError("漫蛙2列表结构不可识别", siteId = SiteId.MANWA2)
         }
@@ -418,37 +460,8 @@ class Manwa2SitePlugin(
             items = items,
             hasMore = hasNext,
             nextPage = if (hasNext) page + 1 else null,
-            title = sectionTitle(section),
+            title = heading,
         )
-    }
-
-    private fun parseCateHtmlCards(doc: org.jsoup.nodes.Document, host: String): List<MediaItem> {
-        val seen = LinkedHashMap<String, MediaItem>()
-        doc.select("a[href*=/comic/]").forEach { anchor ->
-            val href = anchor.attr("href").trim()
-            val comicId = extractComicId("https://$host$href") ?: return@forEach
-            val img = anchor.selectFirst("img") ?: anchor.parent()?.selectFirst("img")
-            val rawCover = img?.attr("data-src")?.takeIf { it.isNotBlank() }
-                ?: img?.attr("data-original")?.takeIf { it.isNotBlank() }
-                ?: img?.attr("src").orEmpty()
-            val title = anchor.attr("title").ifBlank {
-                anchor.selectFirst("h3, h4, p, .title, .name")?.text()
-                    ?: anchor.text()
-            }.let { HtmlUrlCleaner.cleanText(it) }
-            if (title.isBlank()) return@forEach
-            seen.putIfAbsent(
-                comicId,
-                MediaItem(
-                    siteId = SiteId.MANWA2,
-                    id = comicId,
-                    url = "${descriptor.baseUrl}/comic/$comicId",
-                    kind = MediaKind.SERIAL_COMIC,
-                    title = title,
-                    coverUrl = rewriteImageHost(rawCover, 0),
-                ),
-            )
-        }
-        return seen.values.toList()
     }
 
     private suspend fun searchComics(query: String, page: Int): FeedPage {
@@ -461,7 +474,7 @@ class Manwa2SitePlugin(
             .toString()
         val data = fetchApiData(url, actualHost) as? JsonObject
             ?: throw SiteException.ParseError("漫蛙2搜索结果格式异常", siteId = SiteId.MANWA2)
-        val items = data.safeArray("list").orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseSearchComic) }
+        val items = data.safeArray("list").orEmpty().mapNotNull { (it as? JsonObject)?.let(parser::parseSearchComic) }
         val total = data.safeInt("total") ?: items.size
         return FeedPage(
             items = items,
@@ -479,28 +492,24 @@ class Manwa2SitePlugin(
                 ?: throw SiteException.ParseError("漫蛙2详情数据格式异常", siteId = SiteId.MANWA2)
         }
 
-    private suspend fun fetchChapters(comicId: String): List<ChapterEntry> =
-        chapterListCache.getOrPutSuspend(comicId) {
-            val host = resolveActualHost()
-            val data = fetchApiData("https://$host/api/comic/$comicId/chapters", host)
-            val arr = when (data) {
-                is JsonArray -> data
-                is JsonObject -> data.safeArray("list") ?: data.safeArray("chapters") ?: JsonArray(emptyList())
-                else -> JsonArray(emptyList())
-            }
-            val parsed = arr.mapNotNull { el ->
-                val obj = el as? JsonObject ?: return@mapNotNull null
-                val id = obj.safeInt("id")?.toString() ?: obj.safeString("id").takeIf { it.isNotBlank() }
-                    ?: return@mapNotNull null
-                val title = obj.safeString("title").ifBlank { obj.safeString("name") }.ifBlank { "章节 $id" }
-                val sortId = obj.safeString("sortId").toDoubleOrNull() ?: Double.MAX_VALUE
-                ChapterEntry(id = id, title = HtmlUrlCleaner.cleanText(title), sortId = sortId)
-            }
-            parsed.sortedBy { it.sortId }.distinctBy { it.id }
+    private suspend fun fetchChapters(
+        comicId: String,
+        forceRefresh: Boolean = false,
+    ): List<Manwa2Parser.ChapterEntry> {
+        if (!forceRefresh) {
+            chapterListCache.get(comicId)?.let { return it }
         }
+        val host = resolveActualHost()
+        val data = fetchApiData("https://$host/api/comic/$comicId/chapters", host)
+        val chapters = parser.parseChapters(data)
+        if (chapters.isNotEmpty()) {
+            chapterListCache.put(comicId, chapters)
+        }
+        return chapters
+    }
 
-    private suspend fun loadChapterFeed(comicId: String): FeedPage {
-        val chapters = fetchChapters(comicId)
+    private suspend fun loadChapterFeed(comicId: String, forceRefresh: Boolean = false): FeedPage {
+        val chapters = fetchChapters(comicId, forceRefresh = forceRefresh)
         val items = chapters.map { ch ->
             MediaItem(
                 siteId = SiteId.MANWA2,
@@ -508,6 +517,7 @@ class Manwa2SitePlugin(
                 url = "${descriptor.baseUrl}/comic/$comicId/${ch.id}",
                 kind = MediaKind.SERIAL_COMIC,
                 title = ch.title,
+                dateLabel = ch.dateLabel,
                 extra = mapOf("comicId" to comicId, "chapterId" to ch.id),
             )
         }
@@ -515,7 +525,7 @@ class Manwa2SitePlugin(
     }
 
     private suspend fun loadChapterDetail(comicId: String, chapterId: String, rawUrl: String): GalleryDetail {
-        val meta = runCatching { parseComicMeta(fetchComicDetail(comicId), comicId) }
+        val meta = runCatching { parser.parseComicMeta(fetchComicDetail(comicId), comicId) }
             .onFailure { if (it is CancellationException) throw it }
             .getOrNull()
         val chapters = runCatching { fetchChapters(comicId) }
@@ -717,100 +727,6 @@ class Manwa2SitePlugin(
         }
     }
 
-    private fun parseCateComic(obj: JsonObject): MediaItem? {
-        val urlPath = obj.safeString("url").takeIf { it.isNotBlank() }
-        val comicId = obj.safeInt("id")?.toString()
-            ?: urlPath?.let { extractComicId("https://${descriptor.defaultHost}$it") }
-            ?: return null
-        val title = obj.safeString("title").takeIf { it.isNotBlank() } ?: return null
-        val rawCover = obj.safeString("pic").ifBlank { obj.safeString("cover") }
-        val author = obj.safeString("author").takeIf { it.isNotBlank() }?.let {
-            AuthorRef(id = it, name = HtmlUrlCleaner.cleanText(it))
-        }
-        val tags = obj.safeString("tags").split(',', ' ')
-            .map { HtmlUrlCleaner.cleanText(it) }
-            .filter { it.isNotBlank() }
-            .map { TagRef(slug = it, label = it) }
-        return MediaItem(
-            siteId = SiteId.MANWA2,
-            id = comicId,
-            url = "${descriptor.baseUrl}/comic/$comicId",
-            kind = MediaKind.SERIAL_COMIC,
-            title = HtmlUrlCleaner.cleanText(title),
-            coverUrl = rewriteImageHost(rawCover, 0),
-            author = author,
-            tags = tags,
-        )
-    }
-
-    private fun parseSearchComic(obj: JsonObject): MediaItem? {
-        val urlPath = obj.safeString("url")
-        val id = obj.safeInt("id")?.toString()
-            ?: extractComicId("https://${descriptor.defaultHost}$urlPath")
-            ?: return null
-        val title = obj.safeString("title").takeIf { it.isNotBlank() } ?: return null
-        val rawCover = obj.safeString("cover").ifBlank { obj.safeString("pic") }
-        val author = obj.safeString("author").takeIf { it.isNotBlank() }?.let {
-            AuthorRef(id = it, name = HtmlUrlCleaner.cleanText(it))
-        }
-        val tags = obj.safeString("tags").split(',', ' ')
-            .map { HtmlUrlCleaner.cleanText(it) }
-            .filter { it.isNotBlank() }
-            .map { TagRef(slug = it, label = it) }
-        return MediaItem(
-            siteId = SiteId.MANWA2,
-            id = id,
-            url = "${descriptor.baseUrl}/comic/$id",
-            kind = MediaKind.SERIAL_COMIC,
-            title = HtmlUrlCleaner.cleanText(title),
-            coverUrl = rewriteImageHost(rawCover, 0),
-            author = author,
-            tags = tags,
-        )
-    }
-
-    private fun parseComicMeta(obj: JsonObject, comicId: String): ComicMeta {
-        val title = obj.safeString("title").ifBlank { "漫画 $comicId" }.let { HtmlUrlCleaner.cleanText(it) }
-        val cover = rewriteImageHost(obj.safeString("cover").ifBlank { obj.safeString("pic") }, 0)
-        val authors = obj.safeString("author").split(',', '、', '/')
-            .map { HtmlUrlCleaner.cleanText(it) }
-            .filter { it.isNotBlank() }
-            .map { AuthorRef(id = it, name = it) }
-        val tags = obj.safeString("tags").split(',', ' ')
-            .map { HtmlUrlCleaner.cleanText(it) }
-            .filter { it.isNotBlank() }
-            .map { TagRef(slug = it, label = it) }
-        val statusLabel = when (obj.safeInt("status")) {
-            1 -> "连载中"
-            2 -> "已完结"
-            else -> null
-        }
-        val views = obj.safeLong("tHits")?.takeIf { it > 0 }
-        val likes = obj.safeLong("collection")?.takeIf { it > 0 }
-        val intro = HtmlUrlCleaner.cleanText(obj.safeString("intro").ifBlank { obj.safeString("description") })
-        val description = buildString {
-            val stats = listOfNotNull(
-                statusLabel,
-                views?.let { "阅读 $it" },
-                likes?.let { "收藏 $it" },
-            ).joinToString(" · ")
-            if (stats.isNotEmpty()) append(stats)
-            if (intro.isNotEmpty()) {
-                if (isNotEmpty()) append("\n\n")
-                append(intro)
-            }
-        }
-        return ComicMeta(
-            title = title,
-            coverUrl = cover,
-            authors = authors,
-            tags = tags,
-            description = description,
-            views = views,
-            likes = likes,
-        )
-    }
-
     private fun apiHeaders(host: String): Map<String, String> = mapOf(
         "Accept" to "*/*",
         "Authorization" to "Bearer null",
@@ -878,18 +794,6 @@ class Manwa2SitePlugin(
     private fun sectionTitle(section: String): String =
         SECTIONS.firstOrNull { it.id == section }?.title ?: "最近更新"
 
-    private data class ChapterEntry(val id: String, val title: String, val sortId: Double)
-
-    private data class ComicMeta(
-        val title: String,
-        val coverUrl: String,
-        val authors: List<AuthorRef>,
-        val tags: List<TagRef>,
-        val description: String,
-        val views: Long?,
-        val likes: Long?,
-    )
-
     companion object {
         val SITE_ID: SiteId = SiteId.MANWA2
         const val BASE_URL: String = "https://manwauu.cc"
@@ -946,12 +850,14 @@ class Manwa2SitePlugin(
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
+                SiteCapability.RELATED,
                 SiteCapability.MIRRORS,
                 SiteCapability.LISTING_TAGS,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.POPULAR),
             sections = SECTIONS,
-            searchScopes = listOf(SearchScope.ALL),
+            searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
+            supportedFilters = setOf(AdvancedFilterField.INCLUDE_TAGS, AdvancedFilterField.CATEGORY),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "$BASE_URL/",

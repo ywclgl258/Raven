@@ -1,6 +1,5 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -18,7 +17,6 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
@@ -27,16 +25,14 @@ import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
-import java.math.BigInteger
-import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import org.jsoup.Jsoup
 
@@ -65,6 +61,13 @@ class HipmhSitePlugin(
     )
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
+
+    private val parser = HipmhParser(descriptor, json)
+
+    override val seriesSource: SeriesSource = object : SeriesSource {
+        override suspend fun loadChapters(seriesId: String): List<MediaItem> =
+            loadChapterFeed(seriesId.trim()).items
+    }
 
     override val feedSource: FeedSource = object : FeedSource {
         override suspend fun loadHome(language: ComicLanguage): HomeFeed {
@@ -104,14 +107,15 @@ class HipmhSitePlugin(
                     ?: throw SiteException.ParseError("章节请求缺少作品编号", siteId = SiteId.HIPMH)
                 return loadChapterFeed(mid)
             }
-            val url = buildListUrl(request.section, page, query = "", sort = request.sort)
+            val effectiveSection = request.section?.takeIf { it.isNotBlank() } ?: request.category
+            val url = buildListUrl(effectiveSection, page, query = "", sort = request.sort)
             val body = fetchApi(url)
             val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
                 ?: throw SiteException.ParseError("嬉皮漫畫列表数据格式异常", siteId = SiteId.HIPMH)
             val data = root.safeObject("data")
                 ?: throw SiteException.ParseError("嬉皮漫畫列表数据为空", siteId = SiteId.HIPMH)
             val items = data.safeArray("items").orEmpty().mapNotNull { element ->
-                (element as? JsonObject)?.let(::parseMangaSummary)
+                (element as? JsonObject)?.let(parser::parseMangaSummary)
             }
             if (items.isEmpty()) {
                 throw SiteException.ParseError("嬉皮漫畫列表结构不可识别", siteId = SiteId.HIPMH)
@@ -123,7 +127,7 @@ class HipmhSitePlugin(
                 hasMore = page < totalPages,
                 totalCount = data.safeInt("total"),
                 totalPages = totalPages,
-                title = sectionTitle(request.section),
+                title = sectionTitle(effectiveSection),
             )
         }
 
@@ -145,6 +149,8 @@ class HipmhSitePlugin(
         }
 
         override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL)
+
+        override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = listOf(FeedSort.RELEVANCE)
     }
 
     override val gallerySource: GallerySource = object : GallerySource {
@@ -155,49 +161,9 @@ class HipmhSitePlugin(
             val canonical = "${descriptor.baseUrl}/works/$mid"
             val html = fetchHtml(canonical)
             val doc = Jsoup.parse(html, canonical)
-            val title = doc.selectFirst("meta[property=og:title]")?.attr("content")
-                ?.takeIf { it.isNotBlank() }
-                ?: doc.selectFirst("h1")?.text()?.takeIf { it.isNotBlank() }
-                ?: doc.title().substringBefore(" - ").ifBlank { "作品 $mid" }
-            val rawCover = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty().trim()
-                .ifBlank { doc.selectFirst("[data-cover]")?.attr("data-cover").orEmpty().trim() }
-            val cover = normalizeCoverUrl(rawCover)
+            val parsedWork = parser.parseWorkDetail(doc, mid)
 
-            val authors = doc.select("a[href^=/author/]").mapNotNull { el ->
-                val name = HtmlUrlCleaner.cleanText(el.text())
-                if (name.isBlank()) null else AuthorRef(id = name, name = name, url = el.absUrl("href"))
-            }.distinctBy { it.name }
-            val tags = doc.select("#d-tab-info a[href^=/tag/]").mapNotNull { el ->
-                val label = HtmlUrlCleaner.cleanText(el.text()).removePrefix("#").trim()
-                if (label.isBlank()) null else TagRef(slug = label, label = label, url = el.absUrl("href"))
-            }.distinctBy { it.label }
-            val altTitles = doc.select("[data-alt-title-list] > [title]").mapNotNull { el ->
-                HtmlUrlCleaner.cleanText(el.attr("title")).takeIf { it.isNotBlank() }
-            }
-            val statusLabel = when {
-                doc.select("a[href=/ongoing][title=連載中], a[href=/status/ongoing][title=連載中]").isNotEmpty() -> "連載中"
-                doc.select("a[href=/completed][title=完結], a[href=/status/completed][title=完結]").isNotEmpty() -> "已完結"
-                else -> null
-            }
-            val infoText = doc.select("#d-info-content p")
-                .map { HtmlUrlCleaner.cleanText(it.text()) }
-                .filter { it.isNotBlank() }
-                .joinToString("\n\n")
-            val description = buildString {
-                if (!statusLabel.isNullOrBlank()) append(statusLabel)
-                if (altTitles.isNotEmpty()) {
-                    if (isNotEmpty()) append("\n")
-                    append("別名：").append(altTitles.joinToString(" / "))
-                }
-                if (infoText.isNotBlank()) {
-                    if (isNotEmpty()) append("\n\n")
-                    append(infoText)
-                }
-            }
-
-            val configMid = doc.selectFirst("#chapters-config[data-mid]")?.attr("data-mid")
-                ?.trim()?.takeIf { it.isNotBlank() }
-            val chapters = loadChapters(mid = mid, configMid = configMid, throwOnError = false)
+            val chapters = loadChapters(mid = mid, configMid = parsedWork.configMid, throwOnError = false)
             val firstHid = chapters.firstOrNull()?.hid
             val pages = if (firstHid != null) loadChapterPages(firstHid, forceReload = false, altLine = false) else emptyList()
             return GalleryDetail(
@@ -206,22 +172,25 @@ class HipmhSitePlugin(
                     id = mid,
                     url = canonical,
                     kind = MediaKind.SERIAL_COMIC,
-                    title = HtmlUrlCleaner.cleanText(title),
-                    coverUrl = cover,
+                    title = parsedWork.title,
+                    coverUrl = parsedWork.coverUrl,
                     pageCount = pages.size,
-                    author = authors.firstOrNull(),
-                    tags = tags,
+                    author = parsedWork.authors.firstOrNull(),
+                    tags = parsedWork.tags,
                     extra = buildMap {
                         put("comicId", mid)
                         put("chapterHid", firstHid.orEmpty())
-                        if (configMid != null) put("shortMid", configMid)
+                        if (parsedWork.configMid != null) put("shortMid", parsedWork.configMid)
+                        parsedWork.statusLabel?.let { put("status", it) }
                     },
                 ),
-                description = description,
+                description = parsedWork.description,
                 pageCount = pages.size.coerceAtLeast(1),
                 pages = pages,
-                tags = tags,
-                authors = authors,
+                tags = parsedWork.tags,
+                authors = parsedWork.authors,
+                categories = parsedWork.categories,
+                related = parsedWork.related,
                 chaptersUrl = if (chapters.size > 1) "$canonical#chapters" else null,
             )
         }
@@ -295,6 +264,13 @@ class HipmhSitePlugin(
             parseChapterHid(parsed.toString())?.let { hid ->
                 return ResolvedLink.Gallery(SiteId.HIPMH, hid, "$READER_BASE/chapter/$hid")
             }
+            val segments = parsed.pathSegments
+            if (segments.size >= 2 && (segments[0] == "tag" || segments[0] == "author")) {
+                val query = segments[1].trim()
+                if (query.isNotBlank()) {
+                    return ResolvedLink.Feed(FeedRequest(siteId = SiteId.HIPMH, query = query, scope = SearchScope.ALL))
+                }
+            }
             val slug = extractWorkSlug(parsed.toString()) ?: return null
             if (parsed.fragment.equals("chapters", ignoreCase = true)) {
                 return ResolvedLink.Feed(
@@ -320,7 +296,7 @@ class HipmhSitePlugin(
             val root = json.parseToJsonElement(body).jsonObject
             val data = root.safeObject("data") ?: return@runCatching null
             val rawItems = data.safeArray("data") ?: data.safeArray("items") ?: return@runCatching null
-            val items = rawItems.mapNotNull { (it as? JsonObject)?.let(::parseSearchMangaSummary) }
+            val items = rawItems.mapNotNull { (it as? JsonObject)?.let(parser::parseSearchMangaSummary) }
             val totalPages = data.safeInt("total_pages")
             val hasMoreFlag = data["has_more"]?.safePrimitiveContent()?.toBooleanStrictOrNull()
             val hasMore = when {
@@ -347,7 +323,7 @@ class HipmhSitePlugin(
             ?: throw SiteException.ParseError("嬉皮漫畫搜索数据格式异常", siteId = SiteId.HIPMH)
         val data = root.safeObject("data")
             ?: throw SiteException.ParseError("嬉皮漫畫搜索数据为空", siteId = SiteId.HIPMH)
-        val items = data.safeArray("items").orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseMangaSummary) }
+        val items = data.safeArray("items").orEmpty().mapNotNull { (it as? JsonObject)?.let(parser::parseMangaSummary) }
         val totalPages = data.safeInt("total_pages") ?: page
         return FeedPage(
             items = items,
@@ -413,92 +389,6 @@ class HipmhSitePlugin(
         "", "latest" -> SORT_OVERRIDABLE_SORTS
         "popular", "weekly" -> listOf(FeedSort.POPULAR)
         else -> listOf(FeedSort.NEWEST)
-    }
-
-    private fun parseMangaSummary(obj: JsonObject): MediaItem? {
-        val mid = obj.safeString("mid").takeIf { it.isNotBlank() } ?: return null
-        val title = obj.safeString("title").takeIf { it.isNotBlank() } ?: return null
-        val coverPath = obj.safeString("vertical_image_url").ifBlank { obj.safeString("cover_image_url") }
-        return MediaItem(
-            siteId = SiteId.HIPMH,
-            id = mid,
-            url = "${descriptor.baseUrl}/works/$mid",
-            kind = MediaKind.SERIAL_COMIC,
-            title = HtmlUrlCleaner.cleanText(title),
-            coverUrl = normalizeCoverUrl(coverPath),
-            tags = parseListingTags(obj),
-        )
-    }
-
-    private fun parseSearchMangaSummary(obj: JsonObject): MediaItem? {
-        val mid = obj.safeString("id").ifBlank { obj.safeString("mid") }.takeIf { it.isNotBlank() } ?: return null
-        val title = obj.safeString("title").takeIf { it.isNotBlank() } ?: return null
-        val coverPath = obj.safeString("vertical_image_url").ifBlank { obj.safeString("cover_image_url") }
-        return MediaItem(
-            siteId = SiteId.HIPMH,
-            id = mid,
-            url = "${descriptor.baseUrl}/works/$mid",
-            kind = MediaKind.SERIAL_COMIC,
-            title = HtmlUrlCleaner.cleanText(title),
-            coverUrl = normalizeCoverUrl(coverPath),
-            tags = parseListingTags(obj),
-        )
-    }
-
-    private fun parseListingTags(obj: JsonObject): List<TagRef> {
-        val result = ArrayList<TagRef>()
-        val seen = HashSet<String>()
-        fun addTag(rawSlug: String, rawLabel: String) {
-            val label = HtmlUrlCleaner.cleanText(rawLabel).trim()
-            val slug = rawSlug.trim().ifEmpty { label }
-            if (label.isEmpty() || slug.isEmpty()) return
-            if (seen.add(slug.lowercase())) {
-                result.add(TagRef(slug = slug, label = label))
-            }
-        }
-        for (field in listOf("tags", "genres", "categories", "category", "themes")) {
-            val el = obj[field] ?: continue
-            when (el) {
-                is JsonArray -> {
-                    for (entry in el) {
-                        when (entry) {
-                            is JsonPrimitive -> {
-                                val text = entry.contentOrNull.orEmpty().trim()
-                                if (text.isNotEmpty()) addTag(text, text)
-                            }
-                            is JsonObject -> {
-                                val name = entry.safeString("name")
-                                    .ifBlank { entry.safeString("title") }
-                                    .ifBlank { entry.safeString("label") }
-                                val slug = entry.safeString("slug")
-                                    .ifBlank { entry.safeString("path_word") }
-                                    .ifBlank { name }
-                                if (name.isNotEmpty()) addTag(slug, name)
-                            }
-                            else -> Unit
-                        }
-                    }
-                }
-                is JsonPrimitive -> {
-                    el.contentOrNull.orEmpty()
-                        .split(',', '，', '/', '|')
-                        .map(String::trim)
-                        .filter(String::isNotEmpty)
-                        .forEach { addTag(it, it) }
-                }
-                else -> Unit
-            }
-        }
-        return result
-    }
-
-    private fun normalizeCoverUrl(raw: String): String {
-        val trimmed = raw.trim()
-        return when {
-            trimmed.isBlank() -> ""
-            trimmed.startsWith("http", ignoreCase = true) -> trimmed
-            else -> "$COVER_BASE/${trimmed.trimStart('/')}"
-        }
     }
 
     private suspend fun loadChapters(
@@ -585,7 +475,7 @@ class HipmhSitePlugin(
             .joinToString(" · ")
             .ifBlank { "章节 $hid" }
         val mid = if (data.mangaId.isNotBlank() && data.mangaSlug.isNotBlank()) {
-            encodeBase64Url("m:${data.mangaId}") + "-" + data.mangaSlug
+            parser.encodeBase64Url("m:${data.mangaId}") + "-" + data.mangaSlug
         } else {
             ""
         }
@@ -637,7 +527,7 @@ class HipmhSitePlugin(
 
     private fun buildPages(frontendHid: String, data: ChapterData, altLine: Boolean): List<GalleryPage> =
         data.imageUrls.mapIndexed { index, rawUrl ->
-            val resolvedUrl = if (altLine) swapReadingLineHost(rawUrl) else rawUrl
+            val resolvedUrl = if (altLine) parser.swapReadingLineHost(rawUrl) else rawUrl
             val pageBase = "$READER_BASE/chapter/$frontendHid"
             val pageUrl = if (altLine) "$pageBase?altLine=1#${index + 1}" else "$pageBase#${index + 1}"
             GalleryPage(
@@ -647,24 +537,12 @@ class HipmhSitePlugin(
             )
         }
 
-    private fun swapReadingLineHost(url: String): String {
-        val parsed = ComicUrl.parse(url) ?: return url
-        val swapped = when (parsed.host) {
-            "hip-tx-1.s3imgs.top" -> "hip-cf-1.s3imgs.top"
-            "hip-cf-1.s3imgs.top" -> "hip-tx-1.s3imgs.top"
-            "hip-tx-s1.s3imgs.top" -> "hip-cf-s1.s3imgs.top"
-            "hip-cf-s1.s3imgs.top" -> "hip-tx-s1.s3imgs.top"
-            else -> return url
-        }
-        return parsed.withHost(swapped).toString()
-    }
-
     private suspend fun loadChapterData(frontendHid: String, forceReload: Boolean): ChapterData {
         if (frontendHid.isBlank()) return ChapterData("", "", emptyList())
         if (!forceReload) {
             chapterCache.get(frontendHid)?.let { return it }
         }
-        val apiHid = buildApiHid(frontendHid)
+        val apiHid = parser.buildApiHid(frontendHid)
             ?: throw SiteException.ParseError("嬉皮漫畫章节编号无法解析", siteId = SiteId.HIPMH)
         val body = fetchApi("$API_BASE/v2/chapter?hid=${encode(apiHid)}")
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
@@ -680,14 +558,14 @@ class HipmhSitePlugin(
             is JsonPrimitive -> {
                 val rawText = raw.safePrimitiveContent().orEmpty()
                 if (rawText.isBlank()) return ChapterData(mangaTitle, chapterTitle, emptyList())
-                decodeImages(rawText).toMutableList()
+                parser.decodeImages(rawText).toMutableList()
             }
             else -> return ChapterData(mangaTitle, chapterTitle, emptyList())
         }
         val orderId = data.safeLong("order_id") ?: -1L
         val sid = data.safeLong("sid") ?: -1L
         if (images.isNotEmpty() && orderId >= 0 && sid >= 0) {
-            decoyIndex(images.size, orderId, sid)?.let { idx -> if (idx in images.indices) images.removeAt(idx) }
+            parser.decoyIndex(images.size, orderId, sid)?.let { idx -> if (idx in images.indices) images.removeAt(idx) }
         }
         val line = data.safeInt("line") ?: 1
         val base = when (line) {
@@ -708,69 +586,6 @@ class HipmhSitePlugin(
         }
         return result
     }
-
-    private fun buildApiHid(frontendHid: String): String? {
-        val head = frontendHid.substringBefore('-')
-        val suffix = frontendHid.substringAfter('-', "")
-        val decoded = runCatching { decodeBase64Url(head) }.getOrNull() ?: return null
-        val chapterPart = decoded.substringAfter('-', "")
-        if (!chapterPart.startsWith("c:")) return null
-        return encodeBase64Url(chapterPart) + if (suffix.isNotEmpty()) "-$suffix" else ""
-    }
-
-    private fun decodeImages(encoded: String): List<String> {
-        if (!encoded.startsWith("qM9") || !encoded.endsWith("Z7") || encoded.length <= 10) {
-            return emptyList()
-        }
-        val body = encoded.substring(3, encoded.length - 2)
-        if (body.length < 6) return emptyList()
-        val tailLength = (body.length - 5) / 3
-        val headLength = (body.length - 5 - tailLength) / 2
-        if (tailLength <= 0 || headLength <= 0) return emptyList()
-
-        val sentinel1 = body.substring(headLength, headLength + 2)
-        val sentinel2Start = body.length - 3 - tailLength
-        val sentinel2 = body.substring(sentinel2Start, sentinel2Start + 3)
-        val hasSentinels = sentinel1 == "Vx" && sentinel2 == "pL0"
-
-        val head = body.take(headLength)
-        val mid = body.substring(headLength + 2, sentinel2Start)
-        val tail = body.takeLast(tailLength)
-        val base64 = (tail + head + mid).chunked(7)
-            .mapIndexed { index, block -> if (index % 2 == 1) block.reversed() else block }
-            .joinToString("")
-            .mapNotNull { ch ->
-                val idx = ENCODED_ALPHABET.indexOf(ch)
-                if (idx >= 0) DECODED_ALPHABET[idx] else null
-            }
-            .joinToString("")
-        val decoded = runCatching { decodeBase64Url(base64) }.getOrNull() ?: return emptyList()
-        val parsed = runCatching {
-            (json.parseToJsonElement(decoded) as? JsonArray).orEmpty().mapNotNull { it.safePrimitiveContent() }
-        }.getOrDefault(emptyList())
-        if (!hasSentinels && parsed.isEmpty()) {
-            throw SiteException.ParseError("嬉皮漫畫图片编码格式已变更", siteId = SiteId.HIPMH)
-        }
-        return parsed
-    }
-
-    private fun decoyIndex(size: Int, orderId: Long, sid: Long): Int? {
-        if (size <= 1) return null
-        val key = (sid.toBigInteger() * DECOY_SID_FACTOR)
-            .xor(size.toBigInteger() * DECOY_SIZE_FACTOR)
-            .mod(size.toBigInteger())
-        return orderId.toBigInteger().xor(key).takeIf { it in BigInteger.ZERO..<size.toBigInteger() }?.toInt()
-    }
-
-    private fun decodeBase64Url(raw: String): String {
-        val normalized = raw.replace('-', '+').replace('_', '/')
-        val padded = normalized.padEnd((normalized.length + 3) / 4 * 4, '=')
-        val bytes = Base64.decode(padded)
-        return String(bytes, Charsets.UTF_8)
-    }
-
-    private fun encodeBase64Url(raw: String): String =
-        Base64.UrlSafe.encode(raw.toByteArray(Charsets.UTF_8)).trimEnd('=')
 
     private suspend fun fetchApi(url: String): String {
         val response = try {
@@ -900,11 +715,6 @@ class HipmhSitePlugin(
             "genre_ni-xi" to 32,
         )
 
-        private const val ENCODED_ALPHABET = "_-9876543210abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        private const val DECODED_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-        private val DECOY_SID_FACTOR = BigInteger.valueOf(0x9E3779B1L)
-        private val DECOY_SIZE_FACTOR = BigInteger.valueOf(0x85EBCA6BL)
-
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             id = SITE_ID,
             displayName = "嬉皮漫畫",
@@ -920,6 +730,8 @@ class HipmhSitePlugin(
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
+                SiteCapability.RELATED,
+                SiteCapability.LISTING_TAGS,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.POPULAR),
             sections = SECTIONS,

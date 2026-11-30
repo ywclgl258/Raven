@@ -1,6 +1,6 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -18,17 +18,16 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HostRouter
-import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
@@ -36,7 +35,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 
 /**
  * 包子漫畫 (`SiteId.BAOZIMH`) 连载漫画插件。
@@ -61,7 +59,7 @@ class BaozimhSitePlugin(
         clockMs = clockMs,
     )
 
-    private val detailCache = LruCache<String, ParsedComicDetail>(
+    private val detailCache = LruCache<String, BaozimhParser.ParsedComicDetail>(
         maxEntries = 64,
         ttlMs = DETAIL_CACHE_TTL_MS,
         clockMs = clockMs,
@@ -74,7 +72,19 @@ class BaozimhSitePlugin(
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
+    private val parser = BaozimhParser(
+        descriptor = descriptor,
+        json = json,
+        extractComicId = ::extractComicId,
+        parseChapterIdentity = ::parseChapterIdentity,
+    )
+
     override val hostRouter: HostRouter = mirrorRouter
+
+    override val seriesSource: SeriesSource = object : SeriesSource {
+        override suspend fun loadChapters(seriesId: String): List<MediaItem> =
+            loadChapterFeed(seriesId.trim(), forceRefresh = true).items
+    }
 
     override val feedSource: FeedSource = object : FeedSource {
         override suspend fun loadHome(language: ComicLanguage): HomeFeed {
@@ -121,11 +131,20 @@ class BaozimhSitePlugin(
             var type = "all"
             var region = "all"
             var state = "all"
+            val effectiveFilter = section.takeIf {
+                it == "ongoing" || it == "completed" || it.startsWith("region_") || it.startsWith("type_")
+            } ?: request.category?.trim()?.lowercase().orEmpty().ifBlank {
+                request.advancedFilters.category?.trim()?.lowercase().orEmpty()
+            }
             when {
-                section == "ongoing" -> state = "serial"
-                section == "completed" -> state = "pub"
-                section.startsWith("region_") -> region = section.removePrefix("region_")
-                section.startsWith("type_") -> type = section.removePrefix("type_")
+                effectiveFilter == "ongoing" -> state = "serial"
+                effectiveFilter == "completed" -> state = "pub"
+                effectiveFilter.startsWith("region_") -> region = effectiveFilter.removePrefix("region_")
+                effectiveFilter.startsWith("type_") -> type = effectiveFilter.removePrefix("type_")
+                effectiveFilter.isNotEmpty() -> {
+                    val matchedType = TYPE_NAME_TO_SLUG[effectiveFilter]
+                    if (matchedType != null) type = matchedType
+                }
             }
             return withMirror { host ->
                 val url = ComicUrl.parse("https://$host/api/bzmhq/amp_comic_list")!!
@@ -141,7 +160,7 @@ class BaozimhSitePlugin(
                 val resp = executeTextChecked(url, host, SiteRequestKind.API)
                 val root = runCatching { json.parseToJsonElement(resp).jsonObject }.getOrNull()
                     ?: throw SiteException.ParseError("包子漫畫列表 JSON 格式异常", siteId = SiteId.BAOZIMH)
-                val items = root.safeArray("items").orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseAmpComic) }
+                val items = root.safeArray("items").orEmpty().mapNotNull { (it as? JsonObject)?.let(parser::parseAmpComic) }
                 if (items.isEmpty()) {
                     throw SiteException.ParseError("包子漫畫列表为空或结构变更", siteId = SiteId.BAOZIMH)
                 }
@@ -178,6 +197,10 @@ class BaozimhSitePlugin(
         }
 
         override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL)
+
+        override val supportedFilters: Set<AdvancedFilterField> = setOf(AdvancedFilterField.CATEGORY)
+
+        override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = listOf(FeedSort.RELEVANCE)
     }
 
     override val gallerySource: GallerySource = object : GallerySource {
@@ -210,12 +233,14 @@ class BaozimhSitePlugin(
                     title = parsedDetail.title,
                     coverUrl = parsedDetail.coverUrl,
                     pageCount = pages.size,
+                    dateLabel = parsedDetail.dateLabel,
                     author = parsedDetail.authors.firstOrNull(),
                     tags = parsedDetail.tags,
                     extra = buildMap {
                         put("comicId", comicId)
                         put("chapterSlot", first?.slot.orEmpty())
                         put("chapterName", first?.name.orEmpty())
+                        parsedDetail.statusLabel?.let { put("status", it) }
                     },
                 ),
                 description = parsedDetail.description,
@@ -223,6 +248,8 @@ class BaozimhSitePlugin(
                 pages = pages,
                 tags = parsedDetail.tags,
                 authors = parsedDetail.authors,
+                categories = parsedDetail.categories,
+                related = parsedDetail.related,
                 chaptersUrl = if (parsedDetail.chapters.size > 1) "${descriptor.baseUrl}/comic/$comicId#chapters" else null,
             )
         }
@@ -303,6 +330,10 @@ class BaozimhSitePlugin(
             parseChapterIdentity(parsed.toString())?.let { (comicId, slot) ->
                 return "${descriptor.baseUrl}/comic/chapter/$comicId/$slot.html"
             }
+            if (parsed.encodedPath == "/search") {
+                val query = parsed.queryParameter("q")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+                return ComicUrl.parse("${descriptor.baseUrl}/search")?.addQueryParameter("q", query)?.toString()
+            }
             val comicId = extractComicId(parsed.toString()) ?: return null
             val base = "${descriptor.baseUrl}/comic/$comicId"
             return if (parsed.fragment.equals("chapters", ignoreCase = true)) "$base#chapters" else base
@@ -316,6 +347,10 @@ class BaozimhSitePlugin(
                     id = "$comicId:$slot",
                     canonicalUrl = "${descriptor.baseUrl}/comic/chapter/$comicId/$slot.html",
                 )
+            }
+            if (parsed.encodedPath == "/search") {
+                val query = parsed.queryParameter("q")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+                return ResolvedLink.Feed(FeedRequest(siteId = SiteId.BAOZIMH, query = query, scope = SearchScope.ALL))
             }
             val comicId = extractComicId(parsed.toString()) ?: return null
             if (parsed.fragment.equals("chapters", ignoreCase = true)) {
@@ -342,7 +377,7 @@ class BaozimhSitePlugin(
     private suspend fun loadNewReleasesFeed(): FeedPage = withMirror { host ->
         val html = executeTextChecked("https://$host/list/new", host, SiteRequestKind.PAGE)
         val doc = Jsoup.parse(html, "https://$host")
-        val items = parseCardElements(doc, host)
+        val items = parser.parseCardElements(doc, host)
         if (items.isEmpty()) {
             throw SiteException.ParseError("包子漫畫最新上架列表为空", siteId = SiteId.BAOZIMH)
         }
@@ -355,156 +390,29 @@ class BaozimhSitePlugin(
             .toString()
         val html = executeTextChecked(url, host, SiteRequestKind.PAGE)
         val doc = Jsoup.parse(html, "https://$host")
-        val items = parseCardElements(doc, host)
+        val items = parser.parseCardElements(doc, host)
         FeedPage(items = items, hasMore = false, nextPage = null, title = query)
     }
 
-    private fun parseCardElements(doc: Document, host: String): List<MediaItem> =
-        doc.select("div.comics-card").mapNotNull { card ->
-            val title = card.selectFirst(".comics-card__title")?.text()
-                ?.takeUnless { it.isBlank() || it.contains("{{") }
-                ?.let { HtmlUrlCleaner.cleanText(it) }
-                ?: return@mapNotNull null
-            val poster = card.selectFirst("a.comics-card__poster, .comics-card__poster") ?: return@mapNotNull null
-            val href = poster.attr("href").takeIf { it.isNotBlank() }
-                ?: COMIC_ONCLICK_REGEX.find(poster.attr("onclick"))?.let { "/comic/${it.groupValues[1]}" }
-                ?: return@mapNotNull null
-            val comicId = extractComicId("https://$host$href") ?: return@mapNotNull null
-            val rawCover = card.selectFirst("amp-img, img")?.let { img ->
-                listOf("data-src", "src").firstNotNullOfOrNull { attr ->
-                    img.attr(attr).takeIf { it.isNotBlank() }
-                }
-            }.orEmpty()
-            val tags = card.select("small.tags, .tags span").mapNotNull { el ->
-                val t = HtmlUrlCleaner.cleanText(el.text())
-                if (t.isBlank()) null else TagRef(slug = t, label = t)
-            }
-            MediaItem(
-                siteId = SiteId.BAOZIMH,
-                id = comicId,
-                url = "${descriptor.baseUrl}/comic/$comicId",
-                kind = MediaKind.SERIAL_COMIC,
-                title = title,
-                coverUrl = normalizeCoverUrl(rawCover),
-                tags = tags,
-            )
+    private suspend fun fetchComicDetail(
+        comicId: String,
+        forceRefresh: Boolean = false,
+    ): BaozimhParser.ParsedComicDetail {
+        if (!forceRefresh) {
+            detailCache.get(comicId)?.let { return it }
         }
-
-    private fun parseAmpComic(obj: JsonObject): MediaItem? {
-        val comicId = obj.safeString("comic_id").takeIf { it.isNotBlank() } ?: return null
-        val name = obj.safeString("name").takeIf { it.isNotBlank() } ?: return null
-        val topicImg = obj.safeString("topic_img")
-        val coverUrl = when {
-            topicImg.isBlank() -> ""
-            topicImg.startsWith("http", ignoreCase = true) -> normalizeCoverUrl(topicImg)
-            else -> "$COVER_STATIC_BASE/${topicImg.trimStart('/')}"
+        val parsed = withMirror { host ->
+            val url = "https://$host/comic/$comicId"
+            val html = executeTextChecked(url, host, SiteRequestKind.PAGE)
+            val doc = Jsoup.parse(html, url)
+            parser.parseComicDetail(doc, comicId, host)
         }
-        val author = obj.safeString("author").takeIf { it.isNotBlank() }?.let {
-            AuthorRef(id = it, name = HtmlUrlCleaner.cleanText(it))
-        }
-        val tags = obj.safeArray("type_names").orEmpty().mapNotNull { el ->
-            val t = el.safePrimitiveContent()?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            TagRef(slug = t, label = HtmlUrlCleaner.cleanText(t))
-        }
-        return MediaItem(
-            siteId = SiteId.BAOZIMH,
-            id = comicId,
-            url = "${descriptor.baseUrl}/comic/$comicId",
-            kind = MediaKind.SERIAL_COMIC,
-            title = HtmlUrlCleaner.cleanText(name),
-            coverUrl = coverUrl,
-            author = author,
-            tags = tags,
-        )
+        detailCache.put(comicId, parsed)
+        return parsed
     }
 
-    private suspend fun fetchComicDetail(comicId: String): ParsedComicDetail =
-        detailCache.getOrPutSuspend(comicId) {
-            withMirror { host ->
-                val url = "https://$host/comic/$comicId"
-                val html = executeTextChecked(url, host, SiteRequestKind.PAGE)
-                val doc = Jsoup.parse(html, url)
-                val title = doc.selectFirst("h1.comics-detail__title")?.text()
-                    ?.let { HtmlUrlCleaner.cleanText(it) }
-                    ?.takeIf { it.isNotBlank() }
-                    ?: doc.selectFirst("meta[property=og:title]")?.attr("content")
-                        ?.let { HtmlUrlCleaner.cleanText(it) }
-                        ?.takeIf { it.isNotBlank() }
-                    ?: comicId
-                val rawCover = doc.selectFirst("div.pure-g div > amp-img[src], .comics-detail__info amp-img[src], .comics-detail__info img[src]")
-                    ?.attr("src")
-                    ?: doc.selectFirst("meta[property=og:image]")?.attr("content")
-                    .orEmpty()
-                val authors = doc.select("h2.comics-detail__author").text()
-                    .split(',', '、', '/')
-                    .map { HtmlUrlCleaner.cleanText(it) }
-                    .filter { it.isNotBlank() }
-                    .map { AuthorRef(id = it, name = it) }
-                val rawTags = doc.select("div.tag-list > span.tag").map { HtmlUrlCleaner.cleanText(it.text()) }
-                val statusLabel = rawTags.firstOrNull {
-                    it == "连载中" || it == "連載中" || it == "已完结" || it == "已完結"
-                }
-                val tags = rawTags.filterNot { it == statusLabel }
-                    .filter { it.isNotBlank() }
-                    .map { TagRef(slug = it, label = it) }
-                val brief = HtmlUrlCleaner.cleanText(doc.selectFirst("p.comics-detail__desc")?.text().orEmpty())
-                val description = buildString {
-                    if (!statusLabel.isNullOrBlank()) append(statusLabel)
-                    if (brief.isNotEmpty()) {
-                        if (isNotEmpty()) append("\n\n")
-                        append(brief)
-                    }
-                }
-                val chapters = parseChapterList(doc, comicId, host)
-                ParsedComicDetail(
-                    comicId = comicId,
-                    title = title,
-                    coverUrl = normalizeCoverUrl(rawCover),
-                    authors = authors,
-                    tags = tags,
-                    description = description,
-                    chapters = chapters,
-                )
-            }
-        }
-
-    private fun parseChapterList(doc: Document, comicId: String, host: String): List<ChapterEntry> {
-        val mainList = doc.select("#chapter-items .comics-chapters, #chapters_other_list .comics-chapters")
-        val elements = if (mainList.isNotEmpty()) {
-            mainList
-        } else {
-            doc.select(".comics-chapters")
-        }
-        val parsed = LinkedHashMap<String, ChapterEntry>()
-        elements.forEach { el ->
-            val anchor = el.selectFirst("a[href]")
-            val href = anchor?.attr("href")?.takeIf { it.isNotBlank() }
-            val slot = when {
-                href != null -> {
-                    val abs = ComicUrl.parse("https://$host")?.resolve(href)?.toString() ?: href
-                    parseChapterIdentity(abs)?.second
-                }
-                else -> {
-                    val onclick = el.selectFirst("[onclick]")?.attr("onclick").orEmpty()
-                    CHAPTER_ONCLICK_REGEX.find(onclick)?.let { match ->
-                        "${match.groupValues[2]}_${match.groupValues[3]}"
-                    }
-                }
-            } ?: return@forEach
-            val name = HtmlUrlCleaner.cleanText(anchor?.text() ?: el.text()).ifBlank { slot }
-            parsed.putIfAbsent(slot, ChapterEntry(slot = slot, name = name))
-        }
-        // Sort ascending by (sectionSlot, chapterSlot) when slots are numeric so chapters are in reading order.
-        return parsed.values.sortedWith(
-            compareBy<ChapterEntry>(
-                { it.slot.substringBefore('_').toIntOrNull() ?: Int.MAX_VALUE },
-                { it.slot.substringAfter('_', "").toIntOrNull() ?: Int.MAX_VALUE },
-            ),
-        )
-    }
-
-    private suspend fun loadChapterFeed(comicId: String): FeedPage {
-        val detail = fetchComicDetail(comicId)
+    private suspend fun loadChapterFeed(comicId: String, forceRefresh: Boolean = false): FeedPage {
+        val detail = fetchComicDetail(comicId, forceRefresh = forceRefresh)
         val items = detail.chapters.map { ch ->
             MediaItem(
                 siteId = SiteId.BAOZIMH,
@@ -621,7 +529,7 @@ class BaozimhSitePlugin(
             guard++
             val html = executeTextChecked(currentUrl, host, SiteRequestKind.PAGE)
             val doc = Jsoup.parse(html, currentUrl)
-            collected.addAll(extractImagesFromChapterDoc(doc))
+            collected.addAll(parser.extractImagesFromChapterDoc(doc))
 
             val nextHref = doc.select("div.next_chapter a[href]")
                 .firstOrNull { anchor ->
@@ -657,32 +565,6 @@ class BaozimhSitePlugin(
             )
         }
         return collected.toList()
-    }
-
-    private fun extractImagesFromChapterDoc(doc: Document): List<String> {
-        val urls = LinkedHashSet<String>()
-        doc.select("amp-state[id^=chapter][id$=Src] > script[type=application/json]").forEach { script ->
-            val rawJson = script.data().trim()
-            if (rawJson.isNotBlank()) {
-                val obj = runCatching { json.parseToJsonElement(rawJson).jsonObject }.getOrNull()
-                val u = obj?.safeString("url")?.takeIf { isValidChapterImageUrl(it) }
-                if (u != null) urls.add(u)
-            }
-        }
-        doc.select("div.chapter-img img.comic-contain__item, .comic-contain img, amp-img.comic-contain__item")
-            .forEach { el ->
-                val raw = el.attr("data-src").ifBlank { el.attr("src") }.trim()
-                if (isValidChapterImageUrl(raw)) {
-                    urls.add(raw)
-                }
-            }
-        return urls.toList()
-    }
-
-    private fun isValidChapterImageUrl(raw: String): Boolean {
-        if (raw.isBlank() || !raw.startsWith("http", ignoreCase = true)) return false
-        if (raw.endsWith("/cover/404.jpg", ignoreCase = true)) return false
-        return true
     }
 
     private suspend fun <T> withMirror(block: suspend (host: String) -> T): T {
@@ -769,14 +651,6 @@ class BaozimhSitePlugin(
         }
     }
 
-    private fun normalizeCoverUrl(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.isBlank()) return ""
-        val nested = NESTED_COVER_REGEX.find(trimmed)?.groupValues?.getOrNull(1)
-        if (!nested.isNullOrBlank()) return nested
-        return if (trimmed.startsWith("/")) "$COVER_STATIC_BASE/${trimmed.trimStart('/')}" else trimmed
-    }
-
     private fun pageAddress(comicId: String, slot: String, pageIndex: Int, cdnIdx: Int): String {
         val base = "${descriptor.baseUrl}/comic/chapter/$comicId/$slot.html"
         return if (cdnIdx > 0) "$base?cdn=$cdnIdx#$pageIndex" else "$base#$pageIndex"
@@ -819,22 +693,9 @@ class BaozimhSitePlugin(
     private fun sectionTitle(section: String): String =
         SECTIONS.firstOrNull { it.id == section }?.title ?: "热门漫画"
 
-    private data class ChapterEntry(val slot: String, val name: String)
-
-    private data class ParsedComicDetail(
-        val comicId: String,
-        val title: String,
-        val coverUrl: String,
-        val authors: List<AuthorRef>,
-        val tags: List<TagRef>,
-        val description: String,
-        val chapters: List<ChapterEntry>,
-    )
-
     companion object {
         val SITE_ID: SiteId = SiteId.BAOZIMH
         const val BASE_URL: String = "https://tw.webmota.com"
-        private const val COVER_STATIC_BASE: String = "https://static-tw.baozimh.com/cover"
 
         val ALL_SITE_HOSTS: List<String> = listOf(
             "tw.webmota.com",
@@ -869,9 +730,26 @@ class BaozimhSitePlugin(
         private const val DETAIL_CACHE_TTL_MS = 5 * 60 * 1_000L
         private const val CHAPTER_CACHE_TTL_MS = 30 * 60 * 1_000L
 
-        private val COMIC_ONCLICK_REGEX = Regex("""\['comic',\s*'([^']+)'""")
-        private val CHAPTER_ONCLICK_REGEX = Regex("""send_app_msg\('call_page',\s*\['chapter',\s*'([^']+)',\s*(\d+),\s*(\d+)\]\)""")
-        private val NESTED_COVER_REGEX = Regex("""/cover/(https?://[^?]+)""")
+        private val TYPE_NAME_TO_SLUG: Map<String, String> = mapOf(
+            "恋爱" to "lianai",
+            "戀愛" to "lianai",
+            "热血" to "rexue",
+            "熱血" to "rexue",
+            "奇幻" to "qihuan",
+            "都市" to "dushi",
+            "玄幻" to "xuanhuan",
+            "古风" to "gufeng",
+            "古風" to "gufeng",
+            "悬疑" to "xuanyi",
+            "懸疑" to "xuanyi",
+            "搞笑" to "gaoxiao",
+            "科幻" to "kehuan",
+            "武侠" to "wuxia",
+            "武俠" to "wuxia",
+            "恐怖" to "kongbu",
+            "耽美" to "danmei",
+            "百合" to "baihe",
+        )
 
         internal val SECTIONS: List<SiteSectionSpec> = listOf(
             SiteSectionSpec("popular", "热门漫画", defaultSort = FeedSort.POPULAR),
@@ -911,12 +789,14 @@ class BaozimhSitePlugin(
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
+                SiteCapability.RELATED,
                 SiteCapability.MIRRORS,
                 SiteCapability.LISTING_TAGS,
             ),
             feedSorts = listOf(FeedSort.POPULAR, FeedSort.NEWEST),
             sections = SECTIONS,
             searchScopes = listOf(SearchScope.ALL),
+            supportedFilters = setOf(AdvancedFilterField.CATEGORY),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "$BASE_URL/",
