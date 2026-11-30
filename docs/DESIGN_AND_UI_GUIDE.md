@@ -51,7 +51,11 @@ Raven 的启动图标采用 **01 高马尾头像** 设计体系（源稿与 Play
 ### 2.1 `RavenTheme` 与 `CompositionLocal` 体系（`RavenTheme.kt`）
 
 ```kotlin
-RavenTheme(reduceTransparency = appSettings.reduceTransparency) {
+RavenTheme(
+    reduceTransparency = appSettings.reduceTransparency,
+    uiSoundEffectsEnabled = appSettings.uiSoundEffectsEnabled,
+    safeCoverMode = safeCoverMode,
+) {
     CompositionLocalProvider(
         LocalRavenImageRequestDecorator provides ::ravenImageRequestDecorator,
     ) {
@@ -62,9 +66,10 @@ RavenTheme(reduceTransparency = appSettings.reduceTransparency) {
 
 | 提供器 / 访问器 | 类型 | 默认值 / 来源 | 说明 |
 |---|---|---|---|
-| `LocalRavenColors` / `RavenTheme.colors` | `RavenExtendedColors` | `RavenColors` 语义色板 | 扩展 OLED 色板（含 `canvas` / `surface1..3` / `hairline` / `crimson` 等） |
+| `LocalRavenColors` / `RavenTheme.colors` | `RavenExtendedColors` | `RavenColors` 语义色板 | 扩展 OLED 色板（含 `canvas` / `surface1..3` / `hairline` / `crimson` / `crimsonFill` / `errorFill` 等） |
 | `LocalReduceTransparency` / `RavenTheme.reduceTransparency` | `Boolean` | `false`（来自 DataStore `reduce_transparency`） | 为 `true` 时将 API 31+ 模糊毛玻璃降级为 `#121216 @ 92%` 暗色遮罩 |
 | `LocalMotionReduced` / `RavenTheme.motionReduced` | `Boolean` | 读取系统 `Settings.Global.ANIMATOR_DURATION_SCALE == 0f` | 为 `true` 时弹簧退化为 `snap()`、关闭 Shimmer 动画/Hero 自动轮播/图片 Crossfade |
+| `LocalSafeCoverMode` / `RavenTheme.safeCoverMode` | `Boolean` | `false`（会话级 Boss Key 一键切换） | **Boss Key（一键封面模糊 / 安全封面模式）**：开启后，`RavenImage`（`allowPrivacyBlur = true`）在 API 31+ 应用模糊效果，在 API 24–30 降级为不透明 Dark Obsidian 遮罩防窥 |
 | `RavenTheme.shapes` | `RavenShapes` | `RavenShapes` | 圆角常量与 `RoundedCornerShape` 单例 |
 
 ### 2.2 色板令牌（`RavenColors.kt`）
@@ -80,8 +85,9 @@ RavenTheme(reduceTransparency = appSettings.reduceTransparency) {
 | `OutlineSubtle` | `outlineSubtle` | `#FF2A2A33` | 控件不透明描边回退（如 `OutlinedButton`、`Switch` 边框） |
 | `InkPrimary` | `inkPrimary` | `#FFF5F5F7` | 主标题、主正文、激活图标（苹果柔白，减轻 OLED 炫光） |
 | `InkSecondary` | `inkSecondary` | `#FF9E9EA8` | 副标题、元数据、未选中导航项 |
-| `InkTertiary` | `inkTertiary` | `#FF6E6E78` | 时间戳、占位提示、禁用文字、拖拽把手 |
-| `Crimson` | `crimson` | `#FFFF4D58` | **Raven Crimson** 品牌绯红（激活导航/进度条/未读徽标/焦点光标/开关轨道） |
+| `InkTertiary` | `inkTertiary` | `#FF868692` | 时间戳、占位提示、禁用文字、拖拽把手（在 `Canvas`/`Surface1`/`Surface2` 上均满足 `>= 4.66:1` WCAG AA） |
+| `Crimson` | `crimson` | `#FFFF4D58` | **Raven Crimson** 品牌绯红（激活导航图标/进度条/焦点光标/开关轨道；严禁铺满整屏背景） |
+| `CrimsonFill` | `crimsonFill` | `#FFD02835` | **WCAG AA 填充绯红**（与 `InkPrimary #F5F5F7` 对比度 **`4.78:1` AA**），专用于绯红填充主按钮与未读角标 `RavenPopBadge` |
 | `PrimaryCtaContainer` | `primaryCtaContainer` | `#FFF5F5F7` | Netflix 风格高对比主按钮背景（播放/重试/选中 Chip） |
 | `PrimaryCtaInk` | `primaryCtaInk` | `#FF09090B` | 主按钮纯黑文字/图标 |
 | `SecondaryCtaContainer` | `secondaryCtaContainer` | `#FF1B1B22 @ 78%` | Hero 次按钮（稍后看）半透底色，配合 `RimHighlight` 描边 |
@@ -93,7 +99,8 @@ RavenTheme(reduceTransparency = appSettings.reduceTransparency) {
 | `BadgeBackdrop` | `badgeBackdrop` | `#CC09090B`（`80%`） | 海报角标（时长、页数、元数据胶囊）底色 |
 | `Success` | `success` | `#FF30D158` | 成功状态（下载完成、已登录、校验通过） |
 | `Warning` | `warning` | `#FFFFD60A` | 警告状态（计费网络暂停、限速、待迁移） |
-| `Error` | `error` | `#FFFF453A` | 错误状态与破坏性操作（删除、登出、清空） |
+| `Error` | `error` | `#FFFF453A` | 错误文字、图标与语义警示色 |
+| `ErrorFill` | `errorFill` | `#FFD2281C` | **WCAG AA 填充危险色**（与 `InkPrimary #F5F5F7` 对比度 **`4.75:1` AA**），专用于 `RavenDangerButton` 等破坏性填充按钮 |
 | `ShimmerBase` / `ShimmerHighlight` | `shimmerBase` / `shimmerHighlight` | `#FF16161C` / `#FF262630` | 暗色骨架屏微光渐变起止色 |
 | `LightRimTop` / `LightRimBottom` | `lightRimTop` / `lightRimBottom` | `#2EFFFFFF` / `#0AFFFFFF` | 顶部/底部光学折射边（白色 18% / 4%） |
 | `InteractiveGlow` / `AccentGlow` | `interactiveGlow` / `accentGlow` | `#26FFFFFF` / `#38FF4D58` | 指针互动光（白色 15%）与绯红焦点光晕（22%） |
@@ -153,6 +160,7 @@ RavenTheme(reduceTransparency = appSettings.reduceTransparency) {
 | `Modifier.ravenInteractiveLight(interactionSource, shape, enabled, glowColor)` | HarmonyOS 指针起源径向互动光 + 顶部高光描边，同时响应 **Press / Mouse Hover / Keyboard Focus** | Disabled 无光效；`LocalMotionReduced` 时直接切换 |
 | `Modifier.ravenFrostedSurface` / `RavenFrostedBox` | 五档光学毛玻璃（`ULTRA_THIN` -> `ULTRA_THICK`）+ 顶部高光折射边，不模糊前景文字与图标 | `API < 31` 或 `reduceTransparency = true` 时降级为 `FrostedFallbackScrim`（`#121216 @ 92%`）+ `Hairline` |
 | `Modifier.ambientHeroGlow(tint = Crimson, alpha = 0.14f)` | 在 Hero/详情顶栏绘制偏右上角 `(0.68w, 0.18h)` 径向微光 | 经 `RavenMotion.clampAmbientGlowAlpha(alpha)` **强制钳制在 `0f..0.18f`**，绝不污染全局主题色 |
+| `extractAmbientCoverColor(bitmap, fallback = Crimson)`（`RavenAmbientColor.kt`） | 零第三方依赖纯 Kotlin 16×16 网格采样封面主色（含纯 JVM 可测内核 `extractAmbientCoverColorFromArgb`），输出低饱和度中明度环境色（`S: 0.22..0.48`, `L: 0.38..0.56`） | 空图/回收/纯灰图自动回退 `fallback`；仅驱动 Hero/详情 `ambientHeroGlow`，绝不改写 `MaterialTheme.colorScheme.primary` |
 
 ### 2.6 纯 Kotlin 格式化工具（`RavenFormatters.kt`）
 
@@ -193,10 +201,10 @@ RavenTheme(reduceTransparency = appSettings.reduceTransparency) {
 
 | Composable / 符号 | 核心签名与默认参数 | 内置 `testTag` / 关键细节 |
 |---|---|---|
-| `RavenAdaptiveScaffold` | `(currentDestination: RavenTopDestination, onDestinationSelected, modifier, showNavigation = true, badges: Map<RavenTopDestination, Int> = emptyMap(), content)` | `raven_adaptive_scaffold`；`< 600dp` 渲染 `NavigationBar`，`>= 600dp` 切换 `NavigationRail`；`showNavigation = false` 设为 `NavigationSuiteType.None`；自动补 `0.5dp Hairline` 分割线；徽标超过 99 显示 `99+` |
+| `RavenAdaptiveScaffold` | `(currentDestination: RavenTopDestination, onDestinationSelected, modifier, showNavigation = true, badges = emptyMap(), isIncognito = false, bottomOverlay = null, onExitIncognito = null, content)` | `raven_adaptive_scaffold`、`raven_incognito_strip`、`raven_incognito_exit`；通过 Material 3 Adaptive V2 **`currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true)`** 激活三级自适应壳（`< 600dp` `NavigationBar`、`600–1199dp` `NavigationRail`、`>= 1200dp` 永久 `NavigationDrawer`）；无痕条开启时内容区自动挂载 **`Modifier.consumeWindowInsets(WindowInsets.statusBars)`** 消除双倍状态栏黑带；`bottomOverlay` 独占 `Column` 底部槽位承载 `AudioMiniBar` 零覆压；未读徽标采用 WCAG AA `CrimsonFill` |
 | `RavenTopDestination` | 枚举 5 项：`HOME` (`首页`/`nav_home`)、`EXPLORE` (`发现`/`nav_explore`)、`SEARCH` (`搜索`/`nav_search`)、`LIBRARY` (`鸦巢`/`nav_library`)、`PROFILE` (`我的`/`nav_profile`) | 每项携带 `route`、`selectedIcon`、`unselectedIcon`、`testTag` 及 `matchesRoute(current)` |
-| `RavenTopBar` | `(modifier, title = null, subtitle = null, frosted = false, showBottomHairline = true, navigationIcon = null, titleContent = null, actions = {})` | 自带 `statusBarsPadding()` 与 `heightIn(min = 56.dp)`；`frosted = true` 自动包 `RavenFrostedBox`；标题带 `semantics { heading() }` |
-| `RavenSiteSwitcherPill` | 重载 1：`(site: SiteDescriptor, onClick, modifier, frosted = false)`<br>重载 2：`(shortName: String, mediaKind: MediaKind, onClick, modifier, frosted = false)` | `raven_site_switcher_pill`；强制 `>= 48dp` 触控区 + `ravenSpringPress`；按 `MediaKind` 区分指示点色（视频绯红/漫画柔白/写真次灰）与图标 |
+| `RavenTopBar` | `(modifier, title = null, subtitle = null, frosted = false, showBottomHairline = true, applyStatusBarsPadding = true, navigationIcon = null, titleContent = null, actions = {})` | 默认带 `statusBarsPadding()` 与 `heightIn(min = 56.dp)`（开启无痕时由父层 `consumeWindowInsets` 自动去重）；`frosted = true` 自动包 `RavenFrostedBox`；标题带 `semantics { heading() }` |
+| `RavenSiteSwitcherPill` | 重载 1：`(site: SiteDescriptor, onClick, modifier, frosted = false)`<br>重载 2：`(shortName: String, mediaKind: MediaKind, onClick, modifier, frosted = false)` | `raven_site_switcher_pill`；强制 `>= 48dp` 触控区 + `ravenSpringPress`；按 `MediaKind`（含 `VIDEO` / `COMIC` / `SERIAL_COMIC` / `PHOTO` / `AUDIO`）区分指示点色与图标 |
 | `RavenBrandWordmark` | `(modifier, title = "RAVEN")` | 粗黑紧字距 `RAVEN.`（末尾绯红圆点） |
 
 ### 3.2 影院展示、媒体卡片与货架组件
@@ -243,7 +251,9 @@ RavenTheme(reduceTransparency = appSettings.reduceTransparency) {
 | Composable | 所在文件 | 核心参数与关键设计 | 内置 `testTag` |
 |---|---|---|---|
 | `RavenVisualHud` | `RavenVisualHud.kt` | `(visible: Boolean, icon: ImageVector, label: String, modifier, progress: Float? = null, accentColor = InkPrimary)` — 播放器亮度/音量/快进/倍速、阅读器亮度/缩放的居中毛玻璃胶囊 HUD，进度条 `108×4dp`，文案强制 `tnum` | `raven_visual_hud` |
-| `RavenImage` + `LocalRavenImageRequestDecorator` | `RavenImage.kt` | `RavenImage(url, modifier, siteId = null, contentDescription = null, contentScale = Crop, crossfadeMillis = 180, placeholderTopColor = surface2, placeholderBottomColor = surface1, showErrorIcon = true, onAspectRatioResolved = null)` — 通过 `LocalRavenImageRequestDecorator` 注入 `:core:network` 的 `::ravenImageRequestDecorator`（附加 `RavenImageExtras.SiteIdKey`、站点 Referer/UA 与分站缓存键），彻底避免 `:core:designsystem -> :core:network` 循环依赖 | `raven_image_ready`, `raven_image_error` |
+| `RavenImage` + `LocalRavenImageRequestDecorator` | `RavenImage.kt` | `RavenImage(url, modifier, siteId = null, contentDescription = null, contentScale = Crop, crossfadeMillis = 180, placeholderTopColor = surface2, placeholderBottomColor = surface1, showErrorIcon = true, allowPrivacyBlur = true, onAspectRatioResolved = null)` — 通过 `LocalRavenImageRequestDecorator` 注入 `:core:network` 的 `::ravenImageRequestDecorator`（附加 `RavenImageExtras.SiteIdKey`、站点 Referer/UA 与分站缓存键）；同时消费 `LocalSafeCoverMode`（Boss Key 开启时 API 31+ 模糊，API 24–30 覆暗色遮罩） | `raven_image_ready`, `raven_image_error` |
+| `RavenFloatingToolbar` + `RavenToolbarAction` | `RavenFloatingToolbar.kt` | 悬浮毛玻璃胶囊操作栏（`RavenFrostedBox` + `PillShape` + `LightRimTop` 折射边 + `>= 48dp` 动作区），支持选中计数胶囊、取消选择、水平滚动与 `LocalReduceTransparency` 降级，用于收藏/下载/片单/本地库等批量整理 | `raven_floating_toolbar`, `raven_floating_toolbar_action_${action.id}` |
+| `Modifier.ravenDragMultiSelect` + `computeDragSelectRange` | `RavenDragMultiSelect.kt` | 长按滑动连续多选修饰符，内置 `LazyListState` / `LazyGridState` / `LazyStaggeredGridState` 与自定义命中解析重载；跨条目时通过 `LocalRavenFeedback` 触发轻触感反馈 | — |
 | `RavenStatusPill` | `RavenStates.kt` | `(text, modifier, tone: RavenStatusTone = NEUTRAL, icon = null, tabular = true)` — 支持 `NEUTRAL` / `ACCENT` / `SUCCESS` / `WARNING` / `ERROR` 五种语义胶囊 | — |
 | `RavenEmptyState` | `RavenStates.kt` | `(title, message, modifier, icon = Icons.Outlined.Inbox, actionLabel = null, onActionClick = null)` | `raven_empty_state` |
 | `RavenErrorState` | `RavenStates.kt` | `(message, onRetry, modifier, title = "加载失败", retryLabel = "重试", secondaryActionLabel = null, onSecondaryActionClick = null)` — 支持第二操作按钮（如「前往登录」） | `raven_error_state`, `raven_error_retry` |
@@ -286,7 +296,7 @@ RavenImage(
 )
 ```
 
-### 3.6 响应式媒体网格列数公式（`BrowseFormatters.kt`）
+### 3.6 响应式媒体网格、宽屏双栏与折叠屏姿态适配
 
 | 屏幕可用宽度 (`maxWidth`) | 漫画/写真瀑布流 `computeGalleryGridColumns` | 16:9 视频网格 `computeVideoGridColumns` |
 |---|---:|---:|
@@ -296,6 +306,14 @@ RavenImage(
 | `960dp .. 1023dp` | **4 列** | **4 列** |
 | `1024dp .. 1279dp`（横屏平板） | **5 列** | **4 列** |
 | `>= 1280dp`（大屏平板 / 桌面窗口） | **6 列** | **5 列** |
+
+#### 宽屏双栏主从视图
+- **公共双栏容器（`RavenListDetailLayout`）**：已覆盖设置页（`SettingsScreen`）、资料库主页（`LibraryHubScreen`）与发现页（`ExploreScreen`）。
+- **媒体详情双栏**：视频播放器（`VideoPlayerScreen`，`>= 840dp`）、音声作品页（`AudioWorkScreen`，`>= 600dp`）以及图集/漫画详情页（**`GalleryDetailScreen`**，`containerMaxWidth >= RavenLayout.BREAKPOINT_LG_DP.dp` 即 **`>= 840dp`** 时采用左 38% 封面/主操作区 + 右 62% 详情/章节/标签/推荐区双栏布局）。
+
+#### 折叠屏 Tabletop / Book 姿态适配（`androidx-window:1.3.0` + `windowPosture`）
+- **播放器 Tabletop 桌面态（`PlayerTabletopControlDeck`，`feature/player/.../PlayerTabletopDeck.kt`）**：当折叠屏进入水平半折桌面姿态（`currentWindowAdaptiveInfo().windowPosture.isTabletop`）时，视频画面固定在铰链上半屏零遮挡播放，下半屏呈现专用的进度条、快进/快退、跳过片头、倍速/清晰度/队列与时间书签操作台。
+- **阅读器 Book 书本态（`rememberBookPostureSplit` / `computeBookPostureSplit`，`feature/reader/.../ReaderErgonomics.kt`）**：监听 `windowPosture.hingeList` 中的垂直分离铰链（`hinge.isVertical`），当左右两侧可用宽度均 `>= 120dp` 时返回精确的 `BookPostureSplit(leftPaneWidthDp, hingeWidthDp, rightPaneWidthDp)`，双页模式自动避开中缝折痕渲染。
 
 ---
 
@@ -310,8 +328,8 @@ flowchart LR
     EXT["外部应用 ACTION_SEND (text/plain)"] -->|onNewIntent| MAIN
 
     subgraph MAIN["MainActivity (singleTop · Edge-to-Edge)"]
-        SHELL["RavenAppShell<br/>RavenAdaptiveScaffold (<600dp BottomBar / >=600dp Rail)"]
-        NAV["Type-Safe NavHost (29 条 RavenRoute)<br/>Browse · Library · GalleryDetail · Reader · Settings"]
+        SHELL["RavenAppShell<br/>RavenAdaptiveScaffold (<600dp Bar / 600-1199dp Rail / >=1200dp Drawer)"]
+        NAV["Type-Safe NavHost (31 条 RavenRoute)<br/>Browse · Library · GalleryDetail · Reader · AudioWork · Settings"]
         SHEET["SharedLinkConfirmationSheet<br/>(SiteRegistry.resolveLinkFromText)"]
         SHELL --> NAV
     end
@@ -335,7 +353,7 @@ flowchart LR
 
 1. **`MainActivity`**（`app/src/main/kotlin/com/raven/app/MainActivity.kt`，`launchMode="singleTop"`、`windowSoftInputMode="adjustResize"`）：
    - `onCreate` 首行启用 `enableEdgeToEdge` 透明暗色状态栏与导航栏，根部挂载 `RavenTheme(reduceTransparency)` + `LocalRavenImageRequestDecorator provides ::ravenImageRequestDecorator`。
-   - 托管 `RavenAppShell`（29 条 Type-Safe `NavHost`）与实现 `MainActivityHostActions`：启动 `PlayerActivity` / `SiteAuthActivity`、SAF 文件创建/打开/目录授权（`ACTION_CREATE_DOCUMENT` / `OpenDocument` / `OpenDocumentTree`）、`FileProvider` 分享、`RavenUpdateInstaller` 未知来源权限与 APK 安装、以及阅读器窗口控制（沉浸系统栏、独立屏幕亮度、`FLAG_KEEP_SCREEN_ON`、硬件音量键短按/长按翻页）。
+   - 托管 `RavenAppShell`（31 条 Type-Safe `NavHost`）与实现 `MainActivityHostActions`：启动 `PlayerActivity` / `SiteAuthActivity`、SAF 文件创建/打开/目录授权（`ACTION_CREATE_DOCUMENT` / `OpenDocument` / `OpenDocumentTree`）、`FileProvider` 分享、`RavenUpdateInstaller` 未知来源权限与 APK 安装、以及阅读器窗口控制（沉浸系统栏、独立屏幕亮度、`FLAG_KEEP_SCREEN_ON`、硬件音量键短按/长按翻页）。
    - `onNewIntent` 按优先级消费：（1）来自 `PlayerActivity` 的 `EXTRA_NAVIGATE_ROUTE`（经 `MainActivityIntentContract` JSON 反序列化后导航至标签/作者/图集/账号）；（2）外部 `ACTION_SEND` `text/plain`，调用 `siteRegistry.resolveLinkFromText` 弹出 `SharedLinkConfirmationSheet` 确认后跳转，绝不堆叠重复 `MainActivity`。
 
 2. **`PlayerActivity`**（`app/src/main/kotlin/com/raven/app/PlayerActivity.kt`，`launchMode="singleTop"`、`supportsPictureInPicture="true"`、`resizeableActivity="true"`、`configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden"`）：
@@ -350,45 +368,46 @@ flowchart LR
    - 仅服务声明 `AuthMode.WebViewCookie` 的站点（E-Hentai / ExHentai），由 7 状态有限状态机 `SiteAuthPhase`（`RESETTING` → `FORUM` → `COPYING_IDENTITY` → `LOADING_TARGET` → `TARGET_READY` / `TARGET_FAILED` → `VERIFYING`）驱动。
    - 严格安全隔离：零 JS 桥接、`allowFileAccess = false`、`allowContentAccess = false`、`acceptThirdPartyCookies = false`、`MIXED_CONTENT_NEVER_ALLOW`、`LOAD_NO_CACHE`、`allowedHosts` HTTPS 白名单、所有 `onReceivedSslError` 无条件 `handler.cancel()`；退出时彻底清除 `WebStorage`、全部 WebView `CookieManager` 缓存、历史与表单数据。
 
-### 4.2 全部 30 条 Type-Safe `RavenRoute` 清单（`RavenRoute.kt`）
+### 4.2 全部 31 条 Type-Safe `RavenRoute` 清单（`RavenRoute.kt`）
 
-所有路由定义于 `:core:model` 的 `@Serializable sealed interface RavenRoute`，由 `RavenNavHost.kt` 统一注册。`AppDiGraphTest` 验证路由的 `kotlinx.serialization` 双向编解码。另有 `ReaderParent` 作为导航参数类型，故 `RavenRoute` 共 31 个类型。
+所有 31 条页面路由定义于 `:core:model` 的 `@Serializable sealed interface RavenRoute`，由 `RavenNavHost.kt` 全部注册（31/31）。`AppDiGraphTest` 验证路由的 `kotlinx.serialization` 双向编解码；另有辅助嵌套参数类型 `ReaderParent`（不作为独立目的地）。
 
 | 组别 | # | 路由类型 (`RavenRoute.*`) | 参数签名 | 目标 Screen（所属模块） | 显示主导航壳 |
 |---|---:|---|---|---|---|
 | **5 顶级入口** | 1 | `Home` | `data object` | `HomeScreen` (`:feature:browse`) | 是 |
 | | 2 | `Explore` | `data object` | `ExploreScreen` (`:feature:browse`) | 是 |
-| | 3 | `Search` | `initialQuery: String? = null, crossSite: Boolean = false` | `SearchScreen` (`:feature:browse`) | 是 |
-| | 4 | `Library` | `data object` | `LibraryHubScreen` (`:feature:library`) | 是 |
+| | 3 | `Search` | `initialQuery: String? = null, crossSite: Boolean = false, sourceSiteId: String? = null, initialMediaKind: String? = null` | `SearchScreen` (`:feature:browse`) | 是 |
+| | 4 | `Library` | `initialTab: String? = null, siteId: String? = null` | `LibraryHubScreen` (`:feature:library`) | 是 |
 | | 5 | `Profile` | `data object` | `ProfileScreen` (`:feature:library`) | 是（带未读收件箱角标） |
-| **3 浏览子页** | 6 | `SiteFeed` | `siteId: String, section: String? = null, category: String? = null, query: String? = null, scope: String = "ALL", title: String? = null` | `SiteFeedScreen` (`:feature:browse`) | 否 |
+| **3 浏览子页** | 6 | `SiteFeed` | `siteId, section, category, query, scope = "ALL", title, sort, page, mediaKind, includeTags` | `SiteFeedScreen` (`:feature:browse`) | 否 |
 | | 7 | `SiteDirectory` | `siteId: String, section: String` | `SiteDirectoryScreen` (`:feature:browse`) | 否 |
 | | 8 | `SiteFunctions` | `siteId: String` | `SiteFunctionsScreen` (`:feature:browse`) | 否 |
-| **2 图集/阅读** | 9 | `GalleryDetail` | `siteId: String, mediaId: String, url: String` | `GalleryDetailScreen` (`:feature:reader`) | 否 |
-| | 10 | `Reader` | `siteId: String, mediaId: String, url: String, startPage: Int = 1, offlineOnly: Boolean = false, queueToken: String? = null` | `ReaderScreen` (`:feature:reader`) | 否（连读下一本时 `popUpTo<Reader>(inclusive = true)` 原地替换防栈堆积） |
-| **10 资料库子页** | 11 | `Downloads` | `data class(siteId: String? = null, initialTab: String = "downloads")` | `DownloadsScreen` (`:feature:library`) | 否 |
-| | 12 | `ShelfDetail` | `shelfId: String` | `ShelfDetailScreen` (`:feature:library`) | 否 |
-| | 13 | `SmartShelfDetail` | `smartShelfId: String` | `SmartShelfDetailScreen` (`:feature:library`) | 否 |
-| | 14 | `Favorites` | `data class(siteId: String? = null)` | `FavoritesScreen` (`:feature:library`) | 否 |
-| | 15 | `History` | `data object` | `HistoryScreen` (`:feature:library`) | 否 |
-| | 16 | `ImageFavorites` | `data object` | `ImageFavoritesScreen` (`:feature:library`) | 否 |
-| | 17 | `Subscriptions` | `siteId: String? = null` | `SubscriptionsScreen` (`:feature:library`) | 否 |
-| | 18 | `GlobalInbox` | `data object` | `GlobalInboxScreen` (`:feature:library`) | 否 |
-| | 19 | `LocalLibrary` | `data object` | `LocalLibraryScreen` (`:feature:library`) | 否 |
-| | 20 | `Stats` | `data object` | `StatsScreen` (`:feature:library`) | 否 |
-| **10 设置子页** | 21 | `Settings` | `data object` | `SettingsScreen` (`:feature:settings`) | 否 |
-| | 22 | `SiteAccount` | `siteId: String` | `SiteAccountScreen` (`:feature:settings`) | 否 |
-| | 23 | `BlockedTerms` | `siteId: String` | `BlockedTermsScreen` (`:feature:settings`) | 否 |
-| | 24 | `TagDictionary` | `data object` | `TagDictionaryScreen` (`:feature:settings`) | 否 |
-| | 25 | `BackupRestore` | `data object` | `BackupRestoreScreen` (`:feature:settings`) | 否 |
-| | 26 | `LanSync` | `data object` | `LanSyncScreen` (`:feature:settings`) | 否 |
-| | 27 | `Feedback` | `data object` | `FeedbackScreen` (`:feature:settings`) | 否 |
-| | 28 | `StorageMigration` | `data object` | `StorageMigrationScreen` (`:feature:settings`) | 否 |
-| | 29 | `DuplicateScanner` | `data object` | `DuplicateScannerScreen` (`:feature:settings`) | 否 |
+| **3 图集/阅读/音声** | 9 | `GalleryDetail` | `siteId: String, mediaId: String, url: String, offlineOnly: Boolean = false, parent: ReaderParent? = null` | `GalleryDetailScreen` (`:feature:reader`) | 否 |
+| | 10 | `Reader` | `siteId: String, mediaId: String, url: String, startPage: Int = 1, offlineOnly: Boolean = false, queueToken: String? = null, parent: ReaderParent? = null` | `ReaderScreen` (`:feature:reader`) | 否（连读下一本时 `popUpTo<Reader>(inclusive = true)` 原地替换防栈堆积） |
+| | 11 | `AudioWork` | `siteId: String, mediaId: String, url: String, title: String = "", coverUrl: String = ""` | `AudioWorkScreen` (`:feature:player`) | 否（离开页面后可经 `AudioMiniBar` 后台续播） |
+| **10 资料库子页** | 12 | `Downloads` | `data class(siteId: String? = null, initialTab: String = "downloads")` | `DownloadsScreen` (`:feature:library`) | 否 |
+| | 13 | `ShelfDetail` | `shelfId: String` | `ShelfDetailScreen` (`:feature:library`) | 否 |
+| | 14 | `SmartShelfDetail` | `smartShelfId: String` | `SmartShelfDetailScreen` (`:feature:library`) | 否 |
+| | 15 | `Favorites` | `data class(siteId: String? = null)` | `FavoritesScreen` (`:feature:library`) | 否 |
+| | 16 | `History` | `data object` | `HistoryScreen` (`:feature:library`) | 否 |
+| | 17 | `ImageFavorites` | `data object` | `ImageFavoritesScreen` (`:feature:library`) | 否 |
+| | 18 | `Subscriptions` | `siteId: String? = null` | `SubscriptionsScreen` (`:feature:library`) | 否 |
+| | 19 | `GlobalInbox` | `data object` | `GlobalInboxScreen` (`:feature:library`) | 否 |
+| | 20 | `LocalLibrary` | `data object` | `LocalLibraryScreen` (`:feature:library`) | 否 |
+| | 21 | `Stats` | `data object` | `StatsScreen` (`:feature:library`) | 否 |
+| **10 设置子页** | 22 | `Settings` | `section: String? = null, diagnosticsSiteId: String? = null` | `SettingsScreen` (`:feature:settings`) | 否 |
+| | 23 | `SiteAccount` | `siteId: String` | `SiteAccountScreen` (`:feature:settings`) | 否 |
+| | 24 | `BlockedTerms` | `siteId: String` | `BlockedTermsScreen` (`:feature:settings`) | 否 |
+| | 25 | `TagDictionary` | `data object` | `TagDictionaryScreen` (`:feature:settings`) | 否 |
+| | 26 | `BackupRestore` | `showWebDav: Boolean = false` | `BackupRestoreScreen` (`:feature:settings`) | 否 |
+| | 27 | `LanSync` | `data object` | `LanSyncScreen` (`:feature:settings`) | 否 |
+| | 28 | `Feedback` | `data object` | `FeedbackScreen` (`:feature:settings`) | 否 |
+| | 29 | `StorageMigration` | `data object` | `StorageMigrationScreen` (`:feature:settings`) | 否 |
 | | 30 | `StorageHealth` | `data object` | `StorageHealthScreen` (`:feature:settings`) | 否 |
+| | 31 | `DuplicateScanner` | `data object` | `DuplicateScannerScreen` (`:feature:settings`) | 否 |
 
 > **主导航壳自适应与状态保留（`RavenNavHost.kt`）**：
-> - `RavenAdaptiveScaffold` 根据 `currentWindowAdaptiveInfo().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)`（即 **`600dp`**）在底部导航栏与左侧持久 `NavigationRail` 之间自动切换。
+> - `RavenAdaptiveScaffold` 通过 `currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true)` 联合窗口实测宽度，在 **`< 600dp` 底部导航栏**、**`600–1199dp` 左侧持久 `NavigationRail`** 与 **`>= 1200dp` 永久 `NavigationDrawer`** 之间自动切换。
 > - 仅当 `currentDestination` 命中上述 5 条顶级路由时 `showNavigation = true`；进入任意子路由后自动隐藏主导航栏，释放全屏空间。
 > - 切换顶级 Tab 时统一执行 `popUpTo(graph.findStartDestination().id) { saveState = true } + launchSingleTop = true + restoreState = true`，保证各 Tab 滚动位置与筛选态不丢失。
 

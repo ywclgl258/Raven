@@ -26,120 +26,143 @@ flowchart LR
 
 ## 1. 数据持久化层（`:core:database`）
 
-### 1.1 `RavenDatabase` 与全部 26 张表结构
+### 1.1 `RavenDatabase` 与全部 27 张表结构
 
 - **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/RavenDatabase.kt`
-- `raven.db` 使用 Room schema v10，`build()` 注册从 v1 到 v10 的逐版迁移。
-- **建库种子回调**：`watchLaterSeedCallback` 在 `onCreate` 时通过 `INSERT OR IGNORE` 预置内置系统片单 `id = "watch-later"`（`Shelf.WATCH_LATER_ID`，名称 `"稍后看"`，`is_system = 1`）。该片单受业务层保护，禁止重命名或删除。
+- `raven.db` 使用 Room **Schema v11**，`build()` 注册从 v1 到 v11 的逐版确定性迁移（`MIGRATION_1_2` .. `MIGRATION_10_11`）。
+- **建库种子回调**：`watchLaterSeedCallback` 在 `onCreate` 时安装全部 14 张源表的 FTS4 触发器，并通过 `INSERT OR IGNORE` 预置内置系统片单 `id = "watch-later"`（`Shelf.WATCH_LATER_ID`，名称 `"稍后看"`，`is_system = 1`）。该片单受业务层保护，禁止重命名或删除。
 
 | # | 表名 (`tableName`) | Entity 类 | 主键 (PK) | 外键 (FK) | 索引 (Indices) | 容量上限 / 语义备注 |
 | :-: | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1 | `watch_progress` | `WatchProgressEntity` | `(site_id, media_id)` | 无 | `(updated_at DESC)`, `(site_id ASC, updated_at DESC)` | 每站点上限 **500** 条 (`WatchProgressDao.MAX_PER_SITE`) |
-| 2 | `reading_progress` | `ReadingProgressEntity` | `(site_id, media_id)` | 无 | `(updated_at DESC)`, `(site_id ASC, updated_at DESC)` | 每站保留最近阅读的 500 部作品。连载历史按作品汇总，各集独立保留页码、滚动位置和已读状态。 |
+| 2 | `reading_progress` | `ReadingProgressEntity` | `(site_id, media_id)` | 无 | `(updated_at DESC)`, `(site_id ASC, updated_at DESC)` | 每站保留最近阅读的 500 部作品；含 `series_id`/`series_title`/`series_url`，各集独立保留页码、滚动位置与已读状态 |
 | 3 | `favorites` | `FavoriteEntity` | `(site_id, kind, target_id)` | 无 | `(added_at DESC)`, `(kind ASC, added_at DESC)` | 支持作品/作者/角色/标签等 `FavoriteKind` |
-| 4 | `shelves` | `ShelfEntity` | `id` | 无 | `(is_pinned DESC, modified_at DESC)` | 内置 `watch-later` (`is_system = 1`)；名称 `<= 80`，备注 `<= 1000` |
-| 5 | `shelf_items` | `ShelfItemEntity` | `(shelf_id, site_id, media_id)` | **`shelf_id -> shelves(id) ON DELETE CASCADE`** | `(shelf_id ASC, position ASC)`, `(shelf_id ASC, added_at DESC)`, `(site_id, media_id)` | **全库唯一外键约束**；批量覆写时须先删子表再删父表、先插父表再插子表 |
-| 6 | `smart_shelves` | `SmartShelfEntity` | `id` | 无 | `(is_pinned DESC, created_at DESC)` | 动态规则片单（`UNFINISHED` / `OFFLINE_UNSEEN` / `RECENT`） |
+| 4 | `shelves` | `ShelfEntity` | `id` | 无 | `(is_pinned DESC, modified_at DESC)` | 内置 `watch-later` (`is_system = 1`)；含私密空间标志 `is_hidden`；名称 `<= 80`，备注 `<= 1000` |
+| 5 | `shelf_items` | `ShelfItemEntity` | `(shelf_id, site_id, media_id)` | **`shelf_id -> shelves(id) ON DELETE CASCADE`** | `(shelf_id ASC, position ASC)`, `(shelf_id ASC, added_at DESC)`, `(site_id, media_id)` | **全库唯一外键约束**；含 `completion_changed_at`；批量覆写时须先删子表再删父表、先插父表再插子表 |
+| 6 | `smart_shelves` | `SmartShelfEntity` | `id` | 无 | `(is_pinned DESC, created_at DESC)` | 动态规则片单（`UNFINISHED` / `OFFLINE_UNSEEN` / `RECENT`）+ 多站点/标签规则 `filter_json` |
 | 7 | `page_bookmarks` | `PageBookmarkEntity` | `id` | 无 | `(site_id, media_id, page)`, `(created_at DESC)` | 漫画/写真页码与滚动偏移书签 |
-| 8 | `time_bookmarks` | `TimeBookmarkEntity` | `id` | 无 | `(site_id, media_id, position_ms)`, `(created_at DESC)` | 视频时间点书签；`label <= 500`，`group_name <= 80` |
-| 9 | `image_favorites` | `ImageFavoriteEntity` | `id` | 无 | `(site_id, media_id, page_index)`, `(added_at DESC)` | 全局上限 **20,000** 条 (`ImageFavoriteDao.MAX_IMAGE_FAVORITES`) |
-| 10 | `tag_subscriptions` | `TagSubscriptionEntity` | `(site_id, slug, scope)` | 无 | `(site_id ASC, sort_order ASC)` | 支持手动拖拽排序 `sort_order` |
+| 8 | `time_bookmarks` | `TimeBookmarkEntity` | `id` | 无 | `(site_id, media_id, position_ms)`, `(created_at DESC)` | 视频时间点书签与区间片段（`end_position_ms`）；`label <= 500`，`group_name <= 80` |
+| 9 | `image_favorites` | `ImageFavoriteEntity` | `id` | 无 | `(site_id, media_id, page_index)`, `(added_at DESC)` | 1-based `page_index`，全局上限 **20,000** 条 (`ImageFavoriteDao.MAX_IMAGE_FAVORITES`) |
+| 10 | `tag_subscriptions` | `TagSubscriptionEntity` | `(site_id, slug, scope)` | 无 | `(site_id ASC, sort_order ASC)` | 支持手动拖拽排序 `sort_order` 与智能周期预测列（`last_checked_at`, `avg_update_interval_ms`, `next_check_after_ms`） |
 | 11 | `saved_searches` | `SavedSearchEntity` | `id` | 无 | `(created_at DESC)` | 跨站/单站保存搜索（含 `AdvancedSearchFilters` JSON） |
 | 12 | `update_inbox` | `UpdateInboxEntity` | `id` | 无 | `(is_read ASC, discovered_at DESC)`, `(source_kind, source_id)`, `(site_id ASC, discovered_at DESC)` | 订阅与保存搜索更新通知；覆盖写入时保留已读态 `is_read = true` |
-| 13 | `blocked_terms` | `BlockedTermEntity` | `(site_id, term)` | 无 | `(site_id)` | 写入前统一经 `ContentFilter.normalizeTerm` 归一化 |
+| 13 | `blocked_terms` | `BlockedTermEntity` | `(site_id, term)` | 无 | `(site_id)` | 支持按站与全局 `*`；写入前统一经 `ContentFilter.normalizeTerm` 归一化 |
 | 14 | `search_history` | `SearchHistoryEntity` | `(site_id, query, scope)` | 无 | `(site_id ASC, searched_at DESC)` | 每站点上限 **30** 条 (`SearchHistoryDao.MAX_PER_SITE`) |
-| 15 | `download_items` | `DownloadItemEntity` | `id` | 无 | `(status ASC, priority DESC, updated_at DESC)`, `(site_id, media_id)` | 视频与图集统一下载队列投影表 |
+| 15 | `download_items` | `DownloadItemEntity` | `id` | 无 | `(status ASC, priority DESC, updated_at DESC)`, `(site_id, media_id)` | 视频与图集统一下载队列投影表；含 `pinned_keep` 保留保护标志 |
 | 16 | `playback_preferences` | `PlaybackPreferencesEntity` | `site_id` | 无 | 无 | 2 级覆盖：`site_id = "*"` 为全局默认，具体 `siteId` 为按站覆盖 |
-| 17 | `reader_preferences` | `ReaderPreferencesEntity` | `(site_id, media_id)` | 无 | `(site_id)` | 3 级覆盖：`("*", "")` 全局 → `("<site>", "")` 按站 → `("<site>", "<mediaId>")` 按本，涵盖色彩滤镜、强度和自动裁边。 |
+| 17 | `reader_preferences` | `ReaderPreferencesEntity` | `(site_id, media_id)` | 无 | `(site_id)` | 3 级覆盖：`("*", "")` 全局 → `("<site>", "")` 按站 → `("<site>", "<mediaId>")` 按本；含色彩滤镜/自动裁边/自动滚动速度/跨页偏移与校正/宽图单页/点击区预设 `tap_zone_preset`/条漫间距 `strip_page_gap_dp`/智能边缘融合色 `smart_edge_background`/自动条漫识别 `auto_webtoon_detect` |
 | 18 | `browse_positions` | `BrowsePositionEntity` | `position_key` | 无 | `(updated_at DESC)` | 全局上限 **32** 条，跨进程恢复列表浏览锚点 |
 | 19 | `tag_translations` | `TagTranslationEntity` | `(source, namespace, raw_slug)` | 无 | `(raw_slug)`, `(chinese_name)`, `(source)` | 中文标签词典；由 `MIGRATION_1_2` 引入 |
 | 20 | `media_tag_cache` | `MediaTagCacheEntity` | `(site_id, media_id)` | 无 | `(updated_at DESC)` | 作品标签缓存，用于本地过滤与屏蔽；由 `MIGRATION_1_2` 引入 |
-| 21 | `media_likes` | `MediaLikeEntity` | `(site_id, media_id)` | 无 | `(liked_at DESC)` | 点赞作品与时间 |
+| 21 | `media_likes` | `MediaLikeEntity` | `(site_id, media_id)` | 无 | `(liked_at DESC)` | 点赞作品与时间；由 `MIGRATION_3_4` 引入 |
 | 22 | `backup_restore_journal` | `BackupRestoreJournalEntity` | `id`（单例行固定为 `1`） | 无 | 无 | 单行恢复日志：在替换片库行的同一 Room 事务内绑定待写入 `SettingsDataStore` 的设置快照，进程崩溃后幂等重放；由 `MIGRATION_4_5` 引入 |
-| 23 | `series_follows` | `SeriesFollowEntity` | `(site_id, series_id)` | 无 | `(site_id)` | 连载追更记录与已见章节 ID；由 `MIGRATION_5_6` 引入 |
+| 23 | `series_follows` | `SeriesFollowEntity` | `(site_id, series_id)` | 无 | `(site_id)` | 连载追更记录与已见章节 ID，含 `auto_download` 与智能周期列（`avg_update_interval_ms`, `next_check_after_ms`）；由 `MIGRATION_5_6` 引入 |
 | 24 | `inbox_dismissed` | `InboxDismissedEntity` | `entry_key` | 无 | `(source_kind, source_id)` | 收件箱墓碑：已忽略条目在同步后不再复活；由 `MIGRATION_7_8` 引入 |
-| 25 | `library_search_fts` | `LibrarySearchEntity` | FTS4 `rowid` | 无 | 全文与前缀索引 | 索引作品标题、作者、片单名、书签备注和标签译名；源表触发器在同一事务内同步。 |
+| 25 | `local_media_metadata` | `LocalMediaMetadataEntity` | `local_id` | 无 | 无 | 本地导入作品自定义元数据（标题/作者/系列/语言/标签/封面页）；由 `MIGRATION_9_10` 引入 |
+| 26 | `series_skip_rules` | `SeriesSkipRuleEntity` | `(site_id, series_key)` | 无 | 无 | 本地离线片头/片尾跳过规则（`intro_start_ms`, `intro_end_ms`, `outro_start_ms`, `auto_skip`）；由 `MIGRATION_10_11` 引入 |
+| 27 | `library_search_fts` | `LibrarySearchEntity` | FTS4 `rowid` | 无 | `unicode61`, `prefix='2,3,4'`, `notindexed` 含 `sync_key` | 索引 14 张源表（含 `local_media_metadata` 与 1-based `image_favorites`）；源表触发器在同一事务内同步，备份恢复期通过 `runWithoutFtsTriggers` 暂停并重建 |
 
-### 1.2 14 个 Domain Repository 与 Koin 装配
+### 1.2 16 个 Domain Repository、隐私访问屏障与无痕统一写守卫
 
-全部由 `coreDatabaseModule`（`core/database/src/main/kotlin/com/raven/app/core/database/CoreDatabaseModule.kt`）注册为单例，通过 `DatabaseTransactionRunner`（生产实现 `RoomTransactionRunner`）抽象事务边界，便于 JVM 单元测试注入假实现。
+全部由 `coreDatabaseModule`（`core/database/src/main/kotlin/com/raven/app/core/database/CoreDatabaseModule.kt`）注册为单例，通过 `DatabaseTransactionRunner`（生产实现 `RoomTransactionRunner`，提供 `invoke` 与 `runWithoutFtsTriggers`）抽象事务边界，便于 JVM 单元测试注入假实现。
+
+- **无痕模式 DB / 缓存层统一写守卫**：
+  - `SettingsDataStore` 维护内存镜像 `_incognitoMode` 与 `_incognitoSiteIds`，对外提供 `isIncognitoForSite(siteId)` / `isIncognitoForSiteAsync(siteId)`（合并全局无痕 `incognito_mode` 与按站自动无痕 `incognito_site_ids`）。
+  - 在 `:core:database` 层统一注入 `HistoryRepository`、`SearchHistoryRepository`、`BrowsePositionRepository` 与 `MediaTagCacheRepository` 的写入口作为最终防线（仅撤销删除等用户显式恢复操作通过 `bypassIncognito = true` 放行）；无痕态切站与探索筛选仅留存在 `SettingsDataStore` 内存叠加层，不写 `ACTIVE_SITE_ID` 与 `site_explore_filter_<siteId>`。
+  - 在 `:core:media` 层：`PlayerSessionController` / `PlayerMediaSourceAssembler` 强制关闭流式缓存与 Seek 缓存写盘（`streamCacheEnabled && !incognito`、`seekCacheEnabled && !incognito`）；`GalleryPageRepository` 在无痕态改走纯内存瞬态 `incognitoCache`（支持 `clearIncognitoCache()`），不向磁盘写入图集 JSON/链接/图片缓存。
+- **私密空间屏障（`PrivateLibraryAccess`）**：统一过滤隐藏站点与隐藏片单（含 `DownloadStateRepository`、`LibrarySearchRepository` 的多站智能片单二次过滤与未读连载 `HIDDEN_LIBRARY_CTE`）；`duringRestore` 具备 `try/finally` 异常复位，杜绝恢复超时永久锁死资料库。
 
 | Repository | 负责表 / 存储 | 核心业务规则 |
 | :--- | :--- | :--- |
-| `HistoryRepository` | `watch_progress`, `reading_progress` | 内置 `CompletionPolicy`：短视频（`duration <= 40s`）需播满（`position >= duration`）才算看完、续播阈值 `>= 1s`；长视频（`> 40s`）剩余不足 `20s` 即判定看完、续播阈值 `>= 15s`。每次写入自动裁剪超 500/站的历史记录 |
+| `HistoryRepository` | `watch_progress`, `reading_progress` | 内置 `CompletionPolicy`（短视频 `<= 40s` 播满算完、长视频余 `< 20s` 算完）与无痕写守卫；每次写入自动裁剪超 500/站的历史记录 |
 | `FavoriteRepository` | `favorites` | 跨站/单站收藏切换、存在性流订阅与按 `FavoriteKind` 筛选 |
-| `ShelfRepository` | `shelves`, `shelf_items`, `smart_shelves` + 历史/收藏/下载/屏蔽词 DAO | 保护内置 `watch-later` 不可删除改名；支持片单排序、封面绑定校验；内置 `SmartShelfEvaluator` 实时合并 6 张表流计算智能片单 |
-| `BookmarkRepository` | `page_bookmarks`, `time_bookmarks`, `image_favorites` | 管理页码/时间戳书签与单图收藏；强制截断/校验长度并维持 `20,000` 单图上限 |
-| `SubscriptionRepository` | `tag_subscriptions`, `saved_searches`, `update_inbox` | 管理标签订阅顺序、保存搜索、更新收件箱；收件箱批量 upsert 按 **500 绑定参数分片**避免 SQLite `SQLITE_MAX_VARIABLE_NUMBER` 溢出，且强制保留 `isRead = true` |
-| `BlockedTermsRepository` | `blocked_terms` | 按站点隔离管理屏蔽词，写前经 `ContentFilter.normalizeTerm` 标准化 |
-| `SearchHistoryRepository` | `search_history` | 按站点维护最近 30 条搜索记录，重复搜索刷新 `searched_at` |
-| `DownloadStateRepository` | `download_items` | 为下载引擎与 UI 提供统一 Room 投影（状态、进度、错因、优先级、分组、存储根） |
-| `BrowsePositionRepository` | `browse_positions` | 持久化最近 32 个列表滚动位置与页码锚点 |
+| `ShelfRepository` | `shelves`, `shelf_items`, `smart_shelves` + 关联 DAO | 保护内置 `watch-later` 不可删除改名；`observeCatalog()` 采用共享节流热流 + `flowOn(dispatchers.default)`；`SmartShelfEvaluator` 传入已缓存标签与词典执行屏蔽词过滤 |
+| `BookmarkRepository` | `page_bookmarks`, `time_bookmarks`, `image_favorites` | 管理页码/时间戳书签与 1-based 单图收藏；维持 `20,000` 单图上限 |
+| `SubscriptionRepository` | `tag_subscriptions`, `saved_searches`, `update_inbox`, `series_follows`, `inbox_dismissed` | 管理标签订阅排序/智能周期、保存搜索、追更与更新收件箱；批量 upsert 按 500 参数分片且保留 `isRead = true` |
+| `BlockedTermsRepository` | `blocked_terms` | 按站与全局 `*` 管理屏蔽词，写前经 `ContentFilter.normalizeTerm` 标准化 |
+| `SearchHistoryRepository` | `search_history` | 按站点维护最近 30 条搜索记录，受无痕写守卫保护 |
+| `DownloadStateRepository` | `download_items` | 为下载引擎与 UI 提供统一 Room 投影（含 `pinned_keep` 保护字段与 `PrivateLibraryAccess` 可见性过滤） |
+| `BrowsePositionRepository` | `browse_positions` | 持久化最近 32 个列表滚动位置与页码锚点，受无痕写守卫保护 |
 | `TagDictionaryRepository` | `tag_translations` | 合并远程/用户标签翻译并维护本地词典运行时快照 |
-| `MediaTagCacheRepository` | `media_tag_cache` | 按作品读写标签 JSON 缓存，供本地筛选与屏蔽使用 |
-| `LikeRepository` | `media_likes` | 本地点赞/取消点赞（`toggle` 在 `DatabaseTransactionRunner` 内原子读写）、按站点/全库订阅点赞流，并通过 `LikeRecommendationEngine` 计算加权标签偏好供智能与相似推荐 |
-| `PreferencesRepository` | `SettingsDataStore`, `playback_preferences`, `reader_preferences` | 偏好统一门面：负责解析 2 级播放偏好（全局 → 站点）与 3 级阅读偏好（全局 → 站点 → 单本）合并生效值 |
-| `BackupDataRepository` | 除 `download_items`、`browse_positions`、`media_tag_cache`、`media_likes`、`inbox_dismissed`、`backup_restore_journal`、`library_search_fts` 外的 18 张表 + `SettingsDataStore` | 同一互斥锁串行化导出与恢复，避免 Room / DataStore 快照跨代；单一 Room 事务内导出/合并快照（调用 `BackupMerger`）；严格排除凭证、密钥、本地存储路径与下载队列；导出 `LOCAL` 单图收藏前剥离本地磁盘路径；Room 事务失败时全量回滚且**绝不修改 `SettingsDataStore`** |
+| `MediaTagCacheRepository` | `media_tag_cache` | 按作品读写标签 JSON 缓存，供本地筛选与屏蔽使用，受无痕写守卫保护 |
+| `LikeRepository` | `media_likes` | 本地点赞/取消点赞（原子事务）、按站点/全库订阅点赞流，并通过 `LikeRecommendationEngine` 计算加权标签偏好 |
+| `SeriesSkipRuleRepository` | `series_skip_rules` | 持久化本地离线片头/片尾跳过规则（不触发外网请求） |
+| `LibrarySearchRepository` | `library_search_fts`, `smart_shelves` | 封装 FTS4 全文检索并在私密空间锁定时对多站 `smart_shelves.filter_json` 命中项做二次可见性校验 |
+| `PreferencesRepository` | `SettingsDataStore`, `playback_preferences`, `reader_preferences` | 偏好统一门面：解析 2 级播放偏好与 3 级阅读偏好合并生效值，并代理无痕/保留策略设置 |
+| `BackupDataRepository` | 便携数据表 + `backup_restore_journal` + `SettingsDataStore` | 同一互斥锁串行化导出与恢复；恢复全程包在 `privateLibrary.duringRestore` 屏障与 `transactionRunner.runWithoutFtsTriggers` 单一 Room 事务内（先卸载 FTS 触发器 → 合并写库 + 写恢复日志 → 批量重建 FTS 索引 → 重装触发器）；**严禁在 Room 事务提交前修改 `SettingsDataStore`**，事务失败时全量回滚且 DataStore 保持原封不动 |
 
-### 1.3 `SettingsDataStore` 45 个固定 Key + 2 类动态站点 Key
+### 1.3 `SettingsDataStore` 57 个固定 Key + 2 类动态站点 Key
 
-- **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/datastore/SettingsDataStore.kt`
-- **持久化文件**：`raven_settings.preferences_pb`（真正的文件损坏由 `ReplaceFileCorruptionHandler` 替换为空偏好；界面与策略读取采用有上限退避重试，避免崩溃或静默停止；存储根切换与备份快照使用严格读取，普通 `IOException` 直接向上传递，绝不把瞬时故障伪装成默认设置）。
-- **WebDAV 边界**：DataStore 保存 `webdav_last_sync_at` 和 `webdav_auto_sync_state` 两项本地同步元数据。服务器地址、账号、密码、备份口令、远端文件名与自动同步开关由 `WebDavCredentialStore` 使用 AndroidKeyStore AES-256-GCM 加密保存。
+- **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/datastore/SettingsDataStore.kt`、`SettingsPortableBackup.kt`
+- **持久化文件**：`raven_settings.preferences_pb`（真正的文件损坏由 `ReplaceFileCorruptionHandler` 替换为空偏好；界面与策略读取采用有上限退避重试；存储根切换与备份快照使用严格读取，普通 `IOException` 直接向上传递，绝不把瞬时故障伪装成默认设置）。
+- **便携备份集合**：`PORTABLE_BACKUP_KEYS` 共 **38** 项（排除设备本地存储根、引导已读状态、WebDAV 本地同步元数据、主/访客 PIN 与全部站点凭证）。
+- **WebDAV 边界**：DataStore 仅保存 `webdav_last_sync_at` 和 `webdav_auto_sync_state`；服务器地址、账号、密码、备份口令、远端文件名与自动同步开关由 `WebDavCredentialStore` 使用 AndroidKeyStore AES-256-GCM 加密保存。
 
 | # | Key 名称 | 值类型 | 默认值 | 可跨设备备份 (`PORTABLE_BACKUP_KEYS`) | 说明与约束 |
 | :-: | :--- | :--- | :--- | :-: | :--- |
-| 1 | `active_site_id` | `String` | `"r34v"` | 是 | 当前选中站点 ID |
-| 2 | `pinned_site_ids` | `String` (JSON 数组) | `"[]"` | 是 | 置顶站点列表，自动去重 |
-| 3 | `cross_search_site_ids` | `String` (JSON 数组) | `"[]"` | 是 | 跨站搜索勾选站点（兼容读取逗号分隔旧值） |
-| 4 | `translate_tags` | `Boolean` | `true` | 是 | 是否开启标签中文词典翻译 |
-| 5 | `auto_fullscreen` | `Boolean` | `false` | 是 | 仅手动起播可自动全屏；自动播放/连播不触发 |
-| 6 | `preferred_quality` | `String` | `"auto"` | 是 | 首选画质（如 `"auto"`, `"1080p"`, `"720p"`） |
-| 7 | `default_playback_speed` | `Float` | `1.0f` | 是 | 默认播放倍速，钳制在 `0.25f..3.0f` |
-| 8 | `stream_cache_enabled` | `Boolean` | `false` | 是 | 是否启用 512 MiB 在线流式缓存 |
-| 9 | `seek_cache_enabled` | `Boolean` | `true` | 是 | 是否启用会话级 MP4/HLS Seek 缓存 |
-| 10 | `download_unmetered_only` | `Boolean` | `false` | 是 | 仅在非计量网络下载 |
-| 11 | `download_view` | `String` (JSON) | `RECENT` / `NONE` / `false` | 是 | 下载排序、分组与标签匹配展示偏好 |
-| 12 | `storage_location` | `String` | `PRIVATE` | 否 | 当前生效的下载存储根（设备相关） |
-| 13 | `pending_storage_location` | `String` | `""`（映射为 `null`） | 否 | 待下次冷启动生效的存储根 |
-| 14 | `reduce_transparency` | `Boolean` | `false` | 是 | 降低半透明材质/视觉透明度 |
-| 15 | `ui_sound_effects_enabled` | `Boolean` | `true` | 是 | 是否启用界面音效 |
-| 16 | `auto_update_check` | `Boolean` | `true` | 是 | 是否启用 12 小时自动检查更新 |
-| 17 | `site_switch_tutorial_seen` | `Boolean` | `false` | 否 | 站点切换引导状态；严格单次消费 |
-| 18 | `tag_dict_auto_sync` | `Boolean` | `true` | 是 | 是否自动同步标签词典 |
-| 19 | `tag_dict_etag` | `String` | `""` | 否 | 标签词典 HTTP ETag |
-| 20 | `tag_dict_release_tag` | `String` | `""` | 否 | 标签词典 Release 标记 |
-| 21 | `tag_dict_updated_at` | `Long` | `0L` | 否 | 标签词典同步时间 |
-| 22 | `block_tags_globally` | `Boolean` | `true` | 是 | 是否全局应用屏蔽标签 |
-| 23 | `autoplay_video` | `Boolean` | `true` | 否 | 自动播放/连播开关，不覆盖“自动播放不自动全屏”规则 |
-| 24 | `background_audio_playback` | `Boolean` | `false` | 否 | 是否允许后台音频播放 |
-| 25 | `reader_tap_zones_enabled` | `Boolean` | `true` | 否 | 是否启用阅读器三区点击翻页 |
-| 26 | `reader_show_status_bar` | `Boolean` | `false` | 否 | 阅读器是否显示状态栏 |
-| 27 | `reader_prefetch_pages` | `Int` | `3` | 否 | 向后预读页数，钳制在 `1..6` |
-| 28 | `reader_memory_budget_mb` | `Int` | `24` | 否 | 屏外位图预算，钳制在 `16..96` MiB |
-| 29 | `reader_auto_split_wide_pages` | `Boolean` | `false` | 否 | 是否自动拆分宽图 |
-| 30 | `image_load_concurrency` | `Int` | `3` | 否 | 图片加载并发，钳制在 `2..3` |
-| 31 | `background_subscription_sync` | `Boolean` | `true` | 否 | 是否启用后台订阅更新同步 |
-| 32 | `privacy_screen_secure` | `Boolean` | `false` | 否 | 是否在主页面/播放器窗口启用 `FLAG_SECURE` |
-| 33 | `app_lock_enabled` | `Boolean` | `false` | 否 | 是否启用 PIN/生物识别应用锁 |
-| 34 | `app_lock_timeout_seconds` | `Int` | `0` | 否 | 后台再锁定宽限秒数，钳制在 `0..3600` |
-| 35 | `incognito_mode` | `Boolean` | `false` | 否 | 无痕模式；跳过观看/阅读历史写入 |
-| 36 | `webdav_last_sync_at` | `Long` | `0L` | 否 | 最近一次 WebDAV 同步的 epoch milliseconds |
-| 37 | `startup_default_site_id` | `String` | 键缺失 = 记住上次使用 | 是 | 冷启动默认站点；仅进程启动应用一次，不覆盖返回首页或手动切换 |
-| 38 | `dynamic_site_sorting` | `Boolean` | `true` | 是 | 首页站点是否按打开频次动态排序 |
-| 39 | `site_open_counts` | `String` (JSON map) | `"{}"` | 否 | 站点打开次数；供动态排序使用，随使用增长 |
-| 40 | `section_open_counts` | `String` (JSON 嵌套 map) | `"{}"` | 否 | 站点内各分区打开次数 |
-| 41 | `seen_tutorials` | `String` (JSON 数组) | `"[]"` | 否 | 已读引导 ID 集合；严格单次消费 |
-| 42 | `auto_continue_queue` | `Boolean` | `false` | 否 | 播放结束后是否自动续播队列 |
-| 43 | `legacy_portable_settings` | `String` (JSON) | 键缺失 = 无 | 否 | 旧版便携设置快照，仅用于一次性迁移合并 |
-| 44 | `update_notifications_enabled` | `Boolean` | `false` | 否 | 是否启用后台更新通知 |
-| 45 | `webdav_auto_sync_state` | `String` (JSON) | 键缺失 = `WebDavAutoSyncState()` | 否 | 记录自动同步目标、远端资源标识与 ETag、本地快照指纹、冲突状态、失败次数及重试时间 |
+| 1 | `active_site_id` | `String` | `"hanime1"` (`SiteId.HANIME1`) | 是 | 当前选中站点 ID（无痕态仅更新内存叠加层） |
+| 2 | `startup_default_site_id` | `String` | 键缺失 = 记住上次使用 | 是 | 冷启动默认站点；仅进程启动应用一次 |
+| 3 | `pinned_site_ids` | `String` (JSON 数组) | `"[]"` | 是 | 置顶站点列表，自动去重 |
+| 4 | `dynamic_site_sorting` | `Boolean` | `true` | 是 | 首页站点是否按打开频次动态排序 |
+| 5 | `cross_search_site_ids` | `String` (JSON 数组) | `"[]"` | 是 | 跨站搜索勾选站点（兼容读取逗号分隔旧值） |
+| 6 | `site_open_counts` | `String` (JSON map) | `"{}"` | 否 | 站点打开次数（无痕态跳过递增） |
+| 7 | `section_open_counts` | `String` (JSON 嵌套 map) | `"{}"` | 否 | 站点内各分区打开次数（无痕态跳过递增） |
+| 8 | `translate_tags` | `Boolean` | `true` | 是 | 是否开启标签中文词典翻译 |
+| 9 | `auto_fullscreen` | `Boolean` | `false` | 是 | 仅手动起播可自动全屏；自动播放/连播绝不触发 |
+| 10 | `preferred_quality` | `String` | `"auto"` | 是 | 首选画质（如 `"auto"`, `"1080p"`, `"720p"`） |
+| 11 | `default_playback_speed` | `Float` | `1.0f` | 是 | 默认播放倍速，钳制在 `0.25f..3.0f` |
+| 12 | `stream_cache_enabled` | `Boolean` | `false` | 是 | 是否启用 512 MiB 在线流式缓存（无痕态强制禁用写盘） |
+| 13 | `seek_cache_enabled` | `Boolean` | `true` | 是 | 是否启用会话级 MP4/HLS Seek 缓存（无痕态强制禁用写盘） |
+| 14 | `download_unmetered_only` | `Boolean` | `false` | 是 | 仅在非计量网络下载 |
+| 15 | `offline_cleanup_days` | `Int` | `0` (`OFF`) | 是 | 离线自动清理过期天数（`0` / `7` / `14` / `30`） |
+| 16 | `series_auto_cache_count` | `Int` | `2` | 是 | 追更连载自动预缓存未读话数，钳制在 `1..5` |
+| 17 | `download_view` | `String` (JSON) | `RECENT` / `NONE` / `false` | 是 | 下载排序、分组与标签匹配展示偏好 |
+| 18 | `storage_location` | `String` | `PRIVATE` | 否 | 当前生效的下载存储根（设备相关） |
+| 19 | `pending_storage_location` | `String` | `""`（映射为 `null`） | 否 | 待下次冷启动生效的存储根 |
+| 20 | `reduce_transparency` | `Boolean` | `false` | 是 | 降低半透明材质/视觉透明度 |
+| 21 | `ui_sound_effects_enabled` | `Boolean` | `true` | 是 | 是否启用界面音效 |
+| 22 | `auto_update_check` | `Boolean` | `true` | 是 | 是否启用 12 小时自动检查更新 |
+| 23 | `site_switch_tutorial_seen` | `Boolean` | `false` | 否 | 站点切换引导状态；严格单次消费 |
+| 24 | `seen_tutorials` | `String` (JSON 数组) | `"[]"` | 否 | 已读引导 ID 集合；严格单次消费 |
+| 25 | `tag_dict_auto_sync` | `Boolean` | `true` | 是 | 是否自动同步标签词典 |
+| 26 | `tag_dict_etag` | `String` | `""` | 否 | 标签词典 HTTP ETag |
+| 27 | `tag_dict_release_tag` | `String` | `""` | 否 | 标签词典 Release 标记 |
+| 28 | `tag_dict_updated_at` | `Long` | `0L` | 否 | 标签词典同步时间 |
+| 29 | `block_tags_globally` | `Boolean` | `true` | 是 | 长按屏蔽标签时写入全局 `*` 还是仅当前站点 |
+| 30 | `blocked_terms_enabled` | `Boolean` | `true` | 是 | 屏蔽词过滤总开关（控制浏览/搜索/智能片单屏蔽生效） |
+| 31 | `autoplay_video` | `Boolean` | `true` | 是 | 自动播放/连播开关，不覆盖“自动播放不自动全屏”规则 |
+| 32 | `auto_continue_queue` | `Boolean` | `false` | 是 | 播放结束后是否自动续播队列 |
+| 33 | `background_audio_playback` | `Boolean` | `false` | 是 | 是否允许后台音频播放 |
+| 34 | `reader_tap_zones_enabled` | `Boolean` | `true` | 是 | 是否启用阅读器点击翻页区 |
+| 35 | `reader_show_status_bar` | `Boolean` | `false` | 是 | 阅读器是否显示状态栏 |
+| 36 | `reader_prefetch_pages` | `Int` | `3` | 是 | 向后预读页数，钳制在 `1..6` |
+| 37 | `reader_memory_budget_mb` | `Int` | `24` | 否 | 屏外位图预算，钳制在 `16..96` MiB（按屏幕自适应推荐下限） |
+| 38 | `reader_auto_split_wide_pages` | `Boolean` | `false` | 是 | 是否自动拆分宽图 |
+| 39 | `image_load_concurrency` | `Int` | `3` | 否 | 图片加载并发，钳制在 `2..3` |
+| 40 | `background_subscription_sync` | `Boolean` | `true` | 是 | 是否启用后台订阅更新同步 |
+| 41 | `privacy_screen_secure` | `Boolean` | `false` | 否 | 是否在主页面/播放器窗口启用 `FLAG_SECURE` |
+| 42 | `app_lock_enabled` | `Boolean` | `false` | 否 | 是否启用 PIN/生物识别应用锁 |
+| 43 | `app_lock_timeout_seconds` | `Int` | `0` | 否 | 后台再锁定宽限秒数，钳制在 `0..3600` |
+| 44 | `hidden_site_ids` | `Set<String>` | `emptySet()` | 是 | 私密空间隐藏站点集合（加密备份时以标准 JSON 数组编码） |
+| 45 | `incognito_mode` | `Boolean` | `false` | 否 | 全局无痕模式；由 DB/缓存统一守卫阻断落盘 |
+| 46 | `incognito_site_ids` | `Set<String>` | `emptySet()` | 是 | 按站点自动无痕集合；接入同一 DB/缓存无痕写守卫 |
+| 47 | `webdav_last_sync_at` | `Long` | `0L` | 否 | 最近一次 WebDAV 同步的 epoch milliseconds |
+| 48 | `update_notifications_enabled` | `Boolean` | `false` | 否 | 是否启用后台更新通知 |
+| 49 | `webdav_auto_sync_state` | `String` (JSON) | 键缺失 = `WebDavAutoSyncState()` | 否 | 记录自动同步目标、远端资源标识与 ETag、本地快照指纹、冲突状态、失败次数及重试时间 |
+| 50 | `legacy_portable_settings` | `String` (JSON) | 键缺失 = 无 | 否 | 旧版便携设置快照，仅用于一次性迁移合并 |
+| 51 | `subtitle_font_scale` | `Float` | `1.0f` | 是 | 持久化字幕字号缩放（`0.5f..2.0f`） |
+| 52 | `subtitle_bottom_margin_fraction` | `Float` | `0.08f` | 是 | 持久化字幕底部边距比例（`0.0f..0.30f`） |
+| 53 | `subtitle_stroke_alpha` | `Float` | `0.75f` | 是 | 持久化字幕描边不透明度（`0.0f..1.0f`） |
+| 54 | `default_resize_mode` | `String` | `"FIT"` | 是 | 持久化默认视频画幅模式 |
+| 55 | `volume_boost_percent` | `Int` | `100` | 是 | `LoudnessEnhancer` 音量放大百分比（`100..200`） |
+| 56 | `series_retention_max_chapters` | `Int` | `0`（不限） | 是 | 单连载最大保留已下载最新话数（`0` 为关闭，始终保护 `pinnedKeep`） |
+| 57 | `auto_delete_read_chapters` | `Boolean` | `false` | 是 | 读完的连载章节是否自动清理离线缓存（始终保护 `pinnedKeep`） |
 | D1 | `site_language_<siteId>` | `String`（动态前缀） | 键缺失 = `ALL` | 是（经 `siteLanguages` 字段） | 按站点语言偏好；设为 `ALL` 时移除该键 |
-| D2 | `site_explore_filter_<siteId>` | `String`（JSON，动态前缀） | 键缺失 = 空筛选 | 否 | 按站点保存 `ExploreFilterState`；为空时移除 |
+| D2 | `site_explore_filter_<siteId>` | `String`（JSON，动态前缀） | 键缺失 = 空筛选 | 否 | 按站点保存 `ExploreFilterState`；无痕态仅保内存、为空时移除 |
 
-### 1.4 当前 Schema v10 与迁移链
+### 1.4 当前 Schema v11 与迁移链
 
-`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `9.json`）。
+`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `11.json`）。
 
 | 迁移 | 数据变化 |
 |---|---|
@@ -151,6 +174,8 @@ flowchart LR
 | 6 → 7 | 阅读进度增加作品 ID、标题和地址。旧连载的复合章节 ID 可直接恢复作品归属，仅含独立章节 ID 的记录在加载该作品目录时补全。 |
 | 7 → 8 | 创建 `inbox_dismissed` 收件箱墓碑表，避免同步时已忽略条目重新出现。 |
 | 8 → 9 | 为三级阅读偏好增加色彩滤镜、强度和自动裁边字段。创建并回填 `library_search_fts`，安装源表同步触发器。 |
+| 9 → 10 | 为 `smart_shelves` 增 `filter_json`、`time_bookmarks` 增 `end_position_ms`、`reader_preferences` 增自动滚动与跨页列、`shelves` 增 `is_hidden`、`series_follows` 增 `auto_download`、`download_items` 增 `pinned_keep`；创建 `local_media_metadata` 并挂载 FTS 触发器。 |
+| 10 → 11 | 为 `tag_subscriptions`（`last_checked_at`, `avg_update_interval_ms`, `next_check_after_ms`）与 `series_follows`（`avg_update_interval_ms`, `next_check_after_ms`）增加智能周期预测列；为 `reader_preferences` 增加 `spread_page_shift`、`tap_zone_preset`、`strip_page_gap_dp`、`smart_edge_background`、`auto_webtoon_detect`；创建 `series_skip_rules`；重建 `library_search_fts`（增加 `notindexed=sync_key` 并修正 `image_favorites` 1-based 页码索引）。 |
 
 后续表结构变更必须延续显式迁移，不得回退到破坏性重建：
 
@@ -163,18 +188,21 @@ flowchart LR
 
 ## 2. 网络与图片层（`:core:network`）
 
-### 2.1 共享连接池与 5 类命名 `OkHttpClient`
+### 2.1 共享连接池与 8 类主 `OkHttpClient`
 
 - **实现路径**：`core/network/src/main/kotlin/com/raven/app/core/network/RavenOkHttpPool.kt`、`CoreNetworkModule.kt`、`NetworkQualifiers.kt`
-- **核心架构约束**：整个应用仅持有 **1 个 `ConnectionPool(12, 5, TimeUnit.MINUTES)`**、**1 个 `Dispatcher()`**、**1 个 `32 MiB` HTTP 磁盘缓存（`cacheDir/http`）**、**1 个 `Ipv4FirstDns`**、**1 个 `SystemProxySelector`** 和 **1 个 `PeerTracker`**。所有 5 类命名客户端（及内部的无重试/无重定向/无 Cookie 变体）均在启动时**预构建一次**，**严禁在热路径按请求调用 `newBuilder().build()`**。
+- **核心架构约束**：整个应用仅持有 **1 个 `ConnectionPool(12, 5, TimeUnit.MINUTES)`**、**1 个 `Dispatcher()`**、**1 个 `32 MiB` HTTP 磁盘缓存（`cacheDir/http`）**、**1 个 `Ipv4FirstDns`**、**1 个 `SystemProxySelector`** 和 **1 个 `PeerTracker`**。全部 8 类主客户端（及内部的无重试/无重定向/无 Cookie 变体）均在启动时**预构建一次**，**严禁在任何模块（含 `:core:media`）新建独立 `OkHttpClient()` / `OkHttpClient.Builder()` 或按请求 `newBuilder().build()`**（已由 `scripts/check-redlines.ps1` 全仓静态门禁守护）。
 
-| Koin Qualifier (`NetworkQualifiers`) | 属性名 | Connect / Read / Call 超时 | CookieJar | HTTP 磁盘缓存 | 重定向 / 特殊拦截器 | 典型消费者 |
+| Koin Qualifier / 属性 | 属性名 | Connect / Read / Call 超时 | CookieJar | HTTP 磁盘缓存 | 重定向 / 特殊拦截器 | 典型消费者 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `NetworkQualifiers.PAGE` (`"page"`) | `pageClient` | `5s / 12s / 25s` | `SiteCookieJar` | `32 MiB` | 默认跟随重定向 | 站点 HTML 列表/详情页解析 (`SiteHttpClient`) |
-| `NetworkQualifiers.API` (`"api"`) | `apiClient` | `5s / 15s / 25s` | `SiteCookieJar` | `32 MiB` | 默认跟随重定向 | 站点 JSON/REST API、`RavenUpdater` Release 元数据查询 |
-| `NetworkQualifiers.IMAGE` (`"image"`) | `imageClient` | `5s / 30s / 无限制 (0)` | `SiteCookieJar` | 无 | 无总超时，防止 24 MiB 原图或大 APK 中途截断 | Coil 3 单例 `ImageLoader`、`GalleryPageRepository`、`RavenUpdater` APK 下载 |
-| `NetworkQualifiers.MEDIA` (`"media"`) | `mediaClient` | `5s / 30s / 无限制 (0)` | `SiteCookieJar` | 无 | 挂载 `MediaRedirectCache`（应用 + 网络双拦截器） | Media3 `MediaTransportDataSourceFactory`、`MediaBandwidthProber` |
+| `NetworkQualifiers.PAGE` (`"page"`) | `pageClient` | `5s / 12s / 25s` | `SiteCookieJar` | `32 MiB` | `cookieEpochGuard` → `SiteRequestHeaderInterceptor` → `credentialGuard` | 站点 HTML 列表/详情页解析 (`SiteHttpClient`) |
+| `NetworkQualifiers.API` (`"api"`) | `apiClient` | `5s / 15s / 25s` | `SiteCookieJar` | `32 MiB` | `cookieEpochGuard` → `SiteRequestHeaderInterceptor` → `credentialGuard` | 站点 JSON/REST API |
+| `NetworkQualifiers.IMAGE` (`"image"`) | `imageClient` | `5s / 30s / 无限制 (0)` | `SiteCookieJar` | 无 | `cookieEpochGuard` → `SiteRequestHeaderInterceptor` → `SiteImageTransportUnwrapInterceptor` → `credentialGuard` | Coil 3 单例 `ImageLoader`、`GalleryPageRepository` |
+| `NetworkQualifiers.MEDIA` (`"media"`) | `mediaClient` | `5s / 30s / 无限制 (0)` | `SiteCookieJar` | 无 | `cookieEpochGuard` → **`SiteRequestHeaderInterceptor` 先于 `MediaRedirectCache`（应用 + 网络双拦截器）** → `credentialGuard` | Media3 `MediaTransportDataSourceFactory`、`MediaBandwidthProber` |
 | `NetworkQualifiers.PROBE` (`"probe"`) | `probeClient` | `3s / 4s / 5s` | `CookieJar.NO_COOKIES` | 无 | `followRedirects(false)`、`retryOnConnectionFailure(false)` | `NetworkDiagnostics` 探活、镜像健康检测 |
+| `NetworkQualifiers.LAN` (`"lan"`) | `lanClient` | `3s / 5s / 8s` | `CookieJar.NO_COOKIES` | 无 | `Proxy.NO_PROXY`、`followRedirects(false)`、零站点请求头装饰 | `LanCastManager` 局域网 DLNA/UPnP 投屏（复用主连接池） |
+| `RavenOkHttpPool.externalApiClient` | `externalApiClient` | `5s / 15s / 25s` | `CookieJar.NO_COOKIES` | 无 | `followSslRedirects(false)`、零站点 Cookie/拦截器 | `RavenUpdater` 元数据、`WebDavSyncClient`、`FeedbackClient`、词典/镜像清单同步 |
+| `RavenOkHttpPool.externalDownloadClient` | `externalDownloadClient` | `5s / 30s / 无限制 (0)` | `CookieJar.NO_COOKIES` | 无 | 无总超时、零站点 Cookie/拦截器 | `RavenUpdater` APK 下载、外部大文件下载 |
 
 ### 2.2 DNS、代理与网络路由感知
 
@@ -207,7 +235,7 @@ sequenceDiagram
 
 - **`HostPacer`**（`core/network/.../HostPacer.kt`）：
   - 基于每个 Host 独立的协程 `Mutex` + `delay()` 实现非阻塞节流（**零 `Thread.sleep`**）。
-  - 自动放行 `PROBE` / `MEDIA` 请求以及未注册的 CDN 域名；仅对已注册站点请求域名按 `SiteNetworkProfile.pageIntervalMs`（默认 `400ms`）与 `imageIntervalMs`（默认 `150ms`）节流。
+  - 节流与限流冷却策略全部由站点插件声明的 **`SitePacingPolicy`**（`paceMediaRequests`、`rateLimitCooldownMs`）及 `SiteNetworkProfile`（`pageIntervalMs` 默认 `400ms`、`imageIntervalMs` 默认 `150ms`）驱动，`:core:network` 内零站点 ID/域名硬编码。
 - **`MediaRedirectCache`**（`core/network/.../MediaRedirectCache.kt`）：
   - 缓存上限 **256 条**、TTL **30 分钟**的 LRU 缓存，仅对 `SiteRegistry.isRegisteredSiteHost(host)` 的站内源地址生效。
   - **应用拦截器**：命中缓存时直接将请求改写为 CDN 直链；若 CDN 返回 `403 / 404 / 410`，立即失效该条缓存、向 `RateLimitLog` 记一条诊断日志，并在**同一次 OkHttp 调用内**无缝回退源站 URL 重试。
@@ -459,6 +487,17 @@ flowchart LR
   - **两阶段零浪费扫描**：先按 `(pageCount, totalBytes)` 预分桶，跳过唯一桶；仅对 `size >= 2` 的候选桶按自然页序逐页流式计算 SHA-256 再汇总成整本 SHA-256，并在哈希前后核验文件大小与 `lastModified` 稳定性防止扫描期间文件变动。
   - **只读报告原则**：仅输出 `DuplicateScanReport`（含重复组与 `totalReclaimableBytes`），**绝不自动删除任何文件**；删除操作必须在设置页经用户显式勾选后由 `DuplicateCopyDeleter` 执行。
 
+### 5.7 离线清理、`pinnedKeep` 保护与连载留存策略（`OfflineAutoCleanup`）
+
+- **实现路径**：`core/media/src/main/kotlin/com/raven/app/core/media/download/OfflineAutoCleanup.kt`、`feature/library/.../DownloadsViewModel.kt`、`feature/settings/.../StorageHealthRepository.kt`
+- **三条自动清理规则（预览与后台维护共用同一候选集合）**：
+  1. **按天数过期**（`offline_cleanup_days`：`7 / 14 / 30` 天）：清理超过指定未访问天数的已完成离线项；
+  2. **连载章节留存上限**（`series_retention_max_chapters > 0`）：按 `(siteId, seriesId)` 分组并按更新时间倒序，仅保留每部连载最新的 `N` 话，超额旧章节进入候选队列；
+  3. **已读完章节自动清理**（`auto_delete_read_chapters == true`）：结合 `reading_progress.completed == true` 自动清理已读完的漫画/连载章节。
+- **全链路统一保护与根目录透传红线**：
+  - `OfflineAutoCleanup`、`DownloadsViewModel.deleteCompletedDownloads()` 与 `StorageHealthRepository.clearDownloads()` 三处清理入口**一律跳过 `pinnedKeep == true` 的永久保留条目**、隐藏站点条目以及当前正在播放/阅读的活动作品（执行删除前二次复核行状态）；
+  - 所有删除调用**必须透传 `sourceRoot = item.localPath.orEmpty()`** 给 `DownloadCoordinator.delete(id, sourceRoot)`，确保双存储根迁移后旧根目录的离线文件同步清理，不留孤儿文件。
+
 ---
 
 ## 6. 安全、隔离认证、加密备份与更新验签（`:core:security` + `:feature:settings` + `:app`）
@@ -472,7 +511,12 @@ flowchart LR
   - **每站独立 AAD**：`raven-session-vault:v1:<siteId>`，防止跨站密文拷贝重放。
   - **零明文降级**：任何 KeyStore 不可用、密文截断、Tag 篡改或 AAD 不匹配均直接抛出 `SessionVaultException`（`SecurityException` 子类），绝不回退明文落盘；加解密结束在 `finally` 中 `fill(0)` 擦零临时明文字节数组。
 - **保护范围与测试双替身**：保护全部 5 个认证站点（`r34v`、`hanime1`、`iwara`、`ehentai`、`exhentai`）及未来新站点的 Cookie、Bearer JWT、用户名与扩展 Secret；纯 JVM 单元测试可直接注入真实 JCA 加密的 `SoftwareAesGcmVaultCipher` + `InMemoryVaultStorage` 验证篡改拦截。
-- **WebDAV 独立凭据金库**：`WebDavCredentialStore` 以同一 AndroidKeyStore AES-256-GCM 机制加密完整 `WebDavConfig`（`endpointUrl`、用户名、密码、备份口令、远端文件名、自动同步开关），密文落在独立的 `raven_webdav_vault_v1` SharedPreferences。Preferences DataStore 保存最后同步时间和本地自动同步状态。WebDAV 配置及同步元数据均排除在加密备份载荷外。
+- **WebDAV 独立凭据金库**：`WebDavCredentialStore` 以同一 AndroidKeyStore AES-256-GCM 机制加密完整 `WebDavConfig`（`endpointUrl`、用户名、密码、备份口令、远端文件名、自动同步开关），密文落在独立的 `raven_webdav_vault_v1` SharedPreferences。Preferences DataStore 仅保存最后同步时间和本地自动同步状态。WebDAV 配置及同步元数据均排除在加密备份载荷外。
+- **应用锁、单调时钟防爆破与访客/诱饵 PIN（`PrivacyLockStore`，Decoy Vault）**：
+  - 实现路径：`core/security/src/main/kotlin/com/raven/app/core/security/PrivacyLockStore.kt`。
+  - **加密存储与隔离**：主 PIN（`KEY_PIN_RECORD`）与可选的访客/诱饵 PIN（`KEY_DECOY_PIN_RECORD`）均使用独立 AAD 的 AndroidKeyStore AES-256-GCM 加密保存加盐 PBKDF2-HMAC-SHA1 摘要，绝不落明文，**严格排除在加密备份载荷与 `SessionVault.clearAll()` 之外**。
+  - **权限边界**：`verifyPinWithResult` 返回三态 `PinVerifyResult`（`MAIN` / `DECOY` / `INVALID`）；设置访客 PIN 时强制要求与主 PIN 不同且需验证主 PIN；修改/清除/关闭主 PIN 必须经过当前主 PIN 或生物识别二次校验，**访客 PIN 绝不能授权关闭或清除主 PIN**，清除主 PIN 时联动清除访客 PIN。
+  - **单调时钟防暴力破解锁定**：`AttemptRecord` 持久化 `lockoutUntilElapsedMs` 与 `recordedElapsedMs`（基于 `SystemClock.elapsedRealtime()`），在同一次开机周期内严格以单调时钟判定剩余锁定时间，手动拨快或回拨系统墙钟均无法绕过冷却（重启后单调时钟重置则安全清空过期锁定）。
 
 ### 6.2 隔离 WebView 登录安全红线与 7 状态机（`SiteAuthActivity` & `SiteAuthFsm`）
 
@@ -557,14 +601,17 @@ stateDiagram-v2
    - 校验 `schemaVersion == CURRENT_SCHEMA_VERSION` 与全部集合/字段上限（`500` 历史/站、`50,000` 收藏/站、`1,000` 片单、`50,000` 条目/片单、`20,000` 单图收藏、`30` 搜索历史/站、URL `<= 16,384`、名称 `<= 80`、备注 `<= 1,000`）。
    - 校验每条记录的域名归属（必须匹配 `SiteRegistry` 对应站点 `matchesRequestHost` 或 `SiteId.RETIRED_HOSTS`）及 HTTPS 约束；校验 `LOCAL` 单图收藏必须为 64 位 SHA-256 且**禁止携带本地文件路径**。
    - **设置白名单**：仅放行 `ALLOWED_SETTINGS_KEYS` 与 `legacy_subscription_order_*`，彻底阻断 Cookie、Token、密钥、密码或本地存储路径混入备份。
-3. **单一事务合并（`BackupDataRepository.applyBackup` + `BackupMerger`）**：
-   - Room 快照读取 → `BackupMerger.merge(local, incoming)` 确定性合并 → 全表覆写全部包裹在**单个 Room 事务**内（且严格遵循先删 `shelf_items` 再删 `shelves`，先插 `shelves` 再插 `shelf_items` 以满足外键）。
-   - 事务内任意异常自动全量回滚，且 **`SettingsDataStore` 保持原封不动**；仅当 Room 事务提交成功后才写入便携 DataStore 配置。
+3. **单一事务合并与 FTS 触发器重建（`BackupDataRepository.applyBackup` + `BackupMerger`）**：
+   - 恢复全程包在 `privateLibrary.duringRestore` 隐私屏障与 `transactionRunner.runWithoutFtsTriggers` **单个 Room 事务**内：进入事务先暂停卸载全部 FTS4 同步触发器 → 读取本地快照 → `BackupMerger.merge(local, incoming)` 确定性合并 → 全表覆写（先删 `shelf_items` 再删 `shelves`，先插 `shelves` 再插 `shelf_items`）并写入 `backup_restore_journal` → 批量 `LibrarySearchIndex.rebuildIndex(db)` → 在 `finally` 重装 FTS4 触发器后提交。
+   - **严禁在 Room 事务外提前改写 `SettingsDataStore`**：事务内任意异常自动全量回滚且 `SettingsDataStore` 保持原封不动；仅当 Room 事务提交成功后才提交便携 DataStore 配置并清理恢复日志（若此时进程崩溃，下次冷启动通过 `recoverPendingSettings()` 幂等重放）。
    - **冲突解决规则**：
      - 观看与阅读进度按 `updatedAt` 合并。每站保留最近的 500 部阅读作品及其章节进度。
      - 片单条目：取最早正值 `addedAt`，`completed` 状态按父片单最新 `modifiedAt`（平局按 `addedAt` 再按逻辑 OR）合并；清理悬空 `coverCompositeKey`。
      - 更新收件箱：同一条目合并时强制保留已读态（`isRead = prev.isRead || entry.isRead`）。
      - 收藏/书签/单图收藏/订阅/保存搜索/屏蔽词：按复合主键确定性并集去重。
+4. **WebDAV 冲突差异卡与 LAN 零凭据一次性二维码配对**：
+   - **WebDAV 冲突差异卡**：`BackupRestoreScreen` 的 `WebDavConflictDiffCard` 在检测到远端与本地版本分叉时并排呈现逐项数量差异，支持通过 `BackupRestoreViewModel.smartMergeWebDavConflict()` 执行确定性智能合并，或显式选择以本地/远端为准，避免盲目覆盖。
+   - **LAN 同步二维码配对（`LanSyncQrCodec` + `LanSyncCrypto`）**：基于纯离线开源 `zxing-core:3.5.3`（零 GMS/零追踪）编解码 `raven-lan://v1?host=<私有IPv4>&port=<1024..65535>&pin=<6位一次性配对码>&fp=<设备指纹>`，严格校验仅放行局域网私有 IPv4，**绝不在二维码中承载任何站点 Cookie、Bearer Token、主 PIN 或备份口令**；配对后通信由 `LanSyncCrypto`（P-256 ECDH + HKDF-SHA256 + AES-256-GCM）端到端加密并在结束后擦除会话密钥。
 
 ### 6.5 应用内更新与签名链路核验（`RavenUpdater` & `AndroidApkSignatureVerifier`）
 
