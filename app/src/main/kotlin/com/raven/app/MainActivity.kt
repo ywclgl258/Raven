@@ -328,27 +328,26 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     }
 
     private fun canOfferBiometricUnlock(): Boolean {
-        val sdkInt = Build.VERSION.SDK_INT
-        val manager = if (sdkInt >= Build.VERSION_CODES.Q) {
+        val manager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             getSystemService(BiometricManager::class.java)
         } else {
             null
         }
         val result = when {
             manager == null -> null
-            sdkInt >= Build.VERSION_CODES.R -> {
-                val mask = BiometricAuthPolicy.resolvePromptPolicy(sdkInt).allowedAuthenticatorsMask
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                val mask = BiometricAuthPolicy.resolvePromptPolicy(Build.VERSION.SDK_INT).allowedAuthenticatorsMask
                     ?: BiometricAuthPolicy.ALLOWED_BIOMETRIC_AUTHENTICATORS
                 manager.canAuthenticate(mask)
             }
-            sdkInt >= Build.VERSION_CODES.Q -> {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
                 @Suppress("DEPRECATION")
                 manager.canAuthenticate()
             }
             else -> null
         }
         return BiometricAuthPolicy.canOfferBiometric(
-            sdkInt = sdkInt,
+            sdkInt = Build.VERSION.SDK_INT,
             managerAvailable = manager != null,
             canAuthenticateResult = result,
         )

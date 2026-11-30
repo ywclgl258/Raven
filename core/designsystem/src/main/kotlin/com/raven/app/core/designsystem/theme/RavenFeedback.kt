@@ -1,6 +1,7 @@
 package com.raven.app.core.designsystem.theme
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
@@ -531,6 +532,7 @@ class AndroidRavenFeedbackController(
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
+    @SuppressLint("WrongConstant")
     private fun buildComposedEffectApi30(
         deviceVibrator: Vibrator,
         effect: RavenFeedbackEffect,
@@ -549,6 +551,7 @@ class AndroidRavenFeedbackController(
     }.getOrNull()
 
     @RequiresApi(Build.VERSION_CODES.R)
+    @SuppressLint("MissingPermission")
     private fun vibrateComposedApi30(deviceVibrator: Vibrator, vibrationEffect: VibrationEffect) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val attrs = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)

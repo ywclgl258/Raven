@@ -1,19 +1,11 @@
 package com.raven.app.core.media.download
 
-import android.app.Notification
-import android.app.NotificationManager
-import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
-import android.os.Build
-import android.os.IBinder
-import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.database.repository.DownloadStateRepository
-import com.raven.app.core.media.R
 import com.raven.app.core.media.reader.GalleryAudit
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.GalleryStorageException
@@ -34,8 +26,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -44,7 +34,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -52,7 +41,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.koin.core.context.GlobalContext
 
 /**
  * Serial page-by-page comic/photo download engine backed by [DownloadStateRepository] (Room) and
@@ -777,227 +765,5 @@ class GalleryDownloadEngine(
         )
         const val MAX_PAGE_WORKERS: Int = 3
         private const val WORKER_STAGGER_DELAY_MS: Long = 80L
-    }
-}
-
-/**
- * `dataSync` foreground [Service] executing serial gallery page downloads with a 6-hour capped
- * `PARTIAL_WAKE_LOCK`, throttled progress notification updates, and API 35 `onTimeout` graceful pause.
- */
-class GalleryDownloadService : Service() {
-    private val engine: GalleryDownloadEngine
-        get() = GlobalContext.get().get()
-
-    private val dispatchers: AppDispatchers
-        get() = runCatching { GlobalContext.get().get<AppDispatchers>() }.getOrDefault(DefaultAppDispatchers())
-
-    private val serviceScope by lazy { CoroutineScope(SupervisorJob() + dispatchers.io) }
-    private var pumpJob: Job? = null
-    private var progressJob: Job? = null
-    private var lastStartId: Int = 0
-    private var wakeLock: PowerManager.WakeLock? = null
-
-    @Volatile
-    private var isStopping: Boolean = false
-
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onCreate() {
-        super.onCreate()
-        isStopping = false
-        enterForeground()
-        runCatching {
-            val pm = getSystemService(PowerManager::class.java)
-            wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Raven:GalleryDownload")?.apply {
-                setReferenceCounted(false)
-                acquire(MAX_WAKE_LOCK_MS)
-            }
-        }
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        lastStartId = startId
-        if (intent?.action == ACTION_PAUSE_ALL) {
-            handlePauseAll(startId)
-            return START_NOT_STICKY
-        }
-        isStopping = false
-        enterForeground()
-        if (pumpJob?.isActive != true) {
-            startPump()
-        }
-        return START_NOT_STICKY
-    }
-
-    private fun handlePauseAll(startId: Int) {
-        isStopping = true
-        progressJob?.cancel()
-        progressJob = null
-        pumpJob?.cancel()
-        pumpJob = null
-        val cleanupScope = runCatching {
-            GlobalContext.get().get<CoroutineScope>(com.raven.app.core.network.NetworkQualifiers.APPLICATION_SCOPE)
-        }.getOrElse { CoroutineScope(SupervisorJob() + dispatchers.io) }
-        cleanupScope.launch(dispatchers.io) {
-            runCatching {
-                val activeIds = engine.allTasks()
-                    .filter {
-                        it.status == DownloadStatus.DOWNLOADING ||
-                            it.status == DownloadStatus.QUEUED ||
-                            it.status == DownloadStatus.RETRY_WAIT
-                    }
-                    .map { it.id }
-                for (id in activeIds) {
-                    engine.pause(id)
-                }
-            }
-        }
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelfResult(startId)
-    }
-
-    override fun onTimeout(startId: Int, fgsType: Int) {
-        isStopping = true
-        val cleanupScope = runCatching {
-            GlobalContext.get().get<CoroutineScope>(com.raven.app.core.network.NetworkQualifiers.APPLICATION_SCOPE)
-        }.getOrElse { CoroutineScope(SupervisorJob() + dispatchers.io) }
-        cleanupScope.launch(dispatchers.io) {
-            runCatching { engine.pauseForTimeout() }
-        }
-        serviceScope.cancel()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
-    override fun onDestroy() {
-        isStopping = true
-        serviceScope.cancel()
-        wakeLock?.let { lock -> if (lock.isHeld) runCatching { lock.release() } }
-        wakeLock = null
-        super.onDestroy()
-    }
-
-    private fun enterForeground() {
-        DownloadNotifications.ensureChannels(this)
-        val initial = buildNotification(null, activeCount = 1)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(FOREGROUND_NOTIFICATION_ID, initial, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(FOREGROUND_NOTIFICATION_ID, initial)
-        }
-
-        if (progressJob?.isActive != true) {
-            progressJob = serviceScope.launch {
-                engine.changes.collectLatest {
-                    delay(200L)
-                    val snapshot = runCatching {
-                        val all = engine.allTasks()
-                        val primary = all.firstOrNull { it.status == DownloadStatus.DOWNLOADING }
-                            ?: all.firstOrNull { it.errorCategory == DownloadErrorCategory.STORAGE }
-                        val activeCount = all.count {
-                            it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
-                        }
-                        primary to activeCount
-                    }.getOrNull()
-                    val notification = buildNotification(snapshot?.first, snapshot?.second ?: 0)
-                    withContext(dispatchers.main) {
-                        getSystemService(NotificationManager::class.java)
-                            ?.notify(FOREGROUND_NOTIFICATION_ID, notification)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun startPump() {
-        pumpJob = serviceScope.launch {
-            while (isActive && !isStopping) {
-                val job = engine.launchNext(this) ?: break
-                job.join()
-            }
-            withContext(dispatchers.main) {
-                pumpJob = null
-                if (!isStopping && engine.hasPendingRunnable() && engine.canRun) {
-                    startPump()
-                } else {
-                    isStopping = true
-                    progressJob?.cancel()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelfResult(lastStartId)
-                }
-            }
-        }
-    }
-
-    private fun buildNotification(task: DownloadItem?, activeCount: Int): Notification {
-        val privacySensitive = DownloadNotifications.isEffectiveNotificationPrivacySensitive(
-            privacySensitive = engine.isNotificationPrivacySensitive(),
-            launcherDisguised = DownloadNotifications.isLauncherDisguised(this),
-        )
-        val statusText = when {
-            privacySensitive -> "正在处理离线下载"
-            task == null -> "正在准备图集下载任务"
-            else -> DownloadNotifications.formatGalleryProgressText(
-                title = if (privacySensitive) "" else task.title,
-                completedUnits = task.completedUnits,
-                totalUnits = task.totalUnits,
-                downloadedBytes = task.downloadedBytes,
-                storageError = if (task.errorCategory == DownloadErrorCategory.STORAGE) {
-                    task.errorMessage.orEmpty()
-                } else {
-                    null
-                },
-            )
-        }
-        val titleText = if (!privacySensitive && activeCount > 1) {
-            "${getString(R.string.raven_gallery_download_channel)}（$activeCount 个任务）"
-        } else {
-            getString(R.string.raven_gallery_download_channel)
-        }
-        val pendingIntent = DownloadNotifications.buildOpenDownloadsPendingIntent(
-            context = this,
-            requestCode = FOREGROUND_NOTIFICATION_ID,
-        )
-        val hasStorageError = task?.errorCategory == DownloadErrorCategory.STORAGE
-        val indeterminate = task == null || task.totalUnits <= 0 || hasStorageError
-        val pauseIntent = if (
-            DownloadNotifications.shouldAttachPauseAction(
-                activeCount = activeCount,
-                hasBlockingError = hasStorageError,
-            )
-        ) {
-            DownloadNotifications.buildPauseServicePendingIntent(
-                context = this,
-                serviceClass = GalleryDownloadService::class.java,
-                action = ACTION_PAUSE_ALL,
-                requestCode = PAUSE_ACTION_REQUEST_CODE,
-            )
-        } else {
-            null
-        }
-        return DownloadNotifications.buildOngoingDownloadNotification(
-            context = this,
-            request = OngoingDownloadNotificationRequest(
-                channelId = NOTIFICATION_CHANNEL_ID,
-                title = titleText,
-                contentText = statusText,
-                contentIntent = pendingIntent,
-                progress = if (privacySensitive || indeterminate) 0 else task?.completedUnits ?: 0,
-                max = if (privacySensitive || indeterminate) 0 else task?.totalUnits ?: 0,
-                indeterminate = privacySensitive || indeterminate,
-                privacySensitive = privacySensitive,
-                pausePendingIntent = pauseIntent,
-                smallIconRes = R.drawable.ic_raven_notification_download,
-            ),
-        )
-    }
-
-    companion object {
-        const val FOREGROUND_NOTIFICATION_ID: Int = 42
-        const val NOTIFICATION_CHANNEL_ID: String = "raven-gallery-downloads"
-        const val ACTION_PAUSE_ALL: String = DownloadNotifications.ACTION_PAUSE_ALL_GALLERY_DOWNLOADS
-        private const val PAUSE_ACTION_REQUEST_CODE: Int =
-            FOREGROUND_NOTIFICATION_ID + DownloadNotifications.PAUSE_ACTION_REQUEST_CODE_OFFSET
-        private const val MAX_WAKE_LOCK_MS: Long = 6L * 60L * 60L * 1_000L
     }
 }
