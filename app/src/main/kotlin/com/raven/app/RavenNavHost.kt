@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +43,7 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenTopDestination
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -890,7 +888,7 @@ private fun PrivateDestinationUnlock(navController: NavHostController) {
             title = "隐私保护",
             navigationIcon = {
                 RavenIconButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    icon = RavenIcons.AutoMirrored.ArrowBack,
                     contentDescription = "返回",
                     onClick = { navController.popBackStack() },
                 )
@@ -903,7 +901,7 @@ private fun PrivateDestinationUnlock(navController: NavHostController) {
             contentAlignment = Alignment.Center,
         ) {
             RavenEmptyState(
-                icon = Icons.Rounded.Lock,
+                icon = RavenIcons.Outlined.Lock,
                 title = "内容已隐藏",
                 message = "当前内容受隐私空间保护，解锁后可继续查看",
                 actionLabel = "前往隐私设置",

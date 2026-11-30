@@ -13,19 +13,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,8 +40,10 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenLanguageBar
+import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
@@ -133,7 +126,6 @@ fun SiteFeedScreenContent(
     onCreateShelfAndAdd: (name: String, item: MediaItem) -> Unit = { _, _ -> },
 ) {
     val colors = LocalRavenColors.current
-    val pullState = rememberPullToRefreshState()
     var showSortSheet by rememberSaveable { mutableStateOf(false) }
     var actionTargetItem by remember { mutableStateOf<MediaItem?>(null) }
     var dismissedLimitedNotice by rememberSaveable(uiState.site?.id?.value.orEmpty()) { mutableStateOf(false) }
@@ -160,7 +152,7 @@ fun SiteFeedScreenContent(
                     modifier = Modifier.testTag("site_feed_back_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -174,9 +166,9 @@ fun SiteFeedScreenContent(
                     ) {
                         Icon(
                             imageVector = if (uiState.isSubscribed) {
-                                Icons.Outlined.NotificationsActive
+                                RavenIcons.Filled.NotificationsActive
                             } else {
-                                Icons.Outlined.NotificationsNone
+                                RavenIcons.Outlined.NotificationsNone
                             },
                             contentDescription = if (uiState.isSubscribed) "取消订阅" else "订阅此标签",
                             tint = if (uiState.isSubscribed) colors.crimson else colors.inkPrimary,
@@ -190,7 +182,7 @@ fun SiteFeedScreenContent(
                         modifier = Modifier.testTag("site_feed_sort_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Sort,
+                            imageVector = RavenIcons.AutoMirrored.Sort,
                             contentDescription = "排序",
                             tint = if (uiState.selectedSort != FeedSort.DEFAULT) colors.crimson else colors.inkPrimary,
                             modifier = Modifier.size(22.dp),
@@ -236,19 +228,9 @@ fun SiteFeedScreenContent(
             )
         }
 
-        PullToRefreshBox(
+        RavenPullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefresh,
-            state = pullState,
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = pullState,
-                    isRefreshing = uiState.isRefreshing,
-                    containerColor = colors.surface2,
-                    color = colors.crimson,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-            },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -428,7 +410,7 @@ fun SiteFeedScreenContent(
                         trailingContent = if (selected) {
                             {
                                 Icon(
-                                    imageVector = Icons.Rounded.Check,
+                                    imageVector = RavenIcons.Outlined.Check,
                                     contentDescription = "已选中",
                                     tint = colors.crimson,
                                 )

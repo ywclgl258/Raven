@@ -16,19 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,10 +47,12 @@ import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
+import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -432,7 +427,6 @@ fun SiteDirectoryScreenContent(
 ) {
     val colors = LocalRavenColors.current
     val listState = rememberLazyListState()
-    val pullState = rememberPullToRefreshState()
 
     LaunchedEffect(listState, uiState.hasMore, uiState.isLoadingMore, uiState.paginationErrorMessage, uiState.entries.size) {
         snapshotFlow {
@@ -470,7 +464,7 @@ fun SiteDirectoryScreenContent(
                     modifier = Modifier.testTag("site_directory_back_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -504,19 +498,9 @@ fun SiteDirectoryScreenContent(
 
         HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
 
-        PullToRefreshBox(
+        RavenPullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefresh,
-            state = pullState,
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = pullState,
-                    isRefreshing = uiState.isRefreshing,
-                    containerColor = colors.surface2,
-                    color = colors.crimson,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-            },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -577,7 +561,7 @@ fun SiteDirectoryScreenContent(
                             } else {
                                 "该分类目录下暂无条目。"
                             },
-                            icon = Icons.Outlined.FolderOpen,
+                            icon = RavenIcons.Outlined.FolderOpen,
                             actionLabel = if (uiState.filterQuery.isNotBlank()) "清除筛选" else "重新加载",
                             onActionClick = if (uiState.filterQuery.isNotBlank()) {
                                 { onFilterQueryChange("") }
@@ -699,7 +683,7 @@ private fun DirectoryEntryCard(
         }
 
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
             contentDescription = null,
             tint = colors.inkTertiary,
             modifier = Modifier.size(20.dp),

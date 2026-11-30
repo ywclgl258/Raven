@@ -32,16 +32,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.Headphones
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -77,6 +67,7 @@ import kotlin.math.roundToInt
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenSearchField
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -265,11 +256,11 @@ fun SiteSwitcherDrawerContent(
     }
     val orderedGroups = remember(visibleSites, siteOpenCounts, dynamicSiteSorting) {
         val baseGroups = listOf(
-            SiteSwitcherGroupSpec(MediaKind.VIDEO, "视频", Icons.Outlined.Movie, visibleSites.filter { it.primaryKind == MediaKind.VIDEO }),
-            SiteSwitcherGroupSpec(MediaKind.COMIC, "漫画", Icons.AutoMirrored.Outlined.MenuBook, visibleSites.filter { it.primaryKind == MediaKind.COMIC }),
-            SiteSwitcherGroupSpec(MediaKind.SERIAL_COMIC, "连载漫画", Icons.Outlined.AutoStories, visibleSites.filter { it.primaryKind == MediaKind.SERIAL_COMIC }),
-            SiteSwitcherGroupSpec(MediaKind.PHOTO, "写真", Icons.Outlined.PhotoLibrary, visibleSites.filter { it.primaryKind == MediaKind.PHOTO }),
-            SiteSwitcherGroupSpec(MediaKind.AUDIO, "音声", Icons.Outlined.Headphones, visibleSites.filter { it.primaryKind == MediaKind.AUDIO }),
+            SiteSwitcherGroupSpec(MediaKind.VIDEO, "视频", RavenIcons.Outlined.Movie, visibleSites.filter { it.primaryKind == MediaKind.VIDEO }),
+            SiteSwitcherGroupSpec(MediaKind.COMIC, "漫画", RavenIcons.AutoMirrored.MenuBook, visibleSites.filter { it.primaryKind == MediaKind.COMIC }),
+            SiteSwitcherGroupSpec(MediaKind.SERIAL_COMIC, "连载漫画", RavenIcons.Outlined.AutoStories, visibleSites.filter { it.primaryKind == MediaKind.SERIAL_COMIC }),
+            SiteSwitcherGroupSpec(MediaKind.PHOTO, "写真", RavenIcons.Outlined.PhotoLibrary, visibleSites.filter { it.primaryKind == MediaKind.PHOTO }),
+            SiteSwitcherGroupSpec(MediaKind.AUDIO, "音声", RavenIcons.Outlined.Headphones, visibleSites.filter { it.primaryKind == MediaKind.AUDIO }),
         ).mapNotNull { spec ->
             if (spec.sites.isEmpty()) null
             else {
@@ -357,7 +348,7 @@ fun SiteSwitcherDrawerContent(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.PushPin,
+                                imageVector = RavenIcons.Filled.PushPin,
                                 contentDescription = null,
                                 tint = colors.crimson,
                                 modifier = Modifier.size(15.dp),
@@ -394,7 +385,7 @@ fun SiteSwitcherDrawerContent(
                             label = "siteSwitcherPinnedChevron",
                         )
                         Icon(
-                            imageVector = Icons.Rounded.ExpandMore,
+                            imageVector = RavenIcons.Outlined.ExpandMore,
                             contentDescription = if (pinnedExpanded) "收起常用站点" else "展开常用站点",
                             tint = colors.inkSecondary,
                             modifier = Modifier
@@ -929,7 +920,7 @@ private fun SiteSwitcherTile(
                 )
             } else if (requiresAuth && site.networkProfile.requiresAuthGate) {
                 Icon(
-                    imageVector = if (isAuthenticated) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                    imageVector = if (isAuthenticated) RavenIcons.Outlined.LockOpen else RavenIcons.Outlined.Lock,
                     contentDescription = if (isAuthenticated) "已登录" else "需要登录",
                     tint = if (isAuthenticated) colors.success else colors.warning,
                     modifier = Modifier.size(13.dp),

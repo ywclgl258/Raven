@@ -21,9 +21,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +54,7 @@ import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.displayLabel
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
@@ -509,7 +507,7 @@ private fun TagChipsEditorBlock(
                     .background(if (inputValue.isNotBlank()) colors.primaryCtaContainer else colors.surface2),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Add,
+                    imageVector = RavenIcons.Outlined.Add,
                     contentDescription = "添加标签",
                     tint = if (inputValue.isNotBlank()) colors.primaryCtaInk else colors.inkTertiary,
                 )
@@ -568,7 +566,7 @@ private fun TagChipsEditorBlock(
                             maxLines = 1,
                         )
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = RavenIcons.Outlined.Close,
                             contentDescription = "移除 $tag",
                             tint = colors.crimson,
                             modifier = Modifier.size(14.dp),

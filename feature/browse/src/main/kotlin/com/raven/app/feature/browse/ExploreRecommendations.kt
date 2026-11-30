@@ -32,12 +32,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenEmptyState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ThumbUp
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSkeletonBox
 import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -97,7 +96,7 @@ internal fun ExploreRecommendationSection(
                 RavenEmptyState(
                     title = "还没有可用的口味画像",
                     message = "在浏览或阅读时点赞作品，渡鸦会在本地计算标签偏好并生成推荐。",
-                    icon = Icons.Outlined.ThumbUp,
+                    icon = RavenIcons.Outlined.ThumbUp,
                 )
             }
             uiState.isLoading && uiState.recommendations.isEmpty() -> item(key = "explore_rec_loading") {

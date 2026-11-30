@@ -32,16 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.RemoveCircleOutline
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,6 +66,7 @@ import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.component.ravenSquashPress
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -386,7 +377,7 @@ fun SearchScreenContent(
                 modifier = Modifier.testTag("search_open_link_button"),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Link,
+                    imageVector = RavenIcons.Outlined.Link,
                     contentDescription = "从链接打开",
                     tint = colors.inkPrimary,
                 )
@@ -434,7 +425,7 @@ fun SearchScreenContent(
                                         .testTag("search_save_button"),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.BookmarkBorder,
+                                        imageVector = RavenIcons.Outlined.BookmarkBorder,
                                         contentDescription = "保存当前搜索",
                                         tint = colors.inkPrimary,
                                         modifier = Modifier.size(20.dp),
@@ -502,7 +493,7 @@ fun SearchScreenContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.BookmarkAdded,
+                            imageVector = RavenIcons.Outlined.BookmarkAdded,
                             contentDescription = null,
                             tint = colors.success,
                             modifier = Modifier.size(16.dp),
@@ -518,7 +509,7 @@ fun SearchScreenContent(
                             modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = RavenIcons.Outlined.Close,
                                 contentDescription = "关闭提示",
                                 tint = colors.inkTertiary,
                                 modifier = Modifier.size(16.dp),
@@ -560,7 +551,7 @@ fun SearchScreenContent(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Tag,
+                                        imageVector = RavenIcons.Outlined.Tag,
                                         contentDescription = null,
                                         tint = colors.crimson,
                                         modifier = Modifier.size(14.dp),
@@ -584,7 +575,7 @@ fun SearchScreenContent(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.RemoveCircleOutline,
+                                        imageVector = RavenIcons.Outlined.RemoveCircleOutline,
                                         contentDescription = "排除标签 ${sug.localizedName}",
                                         tint = colors.inkTertiary,
                                         modifier = Modifier.size(15.dp),
@@ -611,7 +602,7 @@ fun SearchScreenContent(
                                 RavenFilterChip(
                                     label = "排序：${uiState.sort.displayLabel(activeSite?.primaryKind)}",
                                     selected = isCustomSort,
-                                    leadingIcon = Icons.AutoMirrored.Rounded.Sort,
+                                    leadingIcon = RavenIcons.AutoMirrored.Sort,
                                     onClick = { showSortSheet = true },
                                     modifier = Modifier.testTag("search_sort_chip"),
                                 )
@@ -620,7 +611,7 @@ fun SearchScreenContent(
                                 RavenFilterChip(
                                     label = dateChipLabel,
                                     selected = hasDateFilter,
-                                    leadingIcon = Icons.Outlined.DateRange,
+                                    leadingIcon = RavenIcons.Outlined.DateRange,
                                     onClick = { showDateRangeSheet = true },
                                     modifier = Modifier.testTag("search_date_chip"),
                                 )
@@ -629,7 +620,7 @@ fun SearchScreenContent(
                                 RavenFilterChip(
                                     label = "-排除",
                                     selected = false,
-                                    leadingIcon = Icons.Outlined.RemoveCircleOutline,
+                                    leadingIcon = RavenIcons.Outlined.RemoveCircleOutline,
                                     onClick = {
                                         controlsVisible = true
                                         onQueryChange(appendExcludeTagToken(uiState.query))
@@ -876,13 +867,13 @@ fun SearchScreenContent(
                     badge = "单站 / 跨站搜索",
                     title = "支持中文标签联想与跨站聚合",
                     description = "输入中文或英文关键词会自动匹配标签词典；切到「跨站搜索」可一次在多个站点并行检索并按站点快速筛选结果。",
-                    icon = Icons.Outlined.Search,
+                    icon = RavenIcons.Outlined.Search,
                 ),
                 RavenTutorialStep(
                     badge = "高级筛选与保存",
                     title = "支持排序、日期筛选与保存搜索",
                     description = "搜索栏下方可调整排序、发布时间与高级条件；满意的搜索组合可直接保存，随时回访或追踪新内容。",
-                    icon = Icons.Outlined.DateRange,
+                    icon = RavenIcons.Outlined.DateRange,
                 ),
             ),
             onComplete = onCompleteSearchTutorial,

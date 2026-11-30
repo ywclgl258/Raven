@@ -9,13 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +29,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.sitespi.ResolvedLink
@@ -62,12 +56,12 @@ internal fun SharedLinkConfirmationSheet(
         null -> "未识别链接"
     }
     val kindIcon = when (resolved) {
-        is ResolvedLink.Audio -> Icons.Outlined.GraphicEq
-        is ResolvedLink.Video -> Icons.Outlined.Movie
-        is ResolvedLink.Gallery -> Icons.Outlined.AutoStories
-        is ResolvedLink.Feed -> Icons.Outlined.Explore
-        is ResolvedLink.Directory -> Icons.Outlined.FolderOpen
-        null -> Icons.Outlined.Link
+        is ResolvedLink.Audio -> RavenIcons.Outlined.GraphicEq
+        is ResolvedLink.Video -> RavenIcons.Outlined.Movie
+        is ResolvedLink.Gallery -> RavenIcons.Outlined.AutoStories
+        is ResolvedLink.Feed -> RavenIcons.Outlined.Explore
+        is ResolvedLink.Directory -> RavenIcons.Outlined.FolderOpen
+        null -> RavenIcons.Outlined.Link
     }
     val previewUrl = when (resolved) {
         is ResolvedLink.Audio -> resolved.canonicalUrl
