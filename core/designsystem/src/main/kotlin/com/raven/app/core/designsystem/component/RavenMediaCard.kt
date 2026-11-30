@@ -266,9 +266,9 @@ fun RavenRankedVideoCard(
 }
 
 /**
- * Pure STATELESS frameless native-aspect-ratio card for comic and photo masonry grids.
+ * Pure STATELESS frameless native-aspect-ratio card for comic, photo, and audio masonry grids.
  * Safely clamps aspect ratios via [RavenFormatters.clampAspectRatio] and displays a crisp
- * tabular page-count pill.
+ * tabular page-count (or audio duration) pill.
  */
 @Composable
 fun RavenGalleryCard(
@@ -290,7 +290,13 @@ fun RavenGalleryCard(
     val effectiveRatio = RavenFormatters.clampAspectRatio(
         aspectRatio = aspectRatioOverride ?: resolvedRatio ?: item.coverAspectRatio,
     )
-    val pageLabel = remember(item.pageCount) { RavenFormatters.formatPageCount(item.pageCount) }
+    val cornerLabel = remember(item.kind, item.pageCount, item.durationSeconds) {
+        if (item.kind.isAudio) {
+            RavenFormatters.formatDuration(item.durationSeconds)
+        } else {
+            RavenFormatters.formatPageCount(item.pageCount)
+        }
+    }
     val metadataLine = remember(item) { buildMediaMetadataLine(item) }
     val posterGlassRim = remember(colors.lightRimTop, colors.lightRimBottom) {
         Brush.verticalGradient(
@@ -354,9 +360,9 @@ fun RavenGalleryCard(
                 )
             }
 
-            if (pageLabel.isNotEmpty()) {
+            if (cornerLabel.isNotEmpty()) {
                 OverlayMicroBadge(
-                    text = pageLabel,
+                    text = cornerLabel,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(

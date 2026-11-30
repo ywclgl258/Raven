@@ -102,7 +102,7 @@ import org.koin.androidx.compose.koinViewModel
 
 /**
  * Primary Home destination adapting between Netflix Cinema Home (video sites) and
- * Frameless Native-Aspect-Ratio Masonry Home (comic & photo sites).
+ * Frameless Native-Aspect-Ratio Masonry Home (comic, serial comic, photo & audio sites).
  */
 @Composable
 fun HomeScreen(

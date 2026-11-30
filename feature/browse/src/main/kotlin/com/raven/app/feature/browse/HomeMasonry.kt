@@ -68,7 +68,7 @@ import com.raven.app.core.model.SiteDescriptor
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
-/** 漫画/写真瀑布流首页：自适应列宽、置顶续读与多本继续阅读。 */
+/** 漫画/连载漫画/写真/音声全比例瀑布流首页：自适应列宽、置顶续读与多本继续阅读。 */
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -282,7 +282,11 @@ internal fun GalleryMasonryHome(
                             } else {
                                 RavenEmptyState(
                                     title = "暂无作品",
-                                    message = "当前语言或屏蔽词条件下暂无内容，可切换语言或下拉刷新。",
+                                    message = if (uiState.supportsLanguageFilter) {
+                                        "当前语言或屏蔽词条件下暂无内容，可切换语言或下拉刷新。"
+                                    } else {
+                                        "当前筛选或屏蔽词条件下暂无内容，可下拉刷新。"
+                                    },
                                     actionLabel = "重新加载",
                                     onActionClick = onRefresh,
                                 )
@@ -463,8 +467,13 @@ internal fun GalleryMasonryHome(
                                     onAspectRatioResolved = { ratio ->
                                         recordBoundedAspectRatio(aspectRatioCache, item.compositeKey, ratio)
                                     },
-                                    progressFraction = uiState.readingProgressMap[item.id],
-                                    badgeText = item.language?.takeIf { it.isNotBlank() },
+                                    progressFraction = if (item.kind.isAudio) {
+                                        uiState.watchProgressMap[item.id]
+                                    } else {
+                                        uiState.readingProgressMap[item.id]
+                                    },
+                                    badgeText = item.language?.takeIf { it.isNotBlank() }
+                                        ?: item.extra["badge"]?.takeIf { it.isNotBlank() },
                                 )
                             }
 

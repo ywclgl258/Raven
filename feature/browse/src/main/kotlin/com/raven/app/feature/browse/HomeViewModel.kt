@@ -59,7 +59,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Complete reactive UI state for [HomeScreen], adapting cleanly between
- * Netflix Cinema Home ([MediaKind.VIDEO]) and Frameless Masonry Home ([MediaKind.COMIC] / [MediaKind.PHOTO]).
+ * Netflix Cinema Home ([MediaKind.VIDEO]) and Frameless Masonry Home
+ * ([MediaKind.COMIC] / [MediaKind.SERIAL_COMIC] / [MediaKind.PHOTO] / [MediaKind.AUDIO]).
  */
 data class HomeUiState(
     val activeSite: SiteDescriptor? = null,
@@ -101,8 +102,11 @@ data class HomeUiState(
     val isAudioHome: Boolean
         get() = activeSite?.primaryKind == MediaKind.AUDIO
 
+    val isGalleryHome: Boolean
+        get() = activeSite?.primaryKind?.isGallery == true
+
     val usesCinemaLayout: Boolean
-        get() = isVideoHome || isAudioHome || heroItems.isNotEmpty() || sections.isNotEmpty()
+        get() = isVideoHome
 
     val isEmpty: Boolean
         get() = heroItems.isEmpty() && sections.isEmpty() && primaryItems.isEmpty()
@@ -333,7 +337,7 @@ class HomeViewModel(
             emptyList()
         }
         val effectiveHero = if (
-            (descriptor?.primaryKind == MediaKind.VIDEO || descriptor?.primaryKind == MediaKind.AUDIO) &&
+            descriptor?.primaryKind == MediaKind.VIDEO &&
             rawHero.isEmpty()
         ) {
             filteredPrimary.take(5)
@@ -844,13 +848,22 @@ class HomeViewModel(
                 var hasMore = primaryPage?.hasMore ?: false
                 var autoSkipped = 0
 
+                val usesCinema = plugin.descriptor.primaryKind == MediaKind.VIDEO
                 while (primaryItems.isNotEmpty() && hasMore && autoSkipped < MAX_AUTO_SKIP_FILTERED_PAGES) {
                     val allCandidates = primaryItems + heroItems + homeFeed.sections.flatMap { it.items }
                     val cachedTags = loadCachedTags(siteId, allCandidates)
                     val visiblePrimary = countAllowed(primaryItems, effectiveBlockedTerms, blockedEnabled, cachedTags)
-                    val visibleHero = countAllowed(heroItems, effectiveBlockedTerms, blockedEnabled, cachedTags)
-                    val visibleSection = homeFeed.sections.sumOf { sec ->
-                        countAllowed(sec.items, effectiveBlockedTerms, blockedEnabled, cachedTags)
+                    val visibleHero = if (usesCinema) {
+                        countAllowed(heroItems, effectiveBlockedTerms, blockedEnabled, cachedTags)
+                    } else {
+                        0
+                    }
+                    val visibleSection = if (usesCinema) {
+                        homeFeed.sections.sumOf { sec ->
+                            countAllowed(sec.items, effectiveBlockedTerms, blockedEnabled, cachedTags)
+                        }
+                    } else {
+                        0
                     }
                     if (visiblePrimary > 0 || visibleHero > 0 || visibleSection > 0) break
                     val pageToLoad = nextPageNum ?: (currentPageNum + 1)

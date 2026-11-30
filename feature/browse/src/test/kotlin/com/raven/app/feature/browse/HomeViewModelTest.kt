@@ -834,4 +834,198 @@ class HomeViewModelTest {
                 cancelAndIgnoreRemainingEvents()
             }
         }
+
+    @Test
+    fun `comic, serial comic, photo, and audio sites keep masonry waterfall layout even when home feed includes hero and sections`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+
+            fun waterfallPlugin(siteId: SiteId, name: String, kind: MediaKind): FakeSitePlugin = FakeSitePlugin(
+                descriptor = SiteDescriptor(
+                    id = siteId,
+                    displayName = name,
+                    shortName = name,
+                    primaryKind = kind,
+                    defaultHost = "${siteId.value}.example",
+                    capabilities = setOf(SiteCapability.FEED),
+                ),
+                homeHandler = {
+                    val items = listOf(
+                        sampleMediaItem(siteId, "p1", kind, title = "$name Item 1"),
+                        sampleMediaItem(siteId, "p2", kind, title = "$name Item 2"),
+                    )
+                    HomeFeed(
+                        siteId = siteId,
+                        heroItems = items,
+                        sections = listOf(
+                            FeedSection(
+                                id = "popular",
+                                title = "热门",
+                                items = items,
+                                seeAllRequest = FeedRequest(siteId = siteId, section = "popular"),
+                            ),
+                        ),
+                        primaryFeedPage = FeedPage(items = items, nextPage = 2, hasMore = true),
+                    )
+                },
+            )
+
+            val comicSite = waterfallPlugin(SiteId.JMCOMIC, "JMComic", MediaKind.COMIC)
+            val serialComicSite = waterfallPlugin(SiteId.MANGACOPY, "MangaCopy", MediaKind.SERIAL_COMIC)
+            val photoSite = waterfallPlugin(SiteId.COSPLAYTELE, "CosplayTele", MediaKind.PHOTO)
+            val audioSite = waterfallPlugin(SiteId.ASMR100, "ASMR100", MediaKind.AUDIO)
+            val videoSite = FakeSitePlugin(
+                descriptor = SiteDescriptor(
+                    id = SiteId.R34V,
+                    displayName = "R34V",
+                    shortName = "R34V",
+                    primaryKind = MediaKind.VIDEO,
+                    defaultHost = "r34v.example",
+                    capabilities = setOf(SiteCapability.FEED),
+                ),
+                homeHandler = {
+                    val items = listOf(sampleMediaItem(SiteId.R34V, "v1", MediaKind.VIDEO, title = "Video 1"))
+                    HomeFeed(
+                        siteId = SiteId.R34V,
+                        primaryFeedPage = FeedPage(items = items),
+                    )
+                },
+            )
+
+            val vm = HomeViewModel(
+                siteRegistry = SiteRegistry(listOf(comicSite, serialComicSite, photoSite, audioSite, videoSite)),
+                preferencesRepository = harness.preferencesRepository,
+                blockedTermsRepository = harness.blockedTermsRepository,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                browsePositionRepository = harness.browsePositionRepository,
+                dispatchers = harness.dispatchers,
+            )
+
+            vm.uiState.test {
+                advanceUntilIdle()
+                val comicState = expectMostRecentItem()
+                assertEquals(MediaKind.COMIC, comicState.activeSite?.primaryKind)
+                assertTrue(comicState.heroItems.isNotEmpty())
+                assertTrue(comicState.sections.isNotEmpty())
+                assertTrue(comicState.isGalleryHome)
+                assertFalse(comicState.usesCinemaLayout)
+
+                vm.selectSite(SiteId.MANGACOPY)
+                advanceUntilIdle()
+                val serialState = expectMostRecentItem()
+                assertEquals(MediaKind.SERIAL_COMIC, serialState.activeSite?.primaryKind)
+                assertTrue(serialState.heroItems.isNotEmpty())
+                assertTrue(serialState.sections.isNotEmpty())
+                assertTrue(serialState.isGalleryHome)
+                assertFalse(serialState.usesCinemaLayout)
+
+                vm.selectSite(SiteId.COSPLAYTELE)
+                advanceUntilIdle()
+                val photoState = expectMostRecentItem()
+                assertEquals(MediaKind.PHOTO, photoState.activeSite?.primaryKind)
+                assertTrue(photoState.heroItems.isNotEmpty())
+                assertTrue(photoState.sections.isNotEmpty())
+                assertTrue(photoState.isGalleryHome)
+                assertFalse(photoState.usesCinemaLayout)
+
+                vm.selectSite(SiteId.ASMR100)
+                advanceUntilIdle()
+                val audioState = expectMostRecentItem()
+                assertEquals(MediaKind.AUDIO, audioState.activeSite?.primaryKind)
+                assertTrue(audioState.heroItems.isNotEmpty())
+                assertTrue(audioState.sections.isNotEmpty())
+                assertTrue(audioState.isAudioHome)
+                assertFalse(audioState.isGalleryHome)
+                assertFalse(audioState.usesCinemaLayout)
+
+                vm.selectSite(SiteId.R34V)
+                advanceUntilIdle()
+                val videoState = expectMostRecentItem()
+                assertTrue(videoState.isVideoHome)
+                assertFalse(videoState.isGalleryHome)
+                assertTrue(videoState.usesCinemaLayout)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `gallery home auto-skips blocked page 1 even when unrendered hero or sections have allowed items`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+            harness.blockedTermsRepository.addTerm(SiteId.JMCOMIC, "gore")
+
+            val plugin = FakeSitePlugin(
+                descriptor = SiteDescriptor(
+                    id = SiteId.JMCOMIC,
+                    displayName = "JMComic",
+                    shortName = "JMComic",
+                    primaryKind = MediaKind.COMIC,
+                    defaultHost = "jmcomic.example",
+                    capabilities = setOf(SiteCapability.FEED),
+                ),
+                homeHandler = {
+                    val blockedPage1 = sampleMediaItem(
+                        SiteId.JMCOMIC,
+                        "c1",
+                        MediaKind.COMIC,
+                        title = "Gore Book",
+                    )
+                    val allowedHero = sampleMediaItem(
+                        SiteId.JMCOMIC,
+                        "hero1",
+                        MediaKind.COMIC,
+                        title = "Popular Safe Book",
+                    )
+                    HomeFeed(
+                        siteId = SiteId.JMCOMIC,
+                        heroItems = listOf(allowedHero),
+                        sections = listOf(
+                            FeedSection(id = "popular", title = "热门", items = listOf(allowedHero)),
+                        ),
+                        primaryFeedPage = FeedPage(
+                            items = listOf(blockedPage1),
+                            nextPage = 2,
+                            hasMore = true,
+                        ),
+                    )
+                },
+                feedHandler = { req ->
+                    FeedPage(
+                        items = listOf(
+                            sampleMediaItem(
+                                SiteId.JMCOMIC,
+                                "c_page_${req.page}",
+                                MediaKind.COMIC,
+                                title = "Safe Page ${req.page}",
+                            ),
+                        ),
+                        nextPage = null,
+                        hasMore = false,
+                    )
+                },
+            )
+
+            val vm = HomeViewModel(
+                siteRegistry = SiteRegistry(listOf(plugin)),
+                preferencesRepository = harness.preferencesRepository,
+                blockedTermsRepository = harness.blockedTermsRepository,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                browsePositionRepository = harness.browsePositionRepository,
+                dispatchers = harness.dispatchers,
+            )
+
+            vm.uiState.test {
+                advanceUntilIdle()
+                val loaded = expectMostRecentItem()
+                assertFalse(loaded.usesCinemaLayout)
+                assertEquals(2, loaded.currentPage)
+                assertEquals(listOf("c_page_2"), loaded.primaryItems.map { it.id })
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
 }

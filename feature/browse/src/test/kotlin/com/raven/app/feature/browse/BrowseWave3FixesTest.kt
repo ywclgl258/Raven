@@ -468,7 +468,7 @@ class BrowseWave3FixesTest {
         }
 
     @Test
-    fun `RC-3 AUDIO home uses cinema layout and preserves heroItems and sections`() =
+    fun `RC-3 AUDIO home uses masonry waterfall layout and preserves primaryItems and sections`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
             val audioSite = FakeSitePlugin(
@@ -509,8 +509,8 @@ class BrowseWave3FixesTest {
                 advanceUntilIdle()
                 val state = expectMostRecentItem()
                 assertTrue(state.isAudioHome)
-                assertTrue(state.usesCinemaLayout)
-                assertEquals(listOf("rj01"), state.heroItems.map { it.id })
+                assertFalse(state.usesCinemaLayout)
+                assertEquals(listOf("rj01"), state.primaryItems.map { it.id })
                 assertEquals(listOf("人气音声 Top 10"), state.sections.map { it.title })
                 cancelAndIgnoreRemainingEvents()
             }
