@@ -286,9 +286,16 @@ fun SiteFeedScreenContent(
                         ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO)
                     }
                     "error" -> {
+                        val canVerifyChallenge = site?.let {
+                            com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in it.capabilities
+                        } == true
                         RavenErrorState(
                             message = uiState.errorMessage ?: "加载失败，请重试",
                             onRetry = onRefresh,
+                            secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else null,
+                            onSecondaryActionClick = if (canVerifyChallenge) {
+                                site?.let { activeSite -> { navigator.openSiteChallenge(activeSite.id) } }
+                            } else null,
                         )
                     }
                     "empty" -> {

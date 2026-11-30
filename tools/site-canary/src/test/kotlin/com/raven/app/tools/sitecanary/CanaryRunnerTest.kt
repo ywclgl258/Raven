@@ -83,6 +83,41 @@ class CanaryRunnerTest {
         assertEquals("timeout", site.probes.first().reason)
     }
 
+    @Test
+    fun `challenge-capable sites skip challenge-protected search and detail while running public home`() = runTest {
+        val albumId = "11111111-1111-4111-8111-111111111111"
+        val imgId = "33333333-3333-4333-8333-333333333333"
+        val homeHtml = """
+            <main><div class="masonry-grid">
+              <article class="masonry-item">
+                <a href="/album/$albumId">
+                  <img src="https://img.coserslove.com/pic/$albumId/$imgId/md.avif" alt="Sample" />
+                  <h3>Sample Album</h3>
+                </a>
+              </article>
+            </div></main>
+        """.trimIndent()
+        val registry = productionRegistry(FixtureHttp { request ->
+            val path = URI(request.url).path
+            if (path == "/") {
+                SiteHttpResponse(200, request.url, body = homeHtml.toByteArray())
+            } else {
+                SiteHttpResponse(
+                    code = 403,
+                    finalUrl = request.url,
+                    headers = mapOf("Cf-Mitigated" to listOf("challenge")),
+                    body = "Checking your browser".toByteArray(),
+                )
+            }
+        })
+
+        val site = CanaryRunner(listOf(registry.require(SiteId.COSERSLOVE))).run().sites.single()
+        assertEquals("coserslove", site.siteId)
+        assertEquals(listOf("passed", "skipped", "skipped"), site.probes.map { it.outcome })
+        assertEquals("challenge-verification-required", site.probes[1].reason)
+        assertEquals("challenge-verification-required", site.probes[2].reason)
+    }
+
     private class FixtureHttp(
         private val exchange: suspend (SiteHttpRequest) -> SiteHttpResponse,
     ) : HttpClientAdapter {

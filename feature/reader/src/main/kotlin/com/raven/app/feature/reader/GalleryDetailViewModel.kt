@@ -424,6 +424,7 @@ class GalleryDetailViewModel(
                     errorMessage = null,
                     authRequired = false,
                     authMessage = null,
+                    challengeRequired = false,
                 )
             }
 
@@ -494,6 +495,7 @@ class GalleryDetailViewModel(
                         isFavorite = isFavNow,
                         authRequired = false,
                         authMessage = null,
+                        challengeRequired = false,
                         errorMessage = null,
                     )
                 }
@@ -511,13 +513,16 @@ class GalleryDetailViewModel(
                         authMessage = auth.message.takeIf(String::isNotBlank)
                             ?: descriptor?.accessNote
                             ?: "该站点需要有效登录会话后才能查看图集详情。",
+                        challengeRequired = false,
                         errorMessage = null,
                     )
                 }
             } catch (error: Throwable) {
+                val isChallenge = error is SiteException.Forbidden && error.isChallenge
                 _uiState.update {
                     it.copy(
                         isLoading = false,
+                        challengeRequired = isChallenge,
                         errorMessage = error.message?.takeIf(String::isNotBlank) ?: "图集详情加载失败",
                     )
                 }

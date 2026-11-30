@@ -92,8 +92,8 @@ function Find-UnescapedRegexClosers([string]$pattern) {
 
 $callPattern = [regex]"\bRegex\s*\(\s*(?:pattern\s*=\s*)?(?<literal>$rawString|$string)"
 $deprecatedPattern = [regex]'@(?:kotlin\.)?Deprecated\b(?:\s*\((?:[^()]|\((?<Paren>)|\)(?<-Paren>))*(?(Paren)(?!))\))?\s*(?:(?:@\w+|\b\w+)\s+)*?(?:(?:fun\s+(?:<[^>]+>\s*)?(?:[\w.<>?]+\.)?|(?:class|interface|object|typealias|val|var)\s+)(?<name>\w+))'
-$liveSiteIdPattern = [regex]'\bSiteId\s*\.\s*(?:R34V|HANIME1|IWARA|MISSAV|JABLE|ROUVIDEO|PORNHUB|EHENTAI|EXHENTAI|NHENTAI|HITOMI|WNACG|JMCOMIC|MANGACOPY|RELAMANHUA|MANWA2|BAOZIMH|GUAZIMANHUA|HIPMH|FOURKHD|EVERIA|FOURKUP|GALLERYEPIC|COSPLAYTELE|ASMR100)\b'
-$liveSiteDomainLiteralPattern = [regex]'(?i)(?:rule34video\.com|hanime1\.me|iwara\.tv|missav\.(?:ws|ai|com|live)|jable\.(?:vip|tv)|rou\.video|pornhub\.com|e-hentai\.org|exhentai\.org|nhentai\.net|hitomi\.la|wnacg\.(?:com|org)|18comic\.|jmcomic|mangacopy\.|relamanhua\.|manwa2?\.|baozimh\.|guazimanhua\.|hipmh\.|4khd\.|everia\.club|4kup\.|galleryepic\.|cosplaytele\.|asmr100\.)'
+$liveSiteIdPattern = [regex]'\bSiteId\s*\.\s*(?:R34V|HANIME1|IWARA|MISSAV|JABLE|ROUVIDEO|PORNHUB|EHENTAI|EXHENTAI|NHENTAI|HITOMI|WNACG|JMCOMIC|MANGACOPY|RELAMANHUA|MANWA2|BAOZIMH|GUAZIMANHUA|HIPMH|FOURKHD|EVERIA|FOURKUP|GALLERYEPIC|COSPLAYTELE|COSERSLOVE|ASMR100)\b'
+$liveSiteDomainLiteralPattern = [regex]'(?i)(?:rule34video\.com|hanime1\.me|iwara\.tv|missav\.(?:ws|ai|com|live)|jable\.(?:vip|tv)|rou\.video|pornhub\.com|e-hentai\.org|exhentai\.org|nhentai\.net|hitomi\.la|wnacg\.(?:com|org)|18comic\.|jmcomic|mangacopy\.|relamanhua\.|manwa2?\.|baozimh\.|guazimanhua\.|hipmh\.|4khd\.|everia\.club|4kup\.|galleryepic\.|cosplaytele\.|coserslove\.|asmr100\.)'
 $okHttpPoolAllowlist = @(
     'core/network/src/main/kotlin/com/raven/app/core/network/RavenOkHttpPool.kt'
 )

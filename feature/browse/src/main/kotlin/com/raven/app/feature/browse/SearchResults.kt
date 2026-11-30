@@ -115,9 +115,15 @@ internal fun SingleSiteResultsBody(
                     }
                 }
                 "error" -> {
+                    val canVerifyChallenge =
+                        com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in activeSite.capabilities
                     RavenErrorState(
                         message = uiState.singleSiteError ?: "搜索失败",
                         onRetry = onRetry,
+                        secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else null,
+                        onSecondaryActionClick = if (canVerifyChallenge) {
+                            { navigator.openSiteChallenge(activeSite.id) }
+                        } else null,
                     )
                 }
                 "empty" -> {

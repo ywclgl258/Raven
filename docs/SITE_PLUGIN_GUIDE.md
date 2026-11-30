@@ -141,7 +141,7 @@ flowchart LR
 
 ---
 
-## 3. 全部 25 个在线站点维护总表
+## 3. 全部 26 个在线站点维护总表
 
 ### 3.1 视频站点（`:sites:video`，7 站）
 
@@ -179,7 +179,7 @@ flowchart LR
 
 > 连载漫画统一使用 `MediaKind.SERIAL_COMIC`，在站点切换器、媒体筛选与 `LibraryMediaFilter` 中单独成组。
 
-### 3.4 写真站点（`:sites:gallery`，5 站，统一由 `WordPressPhotoEngine` 驱动）
+### 3.4 写真站点（`:sites:gallery`，6 站：前 5 站由 `WordPressPhotoEngine` 驱动，`coserslove` 独立 Astro 解析）
 
 | `SiteId` | 实现类（`sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/`） | 主域名 & 媒体域 | 认证方式 | 暴露能力接口 | 核心解析与特殊协议要点 |
 |---|---|---|---|---|---|
@@ -188,6 +188,7 @@ flowchart LR
 | `4kup` | `FourKupSitePlugin.kt` | `4kup.net`；媒体：`blogger.googleusercontent.com` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 标准 `PhotoRouteScheme.WordPressPath`；GeneratePress 单页文章 `/<slug>/`；文章 `img[src]` 多为 `data:image/gif` 占位图，高清原图在 `a.thumb-photo[href]`，启用 `preferAnchorHref = true` 与 `allowedUrlSubstrings = setOf("googleusercontent.com")` |
 | `galleryepic` | `GalleryEpicSitePlugin.kt` | `galleryepic.com`；媒体：`static.galleryepic.xyz` | `None` | `Feed`, `Gallery`, `Search`（**目录搜索**）, `Directory`, `Link` | Next.js 站点，`PhotoRouteScheme.GalleryEpicRoutes`（`/en/cosplays/N`、`/en/coser/<id>/N`、`/en/character/<id>`、`/en/parody/<id>`）；`SearchSource.isDirectorySearch = true`，搜索查 `/en/cosers/N?coserName=<q>`；详情用 `ImageExtractionSpec.NextJsRscUuidPayload` 从 RSC `"images":[...]` 抽出全部 UUID 拼为 `https://static.galleryepic.xyz/image/<uuid>`（绕过仅 12 张 HTML 预览限制）；`<dl><dt>/<dd>` 抽 Cosplayer/Character/Series/Contents；Coser 分页器严格限定前缀 `/en/coser/<id>/` |
 | `cosplaytele` | `CosplayteleSitePlugin.kt` | `cosplaytele.com`；媒体：`*.cossora.stream`（视频） | `None` | `Feed`, `Gallery`, `Video`（**双媒**）, `Search`, `MediaTransportHook`, `Link` | 标准 `WordPressPath`；`strictPrimaryContainer = true` 锁定 `div#gallery-1` 隔离底部 `.crp_related` 推荐缩略图；`blockquote` 解析 Cosplayer/Character/Series；内置 `CossoraAesProtocol` 扫描并解密 `https://cossora.stream/embed/<uuid>` AES-256-CBC 加密的 HLS 视频，通过 `GalleryDetail.embeddedVideos` 独立呈现，并通过 `VideoSource` + `MediaTransportHook`（补 `Referer: https://cossora.stream/`）在播放器中直接播放 |
+| `coserslove` | `CosersloveSitePlugin.kt`（配套 `CosersloveParser.kt`） | `coserslove.com`；媒体：`img.coserslove.com`（`.avif`） | `None`（支持 `CHALLENGE_VERIFICATION` 可见人工过检 C1） | `Feed`, `Gallery`, `Search`, `Directory`, `Link` | Astro SSR；`div.masonry-grid article.masonry-item` 列表卡与 `nav[aria-label=Pagination]` 分页；`/album/{uuid}` 严格按 `/pic/{albumUuid}/{imgUuid}/{variant}.{ext}` 隔离图页与相关推荐并解析 Astro props/DOM 高清变体；支持 `/search?q=` 与 `/cosers`、`/categories`、`/tags` 目录；遇 CF 挑战抛出 `Forbidden(isChallenge = true)` 唤醒应用内可见 WebView 人工安全验证通道，请求固定 `allowCookies = false` 避免账号 `CookieJar` 覆盖 `cf_clearance` |
 
 ---
 

@@ -66,7 +66,7 @@ class AlertStateTests(unittest.TestCase):
     def test_report_rejects_duplicate_or_missing_sites(self):
         report = self.path.with_name("report.json")
         sample = {"siteId": "missav", "probes": [{"stage": stage, "outcome": "skipped"} for stage in alerts.STAGES]}
-        for rows in ([sample], [sample] * 24):
+        for rows in ([sample], [sample] * 26):
             with self.subTest(count=len(rows)), self.assertRaises(ValueError):
                 report.write_text(json.dumps({"sites": rows}), encoding="utf-8")
                 alerts.read_report(report)

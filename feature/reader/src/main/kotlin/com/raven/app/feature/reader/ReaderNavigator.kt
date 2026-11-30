@@ -129,6 +129,9 @@ interface ReaderNavigator {
 
     fun openSiteAccount(siteId: SiteId)
 
+    /** Strategy C1: opens visible human challenge verification for sites declaring `CHALLENGE_VERIFICATION`. */
+    fun openSiteChallenge(siteId: SiteId, targetUrl: String? = null) {}
+
     fun setSystemBarsVisible(visible: Boolean)
 
     /**

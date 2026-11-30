@@ -61,12 +61,13 @@ value class SiteId(val value: String) {
         val GUAZIMANHUA = SiteId("guazimanhua")
         val HIPMH = SiteId("hipmh")
 
-        // Photo / Gallery sites (5)
+        // Photo / Gallery sites (6)
         val FOURKHD = SiteId("4khd")
         val EVERIA = SiteId("everia")
         val FOURKUP = SiteId("4kup")
         val GALLERYEPIC = SiteId("galleryepic")
         val COSPLAYTELE = SiteId("cosplaytele")
+        val COSERSLOVE = SiteId("coserslove")
 
         // Audio (音声/ASMR) sites (1)
         val ASMR100 = SiteId("asmr100")
@@ -99,7 +100,7 @@ value class SiteId(val value: String) {
         )
 
         val PHOTO_SITES: List<SiteId> = listOf(
-            FOURKHD, EVERIA, FOURKUP, GALLERYEPIC, COSPLAYTELE,
+            FOURKHD, EVERIA, FOURKUP, GALLERYEPIC, COSPLAYTELE, COSERSLOVE,
         )
 
         val AUDIO_SITES: List<SiteId> = listOf(
@@ -111,7 +112,7 @@ value class SiteId(val value: String) {
 
         private val LIVE_SET: Set<SiteId> = ALL_LIVE.toSet()
 
-        /** All sources that may appear in personal library records (24 live + local). */
+        /** All sources that may appear in personal library records (26 live + local). */
         val LIBRARY_SOURCES: List<SiteId> = ALL_LIVE + LOCAL
 
         val RETIRED_HOSTS: Map<SiteId, String> = mapOf(

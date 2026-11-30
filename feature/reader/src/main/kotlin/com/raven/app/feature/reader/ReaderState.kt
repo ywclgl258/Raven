@@ -49,6 +49,7 @@ data class ReaderUiState(
     val offlineOnly: Boolean,
     val siteDisplayName: String = siteId.value,
     val supportsOriginalImages: Boolean = false,
+    val supportsChallengeVerification: Boolean = false,
     val isLoading: Boolean = true,
     val detail: GalleryDetail? = null,
     val pageNumbers: List<Int> = emptyList(),
@@ -103,6 +104,7 @@ data class ReaderUiState(
     val exportStatusText: String? = null,
     val authRequired: Boolean = false,
     val authMessage: String? = null,
+    val challengeRequired: Boolean = false,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
 ) {

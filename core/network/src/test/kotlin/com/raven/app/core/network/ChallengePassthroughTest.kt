@@ -3,20 +3,27 @@ package com.raven.app.core.network
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.ChallengeSession
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChallengePassthroughTest {
@@ -119,6 +126,81 @@ class ChallengePassthroughTest {
             val recorded2 = server.takeRequest()
             assertEquals("DefaultRavenUA", recorded2.getHeader("User-Agent"))
             assertNull(recorded2.getHeader("Cookie"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun pageNoCookieNoRetryClientStillDeliversChallengeClearanceAndWebViewUa() {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val host = server.hostName
+            val challengeSiteId = SiteId("testchallenge")
+            val registry = SiteRegistry(
+                listOf(testPlugin(challengeSiteId, host = host, mediaHost = "img.example", supportsChallenge = true)),
+            )
+            val store = InMemorySiteSessionStore().apply {
+                saveChallengeSession(
+                    challengeSiteId,
+                    ChallengeSession(clearanceCookie = "page-clear-777", userAgent = "ExactWebViewUA/2.0", updatedAt = 1L),
+                )
+            }
+            val pool = RavenOkHttpPool(
+                cacheDir = null,
+                connectionPool = ConnectionPool(),
+                dispatcher = Dispatcher(),
+                dns = Dns.SYSTEM,
+                proxySelector = SystemProxySelector(),
+                cookieJar = SiteCookieJar(store, { registry }),
+                mediaRedirectCache = MediaRedirectCache(eligible = { false }),
+                peerTracker = PeerTracker(),
+                siteRegistryProvider = { registry },
+                sessionStoreProvider = { store },
+            )
+
+            // Exact request flags used by CosersloveSitePlugin: allowCookies=false, allowRetry=false, followRedirects=true
+            val siteRequest = SiteHttpRequest(
+                url = server.url("/album/11111111-1111-4111-8111-111111111111").toString(),
+                siteId = challengeSiteId,
+                kind = SiteRequestKind.PAGE,
+                followRedirects = true,
+                allowCookies = false,
+                allowCache = false,
+                allowRetry = false,
+                sessionScope = RequestSessionScope.SITE,
+            )
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .addHeader("Set-Cookie", "__cf_bm=ephemeral; Path=/")
+                    .setBody("<main>ok</main>"),
+            )
+            val client = pool.clientFor(siteRequest)
+            val okReq = Request.Builder()
+                .url(siteRequest.url)
+                .tag(SiteRequestTag::class.java, SiteRequestTag(siteId = challengeSiteId, siteRequest = siteRequest))
+                .build()
+            client.newCall(okReq).execute().close()
+
+            val recorded = server.takeRequest()
+            assertEquals("ExactWebViewUA/2.0", recorded.getHeader("User-Agent"))
+            assertEquals("cf_clearance=page-clear-777", recorded.getHeader("Cookie"))
+            // Ephemeral Set-Cookie must NOT pollute the account session bucket.
+            assertTrue(store.getCookies(challengeSiteId).isEmpty())
+
+            // HTTP 503 with Cf-Mitigated: challenge maps to Forbidden(isChallenge = true).
+            val challenge503 = SiteHttpErrorMapper.fromResponse(
+                SiteHttpResponse(
+                    code = 503,
+                    finalUrl = siteRequest.url,
+                    headers = mapOf("Cf-Mitigated" to listOf("challenge")),
+                    body = "Checking your browser".toByteArray(),
+                ),
+                siteId = challengeSiteId,
+            )
+            assertTrue(challenge503 is SiteException.Forbidden && challenge503.isChallenge)
         } finally {
             server.shutdown()
         }

@@ -12,7 +12,7 @@ import org.junit.Test
 
 class SiteChallengePolicyTest {
     private val descriptor = SiteDescriptor(
-        id = SiteId("coserslove"),
+        id = SiteId.COSERSLOVE,
         displayName = "Cosers爱",
         shortName = "CosersLove",
         primaryKind = MediaKind.PHOTO,

@@ -96,6 +96,7 @@ data class GalleryDetailUiState(
     val exportStatusText: String? = null,
     val authRequired: Boolean = false,
     val authMessage: String? = null,
+    val challengeRequired: Boolean = false,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
 ) {

@@ -12,19 +12,21 @@ class SiteModelsTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test
-    fun `site id collections contain exact 25 live plus local and 7 retired`() {
+    fun `site id collections contain exact 26 live plus local and 7 retired`() {
         assertEquals(7, SiteId.VIDEO_SITES.size)
         assertEquals(SiteId.HANIME1, SiteId.VIDEO_SITES.first())
         assertEquals(6, SiteId.COMIC_SITES.size)
         assertEquals(6, SiteId.SERIAL_COMIC_SITES.size)
-        assertEquals(5, SiteId.PHOTO_SITES.size)
+        assertEquals(6, SiteId.PHOTO_SITES.size)
+        assertTrue(SiteId.COSERSLOVE in SiteId.PHOTO_SITES)
+        assertTrue(SiteId.COSERSLOVE.isLive)
         assertEquals(1, SiteId.AUDIO_SITES.size)
         assertEquals(SiteId.ASMR100, SiteId.AUDIO_SITES.first())
-        assertEquals(25, SiteId.ALL_LIVE.size)
+        assertEquals(26, SiteId.ALL_LIVE.size)
         assertEquals(SiteId.HANIME1, SiteId.ALL_LIVE.first())
         assertEquals(SiteId.ASMR100, SiteId.ALL_LIVE.last())
-        assertEquals(25, SiteId.ALL_LIVE.toSet().size)
-        assertEquals(26, SiteId.LIBRARY_SOURCES.size)
+        assertEquals(26, SiteId.ALL_LIVE.toSet().size)
+        assertEquals(27, SiteId.LIBRARY_SOURCES.size)
         assertTrue(SiteId.LOCAL.isLocal)
         assertFalse(SiteId.LOCAL.isLive)
         assertTrue(SiteId.GLOBAL.isGlobal)

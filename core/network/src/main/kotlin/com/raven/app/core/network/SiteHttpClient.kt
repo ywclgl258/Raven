@@ -138,6 +138,20 @@ object SiteHttpErrorMapper {
                 message = "请求过于频繁，已被限流 (HTTP 429)",
                 siteId = siteId,
             )
+            503 -> {
+                if (isChallengeResponse(response)) {
+                    SiteException.Forbidden(
+                        isChallenge = true,
+                        message = "站点触发浏览器验证挑战 (HTTP 503)",
+                        siteId = siteId,
+                    )
+                } else {
+                    SiteException.Network(
+                        message = "请求失败：HTTP ${response.code}",
+                        siteId = siteId,
+                    )
+                }
+            }
             509 -> SiteException.QuotaExceeded(
                 message = "图片或流量配额已用尽 (HTTP 509)",
                 siteId = siteId,
@@ -394,7 +408,10 @@ class SiteHttpClient(
             request.allowCookies &&
             request.sessionScope == RequestSessionScope.SITE &&
             sessionStore.hasSession(effectiveSiteId)
-        if (!request.allowCache || request.authEpoch != null || hasSiteSession) {
+        val hasChallengeSession = effectiveSiteId != null &&
+            request.sessionScope == RequestSessionScope.SITE &&
+            sessionStore.getChallengeSession(effectiveSiteId) != null
+        if (!request.allowCache || request.authEpoch != null || hasSiteSession || hasChallengeSession) {
             builder.cacheControl(CacheControl.Builder().noCache().noStore().build())
         }
 

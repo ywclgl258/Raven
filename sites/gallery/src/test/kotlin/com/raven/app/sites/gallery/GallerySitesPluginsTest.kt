@@ -438,7 +438,7 @@ class GallerySitesPluginsTest {
     // ============================================================================================
 
     @Test
-    fun gallerySitesModuleRegistersAllFivePhotoPluginsIntoSiteRegistry() {
+    fun gallerySitesModuleRegistersAllSixPhotoPluginsIntoSiteRegistry() {
         val fakeHttp = FakeHttpClientAdapter()
         val koinApp = koinApplication {
             modules(
@@ -448,7 +448,7 @@ class GallerySitesPluginsTest {
         }
         try {
             val plugins = koinApp.koin.getAll<SitePlugin>()
-            assertEquals(5, plugins.size)
+            assertEquals(6, plugins.size)
             assertEquals(SiteId.PHOTO_SITES.toSet(), plugins.map { it.id }.toSet())
 
             val order = SiteId.ALL_LIVE.withIndex().associate { (i, id) -> id to i }
@@ -461,6 +461,7 @@ class GallerySitesPluginsTest {
             assertEquals(SiteId.FOURKUP, registry.findForMediaHost("blogger.googleusercontent.com")?.id)
             assertEquals(SiteId.GALLERYEPIC, registry.findForMediaHost("static.galleryepic.xyz")?.id)
             assertEquals(SiteId.COSPLAYTELE, registry.findForMediaHost("hls-cdn.cossora.stream")?.id)
+            assertEquals(SiteId.COSERSLOVE, registry.findForMediaHost("img.coserslove.com")?.id)
             // Everia intentionally registers zero fixed mediaDomains (rotating CDNs)
             assertNull(registry.findForMediaHost("karubox.top"))
 
@@ -475,6 +476,12 @@ class GallerySitesPluginsTest {
             val resolved4khd = registry.resolveLinkFromText("https://www.4khd.com/content/04/sample-set-one.html")
             assertEquals(SiteId.FOURKHD, resolved4khd?.first?.id)
             assertTrue(resolved4khd?.second is ResolvedLink.Gallery)
+
+            val resolvedCoserslove = registry.resolveLinkFromText(
+                "Album https://coserslove.com/album/11111111-1111-4111-8111-111111111111",
+            )
+            assertEquals(SiteId.COSERSLOVE, resolvedCoserslove?.first?.id)
+            assertTrue(resolvedCoserslove?.second is ResolvedLink.Gallery)
 
             listOf(SiteId.EVERIA, SiteId.FOURKHD, SiteId.FOURKUP, SiteId.COSPLAYTELE).forEach { id ->
                 assertTrue("$id should advertise TAG scope", SearchScope.TAG in registry.require(id).descriptor.searchScopes)
