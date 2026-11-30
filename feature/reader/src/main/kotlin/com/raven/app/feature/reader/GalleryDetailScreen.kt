@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,15 +39,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -83,6 +87,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -149,6 +154,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.designsystem.theme.ambientHeroGlow
@@ -378,6 +384,7 @@ fun GalleryDetailScreen(
                             onToggleFavorite = viewModel::toggleFavorite,
                             onToggleSeriesFollow = viewModel::toggleSeriesFollow,
                             onToggleLike = viewModel::toggleLike,
+                            onOpenShelfPicker = viewModel::openShelfPicker,
                             onOpenDownloadSheet = viewModel::openDownloadSheet,
                             onExportCbz = { viewModel.exportCbz() },
                             onDeleteBookmark = viewModel::deleteBookmark,
@@ -573,6 +580,7 @@ private fun GalleryDetailContent(
     onToggleFavorite: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleSeriesFollow: () -> Unit = {},
+    onOpenShelfPicker: () -> Unit = {},
     onOpenDownloadSheet: () -> Unit,
     onExportCbz: () -> Unit,
     onDeleteBookmark: (String) -> Unit,
@@ -588,56 +596,91 @@ private fun GalleryDetailContent(
     val isSerialComic = !detail.chaptersUrl.isNullOrBlank()
     val previewCount = if (showAllPreviewPages) totalPages else minOf(totalPages, INITIAL_PREVIEW_PAGE_LIMIT)
     val previewNumbers = remember(previewCount) { (1..previewCount).toList() }
+    var showAllComments by rememberSaveable(uiState.siteId.value, uiState.mediaId) {
+        mutableStateOf(false)
+    }
+    val allTags = remember(detail.categories, detail.characters, detail.tags) {
+        buildList {
+            addAll(detail.categories)
+            addAll(detail.characters)
+            addAll(detail.tags)
+        }.distinctBy { "${it.namespace}:${it.slug}".lowercase() }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val containerMaxWidth = maxWidth
+        val isWideTwoPane = containerMaxWidth >= RavenLayout.BREAKPOINT_LG_DP.dp
+        val rightPaneWidth = if (isWideTwoPane) (containerMaxWidth * 0.62f) else containerMaxWidth
         val gridColumns = when {
-            maxWidth >= 960.dp -> 6
-            maxWidth >= 720.dp -> 5
-            maxWidth >= 520.dp -> 4
+            rightPaneWidth >= 960.dp -> 6
+            rightPaneWidth >= 720.dp -> 5
+            rightPaneWidth >= 520.dp -> 4
             else -> 3
         }
         val previewRows = remember(previewNumbers, gridColumns) {
             previewNumbers.chunked(gridColumns)
         }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            // 1. Obsidian Hero Header with ambient glow (<= 0.18f)
-            item(key = "hero_header") {
-                GalleryHeroHeader(
-                    uiState = uiState,
-                    detail = detail,
-                    onOpenReader = onOpenReader,
-                    onOpenResumeTarget = onOpenResumeTarget,
-                    onOpenAuthor = onOpenAuthor,
-                    onLongPressAuthor = onLongPressAuthor,
-                    onToggleWatchLater = onToggleWatchLater,
-                    onToggleFavorite = onToggleFavorite,
-                    onToggleLike = onToggleLike,
-                    onToggleSeriesFollow = onToggleSeriesFollow,
-                    onOpenDownloadSheet = onOpenDownloadSheet,
-                    onExportCbz = onExportCbz,
-                )
-            }
+        val heroBlock: @Composable () -> Unit = {
+            GalleryHeroHeader(
+                uiState = uiState,
+                detail = detail,
+                onOpenReader = onOpenReader,
+                onOpenResumeTarget = onOpenResumeTarget,
+                onOpenAuthor = onOpenAuthor,
+                onLongPressAuthor = onLongPressAuthor,
+                onToggleWatchLater = onToggleWatchLater,
+                onToggleFavorite = onToggleFavorite,
+                onToggleLike = onToggleLike,
+                onToggleSeriesFollow = onToggleSeriesFollow,
+                onOpenShelfPicker = onOpenShelfPicker,
+                onFindSameWork = onFindSameWork,
+                onOpenDownloadSheet = onOpenDownloadSheet,
+                onExportCbz = onExportCbz,
+            )
+        }
 
-            val hasCrossSiteCandidate = detail.item.title.isNotBlank() ||
-                detail.item.author?.name?.isNotBlank() == true ||
-                detail.authors.any { it.name.isNotBlank() }
-            if (hasCrossSiteCandidate) {
-                item(key = "find_same_work") {
-                    RavenSecondaryButton(
-                        text = "跨站找同作",
-                        onClick = onFindSameWork,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+        val tagsBlock: @Composable (compact: Boolean) -> Unit = { compact ->
+            if (allTags.isNotEmpty()) {
+                val visibleTags = if (compact) allTags.take(18) else allTags
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    RavenSectionHeader(
+                        title = if (compact && allTags.size > visibleTags.size) "标签摘要 (${allTags.size})" else "标签",
+                        subtitle = "轻点搜索 · 长按复制、订阅或屏蔽",
                     )
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val dictRevision = uiState.tagDictionaryRevision
+                        visibleTags.forEach { tag ->
+                            val label = remember(tag, uiState.translateTags, dictRevision) {
+                                formatTagLabel(tag)
+                            }
+                            val isBlocked = isTagBlocked(tag)
+                            val isSubscribed = tagSubscriptionSlug(tag).lowercase() in uiState.subscribedTagSlugs
+                            GalleryTagChip(
+                                label = label,
+                                namespace = tag.namespace,
+                                isSubscribed = isSubscribed,
+                                isBlocked = isBlocked,
+                                onClick = { onOpenTag(tag) },
+                                onLongClick = { onLongPressTag(tag) },
+                            )
+                        }
+                    }
                 }
             }
+        }
 
-            // 2. Description (if present)
+        val detailBodyItems: LazyListScope.(includeTags: Boolean) -> Unit = { includeTags ->
+            // Description (if present)
             if (detail.description.isNotBlank()) {
                 item(key = "description") {
                     RavenGroupedSection(
@@ -654,7 +697,7 @@ private fun GalleryDetailContent(
                 }
             }
 
-            // 3. Embedded Videos (e.g., Cosplaytele Cossora HLS)
+            // Embedded Videos (e.g., Cosplaytele Cossora HLS)
             if (detail.embeddedVideos.isNotEmpty()) {
                 item(key = "embedded_videos") {
                     RavenHorizontalShelf(
@@ -677,53 +720,13 @@ private fun GalleryDetailContent(
                 }
             }
 
-            // 4. Translated Tags / Characters / Categories
-            val allTags = buildList {
-                addAll(detail.categories)
-                addAll(detail.characters)
-                addAll(detail.tags)
-            }.distinctBy { "${it.namespace}:${it.slug}".lowercase() }
-
-            if (allTags.isNotEmpty()) {
+            if (includeTags && allTags.isNotEmpty()) {
                 item(key = "tags") {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        RavenSectionHeader(
-                            title = "标签",
-                            subtitle = "轻点搜索 · 长按复制、订阅或屏蔽",
-                        )
-                        FlowRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            // Read tagDictionaryRevision so edited Chinese translations recompose chips live
-                            val dictRevision = uiState.tagDictionaryRevision
-                            allTags.forEach { tag ->
-                                val label = remember(tag, uiState.translateTags, dictRevision) {
-                                    formatTagLabel(tag)
-                                }
-                                val isBlocked = isTagBlocked(tag)
-                                val isSubscribed = tag.slug.lowercase() in uiState.subscribedTagSlugs
-                                GalleryTagChip(
-                                    label = label,
-                                    namespace = tag.namespace,
-                                    isSubscribed = isSubscribed,
-                                    isBlocked = isBlocked,
-                                    onClick = { onOpenTag(tag) },
-                                    onLongClick = { onLongPressTag(tag) },
-                                )
-                            }
-                        }
-                    }
+                    tagsBlock(false)
                 }
             }
 
-            // 5. Page Bookmarks Jump List
+            // Page Bookmarks Jump List
             if (uiState.pageBookmarks.isNotEmpty()) {
                 item(key = "bookmarks") {
                     PageBookmarksSection(
@@ -735,7 +738,7 @@ private fun GalleryDetailContent(
                 }
             }
 
-            // 6. 连载漫画：章节选择（替代图页预览）
+            // 连载漫画：章节选择（替代图页预览）
             if (isSerialComic) {
                 item(key = "chapter_picker") {
                     GalleryChapterPickerSection(
@@ -759,7 +762,7 @@ private fun GalleryDetailContent(
                 }
             }
 
-            // 7. Preview Thumbnails Grid Header（非连载漫画）
+            // Preview Thumbnails Grid Header（非连载漫画）
             if (!isSerialComic && totalPages > 0) {
                 item(key = "thumbs_header") {
                     RavenSectionHeader(
@@ -821,54 +824,69 @@ private fun GalleryDetailContent(
                 }
             }
 
-            // 7. Comments
+            // Comments (expandable when > 15 comments)
             if (detail.comments.isNotEmpty()) {
                 item(key = "comments") {
-                    RavenGroupedSection(
-                        title = "评论 (${detail.comments.size})",
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                    val displayedComments = if (showAllComments) detail.comments else detail.comments.take(15)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        detail.comments.take(15).forEachIndexed { index, comment ->
-                            if (index > 0) RavenGroupedDivider()
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                        RavenGroupedSection(
+                            title = "评论 (${detail.comments.size})",
+                        ) {
+                            displayedComments.forEachIndexed { index, comment ->
+                                if (index > 0) RavenGroupedDivider()
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Text(
-                                        text = comment.author.ifBlank { "匿名" },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colors.inkPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (comment.timestampLabel.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
                                         Text(
-                                            text = comment.timestampLabel,
-                                            style = MaterialTheme.typography.labelSmall.tabular(),
-                                            color = colors.inkTertiary,
+                                            text = comment.author.ifBlank { "匿名" },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = colors.inkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
                                         )
+                                        if (comment.timestampLabel.isNotBlank()) {
+                                            Text(
+                                                text = comment.timestampLabel,
+                                                style = MaterialTheme.typography.labelSmall.tabular(),
+                                                color = colors.inkTertiary,
+                                            )
+                                        }
                                     }
+                                    Text(
+                                        text = comment.body,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.inkSecondary,
+                                    )
                                 }
-                                Text(
-                                    text = comment.body,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.inkSecondary,
-                                )
                             }
+                        }
+                        if (!showAllComments && detail.comments.size > 15) {
+                            RavenSecondaryButton(
+                                text = "展开全部 ${detail.comments.size} 条评论",
+                                onClick = { showAllComments = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                variant = RavenSecondaryButtonVariant.Surface1,
+                            )
                         }
                     }
                 }
             }
 
-            // 8. Similar recommendations (respecting global/per-site blocked terms)
+            // Similar recommendations (respecting global/per-site blocked terms)
             val relatedItems = uiState.filteredRelated
             if (relatedItems.isNotEmpty()) {
                 item(key = "related") {
@@ -891,12 +909,71 @@ private fun GalleryDetailContent(
             }
         }
 
-        RavenScrollToTopButton(
-            listState = listState,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 18.dp, bottom = 22.dp),
-        )
+        if (isWideTwoPane) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag(ReaderTestTags.GALLERY_DETAIL_TWO_PANE),
+            ) {
+                // Left Fixed Pane: Cover + Primary/Secondary CTAs + Tag Summary
+                Column(
+                    modifier = Modifier
+                        .width((containerMaxWidth * 0.38f).coerceIn(320.dp, 420.dp))
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    heroBlock()
+                    tagsBlock(true)
+                }
+                VerticalDivider(
+                    thickness = 0.5.dp,
+                    color = colors.hairline,
+                )
+                // Right Scrollable Pane: Description / Chapters / Previews / Comments / Similar
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        detailBodyItems(allTags.size > 18)
+                    }
+                    RavenScrollToTopButton(
+                        listState = listState,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 18.dp, bottom = 22.dp),
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item(key = "hero_header") {
+                    heroBlock()
+                }
+                detailBodyItems(true)
+            }
+
+            RavenScrollToTopButton(
+                listState = listState,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 18.dp, bottom = 22.dp),
+            )
+        }
     }
 }

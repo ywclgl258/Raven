@@ -1,8 +1,10 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.network.NetworkQualifiers
+import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -52,6 +54,7 @@ val readerFeatureModule: Module = module {
             applicationScope = get(NetworkQualifiers.APPLICATION_SCOPE),
             subscriptionRepository = get(),
             handoff = get(),
+            recommendedOffscreenBudgetBytes = ReaderBuffer.recommendedOffscreenBudgetBytes(androidContext()),
         )
     }
 }

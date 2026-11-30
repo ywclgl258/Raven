@@ -43,6 +43,7 @@ internal class GalleryChapterController(
     private val update: ((GalleryDetailUiState) -> GalleryDetailUiState) -> Unit,
     private val snackbar: (String) -> Unit,
     private val setActiveMediaId: (String) -> Unit,
+    private val onChapterResumed: (detail: GalleryDetail, resolvedId: String) -> Unit = { _, _ -> },
 ) {
     private var chaptersJob: Job? = null
     private var resumeApplied: Boolean = false
@@ -154,6 +155,7 @@ internal class GalleryChapterController(
                     ),
                 )
             }
+            onChapterResumed(snapshot.detail, resumedId)
         }
     }
 

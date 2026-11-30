@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.reader.NormalizedCropRect
 import com.raven.app.core.media.reader.PreparedExport
+import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.media.reader.ReaderBufferState
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
@@ -76,6 +77,10 @@ data class ReaderUiState(
     val showStatusBar: Boolean = false,
     val tapZonesEnabled: Boolean = true,
     val autoSplitWidePages: Boolean = false,
+    val currentWidePageHalf: WidePageHalf = WidePageHalf.FULL,
+    val autoWebtoonUndoFromMode: ReaderMode? = null,
+    val offscreenMemoryBudgetMb: Int = (ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES / (1024L * 1024L)).toInt(),
+    val recommendedMemoryBudgetMb: Int = (ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES / (1024L * 1024L)).toInt(),
     val activeSheet: ReaderSheet = ReaderSheet.NONE,
     val activeQuickPanel: ReaderQuickPanel = ReaderQuickPanel.NONE,
     val autoPageIntervalSeconds: Int = 0,
@@ -160,6 +165,69 @@ data class ReaderUiState(
     val currentSheetPages: List<Int>
         get() = spreadNavigator?.sheetFor(currentPage) ?: listOf(currentPage)
 
+    val activeStripChapter: SerialStripChapter?
+        get() = if (preferences.mode == ReaderMode.STRIP && activeStripChapterId != null) {
+            appendedChapters.firstOrNull { it.mediaId == activeStripChapterId }
+        } else {
+            null
+        }
+
+    val activeDetail: GalleryDetail?
+        get() = activeStripChapter?.detail ?: detail
+
+    val activeUrl: String
+        get() = activeStripChapter?.url?.takeIf(String::isNotBlank)
+            ?: detail?.item?.url?.takeIf(String::isNotBlank)
+            ?: url
+
+    val activePageNumbers: List<Int>
+        get() = activeStripChapter?.pageNumbers ?: pageNumbers
+
+    val activeBufferState: ReaderBufferState<LoadedReaderPage>
+        get() = activeStripChapter?.bufferState ?: bufferState
+
+    internal val activeChapterIndex: Int
+        get() {
+            if (chapters.isEmpty()) return -1
+            val active = activeStripChapter
+            val item = active?.detail?.item ?: detail?.item ?: return -1
+            val chapterId = active?.mediaId ?: mediaId
+            val chapterUrl = active?.url ?: item.extra["chapterUrl"].orEmpty()
+            val hints = listOfNotNull(item.id, item.extra["chapterId"], item.extra["chapterUuid"], item.extra["chapterHid"])
+            return chapters.indexOfFirst { isMatchingSerialChapter(it, chapterId, chapterUrl, hints) }
+        }
+
+    val effectivePreviousChapter: MediaItem?
+        get() {
+            val idx = activeChapterIndex
+            return if (idx >= 0) {
+                chapters.getOrNull(idx - 1)?.takeIf { it.url.isNotBlank() }
+            } else {
+                previousChapter
+            }
+        }
+
+    val effectiveNextChapter: MediaItem?
+        get() {
+            val idx = activeChapterIndex
+            return if (idx >= 0) {
+                chapters.getOrNull(idx + 1)?.takeIf { it.url.isNotBlank() }
+            } else {
+                nextChapter
+            }
+        }
+
+    val tapZoneConfig: TapZoneConfig
+        get() = TapZoneConfig.parse(preferences.tapZonePreset, tapZonesEnabled)
+
+    val logicalPages: List<LogicalReaderPage>
+        get() = buildLogicalPages(
+            pageNumbers = pageNumbers,
+            pageAspectRatios = pageAspectRatios,
+            autoSplitWidePages = autoSplitWidePages &&
+                (preferences.mode == ReaderMode.LTR || preferences.mode == ReaderMode.RTL),
+        )
+
     val displayMediaId: String
         get() = if (preferences.mode == ReaderMode.STRIP) activeStripChapterId ?: mediaId else mediaId
 
@@ -171,6 +239,12 @@ data class ReaderUiState(
 
     val isCurrentPageRenderReady: Boolean
         get() {
+            val active = activeStripChapter
+            if (active != null) {
+                if (active.pageNumbers.isEmpty()) return false
+                val targetPage = activeStripChapterPage ?: active.pageNumbers.first()
+                return targetPage in active.bufferState.pages && targetPage !in active.bufferState.errors
+            }
             if (pageNumbers.isEmpty()) return false
             val targetPages = if (preferences.mode == ReaderMode.SPREAD) currentSheetPages else listOf(currentPage)
             return targetPages.all { p -> p in bufferState.pages && p !in bufferState.errors }
@@ -197,6 +271,7 @@ sealed interface ReaderEvent {
         val page: Int,
         val scrollOffsetPx: Int = 0,
         val chapterId: String? = null,
+        val wideHalf: WidePageHalf = WidePageHalf.FULL,
     ) : ReaderEvent
 
     data class RequestSaveDocument(

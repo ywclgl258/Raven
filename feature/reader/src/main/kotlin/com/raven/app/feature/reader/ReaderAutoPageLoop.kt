@@ -27,6 +27,7 @@ internal class ReaderAutoPageLoop(
     private val isUserInteracting: () -> Boolean,
     private val jumpToPage: (Int) -> Unit,
     private val jumpToChapterPage: (chapterId: String, page: Int) -> Unit = { _, page -> jumpToPage(page) },
+    private val jumpToLogicalPage: (page: Int, half: WidePageHalf) -> Unit = { page, _ -> jumpToPage(page) },
     private val preloadNextChapter: () -> Unit,
     private val requestNextChapterAtBoundary: () -> Boolean,
     private val notice: (String) -> Unit,
@@ -135,6 +136,33 @@ internal class ReaderAutoPageLoop(
                             s.appendedChapters.size > prevCount ||
                             s.hasReachedFinalSerialChapter ||
                             (!s.isAppendingNextChapter && s.appendNextChapterError != null)
+                    }
+                    continue
+                }
+
+                val useLogicalSplit = latest.slideshowOrder == SlideshowOrder.SEQUENTIAL &&
+                    latest.autoSplitWidePages &&
+                    (latest.preferences.mode == ReaderMode.LTR || latest.preferences.mode == ReaderMode.RTL)
+                if (useLogicalSplit) {
+                    val nextLogical = adjacentLogicalPage(
+                        logicalPages = latest.logicalPages,
+                        currentPage = latest.currentPage,
+                        currentHalf = latest.currentWidePageHalf,
+                        forward = true,
+                    )
+                    if (nextLogical != null) {
+                        jumpToLogicalPage(nextLogical.pageNumber, nextLogical.half)
+                    } else {
+                        val opensNextChapter = latest.queueSession?.hasNext != true &&
+                            requestNextChapterAtBoundary()
+                        update {
+                            it.copy(
+                                autoPageIntervalSeconds = 0,
+                                showQueueNextCard = it.queueSession?.hasNext == true,
+                            )
+                        }
+                        if (!opensNextChapter) notice("自动翻页已到达末尾")
+                        break
                     }
                     continue
                 }

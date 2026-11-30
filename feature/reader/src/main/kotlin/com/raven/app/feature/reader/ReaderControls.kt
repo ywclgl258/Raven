@@ -28,11 +28,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Brightness6
-import androidx.compose.material.icons.outlined.List
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ViewAgenda
@@ -172,6 +172,8 @@ internal fun ReaderBottomControlBar(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                 if (uiState.isSerialComic) {
+                    val prevChapter = uiState.effectivePreviousChapter
+                    val nextChapter = uiState.effectiveNextChapter
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -179,17 +181,17 @@ internal fun ReaderBottomControlBar(
                         ReaderChapterButton(
                             icon = Icons.Outlined.SkipPrevious,
                             label = "上一话",
-                            subtitle = uiState.previousChapter?.title
+                            subtitle = prevChapter?.title
                                 ?: if (uiState.isChapterListReady) "已是第一话" else "加载或重试",
                             enabled = !uiState.isChapterTransitionLoading &&
-                                (!uiState.isChapterListReady || uiState.previousChapter != null),
+                                (!uiState.isChapterListReady || prevChapter != null),
                             onClick = onPreviousChapter,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("reader_previous_chapter"),
                         )
                         ReaderChapterButton(
-                            icon = Icons.Outlined.List,
+                            icon = Icons.AutoMirrored.Outlined.List,
                             label = "选话",
                             subtitle = if (uiState.chapters.isNotEmpty()) {
                                 "共 ${uiState.chapters.size} 话"
@@ -205,10 +207,10 @@ internal fun ReaderBottomControlBar(
                         ReaderChapterButton(
                             icon = Icons.Outlined.SkipNext,
                             label = "下一话",
-                            subtitle = uiState.nextChapter?.title
+                            subtitle = nextChapter?.title
                                 ?: if (uiState.isChapterListReady) "已是最后一话" else "加载或重试",
                             enabled = !uiState.isChapterTransitionLoading &&
-                                (!uiState.isChapterListReady || uiState.nextChapter != null),
+                                (!uiState.isChapterListReady || nextChapter != null),
                             onClick = onNextChapter,
                             modifier = Modifier
                                 .weight(1f)
@@ -306,8 +308,8 @@ internal fun ReaderBottomControlBar(
                     if (uiState.effectiveSpread == 2) {
                         ReaderQuickBarButton(
                             icon = Icons.Outlined.ViewAgenda,
-                            label = "偏移 +1 页",
-                            active = uiState.preferences.spreadPageOffset > 0,
+                            label = "双页偏移 +1",
+                            active = uiState.preferences.isSpreadShiftedByOne(),
                             onClick = onToggleSpreadOffset,
                             modifier = Modifier.weight(1f),
                         )

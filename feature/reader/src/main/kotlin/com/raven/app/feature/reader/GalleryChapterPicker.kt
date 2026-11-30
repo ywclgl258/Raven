@@ -81,7 +81,7 @@ internal fun GalleryChapterPickerSection(
     }
     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = currentIndex)
     LaunchedEffect(currentIndex, ordered.size) {
-        if (currentIndex > 0) gridState.scrollToItem(currentIndex)
+        if (ordered.isNotEmpty()) gridState.scrollToItem(currentIndex)
     }
     val completedCount = chapters.count { readState.isCompleted(it.id) }
 

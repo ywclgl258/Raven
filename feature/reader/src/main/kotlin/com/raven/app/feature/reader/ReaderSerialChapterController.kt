@@ -211,7 +211,11 @@ internal class ReaderSerialChapterController(
             try {
                 prefetcher.awaitList()
                 prefetcher.ensurePrepared(detail)
-                val target = requestedChapter ?: prefetcher.prepared(direction)
+                val target = requestedChapter ?: when (direction) {
+                    SerialChapterDirection.PREVIOUS -> uiState().effectivePreviousChapter ?: prefetcher.prepared(direction)
+                    SerialChapterDirection.NEXT -> uiState().effectiveNextChapter ?: prefetcher.prepared(direction)
+                    null -> null
+                }
                 if (target == null) {
                     notice(
                         when (direction) {
@@ -332,6 +336,8 @@ internal class ReaderSerialChapterController(
                     attach(
                         chapter = chapter,
                         preferOriginal = supportsOriginalImages() && state.preferences.preferOriginalImages,
+                        initialPage = pages.min(),
+                        initialVisible = pages,
                     )
                 }
             }
@@ -389,6 +395,8 @@ internal class ReaderSerialChapterController(
             attach(
                 chapter = activeChapter,
                 preferOriginal = supportsOriginalImages() && state.preferences.preferOriginalImages,
+                initialPage = target,
+                initialVisible = setOf(target),
             )
         }
         tryEmitEvent(
@@ -405,8 +413,17 @@ internal class ReaderSerialChapterController(
         )
     }
 
-    private fun attach(chapter: SerialStripChapter, preferOriginal: Boolean) =
-        appendedChapters.attach(chapter = chapter, preferOriginal = preferOriginal)
+    private fun attach(
+        chapter: SerialStripChapter,
+        preferOriginal: Boolean,
+        initialPage: Int? = null,
+        initialVisible: Set<Int>? = null,
+    ) = appendedChapters.attach(
+        chapter = chapter,
+        preferOriginal = preferOriginal,
+        initialPage = initialPage,
+        initialVisible = initialVisible,
+    )
 
     private fun resolveSeriesMetadata(detail: GalleryDetail): RavenRoute.ReaderParent? =
         resolveReaderParent(detail, route.parent)

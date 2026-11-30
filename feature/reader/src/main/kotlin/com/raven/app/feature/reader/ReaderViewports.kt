@@ -271,7 +271,9 @@ internal fun StripReaderViewport(
                 !listState.canScrollForward &&
                 (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= totalCount - 1
         }.collect { atEnd ->
-            if (atEnd && currentCanStopAtSerialEnd) onEndReached()
+            // When smooth auto-scroll reaches the chapter bottom, invoke onEndReached so serial
+            // comics seamlessly append the next chapter instead of stalling forever at the footer.
+            if (atEnd && (currentCanStopAtSerialEnd || scrollTouch != null)) onEndReached()
         }
     }
 
@@ -371,9 +373,11 @@ internal fun StripReaderViewport(
                 }
             },
     ) {
+        val stripGapDp = uiState.preferences.stripPageGapDp.coerceIn(0, 24).dp
         LazyColumn(
             state = listState,
             userScrollEnabled = !isZoomed,
+            verticalArrangement = Arrangement.spacedBy(stripGapDp),
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -532,7 +536,7 @@ internal fun PagedHorizontalViewport(
     reverseLayout: Boolean,
     uiState: ReaderUiState,
     events: SharedFlow<ReaderEvent>,
-    onPageChanged: (Int) -> Unit,
+    onLogicalPageChanged: (Int, WidePageHalf) -> Unit,
     onSingleTap: () -> Unit,
     onRetryPage: (Int) -> Unit,
     onZoomedChanged: (Boolean) -> Unit,
@@ -540,34 +544,67 @@ internal fun PagedHorizontalViewport(
     onNextPage: () -> Unit,
     keyboardZoomSteps: SharedFlow<Float>,
 ) {
-    val pageNumbers = uiState.pageNumbers
+    val logicalPages = remember(uiState.pageNumbers, uiState.pageAspectRatios, uiState.autoSplitWidePages, uiState.preferences.mode) {
+        uiState.logicalPages
+    }
     val colorFilter = rememberReaderColorFilter(uiState.preferences)
-    key(reverseLayout, pageNumbers.size) {
-        val initialIdx = remember(pageNumbers) {
-            pageNumbers.indexOf(uiState.currentPage).coerceIn(0, (pageNumbers.size - 1).coerceAtLeast(0))
+    key(reverseLayout, uiState.pageNumbers.size) {
+        val initialIdx = remember {
+            findLogicalPageIndex(logicalPages, uiState.currentPage, uiState.currentWidePageHalf)
+                .coerceIn(0, (logicalPages.size - 1).coerceAtLeast(0))
         }
-        val pagerState = rememberPagerState(initialPage = initialIdx) { pageNumbers.size }
+        val pagerState = rememberPagerState(initialPage = initialIdx) { logicalPages.size }
         var isZoomed by remember { mutableStateOf(false) }
+        var isRealigning by remember { mutableStateOf(false) }
+        val currentLogicalPages by rememberUpdatedState(logicalPages)
+        val currentPageState by rememberUpdatedState(uiState.currentPage)
+        val currentHalfState by rememberUpdatedState(uiState.currentWidePageHalf)
+        val currentOnLogicalPageChanged by rememberUpdatedState(onLogicalPageChanged)
 
-        LaunchedEffect(pagerState, pageNumbers) {
+        // When a wide image finishes decoding and splits into two virtual halves, realign the pager
+        // to the active page under an alignment lock so the reader never jumps to an adjacent page.
+        LaunchedEffect(logicalPages, uiState.currentPage, uiState.currentWidePageHalf) {
+            if (logicalPages.isEmpty() || pagerState.isScrollInProgress) return@LaunchedEffect
+            val targetIdx = findLogicalPageIndex(logicalPages, uiState.currentPage, uiState.currentWidePageHalf)
+                .coerceIn(0, logicalPages.lastIndex)
+            if (pagerState.currentPage != targetIdx) {
+                isRealigning = true
+                try {
+                    pagerState.scrollToPage(targetIdx)
+                } finally {
+                    isRealigning = false
+                }
+            }
+        }
+
+        LaunchedEffect(pagerState) {
             snapshotFlow { pagerState.currentPage }
                 .distinctUntilChanged()
                 .collectLatest { idx ->
-                    val page = pageNumbers.getOrNull(idx) ?: return@collectLatest
-                    isZoomed = false
-                    onZoomedChanged(false)
-                    onPageChanged(page)
+                    if (isRealigning) return@collectLatest
+                    val entry = currentLogicalPages.getOrNull(idx) ?: return@collectLatest
+                    if (entry.pageNumber != currentPageState || entry.half != currentHalfState) {
+                        isZoomed = false
+                        onZoomedChanged(false)
+                    }
+                    currentOnLogicalPageChanged(entry.pageNumber, entry.half)
                 }
         }
 
-        LaunchedEffect(events, pageNumbers) {
+        LaunchedEffect(events) {
             events.collect { event ->
                 if (event is ReaderEvent.ScrollToPage) {
-                    val idx = pageNumbers.indexOf(event.page)
-                    if (idx in pageNumbers.indices && pagerState.currentPage != idx) {
+                    val pages = currentLogicalPages
+                    val idx = findLogicalPageIndex(pages, event.page, event.wideHalf)
+                    if (idx in pages.indices && pagerState.currentPage != idx) {
                         isZoomed = false
                         onZoomedChanged(false)
-                        pagerState.scrollToPage(idx)
+                        isRealigning = true
+                        try {
+                            pagerState.scrollToPage(idx)
+                        } finally {
+                            isRealigning = false
+                        }
                     }
                 }
             }
@@ -578,13 +615,14 @@ internal fun PagedHorizontalViewport(
             reverseLayout = reverseLayout,
             userScrollEnabled = !isZoomed,
             beyondViewportPageCount = 1,
-            key = { idx -> pageNumbers[idx] },
+            key = { idx -> logicalPages[idx].key },
             modifier = Modifier.fillMaxSize(),
         ) { idx ->
-            val pageNumber = pageNumbers[idx]
+            val entry = logicalPages[idx]
+            val pageNumber = entry.pageNumber
             val loaded = uiState.bufferState.pages[pageNumber]
             PagedReaderCanvas(
-                pageKey = "${if (reverseLayout) "rtl" else "ltr"}_$pageNumber",
+                pageKey = "${if (reverseLayout) "rtl" else "ltr"}_${entry.key}",
                 pageNumber = pageNumber,
                 loadedPage = loaded,
                 errorMessage = uiState.bufferState.errors[pageNumber],
@@ -600,9 +638,10 @@ internal fun PagedHorizontalViewport(
                         onZoomedChanged(zoomed)
                     }
                 },
-                tapZonesEnabled = uiState.tapZonesEnabled,
+                tapZoneConfig = uiState.tapZoneConfig,
                 isRtl = reverseLayout,
-                autoSplitWidePages = uiState.autoSplitWidePages,
+                widePageHalf = entry.half,
+                smartEdgeBackground = uiState.preferences.smartEdgeBackground,
                 onPreviousPage = onPreviousPage,
                 onNextPage = onNextPage,
                 keyboardZoomSteps = keyboardZoomSteps.takeIf { pagerState.currentPage == idx },
@@ -631,36 +670,58 @@ internal fun SpreadReaderViewport(
     }
     val pagerState = rememberPagerState(initialPage = initialSheet) { sheets.size }
     var isZoomed by remember { mutableStateOf(false) }
+    var isRealigningSheets by remember { mutableStateOf(false) }
+    var viewportWidthPx by remember { mutableStateOf(0) }
+    val bookPostureSplit = rememberBookPostureSplit(viewportWidthPx)
+
+    val currentSheets by rememberUpdatedState(sheets)
+    val currentPageState by rememberUpdatedState(uiState.currentPage)
+    val currentNavigator by rememberUpdatedState(navigator)
+    val currentOnSheetChanged by rememberUpdatedState(onSheetChanged)
 
     LaunchedEffect(sheets, uiState.currentPage) {
-        if (sheets.isEmpty() || pagerState.isScrollInProgress) return@LaunchedEffect
-        val targetIdx = navigator.sheetIndex(uiState.currentPage).coerceIn(0, sheets.lastIndex)
-        if (pagerState.currentPage != targetIdx) {
+        val targetIdx = resolveSpreadRealignmentTarget(
+            sheets = sheets,
+            currentPage = uiState.currentPage,
+            pagerIndex = pagerState.currentPage,
+            isUserScrolling = pagerState.isScrollInProgress,
+        ) ?: return@LaunchedEffect
+        isRealigningSheets = true
+        try {
             pagerState.scrollToPage(targetIdx)
+        } finally {
+            isRealigningSheets = false
         }
     }
 
-    LaunchedEffect(pagerState, sheets) {
+    LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }
             .distinctUntilChanged()
             .collectLatest { idx ->
-                val sheet = sheets.getOrNull(idx) ?: return@collectLatest
-                if (uiState.currentPage !in sheet) {
+                if (isRealigningSheets) return@collectLatest
+                val sheet = currentSheets.getOrNull(idx) ?: return@collectLatest
+                if (currentPageState !in sheet) {
                     isZoomed = false
                     onZoomedChanged(false)
                 }
-                onSheetChanged(sheet)
+                currentOnSheetChanged(sheet)
             }
     }
 
-    LaunchedEffect(events, sheets) {
+    LaunchedEffect(events) {
         events.collect { event ->
             if (event is ReaderEvent.ScrollToPage) {
-                val idx = navigator.sheetIndex(event.page)
-                if (idx in sheets.indices && pagerState.currentPage != idx) {
+                val latestSheets = currentSheets
+                val idx = currentNavigator.sheetIndex(event.page)
+                if (idx in latestSheets.indices && pagerState.currentPage != idx) {
                     isZoomed = false
                     onZoomedChanged(false)
-                    pagerState.scrollToPage(idx)
+                    isRealigningSheets = true
+                    try {
+                        pagerState.scrollToPage(idx)
+                    } finally {
+                        isRealigningSheets = false
+                    }
                 }
             }
         }
@@ -671,7 +732,9 @@ internal fun SpreadReaderViewport(
         userScrollEnabled = !isZoomed,
         beyondViewportPageCount = 1,
         key = { idx -> sheets[idx].joinToString("-") },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { viewportWidthPx = it.width },
     ) { idx ->
         val sheet = sheets[idx]
         SpreadSheetCanvas(
@@ -692,7 +755,9 @@ internal fun SpreadReaderViewport(
                     onZoomedChanged(zoomed)
                 }
             },
-            tapZonesEnabled = uiState.tapZonesEnabled,
+            tapZoneConfig = uiState.tapZoneConfig,
+            smartEdgeBackground = uiState.preferences.smartEdgeBackground,
+            bookPostureSplit = bookPostureSplit,
             onPreviousPage = onPreviousPage,
             onNextPage = onNextPage,
             keyboardZoomSteps = keyboardZoomSteps.takeIf { pagerState.currentPage == idx },
@@ -700,7 +765,13 @@ internal fun SpreadReaderViewport(
     }
 }
 
-internal fun clampReaderViewportPan(pan: PanOffset, viewport: IntSize, fit: ReaderFit, zoom: Float): PanOffset {
+internal fun clampReaderViewportPan(
+    pan: PanOffset,
+    viewport: IntSize,
+    fit: ReaderFit,
+    zoom: Float,
+    cropPercent: Int = 0,
+): PanOffset {
     if (viewport.width <= 0 || viewport.height <= 0) return PanOffset.ZERO
     val limit = ReaderGeometry.computePanLimit(
         bitmapWidth = viewport.width,
@@ -708,7 +779,7 @@ internal fun clampReaderViewportPan(pan: PanOffset, viewport: IntSize, fit: Read
         containerWidth = viewport.width,
         containerHeight = viewport.height,
         fit = fit,
-        cropPercent = 0,
+        cropPercent = cropPercent,
         zoom = zoom,
     )
     return ReaderGeometry.clampPan(pan, limit)

@@ -56,6 +56,9 @@ internal fun ReaderStatusBar(
     progressPercent: Int,
     autoPageIntervalSeconds: Int,
     modifier: Modifier = Modifier,
+    widePageHalf: WidePageHalf = WidePageHalf.FULL,
+    smoothStripScroll: Boolean = false,
+    autoScrollSpeedDp: Int = 0,
 ) {
     val colors = LocalRavenColors.current
     val context = LocalContext.current
@@ -110,8 +113,13 @@ internal fun ReaderStatusBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        val halfLabel = when (widePageHalf) {
+            WidePageHalf.FIRST_HALF -> " · 左/前"
+            WidePageHalf.SECOND_HALF -> " · 右/后"
+            WidePageHalf.FULL -> ""
+        }
         Text(
-            text = RavenFormatters.formatPageProgress(currentPage, totalPages),
+            text = RavenFormatters.formatPageProgress(currentPage, totalPages) + halfLabel,
             style = RavenTabularTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
             color = colors.inkPrimary,
         )
@@ -120,7 +128,24 @@ internal fun ReaderStatusBar(
             style = RavenTabularTextStyle.copy(fontSize = 11.sp),
             color = colors.inkSecondary,
         )
-        if (autoPageIntervalSeconds > 0) {
+        if (smoothStripScroll && autoScrollSpeedDp > 0) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoMode,
+                    contentDescription = "平滑连续滚动中",
+                    tint = colors.crimson,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = "${autoScrollSpeedDp}dp/s",
+                    style = RavenTabularTextStyle.copy(fontSize = 11.sp),
+                    color = colors.crimson,
+                )
+            }
+        } else if (autoPageIntervalSeconds > 0) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),

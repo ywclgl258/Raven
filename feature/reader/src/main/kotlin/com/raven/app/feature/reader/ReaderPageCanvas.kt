@@ -1,6 +1,9 @@
 package com.raven.app.feature.reader
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -12,16 +15,17 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,9 +34,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
@@ -48,12 +54,15 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.media.reader.NormalizedCropRect
 import com.raven.app.core.media.reader.PanOffset
+import com.raven.app.core.media.reader.ReaderEdgeColorSampler
 import com.raven.app.core.media.reader.ReaderGeometry
 import com.raven.app.core.media.reader.toSourceBounds
 import com.raven.app.core.model.ReaderFit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -84,9 +93,10 @@ internal fun PagedReaderCanvas(
     onRetry: () -> Unit,
     onZoomedChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    tapZonesEnabled: Boolean = true,
+    tapZoneConfig: TapZoneConfig = TapZoneConfig(),
     isRtl: Boolean = false,
-    autoSplitWidePages: Boolean = false,
+    widePageHalf: WidePageHalf = WidePageHalf.FULL,
+    smartEdgeBackground: Boolean = false,
     onPreviousPage: () -> Unit = {},
     onNextPage: () -> Unit = {},
     keyboardZoomSteps: SharedFlow<Float>? = null,
@@ -98,30 +108,47 @@ internal fun PagedReaderCanvas(
     var pan by remember(pageKey) { mutableStateOf(PanOffset.ZERO) }
     var doubleTapAnimJob by remember(pageKey) { mutableStateOf<Job?>(null) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-    var wideHalfIndex by remember(pageKey) { mutableIntStateOf(0) }
+
+    val fallbackBgArgb = colors.canvas.toArgb()
+    var sampledBgColor by remember(pageKey, smartEdgeBackground) { mutableStateOf(colors.canvas) }
+    LaunchedEffect(loadedPage?.bitmap, smartEdgeBackground, fallbackBgArgb) {
+        val bmp = loadedPage?.bitmap
+        sampledBgColor = if (!smartEdgeBackground || bmp == null || bmp.isRecycled) {
+            colors.canvas
+        } else {
+            val argb = withContext(Dispatchers.Default) {
+                ReaderEdgeColorSampler.sampleBitmap(bitmap = bmp, fallbackArgb = fallbackBgArgb)
+            }
+            Color(argb)
+        }
+    }
+    val canvasBgColor by animateColorAsState(
+        targetValue = sampledBgColor,
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = 220),
+        label = "pagedCanvasEdgeBg",
+    )
 
     val currentFit by rememberUpdatedState(fit)
     val currentCrop by rememberUpdatedState(cropPercent)
-    val currentLoaded by rememberUpdatedState(loadedPage)
     val currentOnSingleTap by rememberUpdatedState(onSingleTap)
     val currentOnZoomedChanged by rememberUpdatedState(onZoomedChanged)
-    val currentTapZonesEnabled by rememberUpdatedState(tapZonesEnabled)
+    val currentTapZoneConfig by rememberUpdatedState(tapZoneConfig)
     val currentIsRtl by rememberUpdatedState(isRtl)
-    val currentAutoSplit by rememberUpdatedState(autoSplitWidePages)
     val currentOnPreviousPage by rememberUpdatedState(onPreviousPage)
     val currentOnNextPage by rememberUpdatedState(onNextPage)
 
-    val isWideSplit = autoSplitWidePages &&
+    val isWideSplit = widePageHalf != WidePageHalf.FULL &&
         loadedPage != null &&
         loadedPage.pixelWidth > loadedPage.pixelHeight * WIDE_PAGE_ASPECT_RATIO
-    val source = remember(loadedPage, autoTrim, isWideSplit, isRtl, wideHalfIndex) {
+    val source = remember(loadedPage, autoTrim, isWideSplit, isRtl, widePageHalf) {
         loadedPage?.let { loaded ->
             val bounds = autoTrim.toSourceBounds(loaded.pixelWidth, loaded.pixelHeight)
             if (!isWideSplit) {
                 bounds
             } else {
                 val halfWidth = (loaded.pixelWidth / 2).coerceAtLeast(1)
-                val rightHalf = (isRtl && wideHalfIndex == 0) || (!isRtl && wideHalfIndex == 1)
+                val isFirstHalf = widePageHalf == WidePageHalf.FIRST_HALF
+                val rightHalf = (isRtl && isFirstHalf) || (!isRtl && !isFirstHalf)
                 if (rightHalf) {
                     val startX = loaded.pixelWidth - halfWidth
                     val trimmedStart = maxOf(bounds.offsetX, startX)
@@ -153,7 +180,6 @@ internal fun PagedReaderCanvas(
         doubleTapAnimJob?.cancel()
         zoom = ReaderGeometry.MIN_ZOOM
         pan = PanOffset.ZERO
-        wideHalfIndex = 0
         currentOnZoomedChanged(false)
     }
 
@@ -200,40 +226,29 @@ internal fun PagedReaderCanvas(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
+            .background(canvasBgColor)
             .clipToBounds()
             .onSizeChanged { viewportSize = it }
             .pointerInput(pageKey) {
                 detectTapGestures(
                     onTap = { tapOffset ->
                         val vw = viewportSize.width
-                        val loaded = currentLoaded
-                        val activeWideSplit = currentAutoSplit &&
-                            loaded != null &&
-                            loaded.pixelWidth > loaded.pixelHeight * WIDE_PAGE_ASPECT_RATIO
-                        if (!currentTapZonesEnabled || vw <= 0) {
+                        val vh = viewportSize.height
+                        if (vw <= 0 || vh <= 0) {
                             currentOnSingleTap()
                             return@detectTapGestures
                         }
-                        val fraction = tapOffset.x / vw.toFloat()
-                        val stepForward: () -> Unit = {
-                            if (activeWideSplit && wideHalfIndex == 0) {
-                                wideHalfIndex = 1
-                            } else {
-                                currentOnNextPage()
-                            }
-                        }
-                        val stepBackward: () -> Unit = {
-                            if (activeWideSplit && wideHalfIndex == 1) {
-                                wideHalfIndex = 0
-                            } else {
-                                currentOnPreviousPage()
-                            }
-                        }
-                        when {
-                            fraction < 0.28f -> if (currentIsRtl) stepForward() else stepBackward()
-                            fraction > 0.72f -> if (currentIsRtl) stepBackward() else stepForward()
-                            else -> currentOnSingleTap()
+                        when (
+                            resolveTapZoneAction(
+                                xFraction = tapOffset.x / vw.toFloat(),
+                                yFraction = tapOffset.y / vh.toFloat(),
+                                config = currentTapZoneConfig,
+                                isRtl = currentIsRtl,
+                            )
+                        ) {
+                            TapZoneAction.PREVIOUS -> currentOnPreviousPage()
+                            TapZoneAction.NEXT -> currentOnNextPage()
+                            TapZoneAction.TOGGLE_CHROME -> currentOnSingleTap()
                         }
                     },
                     onDoubleTap = { tapOffset ->
@@ -447,7 +462,9 @@ internal fun SpreadSheetCanvas(
     onRetryPage: (Int) -> Unit,
     onZoomedChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    tapZonesEnabled: Boolean = true,
+    tapZoneConfig: TapZoneConfig = TapZoneConfig(),
+    smartEdgeBackground: Boolean = false,
+    bookPostureSplit: BookPostureSplit? = null,
     onPreviousPage: () -> Unit = {},
     onNextPage: () -> Unit = {},
     keyboardZoomSteps: SharedFlow<Float>? = null,
@@ -466,7 +483,8 @@ internal fun SpreadSheetCanvas(
             onSingleTap = onSingleTap,
             onRetry = { onRetryPage(pageNum) },
             onZoomedChanged = onZoomedChanged,
-            tapZonesEnabled = tapZonesEnabled,
+            tapZoneConfig = tapZoneConfig,
+            smartEdgeBackground = smartEdgeBackground,
             onPreviousPage = onPreviousPage,
             onNextPage = onNextPage,
             modifier = modifier,
@@ -483,10 +501,29 @@ internal fun SpreadSheetCanvas(
     var doubleTapAnimJob by remember(sheetKey) { mutableStateOf<Job?>(null) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
 
+    val fallbackBgArgb = colors.canvas.toArgb()
+    val sampleBitmap = sheetPages.firstNotNullOfOrNull { pagesMap[it]?.bitmap }
+    var sampledBgColor by remember(sheetKey, smartEdgeBackground) { mutableStateOf(colors.canvas) }
+    LaunchedEffect(sampleBitmap, smartEdgeBackground, fallbackBgArgb) {
+        sampledBgColor = if (!smartEdgeBackground || sampleBitmap == null || sampleBitmap.isRecycled) {
+            colors.canvas
+        } else {
+            val argb = withContext(Dispatchers.Default) {
+                ReaderEdgeColorSampler.sampleBitmap(bitmap = sampleBitmap, fallbackArgb = fallbackBgArgb)
+            }
+            Color(argb)
+        }
+    }
+    val spreadBgColor by animateColorAsState(
+        targetValue = sampledBgColor,
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = 220),
+        label = "spreadCanvasEdgeBg",
+    )
+
     val currentCrop by rememberUpdatedState(cropPercent)
     val currentOnSingleTap by rememberUpdatedState(onSingleTap)
     val currentOnZoomedChanged by rememberUpdatedState(onZoomedChanged)
-    val currentTapZonesEnabled by rememberUpdatedState(tapZonesEnabled)
+    val currentTapZoneConfig by rememberUpdatedState(tapZoneConfig)
     val currentOnPreviousPage by rememberUpdatedState(onPreviousPage)
     val currentOnNextPage by rememberUpdatedState(onNextPage)
     val isZoomed by remember(sheetKey) { derivedStateOf { zoom > ReaderGeometry.MIN_ZOOM + 0.01f } }
@@ -506,29 +543,36 @@ internal fun SpreadSheetCanvas(
         keyboardZoomSteps?.collect { step ->
             doubleTapAnimJob?.cancel()
             zoom = ReaderGeometry.clampZoom(zoom + step)
-            pan = clampReaderViewportPan(pan, viewportSize, ReaderFit.HEIGHT, zoom)
+            pan = clampReaderViewportPan(pan, viewportSize, ReaderFit.HEIGHT, zoom, currentCrop)
         }
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
+            .background(spreadBgColor)
             .clipToBounds()
             .onSizeChanged { viewportSize = it }
             .pointerInput(sheetKey) {
                 detectTapGestures(
                     onTap = { tapOffset ->
                         val vw = viewportSize.width
-                        if (!currentTapZonesEnabled || vw <= 0) {
+                        val vh = viewportSize.height
+                        if (vw <= 0 || vh <= 0) {
                             currentOnSingleTap()
                             return@detectTapGestures
                         }
-                        val fraction = tapOffset.x / vw.toFloat()
-                        when {
-                            fraction < 0.28f -> currentOnPreviousPage()
-                            fraction > 0.72f -> currentOnNextPage()
-                            else -> currentOnSingleTap()
+                        when (
+                            resolveTapZoneAction(
+                                xFraction = tapOffset.x / vw.toFloat(),
+                                yFraction = tapOffset.y / vh.toFloat(),
+                                config = currentTapZoneConfig,
+                                isRtl = false,
+                            )
+                        ) {
+                            TapZoneAction.PREVIOUS -> currentOnPreviousPage()
+                            TapZoneAction.NEXT -> currentOnNextPage()
+                            TapZoneAction.TOGGLE_CHROME -> currentOnSingleTap()
                         }
                     },
                     onDoubleTap = { tapOffset ->
@@ -642,6 +686,7 @@ internal fun SpreadSheetCanvas(
         contentAlignment = Alignment.Center,
     ) {
         val cropFactor = 1f + ReaderGeometry.clampCropPercent(cropPercent) / 100f
+        val hingeSplit = bookPostureSplit?.takeIf { sheetPages.size == 2 }
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -652,16 +697,31 @@ internal fun SpreadSheetCanvas(
                     translationX = pan.x
                     translationY = pan.y
                 },
-            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = if (hingeSplit != null) {
+                Arrangement.Start
+            } else {
+                Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
+            },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            sheetPages.forEach { pageNum ->
+            sheetPages.forEachIndexed { slotIndex, pageNum ->
+                if (hingeSplit != null && slotIndex == 1) {
+                    Spacer(modifier = Modifier.width(hingeSplit.hingeWidthDp))
+                }
                 val loaded = pagesMap[pageNum]
                 val err = errorsMap[pageNum]
-                Box(
-                    modifier = Modifier
+                val paneModifier = if (hingeSplit != null) {
+                    val paneWidth = if (slotIndex == 0) hingeSplit.leftPaneWidthDp else hingeSplit.rightPaneWidthDp
+                    Modifier
+                        .width(paneWidth)
+                        .fillMaxHeight()
+                } else {
+                    Modifier
                         .weight(1f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                }
+                Box(
+                    modifier = paneModifier,
                     contentAlignment = Alignment.Center,
                 ) {
                     when {

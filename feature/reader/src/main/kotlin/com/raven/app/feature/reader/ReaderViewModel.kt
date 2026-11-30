@@ -14,6 +14,7 @@ import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.download.PlaybackQueueStore
+import com.raven.app.core.media.reader.AutoWebtoonDetector
 import com.raven.app.core.media.reader.ExportMode
 import com.raven.app.core.media.reader.GalleryExporter
 import com.raven.app.core.media.reader.GalleryPageRepository
@@ -31,6 +32,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +41,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlin.random.Random
 
 /** Active bottom sheet in [ReaderScreen]. */
@@ -77,6 +81,7 @@ class ReaderViewModel internal constructor(
     },
     subscriptionRepository: SubscriptionRepository? = null,
     handoff: ReaderChapterHandoff = ReaderChapterHandoff(),
+    private val recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
 ) : ViewModel() {
 
     internal constructor(
@@ -93,6 +98,7 @@ class ReaderViewModel internal constructor(
         applicationScope: CoroutineScope,
         subscriptionRepository: SubscriptionRepository,
         handoff: ReaderChapterHandoff,
+        recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
     ) : this(
         route = route,
         siteRegistry = siteRegistry,
@@ -107,6 +113,7 @@ class ReaderViewModel internal constructor(
         persistenceScope = applicationScope,
         subscriptionRepository = subscriptionRepository,
         handoff = handoff,
+        recommendedOffscreenBudgetBytes = recommendedOffscreenBudgetBytes,
         resolveConcurrency = { requested ->
             val targetSiteId = try {
                 SiteId.of(route.siteId)
@@ -184,6 +191,7 @@ class ReaderViewModel internal constructor(
         offlineOnly = offlineOnly,
         sharedRatios = { sharedAspectRatios },
         autoTrim = autoTrim,
+        onRatiosUpdated = ::maybeEvaluateAutoWebtoon,
     )
 
     /** Slider-drag preview capsule (see [ReaderScrubPreviewController]). */
@@ -208,6 +216,7 @@ class ReaderViewModel internal constructor(
         isUserInteracting = { isUserZoomedOrDragging || isScrubbing },
         jumpToPage = { page -> jumpToPage(page) },
         jumpToChapterPage = { chapterId, page -> jumpToPage(page = page, chapterId = chapterId) },
+        jumpToLogicalPage = { page, half -> jumpToLogicalPage(page = page, half = half) },
         preloadNextChapter = { preloadNextSerialChapterIfNeeded() },
         requestNextChapterAtBoundary = ::requestNextChapterAtBoundary,
         notice = ::emitSnackbar,
@@ -241,6 +250,7 @@ class ReaderViewModel internal constructor(
         resolveConcurrency = resolveConcurrency,
         emitEvent = { _events.tryEmit(it) },
         notice = ::emitSnackbar,
+        recommendedOffscreenBudgetBytes = recommendedOffscreenBudgetBytes,
     )
 
     private val progressStore = ReaderProgressStore(
@@ -301,6 +311,7 @@ class ReaderViewModel internal constructor(
         sharedAspectRatios = sharedAspectRatios,
         update = { transform -> _uiState.update(transform) },
         emitEvent = { _events.emit(it) },
+        onRatiosSeeded = ::maybeEvaluateAutoWebtoon,
     )
 
     private val bookmarks = ReaderBookmarkController(
@@ -332,6 +343,8 @@ class ReaderViewModel internal constructor(
 
     private var isUserZoomedOrDragging = false
     private var isScrubbing = false
+    private var autoWebtoonEvaluated = false
+    private val onlineThumbnailSemaphore = Semaphore(2)
 
     init {
         preferenceController.observe()
@@ -341,12 +354,39 @@ class ReaderViewModel internal constructor(
         loadGallery()
     }
 
+    private fun maybeEvaluateAutoWebtoon() {
+        if (autoWebtoonEvaluated) return
+        val state = _uiState.value
+        if (!state.preferences.autoWebtoonDetect ||
+            state.isPerBookOverride ||
+            state.preferences.mode == ReaderMode.STRIP ||
+            state.pageNumbers.isEmpty()
+        ) {
+            return
+        }
+        val sampleCount = minOf(AutoWebtoonDetector.DEFAULT_SAMPLE_PAGE_COUNT, state.pageNumbers.size)
+        val firstPages = state.pageNumbers.take(sampleCount)
+        val sampleRatios = LinkedHashMap<Int, Float>(sampleCount)
+        for (page in firstPages) {
+            val ratio = state.pageAspectRatios[page] ?: sharedAspectRatios[page]
+            if (ratio != null && ratio.isFinite() && ratio > 0f) {
+                sampleRatios[page] = ratio
+            }
+        }
+        if (sampleRatios.size < sampleCount) return
+        autoWebtoonEvaluated = true
+        if (AutoWebtoonDetector.isWebtoonFromWidthToHeightRatios(sampleRatios, samplePageCount = sampleCount)) {
+            preferenceController.applyAutoWebtoonSwitch(fromMode = state.preferences.mode)
+        }
+    }
+
     private fun seriesForProgress(detail: GalleryDetail): RavenRoute.ReaderParent? =
         chapterController.seriesFor(detail)
 
     fun loadGallery(forceRefresh: Boolean = false) {
         scrubPreview.cancel()
         isScrubbing = false
+        autoWebtoonEvaluated = false
         val state = _uiState.value
         val spreadAnchor = state.currentPage.takeIf {
             forceRefresh && state.preferences.mode == ReaderMode.SPREAD && state.pageNumbers.isNotEmpty()
@@ -438,6 +478,38 @@ class ReaderViewModel internal constructor(
         pageBuffer.current()?.updateWindow(page = safeAnchor, visible = safeVisible)
     }
 
+    internal fun onLogicalPageChanged(page: Int, half: WidePageHalf) {
+        if (_uiState.value.currentWidePageHalf != half) {
+            _uiState.update { it.copy(currentWidePageHalf = half) }
+        }
+        onVisiblePagesChanged(anchorPage = page, visiblePages = setOf(page))
+    }
+
+    internal fun jumpToLogicalPage(page: Int, half: WidePageHalf) {
+        val state = _uiState.value
+        if (state.pageNumbers.isEmpty()) return
+        progressStore.clearPending()
+        val target = nearestPageIn(state.pageNumbers, page)
+        _uiState.update {
+            it.copy(
+                currentPage = target,
+                currentWidePageHalf = half,
+            )
+        }
+        val visible = _uiState.value.currentSheetPages.toSet()
+        pageBuffer.current()?.updateWindow(page = target, visible = visible)
+        _events.tryEmit(
+            ReaderEvent.ScrollToPage(
+                page = target,
+                scrollOffsetPx = 0,
+                chapterId = mediaId,
+                wideHalf = half,
+            ),
+        )
+        progressStore.schedule(page = target, scrollOffsetPx = 0)
+        queue.onPageChanged(target)
+    }
+
     fun consumePendingStripRestoreOffset() {
         if (_uiState.value.pendingStripRestoreOffsetPx != null) {
             _uiState.update { it.copy(pendingStripRestoreOffsetPx = null) }
@@ -464,6 +536,7 @@ class ReaderViewModel internal constructor(
         _uiState.update {
             it.copy(
                 currentPage = target,
+                currentWidePageHalf = WidePageHalf.FULL,
                 stripScrollOffsetPx = if (it.preferences.mode == ReaderMode.STRIP) safeOffset else it.stripScrollOffsetPx,
                 pendingStripRestoreOffsetPx = if (it.preferences.mode == ReaderMode.STRIP && safeOffset > 0) safeOffset else null,
                 activeSheet = if (closeOverlays) ReaderSheet.NONE else it.activeSheet,
@@ -552,26 +625,63 @@ class ReaderViewModel internal constructor(
         val state = _uiState.value
         val atFinalSerialEnd = !state.isSerialComic ||
             (state.hasReachedFinalSerialChapter && state.nextStripChapter == null && !state.isAppendingNextChapter)
-        if (state.smoothStripScroll && atFinalSerialEnd) setSmoothStripScroll(false)
+        if (state.smoothStripScroll && atFinalSerialEnd) {
+            setSmoothStripScroll(false)
+            if (state.isSerialComic && state.hasReachedFinalSerialChapter) {
+                emitSnackbar("已滚动至最新一话")
+            }
+        }
         if (state.isSerialComic && state.preferences.mode == ReaderMode.STRIP) {
-            preloadNextSerialChapterIfNeeded(forceRetry = true)
-            return
+            if (!atFinalSerialEnd) {
+                if (state.smoothStripScroll && state.appendNextChapterError != null && !state.isAppendingNextChapter) {
+                    setSmoothStripScroll(false)
+                    emitSnackbar("下一话加载失败，连续滚动已暂停")
+                    return
+                }
+                preloadNextSerialChapterIfNeeded(forceRetry = !state.smoothStripScroll)
+                return
+            }
         }
         val lastPage = state.pageNumbers.lastOrNull() ?: return
-        onVisiblePagesChanged(
-            anchorPage = lastPage,
-            visiblePages = setOf(lastPage),
-            scrollOffsetPx = state.stripScrollOffsetPx,
-        )
+        if (state.activeStripChapterId == null) {
+            onVisiblePagesChanged(
+                anchorPage = lastPage,
+                visiblePages = setOf(lastPage),
+                scrollOffsetPx = state.stripScrollOffsetPx,
+            )
+        }
         if (_uiState.value.queueSession?.hasNext == true) {
             _uiState.update { it.copy(showQueueNextCard = true) }
-        } else {
+        } else if (!state.isSerialComic) {
             requestNextChapterAtBoundary()
         }
     }
 
     fun navigateAdjacentPage(forward: Boolean): Boolean {
         val state = _uiState.value
+        if (state.preferences.mode == ReaderMode.STRIP && state.appendedChapters.isNotEmpty()) {
+            return stepContinuousStrip(state = state, forward = forward, boundary = false)
+        }
+        if (state.autoSplitWidePages &&
+            (state.preferences.mode == ReaderMode.LTR || state.preferences.mode == ReaderMode.RTL)
+        ) {
+            val nextLogical = adjacentLogicalPage(
+                logicalPages = state.logicalPages,
+                currentPage = state.currentPage,
+                currentHalf = state.currentWidePageHalf,
+                forward = forward,
+            )
+            if (nextLogical != null) {
+                jumpToLogicalPage(nextLogical.pageNumber, nextLogical.half)
+                return true
+            } else if (forward && state.queueSession?.hasNext == true) {
+                _uiState.update { it.copy(showQueueNextCard = true) }
+                return true
+            } else if (forward && requestNextChapterAtBoundary()) {
+                return true
+            }
+            return false
+        }
         val nav = state.spreadNavigator ?: return false
         val target = nav.adjacentPage(currentPage = state.currentPage, forward = forward)
         if (target != null) {
@@ -594,6 +704,8 @@ class ReaderViewModel internal constructor(
      * - Returns `false` when `volumeKeyPaging` is disabled so Android handles media volume normally.
      * - Supports normal (`down -> next, up -> prev`) and reversed (`up -> next, down -> prev`) direction.
      * - Supports long-press jump straight to first / last page via [ReaderSpreadLayout.boundaryPage].
+     * - Respects appended STRIP chapters and `autoSplitWidePages` virtual halves so paging never
+     *   jumps back to chapter 1 or skips half of a wide spread.
      */
     fun handleVolumeKey(up: Boolean, isLongPress: Boolean): Boolean {
         val state = _uiState.value
@@ -601,6 +713,28 @@ class ReaderViewModel internal constructor(
             return false
         }
         val forward = if (state.preferences.reverseVolumeKeys) up else !up
+        if (state.preferences.mode == ReaderMode.STRIP && state.appendedChapters.isNotEmpty()) {
+            stepContinuousStrip(state = state, forward = forward, boundary = isLongPress)
+            return true
+        }
+        if (state.autoSplitWidePages &&
+            (state.preferences.mode == ReaderMode.LTR || state.preferences.mode == ReaderMode.RTL)
+        ) {
+            val logical = state.logicalPages
+            val target = if (isLongPress) {
+                if (forward) logical.lastOrNull() else logical.firstOrNull()
+            } else {
+                adjacentLogicalPage(logical, state.currentPage, state.currentWidePageHalf, forward)
+            }
+            if (target != null) {
+                jumpToLogicalPage(target.pageNumber, target.half)
+            } else if (forward && state.queueSession?.hasNext == true) {
+                _uiState.update { it.copy(showQueueNextCard = true) }
+            } else if (forward) {
+                requestNextChapterAtBoundary()
+            }
+            return true
+        }
         val nav = state.spreadNavigator ?: return false
         val target = if (isLongPress) {
             nav.boundaryPage(forward = forward)
@@ -615,6 +749,49 @@ class ReaderViewModel internal constructor(
             requestNextChapterAtBoundary()
         }
         return true
+    }
+
+    private fun stepContinuousStrip(
+        state: ReaderUiState,
+        forward: Boolean,
+        boundary: Boolean,
+    ): Boolean {
+        val ordered = buildList {
+            add(state.mediaId to state.pageNumbers)
+            state.appendedChapters.forEach { add(it.mediaId to it.pageNumbers) }
+        }
+        val activeId = state.displayMediaId
+        val activeIdx = ordered.indexOfFirst { it.first == activeId }.takeIf { it >= 0 } ?: 0
+        val (chapId, chapPages) = ordered[activeIdx]
+        if (chapPages.isEmpty()) return false
+        if (boundary) {
+            val target = if (forward) chapPages.last() else chapPages.first()
+            jumpToPage(page = target, chapterId = chapId)
+            return true
+        }
+        val curPage = state.displayCurrentPage
+        val curPageIdx = chapPages.indexOf(curPage).takeIf { it >= 0 }
+            ?: chapPages.indexOf(nearestPageIn(chapPages, curPage)).coerceAtLeast(0)
+        val nextIdx = curPageIdx + if (forward) 1 else -1
+        if (nextIdx in chapPages.indices) {
+            jumpToPage(page = chapPages[nextIdx], chapterId = chapId)
+            return true
+        }
+        val neighborChapIdx = activeIdx + if (forward) 1 else -1
+        val neighbor = ordered.getOrNull(neighborChapIdx)
+        if (neighbor != null && neighbor.second.isNotEmpty()) {
+            val targetPage = if (forward) neighbor.second.first() else neighbor.second.last()
+            jumpToPage(page = targetPage, chapterId = neighbor.first)
+            return true
+        }
+        if (forward && state.queueSession?.hasNext == true) {
+            _uiState.update { it.copy(showQueueNextCard = true) }
+            return true
+        }
+        if (forward && requestNextChapterAtBoundary()) {
+            return true
+        }
+        return false
     }
 
     // ---- Reader Preferences (Per-Book Override vs Site Default) ----
@@ -637,10 +814,29 @@ class ReaderViewModel internal constructor(
 
     fun toggleSpreadPageOffset() {
         preferenceController.updatePreferences {
-            it.copy(spreadPageOffset = if (it.spreadPageOffset > 0) 0 else 1)
+            val next = if (it.isSpreadShiftedByOne()) 0 else 1
+            it.copy(spreadPageOffset = next, spreadPageShift = next)
         }
         refreshSpreadWindow()
     }
+
+    fun toggleSpreadPageShift() = toggleSpreadPageOffset()
+
+    fun setTapZonePreset(preset: TapZonePreset) = preferenceController.setTapZonePreset(preset)
+
+    fun setTapZonesReversed(reversed: Boolean) = preferenceController.setTapZonesReversed(reversed)
+
+    fun setStripPageGapDp(gapDp: Int) = preferenceController.setStripPageGapDp(gapDp)
+
+    fun setSmartEdgeBackground(enabled: Boolean) = preferenceController.setSmartEdgeBackground(enabled)
+
+    fun setAutoWebtoonDetect(enabled: Boolean) = preferenceController.setAutoWebtoonDetect(enabled)
+
+    fun undoAutoWebtoonSwitch() = preferenceController.undoAutoWebtoonSwitch()
+
+    fun dismissAutoWebtoonBanner() = preferenceController.dismissAutoWebtoonBanner()
+
+    fun setMemoryBudgetMb(budgetMb: Int) = preferenceController.setMemoryBudgetMb(budgetMb)
 
     fun setSpreadSoloWidePages(enabled: Boolean) {
         preferenceController.updatePreferences {
@@ -751,16 +947,28 @@ class ReaderViewModel internal constructor(
     suspend fun loadThumbnailBitmap(pageNumber: Int, targetSizePx: Int = 360): Bitmap? {
         val state = _uiState.value
         val detail = state.detail ?: return null
-        return runCatching {
+        val ctx = resolveActivePageContext(state, detail, mediaId)
+        val loaderCall: suspend () -> Bitmap? = {
             pageLoader.loadThumbnailBitmap(
-                detail = detail,
+                detail = ctx.detail,
                 pageIndex = pageNumber,
                 targetSizePx = targetSizePx,
                 preferOriginal = false,
                 offlineOnly = offlineOnly,
-                sourceRoot = state.sourceRoot,
+                sourceRoot = ctx.sourceRoot,
             )
-        }.getOrNull()
+        }
+        return try {
+            if (offlineOnly || siteId.isLocal) {
+                loaderCall()
+            } else {
+                onlineThumbnailSemaphore.withPermit { loaderCall() }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     // ---- Sequential Queue Advancement ----

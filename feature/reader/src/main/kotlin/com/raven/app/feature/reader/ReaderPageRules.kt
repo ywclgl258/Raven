@@ -1,7 +1,7 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.media.reader.ReaderBufferState
-import com.raven.app.core.media.reader.ReaderGeometry
+import com.raven.app.core.media.reader.SpreadNavigator
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.ReaderStartPosition
@@ -20,6 +20,8 @@ internal data class ActivePageContext(
         val title: String,
         val coverUrl: String,
         val detail: GalleryDetail,
+        val sourceRoot: String,
+        val pageNumbers: List<Int>,
         val page: Int,
         val totalPages: Int,
         val bufferState: ReaderBufferState<LoadedReaderPage>,
@@ -30,12 +32,7 @@ internal fun resolveActivePageContext(
     fallbackDetail: GalleryDetail,
     mediaId: String,
 ): ActivePageContext {
-        val chapterId = state.activeStripChapterId
-        val chapter = if (state.preferences.mode == ReaderMode.STRIP && chapterId != null) {
-            state.appendedChapters.firstOrNull { it.mediaId == chapterId }
-        } else {
-            null
-        }
+        val chapter = state.activeStripChapter
         return if (chapter != null) {
             ActivePageContext(
                 mediaId = chapter.mediaId,
@@ -43,6 +40,8 @@ internal fun resolveActivePageContext(
                 title = chapter.title,
                 coverUrl = chapter.detail.item.coverUrl,
                 detail = chapter.detail,
+                sourceRoot = chapter.sourceRoot,
+                pageNumbers = chapter.pageNumbers,
                 page = state.activeStripChapterPage ?: state.currentPage,
                 totalPages = chapter.pageNumbers.size.coerceAtLeast(1),
                 bufferState = chapter.bufferState,
@@ -54,6 +53,8 @@ internal fun resolveActivePageContext(
                 title = fallbackDetail.item.title,
                 coverUrl = fallbackDetail.item.coverUrl,
                 detail = fallbackDetail,
+                sourceRoot = state.sourceRoot,
+                pageNumbers = state.pageNumbers,
                 page = state.currentPage,
                 totalPages = state.totalPages.coerceAtLeast(1),
                 bufferState = state.bufferState,
@@ -79,13 +80,20 @@ internal fun ReaderUiState.buildSpreadLayout(): ReaderSpreadLayout? {
     } else {
         emptySet()
     }
-    val offset = preferences.spreadPageOffset.coerceIn(0, 1)
-    if (effectiveSpread == 1 || (offset == 0 && widePages.isEmpty())) {
-        return ReaderSpreadLayout(ReaderGeometry.computeSpreadPairs(pageNumbers, effectiveSpread, preferences.combineCover))
+    val shiftByOne = preferences.isSpreadShiftedByOne()
+    if (effectiveSpread == 1 || widePages.isEmpty()) {
+        return ReaderSpreadLayout(
+            SpreadNavigator(
+                pages = pageNumbers,
+                spread = effectiveSpread,
+                combineCover = preferences.combineCover,
+                shiftByOne = shiftByOne,
+            ).sheets,
+        )
     }
     val sheets = buildList {
         var index = 0
-        var shiftRun = offset == 1
+        var shiftRun = shiftByOne
         while (index < pageNumbers.size) {
             val page = pageNumbers[index++]
             val solo = page in widePages || (page == 1 && !preferences.combineCover)
@@ -97,7 +105,7 @@ internal fun ReaderUiState.buildSpreadLayout(): ReaderSpreadLayout? {
                 index++
             }
             // Each solo cover or wide scan starts a new run of facing pages.
-            shiftRun = solo && offset == 1
+            shiftRun = solo && shiftByOne
         }
     }
     return ReaderSpreadLayout(sheets)
