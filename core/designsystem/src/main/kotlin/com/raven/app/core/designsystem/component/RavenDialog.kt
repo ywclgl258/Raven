@@ -23,11 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -88,7 +85,17 @@ fun RavenDialog(
     val windowSize = rememberRavenWindowSize()
     val dialogWidth = RavenLayout.computeDialogWidth(windowSize.widthDp)
     val maxHeight = (windowSize.heightDp * RavenLayout.DIALOG_MAX_HEIGHT_FRACTION).dp
-    val borderColor = if (reduceTransparency) colors.outlineSubtle else colors.hairline
+    val dialogBorderModifier = if (reduceTransparency) {
+        Modifier.border(0.75.dp, colors.outlineSubtle, RavenShapes.DialogShape)
+    } else {
+        Modifier.border(
+            width = 0.75.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(colors.lightRimTop, colors.rimHighlight, colors.lightRimBottom),
+            ),
+            shape = RavenShapes.DialogShape,
+        )
+    }
     val enterProgress = remember(motionReduced) { Animatable(if (motionReduced) 1f else 0f) }
     val dialogFocusRequester = remember { FocusRequester() }
 
@@ -134,7 +141,7 @@ fun RavenDialog(
                     scaleY = scale
                     translationY = (1f - p) * 12.dp.toPx()
                 }
-                .border(0.75.dp, borderColor, RavenShapes.DialogShape)
+                .then(dialogBorderModifier)
                 .onPreviewKeyEvent { keyEvent ->
                     if (dismissOnBackPress &&
                         keyEvent.type == KeyEventType.KeyUp &&
@@ -396,7 +403,7 @@ fun RavenInputDialog(
                 }
             }
 
-            OutlinedTextField(
+            RavenTextField(
                 value = value,
                 onValueChange = onValueChange,
                 modifier = Modifier
@@ -430,18 +437,6 @@ fun RavenInputDialog(
                             onConfirm()
                         }
                     },
-                ),
-                shape = RavenShapes.ControlShape,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = colors.inkPrimary,
-                    unfocusedTextColor = colors.inkPrimary,
-                    disabledTextColor = colors.inkTertiary,
-                    focusedContainerColor = colors.surface1,
-                    unfocusedContainerColor = colors.surface1,
-                    cursorColor = colors.crimson,
-                    focusedBorderColor = colors.crimson,
-                    unfocusedBorderColor = colors.outlineSubtle,
-                    errorBorderColor = colors.error,
                 ),
             )
         }
@@ -493,8 +488,9 @@ fun RavenLoadingDialog(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            CircularProgressIndicator(
+            RavenCircularProgress(
                 color = colors.crimson,
+                trackColor = colors.surface3,
                 strokeWidth = 2.5.dp,
                 modifier = Modifier.size(28.dp),
             )
