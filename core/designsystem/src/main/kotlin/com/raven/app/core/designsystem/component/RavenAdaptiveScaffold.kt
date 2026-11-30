@@ -29,17 +29,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -69,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
@@ -99,36 +89,36 @@ enum class RavenTopDestination(
     HOME(
         label = "首页",
         route = RavenRoute.Home,
-        selectedIcon = Icons.Filled.Home,
-        unselectedIcon = Icons.Outlined.Home,
+        selectedIcon = RavenIcons.Filled.Home,
+        unselectedIcon = RavenIcons.Outlined.Home,
         testTag = "nav_home",
     ),
     EXPLORE(
         label = "发现",
         route = RavenRoute.Explore,
-        selectedIcon = Icons.Filled.Explore,
-        unselectedIcon = Icons.Outlined.Explore,
+        selectedIcon = RavenIcons.Filled.Explore,
+        unselectedIcon = RavenIcons.Outlined.Explore,
         testTag = "nav_explore",
     ),
     SEARCH(
         label = "搜索",
         route = RavenRoute.Search(),
-        selectedIcon = Icons.Filled.Search,
-        unselectedIcon = Icons.Outlined.Search,
+        selectedIcon = RavenIcons.Filled.Search,
+        unselectedIcon = RavenIcons.Outlined.Search,
         testTag = "nav_search",
     ),
     LIBRARY(
         label = "鸦巢",
         route = RavenRoute.Library(),
-        selectedIcon = Icons.Filled.VideoLibrary,
-        unselectedIcon = Icons.Outlined.VideoLibrary,
+        selectedIcon = RavenIcons.Filled.VideoLibrary,
+        unselectedIcon = RavenIcons.Outlined.VideoLibrary,
         testTag = "nav_library",
     ),
     PROFILE(
         label = "我的",
         route = RavenRoute.Profile,
-        selectedIcon = Icons.Filled.Person,
-        unselectedIcon = Icons.Outlined.Person,
+        selectedIcon = RavenIcons.Filled.Person,
+        unselectedIcon = RavenIcons.Outlined.Person,
         testTag = "nav_profile",
     );
 

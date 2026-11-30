@@ -28,11 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Fingerprint
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -302,7 +298,7 @@ fun RavenAppLockOverlay(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Lock,
+                    imageVector = RavenIcons.Filled.Lock,
                     contentDescription = null,
                     tint = if (displayError != null) colors.error else colors.crimson,
                     modifier = Modifier.size(26.dp),
@@ -407,7 +403,7 @@ fun RavenAppLockOverlay(
                     text = "生物识别解锁",
                     onClick = onBiometricClick,
                     enabled = !lockedOut,
-                    leadingIcon = Icons.Rounded.Fingerprint,
+                    leadingIcon = RavenIcons.Outlined.Fingerprint,
                     shape = RavenShapes.PillShape,
                 )
             } else {
@@ -549,13 +545,13 @@ private fun PinPadButton(
     ) {
         when (label) {
             "DEL" -> Icon(
-                imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                imageVector = RavenIcons.AutoMirrored.Backspace,
                 contentDescription = null,
                 tint = fg,
                 modifier = Modifier.size(22.dp),
             )
             "OK" -> Icon(
-                imageVector = Icons.Rounded.Check,
+                imageVector = RavenIcons.Outlined.Check,
                 contentDescription = null,
                 tint = fg,
                 modifier = Modifier.size(24.dp),

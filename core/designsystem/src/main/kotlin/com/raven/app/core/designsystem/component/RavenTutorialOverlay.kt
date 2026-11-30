@@ -36,9 +36,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -65,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -127,7 +125,7 @@ fun computePredictiveBackTransform(
 data class RavenTutorialStep(
     val title: String,
     val description: String,
-    val icon: ImageVector = Icons.Outlined.AutoAwesome,
+    val icon: ImageVector = RavenIcons.Outlined.AutoAwesome,
     val badge: String? = null,
 )
 
@@ -318,7 +316,7 @@ private fun TutorialHeaderRow(
             )
         }
         RavenIconButton(
-            icon = Icons.Outlined.Close,
+            icon = RavenIcons.Outlined.Close,
             contentDescription = "关闭引导",
             onClick = onClose,
             tint = colors.inkSecondary,
