@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
@@ -31,6 +29,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
@@ -69,7 +68,7 @@ internal fun ChallengeSessionSettingsRow(
         title = "站点安全验证会话",
         subtitle = "管理 Cloudflare 等人工安全验证产生的加密临时会话（与账号完全隔离）",
         value = if (activeSiteIds.isEmpty()) "无活跃会话" else "${activeSiteIds.size} 个活跃",
-        icon = Icons.Outlined.VerifiedUser,
+        icon = RavenIcons.Outlined.VerifiedUser,
         showChevron = true,
         onClick = {
             revision += 1

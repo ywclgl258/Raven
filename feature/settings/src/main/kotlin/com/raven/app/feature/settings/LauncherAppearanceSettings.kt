@@ -1,8 +1,6 @@
 package com.raven.app.feature.settings
 
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,6 +17,7 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,7 +37,7 @@ internal fun LauncherAppearanceSettings(appearance: LauncherAppearance = koinInj
         title = "桌面图标",
         subtitle = "更换桌面入口的名称和图标",
         value = appearance.label(active),
-        icon = Icons.Outlined.Apps,
+        icon = RavenIcons.Outlined.Apps,
         showChevron = true,
         onClick = { open = true },
     )

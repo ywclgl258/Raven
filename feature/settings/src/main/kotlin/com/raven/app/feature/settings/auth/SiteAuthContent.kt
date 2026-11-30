@@ -10,20 +10,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.OpenInBrowser
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,9 +27,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.feature.settings.SettingsPrimaryButton
 import com.raven.app.feature.settings.SettingsSecondaryButton
@@ -82,7 +76,7 @@ internal fun SiteAuthContent(
                     modifier = Modifier.testTag("site_auth_close_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = if (verificationMode == VerificationMode.CHALLENGE) "取消验证" else "取消登录",
                         tint = colors.inkPrimary,
                     )
@@ -96,7 +90,7 @@ internal fun SiteAuthContent(
                         SiteAuthPhase.TARGET_READY, SiteAuthPhase.VERIFYING -> RavenStatusTone.SUCCESS
                         else -> RavenStatusTone.NEUTRAL
                     },
-                    icon = Icons.Outlined.Lock,
+                    icon = RavenIcons.Outlined.Lock,
                 )
             },
         )
@@ -136,7 +130,7 @@ internal fun SiteAuthContent(
                         phase == SiteAuthPhase.TARGET_FAILED -> "重试校验"
                         else -> "验证登录"
                     },
-                    icon = Icons.Rounded.Check,
+                    icon = RavenIcons.Outlined.Check,
                     enabled = phase.canVerify,
                     loading = phase == SiteAuthPhase.VERIFYING || phase == SiteAuthPhase.COPYING_IDENTITY,
                     onClick = onPrimaryAction,
@@ -144,14 +138,14 @@ internal fun SiteAuthContent(
                 )
                 SettingsSecondaryButton(
                     text = if (verificationMode == VerificationMode.CHALLENGE) "重新加载" else "重新登录",
-                    icon = Icons.Rounded.Refresh,
+                    icon = RavenIcons.Outlined.Refresh,
                     enabled = phase.canRestart,
                     onClick = onRestart,
                     modifier = Modifier.testTag("site_auth_restart_button"),
                 )
                 SettingsSecondaryButton(
                     text = "用浏览器打开",
-                    icon = Icons.Outlined.OpenInBrowser,
+                    icon = RavenIcons.Outlined.OpenInBrowser,
                     onClick = onOpenExternalBrowser,
                     modifier = Modifier.testTag("site_auth_external_browser_button"),
                 )
@@ -159,13 +153,13 @@ internal fun SiteAuthContent(
         }
 
         if (pageProgress in 1..99) {
-            LinearProgressIndicator(
+            RavenLinearProgress(
                 progress = { pageProgress / 100f },
                 color = colors.crimson,
                 trackColor = colors.surface3,
+                height = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp)
                     .testTag("site_auth_progress_bar"),
             )
         } else {

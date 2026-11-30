@@ -27,22 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.AddLink
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ImageSearch
-import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.Upload
-import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCheckbox
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenFormatters
@@ -86,6 +71,7 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.security.LanSyncCrypto
@@ -230,7 +216,7 @@ fun LanSyncScreenContent(
                     modifier = Modifier.testTag("lan_sync_back_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -243,7 +229,7 @@ fun LanSyncScreenContent(
                     modifier = Modifier.testTag("lan_sync_refresh_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Refresh,
+                        imageVector = RavenIcons.Outlined.Refresh,
                         contentDescription = "重新扫描设备",
                         tint = colors.inkPrimary,
                     )
@@ -262,7 +248,7 @@ fun LanSyncScreenContent(
                 SettingsNoticeBanner(
                     title = "局域网点对点加密直连",
                     message = "采用 ECDH (P-256) + AES-256-GCM 端到端加密传输，仅限局域网私有网段（10.x / 172.16-31.x / 192.168.x）。默认同步仅传收藏、进度与片单元数据；仅在手动选择「离线媒体快传」时才会逐块加密发送所选离线媒体。绝不传输站点登录态、Cookie 或密码。",
-                    icon = Icons.Outlined.Shield,
+                    icon = RavenIcons.Outlined.Shield,
                     tone = RavenStatusTone.NEUTRAL,
                 )
             }
@@ -309,7 +295,7 @@ fun LanSyncScreenContent(
                         } else {
                             "已隐藏发现信标（仍可通过本机 IP 接收连接）"
                         },
-                        icon = Icons.Outlined.WifiTethering,
+                        icon = RavenIcons.Outlined.WifiTethering,
                         checked = uiState.isDiscoverable,
                         onCheckedChange = onToggleDiscoverable,
                         modifier = Modifier.testTag("lan_sync_discoverable_switch"),
@@ -319,7 +305,7 @@ fun LanSyncScreenContent(
                         title = "本机名称",
                         subtitle = "指纹 ${uiState.localFingerprint.ifBlank { "--" }} · 点击修改",
                         value = uiState.localDeviceName,
-                        icon = Icons.Outlined.Edit,
+                        icon = RavenIcons.Outlined.Edit,
                         showChevron = true,
                         onClick = {
                             renameInput = uiState.localDeviceName
@@ -331,7 +317,7 @@ fun LanSyncScreenContent(
                     RavenGroupedRow(
                         title = "本机局域网地址",
                         subtitle = endpointSummary,
-                        icon = Icons.Outlined.Devices,
+                        icon = RavenIcons.Outlined.Devices,
                         modifier = Modifier.testTag("lan_sync_endpoint_row"),
                     )
                     RavenGroupedDivider()
@@ -386,7 +372,7 @@ fun LanSyncScreenContent(
                             )
                             SettingsSecondaryButton(
                                 text = "刷新",
-                                icon = Icons.Outlined.Refresh,
+                                icon = RavenIcons.Outlined.Refresh,
                                 onClick = onRegeneratePin,
                                 modifier = Modifier.testTag("lan_sync_rotate_pin_button"),
                             )
@@ -395,7 +381,7 @@ fun LanSyncScreenContent(
                         if (uiState.pairingQrUri != null) {
                             SettingsSecondaryButton(
                                 text = "展示一次性配对二维码",
-                                icon = Icons.Outlined.QrCode2,
+                                icon = RavenIcons.Outlined.QrCode2,
                                 onClick = { showQrDisplaySheet = true },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -421,10 +407,10 @@ fun LanSyncScreenContent(
                     ) {
                         LanSyncMode.entries.forEach { mode ->
                             val icon = when (mode) {
-                                LanSyncMode.TWO_WAY -> Icons.Outlined.Sync
-                                LanSyncMode.PUSH -> Icons.Outlined.Upload
-                                LanSyncMode.PULL -> Icons.Outlined.Download
-                                LanSyncMode.MEDIA_TRANSFER -> Icons.Outlined.Devices
+                                LanSyncMode.TWO_WAY -> RavenIcons.Outlined.Sync
+                                LanSyncMode.PUSH -> RavenIcons.Outlined.Upload
+                                LanSyncMode.PULL -> RavenIcons.Outlined.Download
+                                LanSyncMode.MEDIA_TRANSFER -> RavenIcons.Outlined.Devices
                             }
                             RavenFilterChip(
                                 label = mode.displayLabel,
@@ -492,7 +478,7 @@ fun LanSyncScreenContent(
                     RavenGroupedRow(
                         title = "二维码配对（选图识码 / 粘贴配对链接）",
                         subtitle = "识别对端展示的 raven-lan://v1 一次性二维码自动建立加密配对",
-                        icon = Icons.Outlined.QrCodeScanner,
+                        icon = RavenIcons.Outlined.QrCodeScanner,
                         showChevron = true,
                         onClick = {
                             qrUriInput = ""
@@ -505,7 +491,7 @@ fun LanSyncScreenContent(
                     RavenGroupedRow(
                         title = "手动输入局域网 IP:端口 连接",
                         subtitle = "当路由器开启 AP 隔离或跨网段组网无法自动发现时使用",
-                        icon = Icons.Outlined.AddLink,
+                        icon = RavenIcons.Outlined.AddLink,
                         showChevron = true,
                         onClick = {
                             manualPinInput = ""
@@ -538,12 +524,12 @@ fun LanSyncScreenContent(
                                         append(SettingsFormatters.formatTimestamp(trusted.lastSyncedAtMs))
                                     }
                                 },
-                                icon = Icons.Outlined.Devices,
+                                icon = RavenIcons.Outlined.Devices,
                                 trailingContent = {
                                     SettingsSecondaryButton(
                                         text = "移除",
                                         destructive = true,
-                                        icon = Icons.Outlined.DeleteOutline,
+                                        icon = RavenIcons.Outlined.DeleteOutline,
                                         enabled = !uiState.isBusy,
                                         onClick = { pendingRemoveTrustedPeer = trusted },
                                     )
@@ -622,7 +608,7 @@ fun LanSyncScreenContent(
 
                 SettingsPrimaryButton(
                     text = "立即${uiState.selectedSyncMode.displayLabel}",
-                    icon = Icons.Outlined.Sync,
+                    icon = RavenIcons.Outlined.Sync,
                     enabled = pinInput.length == LanSyncCrypto.PIN_LENGTH && !uiState.isBusy,
                     onClick = {
                         val target = pinTargetPeer
@@ -684,7 +670,7 @@ fun LanSyncScreenContent(
                 }
                 SettingsPrimaryButton(
                     text = "连接并${uiState.selectedSyncMode.displayLabel}",
-                    icon = Icons.Outlined.AddLink,
+                    icon = RavenIcons.Outlined.AddLink,
                     enabled = manualEndpointInput.isNotBlank() &&
                         manualPinInput.length == LanSyncCrypto.PIN_LENGTH &&
                         !uiState.isBusy,
@@ -793,9 +779,14 @@ fun LanSyncScreenContent(
                     ) { offer ->
                         val selected = offer.offerId in validSelection
                         RavenGroupedRow(
-                            title = "${if (selected) "✓ " else ""}${offer.title.ifBlank { offer.mediaId }}",
+                            title = offer.title.ifBlank { offer.mediaId },
                             subtitle = "${if (offer.kind.name == "VIDEO") "视频" else "图集"} · ${RavenFormatters.formatByteSize(offer.totalBytes)}",
-                            value = if (selected) "已选" else "点击选择",
+                            trailingContent = {
+                                RavenCheckbox(
+                                    checked = selected,
+                                    onCheckedChange = null,
+                                )
+                            },
                             onClick = {
                                 selectedOfferIds = if (selected) {
                                     selectedOfferIds - offer.offerId
@@ -821,7 +812,7 @@ fun LanSyncScreenContent(
                     )
                     SettingsPrimaryButton(
                         text = "接收 ${validSelection.size} 项",
-                        icon = Icons.Outlined.Download,
+                        icon = RavenIcons.Outlined.Download,
                         enabled = validSelection.isNotEmpty(),
                         onClick = {
                             val ids = validSelection
@@ -855,7 +846,7 @@ fun LanSyncScreenContent(
                 SettingsNoticeBanner(
                     title = "合并差异摘要",
                     message = "${pullPreview.summary.toDisplayText()}\n${pullPreview.diffText}",
-                    icon = Icons.Outlined.CheckCircle,
+                    icon = RavenIcons.Outlined.CheckCircle,
                     tone = RavenStatusTone.ACCENT,
                 )
                 pullPreview.warnings.forEach { warning ->
@@ -876,7 +867,7 @@ fun LanSyncScreenContent(
                     )
                     SettingsPrimaryButton(
                         text = if (uiState.isManualSyncing) "合并中…" else "确认合并到本机",
-                        icon = Icons.Outlined.CheckCircle,
+                        icon = RavenIcons.Outlined.CheckCircle,
                         loading = uiState.isManualSyncing,
                         enabled = !uiState.isBusy,
                         onClick = onConfirmPullPreview,
@@ -947,7 +938,7 @@ fun LanSyncScreenContent(
                 ) {
                     SettingsSecondaryButton(
                         text = "刷新配对码",
-                        icon = Icons.Outlined.Refresh,
+                        icon = RavenIcons.Outlined.Refresh,
                         onClick = onRegeneratePin,
                         modifier = Modifier.weight(1f),
                     )
@@ -977,7 +968,7 @@ fun LanSyncScreenContent(
             ) {
                 SettingsPrimaryButton(
                     text = if (isDecodingQrImage) "正在离线识别二维码…" else "从相册 / 截图识别二维码",
-                    icon = Icons.Outlined.ImageSearch,
+                    icon = RavenIcons.Outlined.ImageSearch,
                     loading = isDecodingQrImage,
                     enabled = !isDecodingQrImage && !uiState.isBusy,
                     onClick = {
@@ -1011,7 +1002,7 @@ fun LanSyncScreenContent(
                 }
                 SettingsPrimaryButton(
                     text = "解析并${uiState.selectedSyncMode.displayLabel}",
-                    icon = Icons.Outlined.QrCodeScanner,
+                    icon = RavenIcons.Outlined.QrCodeScanner,
                     enabled = qrUriInput.isNotBlank() && !isDecodingQrImage && !uiState.isBusy,
                     onClick = {
                         val candidate = qrUriInput
@@ -1137,7 +1128,7 @@ private fun DiscoveredPeerRow(
                 } else {
                     "配对并${syncMode.displayLabel}"
                 },
-                icon = Icons.Outlined.Sync,
+                icon = RavenIcons.Outlined.Sync,
                 loading = isSyncingThisPeer,
                 enabled = !anyBusy,
                 onClick = onClickSync,

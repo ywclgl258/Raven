@@ -15,15 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.outlined.Cookie
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +48,7 @@ import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -149,7 +141,7 @@ fun SiteAccountScreenContent(
                     modifier = Modifier.testTag("site_account_back_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -165,7 +157,7 @@ fun SiteAccountScreenContent(
                 } else {
                     "该站点无需账号登录即可完整浏览与阅读。"
                 },
-                icon = Icons.Outlined.Public,
+                icon = RavenIcons.Outlined.Public,
             )
         } else {
             LazyColumn(
@@ -291,7 +283,7 @@ fun SiteAccountScreenContent(
 
                                     SettingsPrimaryButton(
                                         text = if (uiState.authState.isAuthenticated) "重新登录并刷新会话" else "登录",
-                                        icon = Icons.AutoMirrored.Rounded.Login,
+                                        icon = RavenIcons.AutoMirrored.Login,
                                         loading = uiState.isSubmitting,
                                         enabled = uiState.usernameInput.isNotBlank() && uiState.passwordInput.isNotEmpty(),
                                         onClick = onLogin,
@@ -314,7 +306,7 @@ fun SiteAccountScreenContent(
                                     RavenGroupedRow(
                                         title = "打开官方登录页（隔离 WebView）",
                                         subtitle = "启用防截屏保护与 HTTPS 白名单，退出时自动清除全部临时 WebView Cookie",
-                                        icon = Icons.Outlined.Lock,
+                                        icon = RavenIcons.Outlined.Lock,
                                         iconTint = colors.crimson,
                                         showChevron = true,
                                         enabled = !uiState.isSubmitting,
@@ -326,7 +318,7 @@ fun SiteAccountScreenContent(
                                 RavenGroupedRow(
                                     title = "手动导入 Cookie",
                                     subtitle = "必需字段：${uiState.requiredCookieNames.joinToString(", ")}",
-                                    icon = Icons.Outlined.Cookie,
+                                    icon = RavenIcons.Outlined.Cookie,
                                     showChevron = true,
                                     enabled = !uiState.isSubmitting,
                                     onClick = { showCookieImportSheet = true },
@@ -381,7 +373,7 @@ fun SiteAccountScreenContent(
 
                                         SettingsPrimaryButton(
                                             text = if (uiState.authState.isAuthenticated) "重新登录并刷新会话" else "登录",
-                                            icon = Icons.AutoMirrored.Rounded.Login,
+                                            icon = RavenIcons.AutoMirrored.Login,
                                             loading = uiState.isSubmitting,
                                             enabled = uiState.usernameInput.isNotBlank() && uiState.passwordInput.isNotEmpty(),
                                             onClick = onLogin,
@@ -403,7 +395,7 @@ fun SiteAccountScreenContent(
                     SettingsNoticeBanner(
                         title = "站点级凭据隔离",
                         message = "当前站点凭据与其它站点完全隔离，经 AndroidKeyStore AES-256-GCM 硬件密钥加密存储，绝不附加到图片/视频 CDN 或 GitHub 更新请求。",
-                        icon = Icons.Outlined.Shield,
+                        icon = RavenIcons.Outlined.Shield,
                         tone = RavenStatusTone.NEUTRAL,
                     )
                 }
@@ -418,7 +410,7 @@ fun SiteAccountScreenContent(
                             RavenGroupedRow(
                                 title = "退出 ${site.displayName} 账号",
                                 subtitle = "立即销毁本站加密 Cookie、令牌与用户名缓存",
-                                icon = Icons.AutoMirrored.Rounded.Logout,
+                                icon = RavenIcons.AutoMirrored.Logout,
                                 destructive = true,
                                 enabled = !uiState.isSubmitting,
                                 onClick = { showLogoutConfirmDialog = true },
@@ -491,7 +483,7 @@ fun SiteAccountScreenContent(
                     )
                     SettingsPrimaryButton(
                         text = "验证并导入",
-                        icon = Icons.Outlined.VerifiedUser,
+                        icon = RavenIcons.Outlined.VerifiedUser,
                         loading = uiState.isSubmitting,
                         enabled = uiState.cookieInput.isNotBlank(),
                         onClick = {

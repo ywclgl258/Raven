@@ -16,11 +16,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +46,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenSheetDetent
 import com.raven.app.core.designsystem.component.RavenStaggeredReveal
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import org.koin.androidx.compose.koinViewModel
@@ -111,7 +107,7 @@ fun FeedbackScreenContent(
             subtitle = "发送到官网后台，可附带诊断日志",
             navigationIcon = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("feedback_back_button")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = colors.inkPrimary)
+                    Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回", tint = colors.inkPrimary)
                 }
             },
         )
@@ -196,7 +192,7 @@ fun FeedbackScreenContent(
                         } else {
                             "当前还没有可上传的日志"
                         },
-                        icon = Icons.Outlined.BugReport,
+                        icon = RavenIcons.Outlined.BugReport,
                         checked = uiState.includeLog,
                         enabled = !uiState.isSubmitting,
                         onCheckedChange = onIncludeLogChange,
@@ -229,7 +225,7 @@ fun FeedbackScreenContent(
                         } else {
                             "上传前可核对日志内容（Cookie、口令与令牌已打码）"
                         },
-                        icon = Icons.Outlined.Description,
+                        icon = RavenIcons.Outlined.Description,
                         showChevron = true,
                         enabled = !uiState.isSubmitting && !uiState.isLoadingLogPreview,
                         onClick = onOpenLogPreview,
@@ -256,7 +252,7 @@ fun FeedbackScreenContent(
                     enabled = !uiState.isSubmitting && !sent,
                     loading = uiState.isSubmitting,
                     success = sent,
-                    leadingIcon = Icons.Outlined.UploadFile.takeUnless { sent },
+                    leadingIcon = RavenIcons.Outlined.UploadFile.takeUnless { sent },
                     modifier = Modifier.fillMaxWidth().testTag("feedback_submit"),
                 )
                 if (sent) {

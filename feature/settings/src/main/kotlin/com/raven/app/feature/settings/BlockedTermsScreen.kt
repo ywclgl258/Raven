@@ -24,15 +24,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Tag
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,6 +56,7 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -145,7 +137,7 @@ fun BlockedTermsScreenContent(
                     modifier = Modifier.testTag("blocked_terms_back_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -158,7 +150,7 @@ fun BlockedTermsScreenContent(
                         modifier = Modifier.testTag("blocked_terms_clear_all_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.DeleteSweep,
+                            imageVector = RavenIcons.Outlined.DeleteSweep,
                             contentDescription = "清空全部屏蔽词",
                             tint = colors.error,
                         )
@@ -194,7 +186,7 @@ fun BlockedTermsScreenContent(
                     RavenGroupedSwitchRow(
                         title = "启用屏蔽词过滤",
                         subtitle = "关闭后可临时查看全部条目，保留规则列表不丢失",
-                        icon = Icons.Outlined.VisibilityOff,
+                        icon = RavenIcons.Outlined.VisibilityOff,
                         checked = uiState.blockedTermsEnabled,
                         onCheckedChange = onToggleBlockedTermsEnabled,
                         modifier = Modifier.testTag("blocked_terms_enabled_switch"),
@@ -203,7 +195,7 @@ fun BlockedTermsScreenContent(
                     RavenGroupedSwitchRow(
                         title = "长按屏蔽默认作用于全局",
                         subtitle = "开启后长按作品标签屏蔽会默认加入全局规则，否则仅对当前站点生效",
-                        icon = Icons.Outlined.Public,
+                        icon = RavenIcons.Outlined.Public,
                         checked = uiState.blockTagsGlobally,
                         onCheckedChange = onToggleBlockTagsGlobally,
                         modifier = Modifier.testTag("blocked_terms_global_sync_switch"),
@@ -228,7 +220,7 @@ fun BlockedTermsScreenContent(
                     )
                     SettingsPrimaryButton(
                         text = "添加",
-                        icon = Icons.Outlined.Add,
+                        icon = RavenIcons.Outlined.Add,
                         enabled = uiState.inputQuery.isNotBlank(),
                         onClick = onAddCurrentInput,
                         modifier = Modifier.testTag("blocked_terms_add_button"),
@@ -274,11 +266,11 @@ fun BlockedTermsScreenContent(
                             RavenGroupedRow(
                                 title = suggestion.localizedName,
                                 subtitle = slugSubtitle,
-                                icon = Icons.Outlined.Tag,
+                                icon = RavenIcons.Outlined.Tag,
                                 iconTint = colors.crimson,
                                 trailingContent = {
                                     Icon(
-                                        imageVector = Icons.Outlined.Add,
+                                        imageVector = RavenIcons.Outlined.Add,
                                         contentDescription = "添加屏蔽词 ${suggestion.slug}",
                                         tint = colors.inkSecondary,
                                     )
@@ -296,7 +288,7 @@ fun BlockedTermsScreenContent(
                     RavenEmptyState(
                         title = if (isGlobalScope) "暂无全局屏蔽词" else "暂无本站屏蔽词",
                         message = "添加标签或关键词后，$scopeTargetLabel 的首页、发现、相关推荐与搜索结果将实时隐藏匹配作品（自动支持中英文等价与服务端排除）。",
-                        icon = Icons.Outlined.Block,
+                        icon = RavenIcons.Outlined.Block,
                     )
                 }
             } else {
@@ -318,7 +310,7 @@ fun BlockedTermsScreenContent(
                             RavenGroupedRow(
                                 title = item.term,
                                 subtitle = item.localizedHint?.let { "中文含义：$it" },
-                                icon = Icons.Outlined.Block,
+                                icon = RavenIcons.Outlined.Block,
                                 trailingContent = {
                                     IconButton(
                                         onClick = { onRemoveTerm(item.term) },
@@ -327,7 +319,7 @@ fun BlockedTermsScreenContent(
                                             .testTag("blocked_terms_remove_${item.term}"),
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            imageVector = RavenIcons.Outlined.DeleteOutline,
                                             contentDescription = "移除 ${item.term}",
                                             tint = colors.error,
                                         )
