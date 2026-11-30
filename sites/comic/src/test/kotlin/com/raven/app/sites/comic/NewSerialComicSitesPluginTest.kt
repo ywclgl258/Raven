@@ -854,4 +854,40 @@ class NewSerialComicSitesPluginTest {
         mcPlugin.feedSource.loadFeed(FeedRequest(siteId = SiteId.MANGACOPY, section = "latest"))
         assertTrue(mcHttp.recordedRequests.none { it.url.contains("127.0.0.1") || it.url.contains("bad/host") })
     }
+
+    @Test
+    fun `serial comic sites parse females males and defensive listing tags and declare LISTING_TAGS`() = runTest {
+        val raw = kotlinx.serialization.json.Json.parseToJsonElement(
+            """
+            {
+              "name": "CopySample",
+              "path_word": "copy-sample",
+              "cover": "https://img.example.com/cover.jpg",
+              "theme": [{"name": "校园", "path_word": "xiaoyuan"}],
+              "females": [{"name": "巨乳", "path_word": "juru"}],
+              "males": [{"name": "伪娘", "path_word": "weiniang"}]
+            }
+            """.trimIndent(),
+        ) as kotlinx.serialization.json.JsonObject
+        val item = CopyHotApiSupport.parseComicSummary(raw, SiteId.MANGACOPY, "https://www.mangacopy.com")!!
+        assertEquals(listOf("xiaoyuan", "juru", "weiniang"), item.tags.map { it.slug })
+
+        assertTrue(MangacopySitePlugin.DESCRIPTOR.hasCapability(com.raven.app.core.model.SiteCapability.LISTING_TAGS))
+        assertTrue(RelamanhuaSitePlugin.DESCRIPTOR.hasCapability(com.raven.app.core.model.SiteCapability.LISTING_TAGS))
+        assertTrue(BaozimhSitePlugin.DESCRIPTOR.hasCapability(com.raven.app.core.model.SiteCapability.LISTING_TAGS))
+        assertTrue(Manwa2SitePlugin.DESCRIPTOR.hasCapability(com.raven.app.core.model.SiteCapability.LISTING_TAGS))
+
+        // Hipmh defensively reads optional listing tags/genres from /v1/mangas
+        val hipHttp = FakeHttpClientAdapter()
+        hipHttp.onMatch({ req -> req.url.contains("/v1/mangas") }) { req ->
+            jsonResp(
+                req,
+                """{"data":{"items":[{"mid":"m-1","title":"HipDemo","vertical_image_url":"/c/1.jpg","tags":["纯爱","校园"],"genres":[{"name":"恋爱","slug":"romance"}]}],"total":1,"per_page":20}}""",
+            )
+        }
+        val hipPlugin = HipmhSitePlugin(hipHttp)
+        val hipFeed = hipPlugin.feedSource.loadFeed(FeedRequest(siteId = SiteId.HIPMH))
+        val hipSlugs = hipFeed.items.single().tags.map { it.slug }.toSet()
+        assertTrue("纯爱" in hipSlugs && "校园" in hipSlugs && "romance" in hipSlugs)
+    }
 }

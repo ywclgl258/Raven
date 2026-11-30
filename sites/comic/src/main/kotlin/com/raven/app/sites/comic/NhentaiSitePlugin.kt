@@ -2,6 +2,7 @@ package com.raven.app.sites.comic
 
 import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -73,9 +74,25 @@ class NhentaiSitePlugin(
     )
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
+
+        override suspend fun loadHome(
+            language: ComicLanguage,
+            excludeTags: List<String>,
+        ): HomeFeed {
+            val filters = if (excludeTags.isEmpty()) {
+                AdvancedSearchFilters()
+            } else {
+                AdvancedSearchFilters(excludeTags = excludeTags)
+            }
             val page = loadFeed(
-                FeedRequest(siteId = SiteId.NHENTAI, section = "latest", language = language, page = 1),
+                FeedRequest(
+                    siteId = SiteId.NHENTAI,
+                    section = "latest",
+                    language = language,
+                    page = 1,
+                    advancedFilters = filters,
+                ),
             )
             return HomeFeed(siteId = SiteId.NHENTAI, primaryFeedPage = page)
         }
@@ -346,23 +363,17 @@ class NhentaiSitePlugin(
         if (cleaned.contains('"')) return "$prefix$cleaned"
 
         val colonIdx = cleaned.indexOf(':')
-        if (colonIdx > 0 && colonIdx < cleaned.lastIndex) {
-            val ns = cleaned.substring(0, colonIdx).trim().lowercase()
-            val value = cleaned.substring(colonIdx + 1).trim()
-            if (ns.isNotEmpty() && value.isNotEmpty()) {
-                return if (ns in NHENTAI_NAMESPACES) {
-                    if (value.any(Char::isWhitespace)) "$prefix$ns:\"$value\"" else "$prefix$ns:$value"
-                } else {
-                    // Strip EH/Hitomi-only namespaces (e.g. female:/male:) so nHentai search matches the tag
-                    val normalizedVal = value.replace('_', ' ').replace(MULTI_SPACE_REGEX, " ").trim()
-                    if (normalizedVal.any(Char::isWhitespace)) "$prefix\"$normalizedVal\"" else "$prefix$normalizedVal"
-                }
-            }
-        }
-        return if (cleaned.any(Char::isWhitespace)) {
-            "$prefix\"$cleaned\""
+        val hasNs = colonIdx > 0 && colonIdx < cleaned.lastIndex
+        val rawNs = if (hasNs) cleaned.substring(0, colonIdx).trim().lowercase() else ""
+        val rawValue = if (hasNs) cleaned.substring(colonIdx + 1).trim() else cleaned
+        val normalizedVal = rawValue.replace(TAG_SEPARATOR_REGEX, " ").trim()
+        if (normalizedVal.isEmpty()) return null
+
+        val targetNs = if (rawNs in NHENTAI_NAMESPACES) rawNs else "tag"
+        return if (normalizedVal.any(Char::isWhitespace)) {
+            "$prefix$targetNs:\"$normalizedVal\""
         } else {
-            "$prefix$cleaned"
+            "$prefix$targetNs:$normalizedVal"
         }
     }
 
@@ -772,7 +783,7 @@ class NhentaiSitePlugin(
         private const val CDN_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val DUAL_STREAM_CACHE_TTL_MS = 3 * 60 * 1000L
         private const val DUAL_MERGE_PAGE_SIZE = 24
-        private val MULTI_SPACE_REGEX = Regex("\\s+")
+        private val TAG_SEPARATOR_REGEX = Regex("[_\\-\\s]+")
         private val NHENTAI_NAMESPACES = setOf(
             "tag", "artist", "character", "parody", "group", "language", "category", "pages", "uploaded",
         )
@@ -819,6 +830,7 @@ class NhentaiSitePlugin(
                 SiteCapability.AUTHORS,
                 SiteCapability.CHARACTERS,
                 SiteCapability.LANGUAGE_FILTER,
+                SiteCapability.SERVER_EXCLUDE_TAGS,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.POPULAR, FeedSort.TRENDING),
             sections = buildList {

@@ -356,7 +356,7 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
     private fun requirePositiveNumericId(raw: String): String {
         val trimmed = raw.trim()
         if (!POSITIVE_NUMERIC_REGEX.matches(trimmed)) {
-            throw SiteException.ParseError("Invalid numeric identifier '$raw' for ${descriptor.displayName}", siteId)
+            throw SiteException.ParseError("${descriptor.displayName} 编号格式无效", siteId)
         }
         return trimmed
     }

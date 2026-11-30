@@ -459,9 +459,9 @@ class EhSitesPluginTest {
         val url = ComicUrl.requireParse(http.recordedRequests.last().url)
         val fSearch = url.queryParameter("f_search").orEmpty()
         assertTrue(fSearch.contains("elf"))
-        assertTrue(fSearch.contains("-guro"))
-        assertTrue(fSearch.contains("-\"big breasts\""))
-        assertTrue(fSearch.contains("-female:\"sole female\""))
+        assertTrue(fSearch.contains("-guro$"))
+        assertTrue(fSearch.contains("-\"big breasts$\""))
+        assertTrue(fSearch.contains("-female:\"sole female$\""))
     }
 
     @Test
@@ -580,5 +580,55 @@ class EhSitesPluginTest {
             .startsWith("https://e-hentai.org/mytags"))
         assertTrue(engine.resolveFeedUrl(FeedRequest(SiteId.EHENTAI, section = "popular"))
             .startsWith("https://e-hentai.org/popular"))
+    }
+
+    @Test
+    fun `eh engine parses compact listing gt gtl tags passes excludeTags in loadHome and declares capabilities`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        val eh = EhentaiSitePlugin(http, store)
+        val ex = ExhentaiSitePlugin(http, store)
+        assertTrue(eh.descriptor.hasCapability(SiteCapability.LISTING_TAGS))
+        assertTrue(eh.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
+        assertTrue(ex.descriptor.hasCapability(SiteCapability.LISTING_TAGS))
+        assertTrue(ex.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
+
+        val listingHtml = """
+            <html><body>
+            <table class="itg gltc">
+              <tr>
+                <td class="gl1c glcat"><div class="cn">Doujinshi</div></td>
+                <td class="gl2c"><div class="glthumb"><img data-src="https://ehgt.org/t/1.jpg" width="250" height="350" /></div></td>
+                <td class="gl3c glname">
+                  <a href="https://e-hentai.org/g/777001/abcdef1234/">
+                    <div class="glink">Sample Compact Gallery</div>
+                    <div>
+                      <div class="gt" title="female:big breasts">big breasts</div>
+                      <div class="gtl" title="male:sole male">sole male</div>
+                      <div class="gt" title="language:chinese">chinese</div>
+                    </div>
+                  </a>
+                </td>
+                <td class="gl4c"><div>32 pages</div></td>
+              </tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+        http.onMatch({ true }) { req -> FakeHttpClientAdapter.htmlResponse(req.url, listingHtml) }
+
+        val home = eh.feedSource!!.loadHome(ComicLanguage.ALL, listOf("big-breasts", "guro"))
+        val reqUrl = ComicUrl.requireParse(http.recordedRequests.last().url)
+        val fSearch = reqUrl.queryParameter("f_search").orEmpty()
+        assertTrue("Expected quoted exact suffix in $fSearch", fSearch.contains("-\"big breasts$\""))
+        assertTrue("Expected -guro$ in $fSearch", fSearch.contains("-guro$"))
+        // Item had female:big breasts so local filter also excludes it; test direct parse without excludes
+        val plain = eh.feedSource!!.loadHome(ComicLanguage.ALL)
+        val item = plain.primaryFeedPage!!.items.single()
+        val slugs = item.tags.map { it.slug }
+        assertTrue(slugs.contains("female:big breasts"))
+        assertTrue(slugs.contains("male:sole male"))
+        assertTrue(slugs.contains("language:chinese"))
+        assertTrue(slugs.contains("doujinshi"))
+        assertEquals(emptyList<String>(), home.primaryFeedPage!!.items.map { it.id })
     }
 }

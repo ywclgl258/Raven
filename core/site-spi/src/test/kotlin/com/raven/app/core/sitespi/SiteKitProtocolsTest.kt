@@ -118,6 +118,16 @@ class SiteKitProtocolsTest {
     }
 
     @Test
+    fun `cossora aes protocol attributes errors to caller-supplied siteId rather than hardcoding`() {
+        val customSiteId = com.raven.app.core.model.SiteId("custom-gallery")
+        val err = runCatching {
+            CossoraAesProtocol.parseEmbedHtml("<html>no payload</html>", siteId = customSiteId)
+        }.exceptionOrNull()
+        assertTrue(err is SiteException.ParseError)
+        assertEquals(customSiteId, (err as SiteException.ParseError).siteId)
+    }
+
+    @Test
     fun `jmcomic strip math matches exact threshold rules and lossless slice geometry`() {
         // Below scrambleId -> 0
         assertEquals(0, JmcomicStripMath.computeStripCount(chapterId = 200_000L, scrambleId = 220_980L, filenameStem = "00001"))

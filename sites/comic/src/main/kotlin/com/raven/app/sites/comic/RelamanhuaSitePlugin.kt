@@ -804,6 +804,7 @@ class RelamanhuaSitePlugin(
                 SiteCapability.AUTHORS,
                 SiteCapability.AUTH,
                 SiteCapability.MIRRORS,
+                SiteCapability.LISTING_TAGS,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.POPULAR),
             sections = buildList {

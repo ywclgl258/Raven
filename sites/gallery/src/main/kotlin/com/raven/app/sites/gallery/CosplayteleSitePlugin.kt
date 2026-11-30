@@ -1,6 +1,8 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.common.log.LogRedactor
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
@@ -117,7 +119,7 @@ class CosplayteleSitePlugin(
         val directEmbed = parseDirectCossoraEmbed(rawUrl)
         if (directEmbed != null) {
             val embedHtml = fetchEmbedHtml(directEmbed.embedUrl, referer = DESCRIPTOR.networkProfile.referer)
-            val media = CossoraAesProtocol.parseEmbedHtml(embedHtml)
+            val media = CossoraAesProtocol.parseEmbedHtml(embedHtml, SiteId.COSPLAYTELE)
             val stream = toHlsStream(media.streamUrl, media.qualityLabel)
             return VideoDetail(
                 item = MediaItem(
@@ -134,16 +136,21 @@ class CosplayteleSitePlugin(
         }
 
         // Standard Cosplaytele article URL (`https://cosplaytele.com/<slug>/[#video-<uuid>]`)
-        val normalized = UrlSanitizer.normalizeHttpsUrl(rawUrl, preserveFragment = true)
-            ?: throw SiteException.ParseError("Invalid Cosplaytele video URL: $rawUrl", SiteId.COSPLAYTELE)
-        val canonicalArticle = engine.canonicalizePostUrl(normalized)
-            ?: throw SiteException.ParseError("Unrecognized Cosplaytele article URL: $rawUrl", SiteId.COSPLAYTELE)
+        val normalized = UrlSanitizer.normalizeHttpsUrl(rawUrl, preserveFragment = true) ?: run {
+            RavenLog.w(LOG_TAG, "invalid video URL=${LogRedactor.redactUrl(rawUrl)}")
+            throw SiteException.ParseError("无法识别 Cosplaytele 视频地址", SiteId.COSPLAYTELE)
+        }
+        val canonicalArticle = engine.canonicalizePostUrl(normalized) ?: run {
+            RavenLog.w(LOG_TAG, "unrecognized article URL=${LogRedactor.redactUrl(rawUrl)}")
+            throw SiteException.ParseError("无法识别 Cosplaytele 文章地址", SiteId.COSPLAYTELE)
+        }
 
         val (articleDoc, _) = engine.fetchDocument(canonicalArticle)
         val embeds = extractAllCossoraEmbeds(articleDoc)
         if (embeds.isEmpty()) {
+            RavenLog.w(LOG_TAG, "article has no embedded videos url=${LogRedactor.redactUrl(canonicalArticle)}")
             throw SiteException.ParseError(
-                message = "Cosplaytele article contains no embedded Cossora videos: $canonicalArticle",
+                message = "该文章未包含可播放的内嵌视频",
                 siteId = SiteId.COSPLAYTELE,
             )
         }
@@ -154,8 +161,9 @@ class CosplayteleSitePlugin(
         if (VIDEO_FRAGMENT_REGEX.matches(requestedFragment)) {
             val idx = embeds.indexOfFirst { it.id.equals(requestedFragment, ignoreCase = true) }
             if (idx < 0) {
+                RavenLog.w(LOG_TAG, "embedded video fragment=$requestedFragment not found url=${LogRedactor.redactUrl(canonicalArticle)}")
                 throw SiteException.NotFound(
-                    message = "Embedded video '$requestedFragment' not found in $canonicalArticle",
+                    message = "未找到指定的内嵌视频",
                     siteId = SiteId.COSPLAYTELE,
                 )
             }
@@ -166,13 +174,13 @@ class CosplayteleSitePlugin(
             selectedEmbed = embeds.single()
         } else {
             throw SiteException.ParseError(
-                message = "Article contains ${embeds.size} embedded videos; specify #video-<uuid> to select one",
+                message = "该文章包含 ${embeds.size} 个内嵌视频，请先选择具体视频项",
                 siteId = SiteId.COSPLAYTELE,
             )
         }
 
         val embedHtml = fetchEmbedHtml(selectedEmbed.embedUrl, referer = canonicalArticle)
-        val media = CossoraAesProtocol.parseEmbedHtml(embedHtml)
+        val media = CossoraAesProtocol.parseEmbedHtml(embedHtml, SiteId.COSPLAYTELE)
         val articleTitle = engine.extractDetailTitle(articleDoc)
         val galleryImages = engine.extractImages(articleDoc)
         val coverUrl = media.posterUrl.ifBlank { galleryImages.firstOrNull().orEmpty() }
@@ -210,29 +218,44 @@ class CosplayteleSitePlugin(
             allowCache = false,
         )
         val body = response.bodyText()
+        val safeUrl = LogRedactor.redactUrl(embedUrl)
         return when (response.code) {
             in 200..299 -> {
                 if (GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))) {
+                    RavenLog.w(LOG_TAG, "Cossora embed challenge url=$safeUrl")
                     throw SiteException.Forbidden(
                         isChallenge = true,
-                        message = "Cossora embed endpoint returned a browser challenge",
+                        message = "内嵌视频源触发浏览器验证，请稍后重试",
                         siteId = SiteId.COSPLAYTELE,
                     )
                 }
                 body
             }
-            404 -> throw SiteException.NotFound("Cossora embed not found: $embedUrl", SiteId.COSPLAYTELE)
-            429 -> throw SiteException.RateLimited(
-                retryAfterSeconds = response.retryAfterSeconds,
-                message = "Cossora embed rate limited: $embedUrl",
-                siteId = SiteId.COSPLAYTELE,
-            )
-            403 -> throw SiteException.Forbidden(
-                isChallenge = GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated")),
-                message = "Cossora embed forbidden: $embedUrl",
-                siteId = SiteId.COSPLAYTELE,
-            )
-            else -> throw SiteException.Network("HTTP ${response.code} fetching Cossora embed: $embedUrl", SiteId.COSPLAYTELE)
+            404 -> {
+                RavenLog.w(LOG_TAG, "Cossora embed 404 url=$safeUrl")
+                throw SiteException.NotFound("内嵌视频不存在或已失效 (HTTP 404)", SiteId.COSPLAYTELE)
+            }
+            429 -> {
+                RavenLog.w(LOG_TAG, "Cossora embed 429 url=$safeUrl")
+                throw SiteException.RateLimited(
+                    retryAfterSeconds = response.retryAfterSeconds,
+                    message = "内嵌视频源请求过于频繁，请稍后重试 (HTTP 429)",
+                    siteId = SiteId.COSPLAYTELE,
+                )
+            }
+            403 -> {
+                val challenged = GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))
+                RavenLog.w(LOG_TAG, "Cossora embed 403 challenge=$challenged url=$safeUrl")
+                throw SiteException.Forbidden(
+                    isChallenge = challenged,
+                    message = if (challenged) "内嵌视频源触发浏览器验证 (HTTP 403)" else "内嵌视频源拒绝访问 (HTTP 403)",
+                    siteId = SiteId.COSPLAYTELE,
+                )
+            }
+            else -> {
+                RavenLog.w(LOG_TAG, "Cossora embed HTTP ${response.code} url=$safeUrl")
+                throw SiteException.Network("获取内嵌视频失败 (HTTP ${response.code})", SiteId.COSPLAYTELE)
+            }
         }
     }
 
@@ -246,6 +269,7 @@ class CosplayteleSitePlugin(
     )
 
     companion object {
+        private const val LOG_TAG = "Cosplaytele"
         private val POST_PATH_REGEX = Regex("^/([^/]+?)(?:/\\d+)?/?$")
         private val TITLE_SUFFIX_REGEX = Regex("\\s*[-|–—]\\s*Cosplaytele(?:\\.com)?\\s*$", RegexOption.IGNORE_CASE)
         private val VIDEO_FRAGMENT_REGEX = Regex(

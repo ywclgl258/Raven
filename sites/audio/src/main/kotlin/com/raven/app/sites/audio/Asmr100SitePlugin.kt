@@ -1,7 +1,9 @@
 package com.raven.app.sites.audio
 
+import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -33,6 +35,7 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -74,11 +77,31 @@ class Asmr100SitePlugin(
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
-            val latestRequest = FeedRequest(siteId = SITE_ID, section = "latest", sort = FeedSort.NEWEST)
-            val popularRequest = FeedRequest(siteId = SITE_ID, section = "popular", sort = FeedSort.POPULAR)
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
+
+        override suspend fun loadHome(
+            language: ComicLanguage,
+            excludeTags: List<String>,
+        ): HomeFeed = coroutineScope {
+            val filters = if (excludeTags.isEmpty()) {
+                AdvancedSearchFilters()
+            } else {
+                AdvancedSearchFilters(excludeTags = excludeTags)
+            }
+            val latestRequest = FeedRequest(
+                siteId = SITE_ID,
+                section = "latest",
+                sort = FeedSort.NEWEST,
+                advancedFilters = filters,
+            )
+            val popularRequest = FeedRequest(
+                siteId = SITE_ID,
+                section = "popular",
+                sort = FeedSort.POPULAR,
+                advancedFilters = filters,
+            )
             val latestDeferred = async { loadFeed(latestRequest) }
-            val popularDeferred = async { runCatching { loadFeed(popularRequest) }.getOrNull() }
+            val popularDeferred = async { suspendRunCatching { loadFeed(popularRequest) }.getOrNull() }
             val latestPage = latestDeferred.await()
             val popularPage = popularDeferred.await()
             val sections = buildList {
@@ -137,11 +160,17 @@ class Asmr100SitePlugin(
             val root = parseJsonObject(responseText)
             val works = root.jsonArrayField("works")
                 ?: throw SiteException.ParseError("音声列表缺少 works 数组，API 可能已改版", siteId = SITE_ID)
-            val items = works.mapNotNull { node -> node as? JsonObject }.mapNotNull(::workItemFromJson)
+            val rawItems = works.mapNotNull { node -> node as? JsonObject }.mapNotNull(::workItemFromJson)
                 .distinctBy { it.id }
+            val excludes = request.advancedFilters.excludeTags
+            val items = if (excludes.isEmpty()) {
+                rawItems
+            } else {
+                rawItems.filter { item -> ContentFilter.isAllowed(item, excludes) }
+            }
             val totalCount = root.jsonObjectField("pagination")?.longField("totalCount") ?: 0L
             val totalPages = ceilDiv(totalCount.toInt(), PAGE_SIZE).coerceAtLeast(page)
-            if (items.isEmpty() && query.isEmpty() && totalCount == 0L) {
+            if (rawItems.isEmpty() && query.isEmpty() && totalCount == 0L) {
                 throw SiteException.ParseError("音声列表为空且无分页信息，API 可能已改版", siteId = SITE_ID)
             }
             val hasMore = page < totalPages
@@ -398,11 +427,7 @@ class Asmr100SitePlugin(
         val rate = node.stringField("rate_average_2dp")?.toFloatOrNull()?.takeIf { it in 0f..5f }
         val dlCount = node.longField("dl_count")
         val duration = node.longField("duration")?.toInt()?.takeIf { it > 0 }
-        val tags = (node.arrayField("tags") ?: emptyList()).mapNotNull { tagNode ->
-            (tagNode as? JsonObject)?.stringField("name")?.let(HtmlUrlCleaner::cleanText)
-                ?.takeIf { it.isNotBlank() }
-                ?.let { TagRef(slug = it, label = it, namespace = "tag") }
-        }.distinctBy { it.slug }
+        val tags = parseWorkTags(node.arrayField("tags"))
         return MediaItem(
             siteId = SITE_ID,
             id = workId,
@@ -419,6 +444,45 @@ class Asmr100SitePlugin(
             tags = tags,
             extra = mapOf(EXTRA_API_ID to numericId.toString()),
         )
+    }
+
+    private fun parseWorkTags(rawTags: JsonArray?): List<TagRef> {
+        if (rawTags == null || rawTags.isEmpty()) return emptyList()
+        val result = ArrayList<TagRef>()
+        val seen = HashSet<String>()
+        for (tagNode in rawTags) {
+            val tagObj = tagNode as? JsonObject ?: continue
+            val rawName = tagObj.stringField("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
+            val i18n = tagObj.jsonObjectField("i18n")
+            val zhCn = i18n?.i18nName("zh-cn")
+            val zhTw = i18n?.i18nName("zh-tw")
+            val enUs = i18n?.i18nName("en-us")
+            val jaJp = i18n?.i18nName("ja-jp")
+
+            val primarySlug = rawName ?: zhCn ?: zhTw ?: enUs ?: jaJp ?: continue
+            val primaryLabel = zhCn ?: zhTw ?: rawName ?: enUs ?: jaJp ?: primarySlug
+            if (seen.add(primarySlug.lowercase())) {
+                result.add(TagRef(slug = primarySlug, label = primaryLabel, namespace = "tag"))
+            }
+            for (alt in listOfNotNull(zhCn, zhTw, enUs, jaJp)) {
+                val key = alt.lowercase()
+                if (key == primarySlug.lowercase() || key == primaryLabel.lowercase()) continue
+                if (seen.add(key)) {
+                    result.add(TagRef(slug = alt, label = alt, namespace = "tag"))
+                }
+            }
+        }
+        return result
+    }
+
+    private fun JsonObject.i18nName(localeKey: String): String? {
+        val node = this[localeKey] ?: return null
+        val raw = when (node) {
+            is JsonObject -> node.stringField("name")
+            is JsonPrimitive -> node.content
+            else -> null
+        }
+        return raw?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
     }
 
     private fun voiceActorsFrom(workJson: JsonObject): List<AuthorRef> =
@@ -519,6 +583,9 @@ class Asmr100SitePlugin(
                 SiteCapability.FEED,
                 SiteCapability.EXPLORE,
                 SiteCapability.SEARCH,
+                SiteCapability.TAGS,
+                SiteCapability.AUTHORS,
+                SiteCapability.LISTING_TAGS,
             ),
             accessNote = "数据来自 ASMR Online 公开 API，播放为直连音频流",
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.OLDEST, FeedSort.POPULAR, FeedSort.RATING),

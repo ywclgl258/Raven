@@ -110,6 +110,10 @@ class RavenOkHttpPool(
     /**
      * Streaming & download media client: no call timeout, 30s read timeout, no HTTP cache,
      * integrated [MediaRedirectCache] (application + network interceptors) and `<video>` fetch shape.
+     *
+     * [SiteRequestHeaderInterceptor] runs BEFORE [mediaRedirectCache] so origin-scoped `Referer`,
+     * `User-Agent`, `extraMediaHeaders`, and `CredentialScopeOriginTag` are attached while the
+     * request still carries the registered site host (before a cache hit rewrites it to a CDN URL).
      */
     val mediaClient: OkHttpClient = sharedBase.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -118,9 +122,9 @@ class RavenOkHttpPool(
         .cookieJar(cookieJar)
         .cache(null)
         .addInterceptor(cookieEpochGuard)
+        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.MEDIA, siteRegistryProvider))
         .addInterceptor(mediaRedirectCache.interceptor)
         .addNetworkInterceptor(mediaRedirectCache.networkInterceptor)
-        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.MEDIA, siteRegistryProvider))
         .addNetworkInterceptor(credentialGuard)
         .build()
 

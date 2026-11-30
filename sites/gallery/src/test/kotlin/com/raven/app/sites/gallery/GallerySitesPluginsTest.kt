@@ -644,6 +644,48 @@ class GallerySitesPluginsTest {
         return null
     }
 
+    @Test
+    fun galleryEpicScopesDirectorySearchOnlyToAllExtractsWpCardTagsAndEmitsChineseErrorsWithoutUrls() = runTest {
+        val fakeHttp = FakeHttpClientAdapter()
+
+        // 1. GalleryEpic isDirectorySearch(scope): true only for ALL, false for AUTHOR / CHARACTER
+        val epic = GalleryEpicSitePlugin(fakeHttp)
+        assertTrue(epic.searchSource.isDirectorySearch)
+        assertTrue(epic.searchSource.isDirectorySearch(SearchScope.ALL))
+        assertFalse(epic.searchSource.isDirectorySearch(SearchScope.AUTHOR))
+        assertFalse(epic.searchSource.isDirectorySearch(SearchScope.CHARACTER))
+
+        // 2. WordPress card tag-* / category-* classes & a[rel=tag] are safely extracted into MediaItem.tags
+        val fourKup = FourKupSitePlugin(fakeHttp)
+        fakeHttp.stubHtml(
+            "https://4kup.net/",
+            """
+            <!DOCTYPE html><html><head><title>4KUp</title></head><body>
+              <div class="generate-columns-container">
+                <article class="post type-post category-gravure tag-swimsuit tag-uncategorized-demo">
+                  <div class="post-thumbnail"><a href="https://4kup.net/sample-set/"><img src="https://4kup.net/img/1.jpg" width="600" height="900" /></a></div>
+                  <h2 class="entry-title"><a href="https://4kup.net/sample-set/">Sample Set [30P]</a></h2>
+                  <a rel="tag" href="https://4kup.net/tag/outdoor/">Outdoor</a>
+                </article>
+              </div>
+            </body></html>
+            """.trimIndent(),
+        )
+        val feed = fourKup.feedSource.loadFeed(FeedRequest(SiteId.FOURKUP))
+        val tagSlugs = feed.items.single().tags.map { it.slug }.toSet()
+        assertTrue("Expected tag-swimsuit in $tagSlugs", "swimsuit" in tagSlugs)
+        assertTrue("Expected category-gravure in $tagSlugs", "gravure" in tagSlugs)
+        assertTrue("Expected outdoor in $tagSlugs", "outdoor" in tagSlugs)
+
+        // 3. HTTP failures emit friendly Chinese messages without leaking raw URLs
+        fakeHttp.stubHtml("https://4kup.net/page/2/", html = "unavailable", code = 503)
+        val err = runCatching { fourKup.feedSource.loadFeed(FeedRequest(SiteId.FOURKUP, page = 2)) }.exceptionOrNull()
+        assertTrue(err is SiteException.Network)
+        val msg = err!!.message.orEmpty()
+        assertTrue("Expected Chinese error message, got: $msg", msg.contains("请求失败"))
+        assertFalse("Error message must not leak raw URL: $msg", msg.contains("https://"))
+    }
+
     // ============================================================================================
     // Neutral HTML Test Fixtures
     // ============================================================================================

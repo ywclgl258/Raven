@@ -148,23 +148,33 @@ internal class EhFeedQuery(
         if (cleaned.isEmpty()) return null
         val prefix = if (exclude) "-" else ""
         if (cleaned.contains('"')) return "$prefix$cleaned"
+
         val colonIdx = cleaned.indexOf(':')
-        if (colonIdx > 0 && colonIdx < cleaned.lastIndex) {
-            val ns = cleaned.substring(0, colonIdx).trim()
-            val value = cleaned.substring(colonIdx + 1).trim()
-            if (ns.isNotEmpty() && value.isNotEmpty()) {
-                return if (value.any(Char::isWhitespace)) {
-                    "$prefix$ns:\"$value\""
-                } else {
-                    "$prefix$ns:$value"
-                }
-            }
-        }
-        return if (cleaned.any(Char::isWhitespace)) {
-            "$prefix\"$cleaned\""
+        val hasNs = colonIdx > 0 && colonIdx < cleaned.lastIndex
+        val ns = if (hasNs) cleaned.substring(0, colonIdx).trim().lowercase() else ""
+        val rawValue = if (hasNs) cleaned.substring(colonIdx + 1).trim() else cleaned
+        val normalized = if (exclude) normalizeTagValue(rawValue) else rawValue
+        if (normalized.isEmpty()) return null
+
+        val suffix = if (exclude && !normalized.endsWith('$')) "$" else ""
+        val valueWithSuffix = "$normalized$suffix"
+        val formattedValue = if (normalized.any(Char::isWhitespace)) {
+            "\"$valueWithSuffix\""
         } else {
-            "$prefix$cleaned"
+            valueWithSuffix
         }
+        return if (ns.isNotEmpty()) {
+            "$prefix$ns:$formattedValue"
+        } else {
+            "$prefix$formattedValue"
+        }
+    }
+
+    private fun normalizeTagValue(raw: String): String {
+        val hadDollar = raw.endsWith('$')
+        val core = raw.removeSuffix("$").trim().replace(TAG_SEPARATOR_REGEX, " ").trim()
+        if (core.isEmpty()) return ""
+        return if (hadDollar) "$core$" else core
     }
 
     private fun buildPrimaryQuery(request: FeedRequest): String {
@@ -204,5 +214,6 @@ internal class EhFeedQuery(
             "/toplist.php", "/watched", "/watched/", "/mytags", "/mytags/",
         )
         private val SEARCH_TOKEN_REGEX = Regex("""-?(?:[^\s"]|"[^"]*")+""")
+        private val TAG_SEPARATOR_REGEX = Regex("[_\\-\\s]+")
     }
 }

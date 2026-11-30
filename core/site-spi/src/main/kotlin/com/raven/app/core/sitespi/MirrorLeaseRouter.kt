@@ -33,7 +33,6 @@ class MirrorLeaseRouter(
         .distinct()
 
     @Volatile private var candidates = builtInHosts
-    private val standard = HostRouter.Standard(candidates)
     private val probeMutex = Mutex()
     private val stateLock = Any()
 
@@ -63,7 +62,7 @@ class MirrorLeaseRouter(
         }
     }
 
-    override fun rewriteUrl(url: String, host: String): String = standard.rewriteUrl(url, host)
+    override fun rewriteUrl(url: String, host: String): String = HostRouter.rewriteUrl(url, host)
 
     override suspend fun activeHost(routeKey: String): String {
         val now = clockMs()

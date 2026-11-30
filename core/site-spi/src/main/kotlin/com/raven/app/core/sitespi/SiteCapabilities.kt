@@ -21,6 +21,10 @@ import java.util.Locale
 
 interface FeedSource {
     suspend fun loadHome(language: ComicLanguage = ComicLanguage.ALL): HomeFeed
+    suspend fun loadHome(
+        language: ComicLanguage = ComicLanguage.ALL,
+        excludeTags: List<String>,
+    ): HomeFeed = loadHome(language)
     suspend fun loadFeed(request: FeedRequest): FeedPage
     fun supportedSorts(request: FeedRequest): List<FeedSort> = listOf(FeedSort.NEWEST)
 }
@@ -65,6 +69,7 @@ interface SearchSource {
     val supportedFilters: Set<AdvancedFilterField> get() = emptySet()
     val supportsExcludeTags: Boolean get() = false
     val isDirectorySearch: Boolean get() = false
+    fun isDirectorySearch(scope: SearchScope): Boolean = isDirectorySearch
     fun supportedSearchSorts(scope: SearchScope = SearchScope.ALL): List<FeedSort> = emptyList()
 }
 
@@ -191,7 +196,12 @@ interface HostRouter {
 
         override fun candidateHosts(): List<String> = normalizedHosts
 
-        override fun rewriteUrl(url: String, host: String): String {
+        override fun rewriteUrl(url: String, host: String): String =
+            HostRouter.rewriteUrl(url, host)
+    }
+
+    companion object {
+        fun rewriteUrl(url: String, host: String): String {
             val targetHost = host.trim().lowercase(Locale.ROOT)
             if (targetHost.isEmpty()) return url
             val uri = runCatching { URI(url) }.getOrNull() ?: return url

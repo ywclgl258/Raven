@@ -496,4 +496,54 @@ class WnacgAndJmcomicPluginTest {
         val resolved = jmFallback.gallerySource!!.loadGalleryPage(detailWithoutPages, pageIndex = 1, forceReload = true)
         assertEquals("https://cdn-msp.18comic.ink/media/photos/888001/00001.webp", resolved.imageUrl)
     }
+
+    @Test
+    fun `jmcomic parses listing and album detail tags and authors and declares LISTING_TAGS`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val listHtml = """
+            <html><body>
+            <div class="list-col">
+              <div class="thumb-overlay-albums">
+                <a href="/album/555001/"><img data-original="https://cdn-msp.18comic.ink/media/albums/555001.jpg" /></a>
+              </div>
+              <div class="video-title">JM Sample Title</div>
+              <div class="title-truncate"><a href="/search/photos?search_query=AuthorA">AuthorA</a></div>
+              <div class="tags">
+                <a href="/search/photos?search_query=漢化">漢化</a>
+                <a href="/search/photos?search_query=巨乳">巨乳</a>
+              </div>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val albumHtml = """
+            <html><head><meta name="description" content="Sample desc" /></head><body>
+            <h1 id="book-name">JM Sample Title</h1>
+            <img itemprop="image" src="https://cdn-msp.18comic.ink/media/albums/555001.jpg" />
+            <span data-type="author"><a href="/search/photos?search_query=AuthorA">AuthorA</a></span>
+            <span data-type="tags">
+              <a href="/search/photos?search_query=漢化">漢化</a>
+              <a href="/search/photos?search_query=觸手">觸手</a>
+            </span>
+            <a class="reading" href="/photo/555002/">开始阅读</a>
+            </body></html>
+        """.trimIndent()
+        http.onMatch({ req -> req.url.contains("/albums") }) { req -> FakeHttpClientAdapter.htmlResponse(req.url, listHtml) }
+        http.onMatch({ req -> req.url.contains("/album/555001") }) { req -> FakeHttpClientAdapter.htmlResponse(req.url, albumHtml) }
+        http.onMatch({ req -> req.url.contains("/photo/555002") }) { req ->
+            FakeHttpClientAdapter.htmlResponse(req.url, jmChapterHtml(chapterId = 555002L, scrambleId = 999999L))
+        }
+
+        val jm = JmcomicSitePlugin(http)
+        assertTrue(jm.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.LISTING_TAGS))
+
+        val feed = jm.feedSource!!.loadFeed(FeedRequest(SiteId.JMCOMIC))
+        val card = feed.items.single()
+        assertEquals(listOf("漢化", "巨乳"), card.tags.map { it.label })
+        assertEquals("AuthorA", card.author?.name)
+
+        val detail = jm.gallerySource!!.loadGalleryDetail("https://jmcomic-zzz.one/album/555001")
+        assertEquals(listOf("漢化", "觸手"), detail.tags.map { it.label })
+        assertEquals(listOf("漢化", "觸手"), detail.item.tags.map { it.label })
+        assertEquals("AuthorA", detail.authors.single().name)
+    }
 }

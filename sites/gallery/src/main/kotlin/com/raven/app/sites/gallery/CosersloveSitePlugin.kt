@@ -1,5 +1,7 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.log.LogRedactor
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -46,7 +48,7 @@ class CosersloveSitePlugin(
         val page = request.page.coerceAtLeast(1)
         val normalized = request.copy(page = page)
         val path = feedPath(normalized)
-            ?: throw SiteException.Unsupported("CosersLove feed route is unavailable", id)
+            ?: throw SiteException.Unsupported("Cosers爱 当前列表路由暂不可用", id)
         val url = CosersloveParser.ORIGIN + path
         val response = httpClient.execute(
             SiteHttpRequest(
@@ -60,20 +62,34 @@ class CosersloveSitePlugin(
             ),
         )
         val body = response.bodyText()
+        val safeUrl = LogRedactor.redactUrl(url)
         val challenged = GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))
         if (challenged || response.code == 403) {
+            RavenLog.w("CosersLove", "HTTP ${response.code} challenge=$challenged url=$safeUrl")
             throw SiteException.Forbidden(
                 isChallenge = challenged,
-                message = if (challenged) "CosersLove returned a browser challenge page" else "HTTP 403 for $url",
+                message = if (challenged) "Cosers爱 触发浏览器验证挑战，请稍后重试" else "访问被拒绝 (HTTP 403)",
                 siteId = id,
             )
         }
         when (response.code) {
-            401 -> throw SiteException.AuthRequired("HTTP 401 for $url", id)
-            404 -> throw SiteException.NotFound("HTTP 404 for $url", id)
-            429 -> throw SiteException.RateLimited(response.retryAfterSeconds, "HTTP 429 for $url", id)
+            401 -> {
+                RavenLog.w("CosersLove", "HTTP 401 url=$safeUrl")
+                throw SiteException.AuthRequired("需要登录验证 (HTTP 401)", id)
+            }
+            404 -> {
+                RavenLog.w("CosersLove", "HTTP 404 url=$safeUrl")
+                throw SiteException.NotFound("目标内容不存在 (HTTP 404)", id)
+            }
+            429 -> {
+                RavenLog.w("CosersLove", "HTTP 429 url=$safeUrl")
+                throw SiteException.RateLimited(response.retryAfterSeconds, "请求过于频繁，请稍后重试 (HTTP 429)", id)
+            }
         }
-        if (!response.isSuccessful) throw SiteException.Network("HTTP ${response.code} for $url", id)
+        if (!response.isSuccessful) {
+            RavenLog.w("CosersLove", "HTTP ${response.code} url=$safeUrl")
+            throw SiteException.Network("Cosers爱 请求失败 (HTTP ${response.code})", id)
+        }
 
         return CosersloveParser.parseListing(
             document = Jsoup.parse(body, url),

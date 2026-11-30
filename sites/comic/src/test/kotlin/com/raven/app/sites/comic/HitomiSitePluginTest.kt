@@ -442,4 +442,32 @@ class HitomiSitePluginTest {
         )
         assertFalse(plugin.linkResolver!!.canHandle("https://not-hitomi.invalid/doujinshi/x-1.html"))
     }
+
+    @Test
+    fun `hitomi formats multi-word and hyphenated excludeTags with underscores and declares capabilities`() {
+        val plugin = HitomiSitePlugin(FakeHttpClientAdapter())
+        assertTrue(plugin.descriptor.hasCapability(SiteCapability.LISTING_TAGS))
+        assertTrue(plugin.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
+
+        val built = plugin.buildQuery(
+            FeedRequest(
+                siteId = SiteId.HITOMI,
+                query = "elf",
+                advancedFilters = AdvancedSearchFilters(
+                    excludeTags = listOf("big breasts", "dark-skin", "female:sole-female"),
+                ),
+            ),
+        )
+        assertEquals("elf -big_breasts -dark_skin -female:sole_female", built)
+        val parsed = HitomiSitePlugin.parseTerms(built)
+        assertEquals(
+            listOf(
+                HitomiSitePlugin.SearchTerm(false, "elf"),
+                HitomiSitePlugin.SearchTerm(true, "big breasts"),
+                HitomiSitePlugin.SearchTerm(true, "dark skin"),
+                HitomiSitePlugin.SearchTerm(true, "female:sole female"),
+            ),
+            parsed,
+        )
+    }
 }

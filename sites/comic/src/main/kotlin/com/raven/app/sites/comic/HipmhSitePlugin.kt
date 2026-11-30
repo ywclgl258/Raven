@@ -36,6 +36,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import org.jsoup.Jsoup
 
@@ -425,6 +426,7 @@ class HipmhSitePlugin(
             kind = MediaKind.SERIAL_COMIC,
             title = HtmlUrlCleaner.cleanText(title),
             coverUrl = normalizeCoverUrl(coverPath),
+            tags = parseListingTags(obj),
         )
     }
 
@@ -439,7 +441,55 @@ class HipmhSitePlugin(
             kind = MediaKind.SERIAL_COMIC,
             title = HtmlUrlCleaner.cleanText(title),
             coverUrl = normalizeCoverUrl(coverPath),
+            tags = parseListingTags(obj),
         )
+    }
+
+    private fun parseListingTags(obj: JsonObject): List<TagRef> {
+        val result = ArrayList<TagRef>()
+        val seen = HashSet<String>()
+        fun addTag(rawSlug: String, rawLabel: String) {
+            val label = HtmlUrlCleaner.cleanText(rawLabel).trim()
+            val slug = rawSlug.trim().ifEmpty { label }
+            if (label.isEmpty() || slug.isEmpty()) return
+            if (seen.add(slug.lowercase())) {
+                result.add(TagRef(slug = slug, label = label))
+            }
+        }
+        for (field in listOf("tags", "genres", "categories", "category", "themes")) {
+            val el = obj[field] ?: continue
+            when (el) {
+                is JsonArray -> {
+                    for (entry in el) {
+                        when (entry) {
+                            is JsonPrimitive -> {
+                                val text = entry.contentOrNull.orEmpty().trim()
+                                if (text.isNotEmpty()) addTag(text, text)
+                            }
+                            is JsonObject -> {
+                                val name = entry.safeString("name")
+                                    .ifBlank { entry.safeString("title") }
+                                    .ifBlank { entry.safeString("label") }
+                                val slug = entry.safeString("slug")
+                                    .ifBlank { entry.safeString("path_word") }
+                                    .ifBlank { name }
+                                if (name.isNotEmpty()) addTag(slug, name)
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+                is JsonPrimitive -> {
+                    el.contentOrNull.orEmpty()
+                        .split(',', '，', '/', '|')
+                        .map(String::trim)
+                        .filter(String::isNotEmpty)
+                        .forEach { addTag(it, it) }
+                }
+                else -> Unit
+            }
+        }
+        return result
     }
 
     private fun normalizeCoverUrl(raw: String): String {

@@ -44,22 +44,22 @@ object CossoraAesProtocol {
             )
         }.distinctBy(CossoraEmbed::id).toList()
 
-    fun parseEmbedHtml(html: String): CossoraMedia {
+    fun parseEmbedHtml(html: String, siteId: SiteId? = null): CossoraMedia {
         val payload = encryptedVideoRegex.find(html)?.groupValues?.get(1)
             ?.takeIf { it.length <= MAX_PAYLOAD_LENGTH }
-            ?: throw SiteException.ParseError("Cossora embed page missing encrypted videoURL", SiteId.COSPLAYTELE)
+            ?: throw SiteException.ParseError("内嵌视频页面缺少加密地址信息", siteId)
         val passphrase = keyRegex.find(html)?.groupValues?.get(1)
-            ?: throw SiteException.ParseError("Cossora embed page missing 32-char decrypt key", SiteId.COSPLAYTELE)
+            ?: throw SiteException.ParseError("内嵌视频页面缺少解密密钥", siteId)
 
-        val streamUrl = validateTrustedMediaUrl(decrypt(payload, passphrase))
+        val streamUrl = validateTrustedMediaUrl(decrypt(payload, passphrase, siteId), siteId)
         val pathOnly = streamUrl.substringBefore('?').substringBefore('#')
         if (!pathOnly.endsWith(".m3u8", ignoreCase = true)) {
-            throw SiteException.ParseError("Cossora decrypted stream is not an HLS manifest", SiteId.COSPLAYTELE)
+            throw SiteException.ParseError("内嵌视频地址格式不受支持", siteId)
         }
 
         val posterUrl = encryptedPosterRegex.find(html)?.groupValues?.get(1)
             ?.takeIf { it.length <= MAX_PAYLOAD_LENGTH }
-            ?.let { rawPoster -> validateTrustedMediaUrl(decrypt(rawPoster, passphrase)) }
+            ?.let { rawPoster -> validateTrustedMediaUrl(decrypt(rawPoster, passphrase, siteId), siteId) }
             .orEmpty()
 
         val quality = qualityRegex.find(html)?.groupValues?.get(1) ?: "HLS"
@@ -74,16 +74,16 @@ object CossoraAesProtocol {
      * Decrypts a Base64-encoded `iv(16B) || ciphertext` payload using AES-CBC/PKCS5Padding
      * with the raw UTF-8 bytes of [passphrase] (16, 24, or 32 bytes).
      */
-    fun decrypt(payloadBase64: String, passphrase: String): String {
+    fun decrypt(payloadBase64: String, passphrase: String, siteId: SiteId? = null): String {
         val bytes = runCatching { Base64.decode(payloadBase64.trim()) }.getOrElse {
-            throw SiteException.ParseError("Cossora payload is not valid Base64", SiteId.COSPLAYTELE, it)
+            throw SiteException.ParseError("内嵌视频密文格式无效", siteId, it)
         }
         if (bytes.size < 32 || bytes.size % 16 != 0) {
-            throw SiteException.ParseError("Cossora payload length invalid: ${bytes.size}", SiteId.COSPLAYTELE)
+            throw SiteException.ParseError("内嵌视频密文长度异常", siteId)
         }
         val secret = passphrase.toByteArray(Charsets.UTF_8)
         if (secret.size !in setOf(16, 24, 32)) {
-            throw SiteException.ParseError("Cossora AES key length invalid: ${secret.size}", SiteId.COSPLAYTELE)
+            throw SiteException.ParseError("内嵌视频解密密钥长度异常", siteId)
         }
         return runCatching {
             val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
@@ -94,7 +94,7 @@ object CossoraAesProtocol {
             )
             String(cipher.doFinal(bytes.copyOfRange(16, bytes.size)), Charsets.UTF_8)
         }.getOrElse {
-            throw SiteException.ParseError("Failed to decrypt Cossora AES payload", SiteId.COSPLAYTELE, it)
+            throw SiteException.ParseError("内嵌视频地址解密失败", siteId, it)
         }
     }
 
@@ -114,14 +114,14 @@ object CossoraAesProtocol {
         return Base64.encode(combined)
     }
 
-    private fun validateTrustedMediaUrl(raw: String): String {
+    private fun validateTrustedMediaUrl(raw: String, siteId: SiteId? = null): String {
         if (!UrlSanitizer.isHttpsUrl(raw)) {
-            throw SiteException.ParseError("Cossora decrypted URL is not safe HTTPS", SiteId.COSPLAYTELE)
+            throw SiteException.ParseError("内嵌视频地址未使用安全协议", siteId)
         }
         val host = UrlSanitizer.extractHost(raw)
-            ?: throw SiteException.ParseError("Cossora decrypted URL missing host", SiteId.COSPLAYTELE)
+            ?: throw SiteException.ParseError("内嵌视频地址缺少主机名", siteId)
         if (!UrlSanitizer.hostMatchesDomain(host, "cossora.stream")) {
-            throw SiteException.ParseError("Cossora decrypted URL points to untrusted host: $host", SiteId.COSPLAYTELE)
+            throw SiteException.ParseError("内嵌视频地址指向不受信任的域名", siteId)
         }
         return raw
     }

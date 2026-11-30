@@ -1,7 +1,7 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.model.SiteDescriptor
-import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -17,16 +17,22 @@ import kotlin.random.Random
  *
  * Staggers request dispatch starts per host without holding any OkHttp dispatcher thread and
  * responds immediately to coroutine cancellation. Only registered site request hosts are paced;
- * external media CDNs, update hosts, and fast mirror probes bypass pacing. R34V is the explicit
- * exception for media because its HTML and media endpoints share one upstream rate-limit budget.
+ * external media CDNs, update hosts, and fast mirror probes bypass pacing. Sites whose media
+ * endpoints share the page rate-limit budget opt in declaratively via [SitePacingPolicy.paceMediaRequests].
  */
 class HostPacer(
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val delayFn: suspend (Long) -> Unit = { ms -> delay(ms) },
+    private val maxSlots: Int = DEFAULT_MAX_SLOTS,
 ) {
     private class HostSlot {
         val mutex = Mutex()
-        var nextSlotMs: Long = 0L
+        @Volatile var nextSlotMs: Long = 0L
+        @Volatile var lastUsedMs: Long = 0L
+    }
+
+    init {
+        require(maxSlots > 0) { "maxSlots must be positive" }
     }
 
     private val slots = ConcurrentHashMap<String, HostSlot>()
@@ -34,6 +40,8 @@ class HostPacer(
 
     /** Number of requests that entered a pacing delay during this process. */
     val waitCount: Long get() = waits.get()
+
+    internal val trackedHostCount: Int get() = slots.size
 
     /**
      * Reserves the next start slot for [host] separated by [gapMs] and suspends via [delayFn]
@@ -44,11 +52,12 @@ class HostPacer(
     suspend fun pace(host: String, gapMs: Long): Long {
         val normalizedHost = host.trim().lowercase(Locale.ROOT)
         if (normalizedHost.isEmpty() || gapMs <= 0L) return 0L
-        val slot = slots.computeIfAbsent(normalizedHost) { HostSlot() }
+        val slot = getOrCreateSlot(normalizedHost)
         val waitMs = slot.mutex.withLock {
             val now = clockMs()
             val start = maxOf(now, slot.nextSlotMs)
             slot.nextSlotMs = start + gapMs
+            slot.lastUsedMs = now
             (start - now).coerceAtLeast(0L)
         }
         if (waitMs > 0L) {
@@ -102,31 +111,34 @@ class HostPacer(
     suspend fun penalize(host: String, cooldownMs: Long) {
         val normalizedHost = host.trim().lowercase(Locale.ROOT)
         if (normalizedHost.isEmpty() || cooldownMs <= 0L) return
-        val slot = slots.computeIfAbsent(normalizedHost) { HostSlot() }
+        val slot = getOrCreateSlot(normalizedHost)
         slot.mutex.withLock {
-            val targetMs = clockMs() + cooldownMs
+            val now = clockMs()
+            val targetMs = now + cooldownMs
             if (targetMs > slot.nextSlotMs) {
                 slot.nextSlotMs = targetMs
             }
+            slot.lastUsedMs = now
         }
     }
 
     /**
      * Computes whether a request to [host] / [encodedPath] for [descriptor] should be paced and
      * suspends accordingly. Unregistered/CDN hosts and [SiteRequestKind.PROBE] are never paced;
-     * R34V media is the explicit exception for its shared upstream rate-limit budget.
+     * [SiteRequestKind.MEDIA] is paced only when [pacingPolicy] opts in declaratively.
      */
     suspend fun paceForRequest(
         host: String,
         encodedPath: String,
         kind: SiteRequestKind,
         descriptor: SiteDescriptor?,
+        pacingPolicy: SitePacingPolicy = SitePacingPolicy.Default,
     ): Long {
         if (kind == SiteRequestKind.PROBE) return 0L
         if (descriptor == null || !descriptor.matchesRequestHost(host)) return 0L
+        if (kind == SiteRequestKind.MEDIA && !pacingPolicy.paceMediaRequests) return 0L
         val gapMs = when {
-            descriptor.id == SiteId.R34V && kind == SiteRequestKind.MEDIA ->
-                descriptor.networkProfile.pageIntervalMs
+            kind == SiteRequestKind.MEDIA -> descriptor.networkProfile.pageIntervalMs
             kind == SiteRequestKind.IMAGE || BrowserHeaders.isImagePath(encodedPath) ->
                 descriptor.networkProfile.imageIntervalMs
             else -> descriptor.networkProfile.pageIntervalMs
@@ -138,7 +150,35 @@ class HostPacer(
         slots.clear()
     }
 
+    private fun getOrCreateSlot(normalizedHost: String): HostSlot {
+        slots[normalizedHost]?.let { return it }
+        if (slots.size >= maxSlots) {
+            pruneIdleSlots(now = clockMs(), keepHost = normalizedHost)
+        }
+        return slots.computeIfAbsent(normalizedHost) { HostSlot() }
+    }
+
+    private fun pruneIdleSlots(now: Long, keepHost: String) {
+        val candidates = ArrayList<Pair<String, HostSlot>>()
+        for ((host, slot) in slots.entries) {
+            if (host == keepHost) continue
+            if (!slot.mutex.isLocked && slot.nextSlotMs <= now) {
+                candidates.add(host to slot)
+            }
+        }
+        if (candidates.isEmpty()) return
+        candidates.sortBy { it.second.lastUsedMs }
+        val targetSize = (maxSlots * 3 / 4).coerceAtLeast(1)
+        for ((host, slot) in candidates) {
+            if (slots.size < targetSize) break
+            if (!slot.mutex.isLocked && slot.nextSlotMs <= now) {
+                slots.remove(host, slot)
+            }
+        }
+    }
+
     companion object {
+        const val DEFAULT_MAX_SLOTS: Int = 256
         const val DEFAULT_PAGE_GAP_MS: Long = 400L
         const val DEFAULT_IMAGE_GAP_MS: Long = 150L
         const val MIN_BROWSER_IMAGE_GAP_MS: Long = 60L

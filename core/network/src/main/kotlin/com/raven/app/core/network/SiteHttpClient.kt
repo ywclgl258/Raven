@@ -5,6 +5,7 @@ import android.util.Log
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.log.LogRedactor
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -14,6 +15,7 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteAuthCancelledException
+import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -213,8 +215,7 @@ object SiteHttpErrorMapper {
  *   [executeChecked] for full HTTP-status -> [SiteException] throwing semantics.
  */
 private const val NET_LOG_TAG: String = "RavenNet"
-private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS: Long = 5_000L
-private const val DEFAULT_R34V_RATE_LIMIT_COOLDOWN_MS: Long = 30_000L
+private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS: Long = SitePacingPolicy.DEFAULT_RATE_LIMIT_COOLDOWN_MS
 private const val MAX_RATE_LIMIT_COOLDOWN_MS: Long = 15L * 60L * 1_000L
 
 class SiteHttpClient(
@@ -255,15 +256,17 @@ class SiteHttpClient(
     private suspend fun execute(request: SiteHttpRequest, checkChallenge: Boolean?): SiteHttpResponse {
         val logging = Log.isLoggable(NET_LOG_TAG, Log.DEBUG)
         val startedAt = SystemClock.elapsedRealtime()
+        val safeUrl = LogRedactor.redactUrl(request.url)
         if (logging) {
-            Log.d(NET_LOG_TAG, "→ ${request.kind} ${request.method} ${request.url}")
+            Log.d(NET_LOG_TAG, "→ ${request.kind} ${request.method} $safeUrl")
         }
         val httpUrl = request.url.toHttpUrlOrNull()
-            ?: throw SiteException.Network("无效的请求地址：${request.url}", siteId = request.siteId)
+            ?: throw SiteException.Network("无效的请求地址：$safeUrl", siteId = request.siteId)
 
         val registry = siteRegistryProvider()
         val plugin = request.siteId?.let { registry.get(it) } ?: registry.findForMediaHost(httpUrl.host)
         val effectiveSiteId = request.siteId ?: plugin?.id
+        val pacingPolicy = plugin?.pacingPolicy ?: SitePacingPolicy.Default
 
         verifyAuthEpoch(request.authEpoch, effectiveSiteId)
 
@@ -273,6 +276,7 @@ class SiteHttpClient(
             encodedPath = httpUrl.encodedPath,
             kind = request.kind,
             descriptor = plugin?.descriptor,
+            pacingPolicy = pacingPolicy,
         )
 
         // Re-check authEpoch in case session changed while waiting in HostPacer.
@@ -292,16 +296,16 @@ class SiteHttpClient(
                 throw se
             } catch (e: Exception) {
                 if (logging) {
-                    Log.w(NET_LOG_TAG, "✗ ${SystemClock.elapsedRealtime() - startedAt}ms ${request.url} :: ${e.javaClass.simpleName}: ${e.message}")
+                    Log.w(NET_LOG_TAG, "✗ ${SystemClock.elapsedRealtime() - startedAt}ms $safeUrl :: ${e.javaClass.simpleName}: ${LogRedactor.redact(e.message.orEmpty())}")
                 }
-                RavenLog.w(NET_LOG_TAG, "✗ ${request.kind} ${request.method} ${request.url} :: ${e.javaClass.simpleName}", e)
+                RavenLog.w(NET_LOG_TAG, "✗ ${request.kind} ${request.method} $safeUrl :: ${e.javaClass.simpleName}", e)
                 val error = SiteHttpErrorMapper.fromThrowable(e, effectiveSiteId)
                 if (plugin != null) errorReporter?.recordSiteFailure(plugin, error, httpUrl.host)
                 throw error
             }
         }
         if (logging) {
-            Log.d(NET_LOG_TAG, "← ${response.code} ${SystemClock.elapsedRealtime() - startedAt}ms ${request.url}")
+            Log.d(NET_LOG_TAG, "← ${response.code} ${SystemClock.elapsedRealtime() - startedAt}ms $safeUrl")
         }
 
         // Reject stale authenticated response if session epoch mutated in flight.
@@ -310,7 +314,7 @@ class SiteHttpClient(
         if (response.code == 429) {
             val retryLabel = response.retryAfterSeconds?.let { "${it}s" } ?: "default"
             rateLimitLog.record(httpUrl.host, "HTTP 429 (Retry-After=$retryLabel)")
-            val cooldownMs = rateLimitCooldownMs(httpUrl.host, response.retryAfterSeconds)
+            val cooldownMs = rateLimitCooldownMs(httpUrl.host, response.retryAfterSeconds, pacingPolicy)
             hostPacer.penalize(httpUrl.host, cooldownMs)
             if (logging) {
                 Log.w(NET_LOG_TAG, "Host ${httpUrl.host} cooling down for ${cooldownMs}ms after HTTP 429")
@@ -333,12 +337,12 @@ class SiteHttpClient(
         return response
     }
 
-    internal fun rateLimitCooldownMs(host: String, retryAfterSeconds: Long?): Long {
-        val defaultMs = if (host.equals("rule34video.com", ignoreCase = true)) {
-            DEFAULT_R34V_RATE_LIMIT_COOLDOWN_MS
-        } else {
-            DEFAULT_RATE_LIMIT_COOLDOWN_MS
-        }
+    internal fun rateLimitCooldownMs(
+        host: String,
+        retryAfterSeconds: Long?,
+        pacingPolicy: SitePacingPolicy = SitePacingPolicy.Default,
+    ): Long {
+        val defaultMs = pacingPolicy.rateLimitCooldownMs.takeIf { it > 0L } ?: DEFAULT_RATE_LIMIT_COOLDOWN_MS
         val serverMs = retryAfterSeconds?.coerceAtLeast(0L)?.times(1_000L)
         return (serverMs ?: defaultMs).coerceAtMost(MAX_RATE_LIMIT_COOLDOWN_MS)
     }

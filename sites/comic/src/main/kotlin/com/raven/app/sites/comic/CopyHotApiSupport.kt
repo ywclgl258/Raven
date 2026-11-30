@@ -244,12 +244,16 @@ internal object CopyHotApiSupport {
             val aId = a.safeString("path_word").ifBlank { aName }
             AuthorRef(id = aId, name = aName)
         }
-        val tags = obj.safeArray("theme").orEmpty().mapNotNull { el ->
-            val t = el as? JsonObject ?: return@mapNotNull null
-            val tName = t.safeString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val tSlug = t.safeString("path_word").ifBlank { tName }
-            TagRef(slug = tSlug, label = tName)
-        }
+        val tags = buildList {
+            for (field in listOf("theme", "females", "males")) {
+                obj.safeArray(field).orEmpty().forEach { el ->
+                    val t = el as? JsonObject ?: return@forEach
+                    val tName = t.safeString("name").takeIf { it.isNotBlank() } ?: return@forEach
+                    val tSlug = t.safeString("path_word").ifBlank { tName }
+                    add(TagRef(slug = tSlug, label = HtmlUrlCleaner.cleanText(tName)))
+                }
+            }
+        }.distinctBy { it.slug }
         val popular = obj.safeLong("popular")?.takeIf { it > 0 }
         val updated = obj.safeString("datetime_updated").takeIf { it.isNotBlank() }
         return MediaItem(

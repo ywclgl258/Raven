@@ -901,4 +901,47 @@ class SiteHttpClientTest {
             webdavServer.shutdown()
         }
     }
+
+    @Test
+    fun `mediaClient attaches site headers before MediaRedirectCache rewrites to CDN and honors declarative pacingPolicy`() = runTest {
+        val stack = buildTestStack()
+        val interceptors = stack.pool.mediaClient.interceptors
+        val headerIdx = interceptors.indexOfFirst { it is SiteRequestHeaderInterceptor }
+        val redirectIdx = interceptors.indexOfFirst { it === stack.pool.mediaRedirectCache.interceptor }
+        assertTrue("Expected SiteRequestHeaderInterceptor in mediaClient", headerIdx >= 0)
+        assertTrue("Expected MediaRedirectCache interceptor in mediaClient", redirectIdx >= 0)
+        assertTrue(
+            "SiteRequestHeaderInterceptor ($headerIdx) must precede MediaRedirectCache ($redirectIdx)",
+            headerIdx < redirectIdx,
+        )
+
+        // Declarative rateLimitCooldownMs comes from SitePacingPolicy, not hard-coded hostnames
+        val customPolicy = com.raven.app.core.sitespi.SitePacingPolicy(
+            paceMediaRequests = true,
+            rateLimitCooldownMs = 45_000L,
+        )
+        assertEquals(45_000L, stack.client.rateLimitCooldownMs("any-host.example", null, customPolicy))
+        assertEquals(5_000L, stack.client.rateLimitCooldownMs("rule34video.com", null, com.raven.app.core.sitespi.SitePacingPolicy.Default))
+        assertEquals(12_000L, stack.client.rateLimitCooldownMs("any-host.example", 12L, customPolicy))
+
+        // Coil 3 SiteTagBridgingCallFactory converts internal X-Raven-Site-Id header into SiteRequestTag and strips it
+        var capturedRequest: okhttp3.Request? = null
+        val bridge = SiteTagBridgingCallFactory(
+            delegate = okhttp3.Call.Factory { req ->
+                capturedRequest = req
+                stack.pool.imageClient.newCall(req)
+            },
+        )
+        val rawReq = okhttp3.Request.Builder()
+            .url("https://cdn.example.com/cover.jpg")
+            .header(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER, SiteId.IWARA.value)
+            .build()
+        bridge.newCall(rawReq)
+        val bridged = requireNotNull(capturedRequest)
+        assertNull(
+            "Internal site header must be stripped before leaving device",
+            bridged.header(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER),
+        )
+        assertEquals(SiteId.IWARA, bridged.tag(SiteRequestTag::class.java)?.siteId)
+    }
 }

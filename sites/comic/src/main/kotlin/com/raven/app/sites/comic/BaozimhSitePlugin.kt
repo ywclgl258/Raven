@@ -912,6 +912,7 @@ class BaozimhSitePlugin(
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
                 SiteCapability.MIRRORS,
+                SiteCapability.LISTING_TAGS,
             ),
             feedSorts = listOf(FeedSort.POPULAR, FeedSort.NEWEST),
             sections = SECTIONS,

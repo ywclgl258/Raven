@@ -85,9 +85,25 @@ class HitomiSitePlugin(
     )
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
+
+        override suspend fun loadHome(
+            language: ComicLanguage,
+            excludeTags: List<String>,
+        ): HomeFeed {
+            val filters = if (excludeTags.isEmpty()) {
+                com.raven.app.core.model.AdvancedSearchFilters()
+            } else {
+                com.raven.app.core.model.AdvancedSearchFilters(excludeTags = excludeTags)
+            }
             val page = loadFeed(
-                FeedRequest(siteId = SiteId.HITOMI, section = "latest", language = language, page = 1),
+                FeedRequest(
+                    siteId = SiteId.HITOMI,
+                    section = "latest",
+                    language = language,
+                    page = 1,
+                    advancedFilters = filters,
+                ),
             )
             return HomeFeed(siteId = SiteId.HITOMI, primaryFeedPage = page)
         }
@@ -812,7 +828,9 @@ class HitomiSitePlugin(
         val colonIdx = cleaned.indexOf(':')
         if (colonIdx > 0 && colonIdx < cleaned.lastIndex) {
             val field = cleaned.substring(0, colonIdx).trim().lowercase()
-            val value = cleaned.substring(colonIdx + 1).trim().replace(' ', '_')
+            val value = cleaned.substring(colonIdx + 1).trim()
+                .replace(HITOMI_TERM_SEPARATOR_REGEX, "_")
+                .trim('_')
             if (value.isEmpty()) return null
             return if (field in VALID_FACET_FIELDS) {
                 "$prefix$field:$value"
@@ -820,11 +838,9 @@ class HitomiSitePlugin(
                 "$prefix$value"
             }
         }
-        return if (cleaned.any(Char::isWhitespace)) {
-            "$prefix\"$cleaned\""
-        } else {
-            "$prefix$cleaned"
-        }
+        val normalized = cleaned.replace(HITOMI_TERM_SEPARATOR_REGEX, "_").trim('_')
+        if (normalized.isEmpty()) return null
+        return "$prefix$normalized"
     }
 
     private fun isPopularRequest(request: FeedRequest): Boolean =
@@ -890,6 +906,7 @@ class HitomiSitePlugin(
         private val GALLERY_INFO_REGEX = Regex("""^\s*var\s+galleryinfo\s*=\s*([\s\S]+?)\s*;?\s*$""")
         private val GALLERY_PATH_REGEX = Regex("""^/(?:galleries/(\d+)|(?:doujinshi|manga|cg|gamecg|artistcg)/[^/]+-(\d+))\.html$""")
         private val READER_PATH_REGEX = Regex("""^/reader/(\d+)\.html$""")
+        private val HITOMI_TERM_SEPARATOR_REGEX = Regex("[_\\-\\s]+")
 
         val CATEGORIES: LinkedHashMap<String, String> = linkedMapOf(
             "doujinshi" to "同人志",
@@ -914,6 +931,8 @@ class HitomiSitePlugin(
                 SiteCapability.AUTHORS,
                 SiteCapability.CHARACTERS,
                 SiteCapability.LANGUAGE_FILTER,
+                SiteCapability.LISTING_TAGS,
+                SiteCapability.SERVER_EXCLUDE_TAGS,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.OLDEST, FeedSort.POPULAR),
             sections = buildList {

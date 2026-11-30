@@ -28,14 +28,18 @@ import coil3.request.maxBitmapSize
 import coil3.util.component1
 import coil3.util.component2
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.sitespi.SiteAuthCancelledException
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
+import okhttp3.Call
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.io.IOException
@@ -154,7 +158,10 @@ class SiteImageHeadersInterceptor(
         val existingHeaders = request.httpHeaders
         val headersBuilder = NetworkHeaders.Builder()
         for ((name, values) in existingHeaders.asMap()) {
-            if (name.equals("Authorization", ignoreCase = true) || name.equals("Cookie", ignoreCase = true)) {
+            if (name.equals("Authorization", ignoreCase = true) ||
+                name.equals("Cookie", ignoreCase = true) ||
+                name.equals(INTERNAL_SITE_ID_HEADER, ignoreCase = true)
+            ) {
                 continue
             }
             for (value in values) {
@@ -166,6 +173,11 @@ class SiteImageHeadersInterceptor(
             if (value.isNotBlank() && existingHeaders.get(name) == null) {
                 headersBuilder.set(name, value)
             }
+        }
+
+        val resolvedSiteId = explicitSiteId ?: plugin?.id
+        if (resolvedSiteId != null) {
+            headersBuilder.set(INTERNAL_SITE_ID_HEADER, resolvedSiteId.value)
         }
 
         val userAgent = descriptor?.networkProfile?.userAgent?.takeIf { it.isNotBlank() }
@@ -189,9 +201,30 @@ class SiteImageHeadersInterceptor(
                 method = SiteHttpMethod.GET,
                 kind = SiteRequestKind.IMAGE,
             )
-            val decorated = plugin.authProvider.decorateRequestHeaders(siteReq, host)
+            val decorated = try {
+                plugin.authProvider.decorateRequestHeaders(siteReq, host)
+            } catch (e: SiteAuthCancelledException) {
+                throw e
+            } catch (e: SiteException.Cancelled) {
+                throw SiteAuthCancelledException(e.message.orEmpty(), siteId = e.siteId ?: plugin.id)
+            } catch (e: SiteException) {
+                throw IOException(e.message.orEmpty(), e)
+            }
             for ((name, value) in decorated) {
-                if (name.equals("Authorization", ignoreCase = true) || name.equals("Cookie", ignoreCase = true)) {
+                if (name.equals("Authorization", ignoreCase = true) ||
+                    name.equals("Cookie", ignoreCase = true) ||
+                    name.equals(INTERNAL_SITE_ID_HEADER, ignoreCase = true)
+                ) {
+                    continue
+                }
+                setIfMissing(name, value)
+            }
+            val extraMediaHeaders = plugin.mediaTransportHook.extraMediaHeaders(urlString)
+            for ((name, value) in extraMediaHeaders) {
+                if (name.equals("Authorization", ignoreCase = true) ||
+                    name.equals("Cookie", ignoreCase = true) ||
+                    name.equals(INTERNAL_SITE_ID_HEADER, ignoreCase = true)
+                ) {
                     continue
                 }
                 setIfMissing(name, value)
@@ -207,6 +240,36 @@ class SiteImageHeadersInterceptor(
             .build()
 
         return chain.withRequest(updatedRequest).proceed()
+    }
+
+    internal companion object {
+        const val INTERNAL_SITE_ID_HEADER: String = "X-Raven-Site-Id"
+    }
+}
+
+/**
+ * Lightweight [Call.Factory] adapter that bridges the internal [SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER]
+ * from Coil 3's [OkHttpNetworkFetcherFactory] into an OkHttp [SiteRequestTag], stripping the synthetic
+ * header before the request enters OkHttp interceptors or leaves the device.
+ */
+internal class SiteTagBridgingCallFactory(
+    private val delegate: Call.Factory,
+) : Call.Factory {
+    override fun newCall(request: Request): Call {
+        val rawSiteId = request.header(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER)
+        if (rawSiteId.isNullOrBlank()) {
+            return delegate.newCall(request)
+        }
+        val siteId = runCatching { SiteId.of(rawSiteId) }.getOrNull()
+        val tagged = request.newBuilder()
+            .removeHeader(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER)
+            .apply {
+                if (siteId != null && request.tag(SiteRequestTag::class.java) == null) {
+                    tag(SiteRequestTag::class.java, SiteRequestTag(siteId = siteId))
+                }
+            }
+            .build()
+        return delegate.newCall(tagged)
     }
 }
 
@@ -242,7 +305,7 @@ class RavenImageLoaderFactory(
                 add(SiteImageHeadersInterceptor(siteRegistryProvider))
                 add(SitePartitionedUriKeyer(siteRegistryProvider), Uri::class)
                 add(SitePartitionedStringKeyer(siteRegistryProvider), String::class)
-                add(OkHttpNetworkFetcherFactory(callFactory = { imageOkHttpClient }))
+                add(OkHttpNetworkFetcherFactory(callFactory = { SiteTagBridgingCallFactory(imageOkHttpClient) }))
                 add(AvifCoilDecoderFactory())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     add(AnimatedImageDecoder.Factory())

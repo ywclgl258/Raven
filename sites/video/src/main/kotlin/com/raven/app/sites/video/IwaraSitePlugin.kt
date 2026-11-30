@@ -163,9 +163,31 @@ class IwaraSitePlugin(
     }
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
-            val latestRequest = FeedRequest(siteId = SiteId.IWARA, section = "latest", sort = FeedSort.NEWEST, mediaKind = MediaKind.VIDEO)
-            val trendingRequest = FeedRequest(siteId = SiteId.IWARA, section = "trending", sort = FeedSort.TRENDING, mediaKind = MediaKind.VIDEO)
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
+
+        override suspend fun loadHome(
+            language: ComicLanguage,
+            excludeTags: List<String>,
+        ): HomeFeed = coroutineScope {
+            val filters = if (excludeTags.isEmpty()) {
+                com.raven.app.core.model.AdvancedSearchFilters()
+            } else {
+                com.raven.app.core.model.AdvancedSearchFilters(excludeTags = excludeTags)
+            }
+            val latestRequest = FeedRequest(
+                siteId = SiteId.IWARA,
+                section = "latest",
+                sort = FeedSort.NEWEST,
+                mediaKind = MediaKind.VIDEO,
+                advancedFilters = filters,
+            )
+            val trendingRequest = FeedRequest(
+                siteId = SiteId.IWARA,
+                section = "trending",
+                sort = FeedSort.TRENDING,
+                mediaKind = MediaKind.VIDEO,
+                advancedFilters = filters,
+            )
             val latestDeferred = async { loadFeed(latestRequest) }
             val trendingDeferred = async { suspendRunCatching { loadFeed(trendingRequest) }.getOrNull() }
             val latestPage = latestDeferred.await()
@@ -642,6 +664,7 @@ class IwaraSitePlugin(
                 SiteCapability.AUTH,
                 SiteCapability.STREAM_QUALITIES,
                 SiteCapability.DUAL_MEDIA,
+                SiteCapability.LISTING_TAGS,
             ),
             feedSorts = listOf(
                 FeedSort.RELEVANCE,

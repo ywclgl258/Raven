@@ -39,7 +39,7 @@ internal object CosersloveParser {
         val cards = document.select(CARD_SELECTOR)
         val items = cards.mapNotNull { parseCard(it, descriptor) }.distinctBy { it.id }
         if (document.selectFirst(GRID_SELECTOR) == null || (cards.isNotEmpty() && items.isEmpty())) {
-            throw SiteException.ParseError("CosersLove listing has no recognizable gallery cards", descriptor.id)
+            throw SiteException.ParseError("Cosers爱 未返回可识别的图集列表", descriptor.id)
         }
         val totalPages = if (isHomeArchive) {
             document.select(PAGINATION_LINK_SELECTOR)

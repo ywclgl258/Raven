@@ -126,7 +126,7 @@ object PhotoPageAddress {
             val images = loadContentPage(identity.canonicalUrl, currentPage)
             if (images.isEmpty()) {
                 throw SiteException.ParseError(
-                    message = "Content page $currentPage returned no images for ${identity.canonicalUrl}",
+                    message = "图集第 $currentPage 分页未返回图片",
                     siteId = siteId,
                 )
             }
@@ -139,7 +139,7 @@ object PhotoPageAddress {
             }
             if (currentOffset < 0) {
                 throw SiteException.ParseError(
-                    message = "Invalid image offset $currentOffset for ${identity.canonicalUrl}",
+                    message = "图集页码偏移无效",
                     siteId = siteId,
                 )
             }
@@ -147,7 +147,7 @@ object PhotoPageAddress {
             currentPage++
         }
         throw SiteException.ParseError(
-            message = "Pagination structure drifted beyond $MAX_DRIFT_PAGES content pages for ${identity.canonicalUrl}",
+            message = "图集分页结构发生变化，请刷新后重试",
             siteId = siteId,
         )
     }

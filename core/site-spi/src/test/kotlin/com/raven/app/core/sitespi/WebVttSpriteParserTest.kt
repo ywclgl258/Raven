@@ -65,7 +65,9 @@ class WebVttSpriteParserTest {
 
     private fun fixtureTimeline(): WebVttSpriteParser.Timeline {
         val fixture = requireNotNull(javaClass.getResourceAsStream("/seek-preview/sprites.vtt"))
-        val text = fixture.bufferedReader().use { it.readText() }.replace("\n", "\r\n")
+        val text = fixture.bufferedReader().use { it.readText() }
+            .replace("\r\n", "\n")
+            .replace("\n", "\r\n")
         return WebVttSpriteParser.parse("\uFEFF$text")
     }
 }

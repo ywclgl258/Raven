@@ -350,4 +350,69 @@ class Asmr100SitePluginTest {
         assertEquals(null, Asmr100SitePlugin.extractWorkId("https://www.asmr-100.com/works"))
         assertEquals("audio/wav", Asmr100SitePlugin.audioMimeHint("WAV"))
     }
+
+    @Test
+    fun `parses i18n zh en ja tag names filters loadHome excludeTags and rethrows cancellation`() = runBlocking {
+        val http = FakeHttpClientAdapter()
+        val taggedWork = buildJsonObject {
+            put("id", 50001)
+            put("title", "多语标签测试")
+            put("name", "测试社团")
+            put("source_id", "RJ50001")
+            put("release", "2026-05-02")
+            put("dl_count", 100L)
+            put("duration", 1200L)
+            put("tags", buildJsonArray {
+                add(
+                    buildJsonObject {
+                        put("name", "耳舐め")
+                        putJsonObject("i18n") {
+                            putJsonObject("zh-cn") { put("name", "舔耳") }
+                            putJsonObject("en-us") { put("name", "Ear Licking") }
+                        }
+                    },
+                )
+            })
+        }
+        val cleanWork = workNode(50002, title = "纯白噪音", tags = listOf("雨音"))
+        http.onGet(
+            url = "${Asmr100SitePlugin.API_BASE}/api/works?order=release&sort=desc&page=1&pageSize=24",
+            body = worksPayload(taggedWork, cleanWork),
+        )
+        http.onGet(
+            url = "${Asmr100SitePlugin.API_BASE}/api/works?order=dl_count&sort=desc&page=1&pageSize=24",
+            body = worksPayload(taggedWork, cleanWork),
+        )
+        val plugin = pluginFor(http)
+        assertTrue(plugin.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.LISTING_TAGS))
+        assertTrue(!plugin.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.SERVER_EXCLUDE_TAGS))
+        assertTrue(!plugin.searchSource.supportsExcludeTags)
+
+        val homeAll = plugin.feedSource.loadHome()
+        val parsedTags = homeAll.primaryFeedPage!!.items.first { it.id == "RJ50001" }.tags
+        assertTrue(parsedTags.any { it.slug == "耳舐め" && it.label == "舔耳" })
+        assertTrue(parsedTags.any { it.slug == "Ear Licking" })
+
+        val homeFiltered = plugin.feedSource.loadHome(excludeTags = listOf("舔耳"))
+        assertEquals(listOf("RJ50002"), homeFiltered.primaryFeedPage!!.items.map { it.id })
+
+        // CancellationException thrown in popular branch must propagate instead of being swallowed
+        val cancelHttp = FakeHttpClientAdapter()
+        cancelHttp.onMatching(
+            predicate = { it.url.contains("order=dl_count") },
+            responder = { throw kotlinx.coroutines.CancellationException("cancelled") },
+        )
+        cancelHttp.onGet(
+            url = "${Asmr100SitePlugin.API_BASE}/api/works?order=release&sort=desc&page=1&pageSize=24",
+            body = worksPayload(cleanWork),
+        )
+        val cancelPlugin = pluginFor(cancelHttp)
+        var caughtCancel = false
+        try {
+            cancelPlugin.feedSource.loadHome()
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            caughtCancel = true
+        }
+        assertTrue("Expected CancellationException to propagate from loadHome", caughtCancel)
+    }
 }

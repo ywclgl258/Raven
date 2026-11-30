@@ -2,6 +2,7 @@ package com.raven.app.sites.comic
 
 import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -201,8 +202,26 @@ class EhSharedEngine(
     // FeedSource & SearchSource
     // -------------------------------------------------------------------------
 
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-        val page = loadFeed(FeedRequest(siteId = siteId, section = "latest", language = language, page = 1))
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
+
+    override suspend fun loadHome(
+        language: ComicLanguage,
+        excludeTags: List<String>,
+    ): HomeFeed {
+        val filters = if (excludeTags.isEmpty()) {
+            AdvancedSearchFilters()
+        } else {
+            AdvancedSearchFilters(excludeTags = excludeTags)
+        }
+        val page = loadFeed(
+            FeedRequest(
+                siteId = siteId,
+                section = "latest",
+                language = language,
+                page = 1,
+                advancedFilters = filters,
+            ),
+        )
         return HomeFeed(siteId = siteId, primaryFeedPage = page)
     }
 
@@ -487,6 +506,7 @@ class EhSharedEngine(
             val languageTags = row.select("[title^=language:]")
                 .map { it.attr("title").substringAfter(':').trim().lowercase() }
                 .filter { it.isNotEmpty() && it != "translated" }
+            val listingTags = parseListingTags(row, categoryText)
             val extra = buildMap {
                 if (categoryText.isNotEmpty()) put("category", categoryText)
             }
@@ -501,6 +521,7 @@ class EhSharedEngine(
                 coverAspectRatio = aspectRatio,
                 pageCount = pageCount,
                 language = languageTags.firstOrNull(),
+                tags = listingTags,
                 extra = extra,
             ) to languageTags
         }.distinctBy { it.first.id }
@@ -533,6 +554,30 @@ class EhSharedEngine(
             hasMore = nextCursor != null,
             title = heading,
         )
+    }
+
+    private fun parseListingTags(row: org.jsoup.nodes.Element, categoryText: String): List<TagRef> {
+        val result = ArrayList<TagRef>()
+        val seen = HashSet<String>()
+        for (el in row.select(".gt[title], .gtl[title]")) {
+            val raw = el.attr("title").trim()
+            if (raw.isEmpty()) continue
+            val colonIdx = raw.indexOf(':')
+            val namespace = if (colonIdx > 0) raw.substring(0, colonIdx).trim().lowercase() else ""
+            val label = if (colonIdx > 0) raw.substring(colonIdx + 1).trim() else raw
+            if (label.isEmpty()) continue
+            val slug = if (namespace.isNotEmpty()) "$namespace:$label" else label
+            if (seen.add(slug.lowercase())) {
+                result.add(TagRef(slug = slug, label = label, namespace = namespace))
+            }
+        }
+        if (categoryText.isNotEmpty()) {
+            val catSlug = categoryText.lowercase()
+            if (seen.add("category:$catSlug")) {
+                result.add(TagRef(slug = catSlug, label = categoryText, namespace = "category"))
+            }
+        }
+        return result
     }
 
     internal fun parseGalleryDetail(body: String, canonicalUrl: String): GalleryDetail {
@@ -821,6 +866,8 @@ class EhSharedEngine(
             SiteCapability.COOKIE_IMPORT,
             SiteCapability.LANGUAGE_FILTER,
             SiteCapability.ORIGINAL_IMAGES,
+            SiteCapability.LISTING_TAGS,
+            SiteCapability.SERVER_EXCLUDE_TAGS,
         )
 
         private val CATEGORY_ALIASES: Map<String, String> = mapOf(

@@ -1,5 +1,7 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.log.LogRedactor
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
@@ -79,6 +81,9 @@ class WordPressPhotoEngine(
     override val isDirectorySearch: Boolean
         get() = config.directoryConfig?.isDirectorySearch == true
 
+    override fun isDirectorySearch(scope: SearchScope): Boolean =
+        isDirectorySearch && scope == SearchScope.ALL
+
     override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
         supportedSorts(FeedRequest(siteId = siteId, query = "search", scope = scope))
 
@@ -134,8 +139,9 @@ class WordPressPhotoEngine(
             val (doc, fromCache) = fetchDocument(url)
             val entries = dirConfig.parser(doc, descriptor)
             if (entries.isEmpty() && !looksEmpty(doc)) {
+                RavenLog.w(LOG_TAG, "${descriptor.id.value} directory search returned no entries url=${LogRedactor.redactUrl(url)}")
                 throw SiteException.ParseError(
-                    message = "${descriptor.displayName} directory search returned no recognizable entries",
+                    message = "${descriptor.displayName} 目录搜索未返回可识别结果，请稍后重试",
                     siteId = siteId,
                 )
             }
@@ -170,8 +176,10 @@ class WordPressPhotoEngine(
     // ---- GallerySource ----
 
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
-        val canonical = canonicalizePostUrl(url)
-            ?: throw SiteException.ParseError("Unrecognized ${descriptor.displayName} gallery URL: $url", siteId)
+        val canonical = canonicalizePostUrl(url) ?: run {
+            RavenLog.w(LOG_TAG, "${descriptor.id.value} unrecognized gallery URL=${LogRedactor.redactUrl(url)}")
+            throw SiteException.ParseError("无法识别 ${descriptor.displayName} 图集地址", siteId)
+        }
         val firstPageUrl = config.postUrlRule.contentPageUrlBuilder(canonical, 1)
         val (firstDoc, _) = fetchDocument(firstPageUrl)
         val firstExtracted = extractImagesWithThumbs(firstDoc)
@@ -182,8 +190,9 @@ class WordPressPhotoEngine(
             .orEmpty()
 
         if (firstExtracted.images.isEmpty() && embeddedVideos.isEmpty()) {
+            RavenLog.w(LOG_TAG, "${descriptor.id.value} gallery contains no readable images url=${LogRedactor.redactUrl(canonical)}")
             throw SiteException.ParseError(
-                message = "${descriptor.displayName} gallery contains no readable images: $canonical",
+                message = "${descriptor.displayName} 未找到可浏览的图片内容",
                 siteId = siteId,
             )
         }
@@ -208,8 +217,9 @@ class WordPressPhotoEngine(
                     fetchedExtras.getValue(contentPage)
                 }
                 if (extracted.images.isEmpty()) {
+                    RavenLog.w(LOG_TAG, "${descriptor.id.value} content page $contentPage empty url=${LogRedactor.redactUrl(canonical)}")
                     throw SiteException.ParseError(
-                        message = "${descriptor.displayName} content page $contentPage has no images: $canonical",
+                        message = "${descriptor.displayName} 第 $contentPage 分页未找到图片",
                         siteId = siteId,
                     )
                 }
@@ -230,8 +240,10 @@ class WordPressPhotoEngine(
         val metadata = extractDetailMetadata(firstDoc)
         val dateLabel = extractDetailDate(firstDoc)
         val aspectRatio = extractDetailAspectRatio(firstDoc)
-        val postId = extractPostId(canonical)
-            ?: throw SiteException.ParseError("Unable to derive post ID for $canonical", siteId)
+        val postId = extractPostId(canonical) ?: run {
+            RavenLog.w(LOG_TAG, "${descriptor.id.value} unable to derive post ID url=${LogRedactor.redactUrl(canonical)}")
+            throw SiteException.ParseError("无法解析 ${descriptor.displayName} 作品编号", siteId)
+        }
         val totalImages = pages.size
         val item = MediaItem(
             siteId = siteId,
@@ -270,7 +282,7 @@ class WordPressPhotoEngine(
         forceReload: Boolean,
     ): GalleryPage {
         if (pageIndex < 1) {
-            throw SiteException.ParseError("Invalid gallery page index: $pageIndex", siteId)
+            throw SiteException.ParseError("图集页码无效：$pageIndex", siteId)
         }
         val existing = detail.pages.firstOrNull { it.index == pageIndex }
         if (existing != null) {
@@ -279,15 +291,17 @@ class WordPressPhotoEngine(
         }
 
         // Sparse detail fallback: resolve deterministically by walking content pages.
-        val canonical = canonicalizePostUrl(detail.item.url)
-            ?: throw SiteException.ParseError("Unrecognized ${descriptor.displayName} gallery URL: ${detail.item.url}", siteId)
+        val canonical = canonicalizePostUrl(detail.item.url) ?: run {
+            RavenLog.w(LOG_TAG, "${descriptor.id.value} unrecognized gallery URL=${LogRedactor.redactUrl(detail.item.url)}")
+            throw SiteException.ParseError("无法识别 ${descriptor.displayName} 图集地址", siteId)
+        }
         var remaining = pageIndex - 1
         var contentPage = 1
         repeat(MAX_SPARSE_WALK_PAGES) {
             val extracted = loadAndCacheContentPage(canonical, contentPage, forceReload = forceReload)
             if (extracted.images.isEmpty()) {
                 throw SiteException.ParseError(
-                    message = "${descriptor.displayName} content page $contentPage has no images",
+                    message = "${descriptor.displayName} 第 $contentPage 分页未找到图片",
                     siteId = siteId,
                 )
             }
@@ -306,8 +320,9 @@ class WordPressPhotoEngine(
             remaining -= extracted.images.size
             contentPage++
         }
+        RavenLog.w(LOG_TAG, "${descriptor.id.value} pageIndex=$pageIndex exceeded max walkable pages url=${LogRedactor.redactUrl(canonical)}")
         throw SiteException.ParseError(
-            message = "Page index $pageIndex exceeds maximum walkable content pages for $canonical",
+            message = "页码超出图集可加载范围（第 $pageIndex 页）",
             siteId = siteId,
         )
     }
@@ -317,8 +332,10 @@ class WordPressPhotoEngine(
         preferOriginal: Boolean,
         forceReload: Boolean,
     ): GalleryPage {
-        val identity = decodePageIdentity(pageUrl)
-            ?: throw SiteException.ParseError("Unrecognized ${descriptor.displayName} page URL: $pageUrl", siteId)
+        val identity = decodePageIdentity(pageUrl) ?: run {
+            RavenLog.w(LOG_TAG, "${descriptor.id.value} unrecognized page URL=${LogRedactor.redactUrl(pageUrl)}")
+            throw SiteException.ParseError("无法识别 ${descriptor.displayName} 图片页地址", siteId)
+        }
         if (forceReload) {
             for (delta in 0 until PhotoPageAddress.MAX_DRIFT_PAGES) {
                 evictContentPage(identity.canonicalUrl, identity.contentPage + delta)
@@ -356,8 +373,9 @@ class WordPressPhotoEngine(
         val page = request.page.coerceAtLeast(1)
         val items = parseCards(doc)
         if (items.isEmpty() && !looksEmpty(doc)) {
+            RavenLog.w(LOG_TAG, "${descriptor.id.value} listing returned no cards url=${LogRedactor.redactUrl(doc.location())}")
             throw SiteException.ParseError(
-                message = "${descriptor.displayName} returned no recognizable photo sets; markup may have changed",
+                message = "${descriptor.displayName} 未返回可识别的写真列表，站点结构可能已变化",
                 siteId = siteId,
             )
         }
@@ -420,6 +438,7 @@ class WordPressPhotoEngine(
                 ?.takeIf { it.isNotBlank() }
         val pageCount = spec.pageCountExtractor?.invoke(card, title)
             ?: extractPhotoCountFromTitle(title)
+        val cardTags = extractCardListingTags(card)
 
         return MediaItem(
             siteId = siteId,
@@ -432,7 +451,51 @@ class WordPressPhotoEngine(
             pageCount = pageCount,
             views = views,
             dateLabel = dateLabel,
+            tags = cardTags,
         )
+    }
+
+    private fun extractCardListingTags(card: Element): List<TagRef> {
+        val result = ArrayList<TagRef>()
+        val seen = HashSet<String>()
+        fun addTag(slug: String, label: String, namespace: String) {
+            val cleanSlug = slug.trim().lowercase(Locale.ROOT)
+            val cleanLabel = GalleryUrlUtils.cleanHtmlText(label).trim()
+            if (cleanSlug.isEmpty() || cleanLabel.isEmpty()) return
+            if (seen.add("$namespace:$cleanSlug")) {
+                result.add(TagRef(slug = cleanSlug, label = cleanLabel, namespace = namespace))
+            }
+        }
+        for (className in card.classNames()) {
+            when {
+                className.startsWith("tag-") -> {
+                    val slug = className.removePrefix("tag-").trim()
+                    if (slug.isNotEmpty() && slug !in IGNORED_WP_TAG_CLASSES) {
+                        addTag(slug, slug.replace('-', ' '), "tag")
+                    }
+                }
+                className.startsWith("category-") -> {
+                    val slug = className.removePrefix("category-").trim()
+                    if (slug.isNotEmpty() && !slug.equals("uncategorized", ignoreCase = true)) {
+                        addTag(slug, slug.replace('-', ' '), "category")
+                    }
+                }
+            }
+        }
+        for (anchor in card.select("a[rel~=tag], a[href*=/tag/]")) {
+            val label = GalleryUrlUtils.cleanHtmlText(anchor.text()).removePrefix("#").trim()
+            val hrefSlug = anchor.attr("href")
+                .substringBefore('?')
+                .substringBefore('#')
+                .trimEnd('/')
+                .substringAfterLast('/')
+                .takeIf { it.isNotBlank() && !it.equals("tag", ignoreCase = true) }
+            val slug = hrefSlug ?: label
+            if (label.isNotEmpty()) {
+                addTag(slug, label, "tag")
+            }
+        }
+        return result
     }
 
     fun parseTotalPages(doc: Document): Int? {
@@ -457,8 +520,9 @@ class WordPressPhotoEngine(
     fun validatedContentPageCount(doc: Document, canonical: String): Int {
         val claimed = extractContentPageCount(doc)
         if (claimed < 1) {
+            RavenLog.w(LOG_TAG, "${descriptor.id.value} invalid content page count=$claimed url=${LogRedactor.redactUrl(canonical)}")
             throw SiteException.ParseError(
-                message = "${descriptor.displayName} reported an invalid content page count ($claimed): $canonical",
+                message = "${descriptor.displayName} 返回的分页数量异常",
                 siteId = siteId,
             )
         }
@@ -675,31 +739,49 @@ class WordPressPhotoEngine(
         )
         val body = response.bodyText()
         val cfMitigated = response.header("cf-mitigated")
+        val safeUrl = LogRedactor.redactUrl(url)
         when (response.code) {
             in 200..299 -> {
                 if (GalleryUrlUtils.isChallengeHtml(body, cfMitigated)) {
+                    RavenLog.w(LOG_TAG, "${descriptor.id.value} browser challenge on 2xx url=$safeUrl")
                     throw SiteException.Forbidden(
                         isChallenge = true,
-                        message = "${descriptor.displayName} returned a browser challenge page",
+                        message = "${descriptor.displayName} 触发了浏览器验证，请稍后重试或调整网络",
                         siteId = siteId,
                     )
                 }
                 val effectiveBase = response.finalUrl.ifBlank { url }
                 return Jsoup.parse(body, effectiveBase) to response.fromCache
             }
-            404 -> throw SiteException.NotFound("HTTP 404 for $url", siteId)
-            401 -> throw SiteException.AuthRequired("HTTP 401 for $url", siteId)
-            403 -> throw SiteException.Forbidden(
-                isChallenge = GalleryUrlUtils.isChallengeHtml(body, cfMitigated),
-                message = "HTTP 403 for $url",
-                siteId = siteId,
-            )
-            429 -> throw SiteException.RateLimited(
-                retryAfterSeconds = response.retryAfterSeconds,
-                message = "HTTP 429 for $url",
-                siteId = siteId,
-            )
-            else -> throw SiteException.Network("HTTP ${response.code} for $url", siteId)
+            404 -> {
+                RavenLog.w(LOG_TAG, "${descriptor.id.value} HTTP 404 url=$safeUrl")
+                throw SiteException.NotFound("目标内容不存在 (HTTP 404)", siteId)
+            }
+            401 -> {
+                RavenLog.w(LOG_TAG, "${descriptor.id.value} HTTP 401 url=$safeUrl")
+                throw SiteException.AuthRequired("需要登录验证 (HTTP 401)", siteId)
+            }
+            403 -> {
+                val challenged = GalleryUrlUtils.isChallengeHtml(body, cfMitigated)
+                RavenLog.w(LOG_TAG, "${descriptor.id.value} HTTP 403 challenge=$challenged url=$safeUrl")
+                throw SiteException.Forbidden(
+                    isChallenge = challenged,
+                    message = if (challenged) "${descriptor.displayName} 触发浏览器验证挑战 (HTTP 403)" else "访问被拒绝 (HTTP 403)",
+                    siteId = siteId,
+                )
+            }
+            429 -> {
+                RavenLog.w(LOG_TAG, "${descriptor.id.value} HTTP 429 url=$safeUrl")
+                throw SiteException.RateLimited(
+                    retryAfterSeconds = response.retryAfterSeconds,
+                    message = "请求过于频繁，请稍后重试 (HTTP 429)",
+                    siteId = siteId,
+                )
+            }
+            else -> {
+                RavenLog.w(LOG_TAG, "${descriptor.id.value} HTTP ${response.code} url=$safeUrl")
+                throw SiteException.Network("${descriptor.displayName} 请求失败 (HTTP ${response.code})", siteId)
+            }
         }
     }
 
@@ -714,8 +796,9 @@ class WordPressPhotoEngine(
         val (doc, _) = fetchDocument(url)
         val entries = dirConfig.parser(doc, descriptor)
         if (entries.isEmpty() && !looksEmpty(doc)) {
+            RavenLog.w(LOG_TAG, "${descriptor.id.value} directory empty section=$section url=${LogRedactor.redactUrl(url)}")
             throw SiteException.ParseError(
-                message = "${descriptor.displayName} directory returned no entries for section=$section",
+                message = "${descriptor.displayName} 目录未返回可识别条目",
                 siteId = siteId,
             )
         }
@@ -820,7 +903,9 @@ class WordPressPhotoEngine(
         if (contentPages > 1) "共 $totalImages 张 · $contentPages 个内容分页" else "共 $totalImages 张"
 
     companion object {
+        private const val LOG_TAG = "PhotoEngine"
         private const val MAX_SPARSE_WALK_PAGES = 64
+        private val IGNORED_WP_TAG_CLASSES: Set<String> = setOf("cloud", "link", "list", "links", "item")
 
         /**
          * Hard ceiling on site-claimed content pagination. WordPress photo posts in practice stay

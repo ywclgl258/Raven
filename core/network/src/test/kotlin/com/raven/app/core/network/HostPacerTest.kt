@@ -4,6 +4,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -118,11 +119,38 @@ class HostPacerTest {
         // Next image waits 150ms
         assertEquals(150L, pacer.paceForRequest("rule34video.com", "/thumbs/cover2.jpg", SiteRequestKind.PAGE, r34Descriptor))
 
-        // External CDN and PROBE never wait; R34V media joins the shared page budget.
+        // External CDN and PROBE never wait; MEDIA only joins pacing when SitePacingPolicy opts in.
         assertEquals(0L, pacer.paceForRequest("cdn.example.com", "/video.mp4", SiteRequestKind.IMAGE, r34Descriptor))
         assertEquals(0L, pacer.paceForRequest("rule34video.com", "/latest-updates/", SiteRequestKind.PROBE, r34Descriptor))
-        assertEquals(150L, pacer.paceForRequest("rule34video.com", "/get-file/1/", SiteRequestKind.MEDIA, r34Descriptor))
+        assertEquals(0L, pacer.paceForRequest("rule34video.com", "/get-file/1/", SiteRequestKind.MEDIA, r34Descriptor, SitePacingPolicy.Default))
+        assertEquals(
+            150L,
+            pacer.paceForRequest(
+                "rule34video.com",
+                "/get-file/1/",
+                SiteRequestKind.MEDIA,
+                r34Descriptor,
+                SitePacingPolicy(paceMediaRequests = true),
+            ),
+        )
         assertEquals(0L, pacer.paceForRequest("api.github.com", "/releases/latest", SiteRequestKind.API, null))
+    }
+
+    @Test
+    fun `prunes idle host slots when tracked hosts exceed maxSlots ceiling`() = runTest {
+        val pacer = HostPacer(
+            clockMs = { currentTime },
+            delayFn = { ms -> delay(ms) },
+            maxSlots = 8,
+        )
+        for (i in 1..20) {
+            pacer.pace("cdn-$i.example.com", 50L)
+            advanceTimeBy(100L)
+        }
+        assertTrue(
+            "Expected bounded host slots <= 8 after idle pruning, got ${pacer.trackedHostCount}",
+            pacer.trackedHostCount <= 8,
+        )
     }
 
     @Test

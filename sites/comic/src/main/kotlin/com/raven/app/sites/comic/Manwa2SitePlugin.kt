@@ -947,6 +947,7 @@ class Manwa2SitePlugin(
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
                 SiteCapability.MIRRORS,
+                SiteCapability.LISTING_TAGS,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.POPULAR),
             sections = SECTIONS,

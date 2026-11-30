@@ -1,10 +1,12 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
@@ -601,15 +603,18 @@ class R34vAndHanimeSitePluginTest {
         val plugin = R34vSitePlugin(fakeHttp, store, rateLimitBackoffMs = 0L)
 
         assertTrue(plugin.searchSource.supportsExcludeTags)
+        assertTrue(plugin.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
+        assertTrue(plugin.pacingPolicy.paceMediaRequests)
+        assertEquals(30_000L, R34vSitePlugin(fakeHttp, store).pacingPolicy.rateLimitCooldownMs)
 
-        // Appends -guro and quoted multi-word -"big breasts" when searching with non-empty query
+        // Appends -guro and quoted multi-word -"big breasts" (normalizing hyphens) when searching
         val searchUrl = R34vSitePlugin.resolveFeedUrl(
             FeedRequest(
                 siteId = SiteId.R34V,
                 query = "elf",
                 scope = SearchScope.ALL,
                 advancedFilters = AdvancedSearchFilters(
-                    excludeTags = listOf("guro", "female:big breasts"),
+                    excludeTags = listOf("guro", "female:big-breasts"),
                 ),
             ),
         )
@@ -618,9 +623,9 @@ class R34vAndHanimeSitePluginTest {
             searchUrl,
         )
 
-        // Does NOT inject -tag into non-search browse paths
+        // Blank query & loadHome/loadFeed with ASCII excludeTags route through /search/ with sort_by
         assertEquals(
-            "https://rule34video.com/latest-updates/",
+            "https://rule34video.com/search/-guro/?sort_by=post_date",
             R34vSitePlugin.resolveFeedUrl(
                 FeedRequest(
                     siteId = SiteId.R34V,
@@ -628,8 +633,20 @@ class R34vAndHanimeSitePluginTest {
                 ),
             ),
         )
+        // TAG scope with excludeTags also routes through /search/
+        assertEquals(
+            "https://rule34video.com/search/%22big%20breasts%22%20-guro/",
+            R34vSitePlugin.resolveFeedUrl(
+                FeedRequest(
+                    siteId = SiteId.R34V,
+                    query = "big-breasts",
+                    scope = SearchScope.TAG,
+                    advancedFilters = AdvancedSearchFilters(excludeTags = listOf("guro")),
+                ),
+            ),
+        )
 
-        // Local filtering blocks cards by bilingual Chinese synonym ("触手" -> "tentacles")
+        // Local filtering blocks cards by bilingual Chinese synonym ("触手" -> "tentacles") and parses .futa badge into tags
         fakeHttp.onGet(
             "https://rule34video.com/latest-updates/",
             body = """
@@ -641,6 +658,7 @@ class R34vAndHanimeSitePluginTest {
                     </div>
                     <div data-video-card-id="2002" class="item thumb">
                         <a class="th" href="/video/2002/elf-dance/"><img src="/t/2.jpg" alt="Elf Dance" /></a>
+                        <span class="futa">Futa</span>
                         <div class="thumb_title">Elf Dance</div>
                     </div>
                 </div>
@@ -654,6 +672,14 @@ class R34vAndHanimeSitePluginTest {
             ),
         )
         assertEquals(listOf("2002"), filtered.items.map { it.id })
+        assertEquals(listOf("futa"), filtered.items.single().tags.map { it.slug })
+
+        // Hanime1 honestly reports no server-side excludeTags support; Iwara declares LISTING_TAGS
+        val hanime = HanimeSitePlugin(fakeHttp, store, rateLimitBackoffMs = 0L)
+        assertFalse(hanime.searchSource.supportsExcludeTags)
+        assertFalse(AdvancedFilterField.EXCLUDE_TAGS in hanime.descriptor.supportedFilters)
+        assertFalse(hanime.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
+        assertTrue(IwaraSitePlugin.DESCRIPTOR.hasCapability(SiteCapability.LISTING_TAGS))
     }
 
     @Test

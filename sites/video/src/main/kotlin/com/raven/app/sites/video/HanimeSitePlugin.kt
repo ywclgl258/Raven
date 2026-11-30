@@ -133,7 +133,7 @@ class HanimeSitePlugin(
             SearchScope.AUTHOR,
         )
         override val supportedFilters: Set<AdvancedFilterField> = descriptor.supportedFilters
-        override val supportsExcludeTags: Boolean = true
+        override val supportsExcludeTags: Boolean = false
         override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = SEARCH_SORTS
     }
 
@@ -600,7 +600,6 @@ class HanimeSitePlugin(
             ),
             supportedFilters = setOf(
                 AdvancedFilterField.INCLUDE_TAGS,
-                AdvancedFilterField.EXCLUDE_TAGS,
                 AdvancedFilterField.CATEGORY,
                 AdvancedFilterField.BRAND,
                 AdvancedFilterField.YEAR,

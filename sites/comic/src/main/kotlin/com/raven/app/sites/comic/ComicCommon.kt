@@ -178,7 +178,7 @@ internal class ComicUrl private constructor(
         }
 
         fun requireParse(raw: String, siteId: SiteId? = null): ComicUrl =
-            parse(raw) ?: throw SiteException.ParseError("Invalid URL: $raw", siteId = siteId)
+            parse(raw) ?: throw SiteException.ParseError("无效的链接地址", siteId = siteId)
 
         fun parseStrictHttps(raw: String): ComicUrl? =
             parse(raw)?.takeIf { it.isDefaultHttpsPort }

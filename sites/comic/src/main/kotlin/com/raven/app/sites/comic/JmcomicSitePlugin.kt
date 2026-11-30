@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -16,6 +17,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HostRouter
@@ -420,6 +422,8 @@ class JmcomicSitePlugin(
         val readingId: String,
         val episodes: List<Episode>,
         val description: String,
+        val tags: List<TagRef> = emptyList(),
+        val authors: List<AuthorRef> = emptyList(),
     )
     internal data class ParsedPage(
         val imageUrl: String,
@@ -432,7 +436,13 @@ class JmcomicSitePlugin(
         val referer: String,
         val pages: List<ParsedPage>,
     )
-    private data class Card(val identity: ResourceIdentity, val title: String, val coverUrl: String)
+    private data class Card(
+        val identity: ResourceIdentity,
+        val title: String,
+        val coverUrl: String,
+        val author: AuthorRef? = null,
+        val tags: List<TagRef> = emptyList(),
+    )
 
     internal fun parseFeed(doc: Document, request: FeedRequest, heading: String): FeedPage {
         val base = ComicUrl.requireParse(doc.location(), SiteId.JMCOMIC)
@@ -447,7 +457,13 @@ class JmcomicSitePlugin(
             emptyList()
         } else {
             parseCards(doc).map { card ->
-                buildMediaItem(card.identity, card.title, card.coverUrl)
+                buildMediaItem(
+                    identity = card.identity,
+                    title = card.title,
+                    coverUrl = card.coverUrl,
+                    author = card.author,
+                    tags = card.tags,
+                )
             }.distinctBy { it.id }
         }
 
@@ -482,7 +498,17 @@ class JmcomicSitePlugin(
             val identity = parseIdentity(resolved)?.takeIf { it.kind == "album" } ?: return@mapNotNull null
             val title = HtmlUrlCleaner.cleanText(card.selectFirst(".video-title")?.text().orEmpty())
             if (title.isBlank()) return@mapNotNull null
-            Card(identity, title, extractCoverUrl(base, overlay.selectFirst("img")))
+            val tags = parseTagAnchors(card.select(".tags a, .label-tags a"))
+            val author = parseAuthorAnchor(
+                card.selectFirst(".title-truncate a[href*='/search/photos'], .author a, a[data-type=author]"),
+            )
+            Card(
+                identity = identity,
+                title = title,
+                coverUrl = extractCoverUrl(base, overlay.selectFirst("img")),
+                author = author,
+                tags = tags,
+            )
         }
     }
 
@@ -518,12 +544,50 @@ class JmcomicSitePlugin(
             doc.selectFirst("meta[name=description]")?.attr("content").orEmpty(),
         )
 
+        val detailTags = parseTagAnchors(
+            doc.select(
+                "span[data-type=tags] a, #intro-block .tag-block a, .tag-block a[href*='/search/photos'], .tags a",
+            ),
+        )
+        val detailAuthors = doc.select("span[data-type=author] a, #intro-block .author-block a")
+            .mapNotNull(::parseAuthorAnchor)
+            .distinctBy { it.id }
+
         return ParsedAlbum(
-            item = buildMediaItem(expectedIdentity, title, coverUrl),
+            item = buildMediaItem(
+                identity = expectedIdentity,
+                title = title,
+                coverUrl = coverUrl,
+                author = detailAuthors.firstOrNull(),
+                tags = detailTags,
+            ),
             readingId = readingId,
             episodes = episodes,
             description = description,
+            tags = detailTags,
+            authors = detailAuthors,
         )
+    }
+
+    private fun parseTagAnchors(elements: org.jsoup.select.Elements): List<TagRef> {
+        val result = ArrayList<TagRef>()
+        val seen = HashSet<String>()
+        for (anchor in elements) {
+            val label = HtmlUrlCleaner.cleanText(anchor.text()).removePrefix("#").trim()
+            if (label.isEmpty()) continue
+            val key = label.lowercase()
+            if (seen.add(key)) {
+                result.add(TagRef(slug = label, label = label))
+            }
+        }
+        return result
+    }
+
+    private fun parseAuthorAnchor(anchor: Element?): AuthorRef? {
+        if (anchor == null) return null
+        val name = HtmlUrlCleaner.cleanText(anchor.text()).trim()
+        if (name.isEmpty()) return null
+        return AuthorRef(id = name, name = name, role = "author")
     }
 
     internal fun buildChapterFeed(album: ParsedAlbum): FeedPage {
@@ -652,6 +716,8 @@ class JmcomicSitePlugin(
                 },
             ),
             description = album?.description.orEmpty(),
+            tags = album?.tags.orEmpty(),
+            authors = album?.authors.orEmpty(),
             pageCount = count,
             pages = pages,
             chaptersUrl = chaptersUrl,
@@ -738,13 +804,21 @@ class JmcomicSitePlugin(
     private fun buildPageUrl(chapterId: String, pageIndex: Int): String =
         "${canonicalResourceUrl(ResourceIdentity("photo", chapterId))}#$pageIndex"
 
-    private fun buildMediaItem(identity: ResourceIdentity, title: String, coverUrl: String): MediaItem = MediaItem(
+    private fun buildMediaItem(
+        identity: ResourceIdentity,
+        title: String,
+        coverUrl: String,
+        author: AuthorRef? = null,
+        tags: List<TagRef> = emptyList(),
+    ): MediaItem = MediaItem(
         siteId = SiteId.JMCOMIC,
         id = if (identity.kind == "album") identity.id else "chapter-${identity.id}",
         url = canonicalResourceUrl(identity),
         kind = MediaKind.COMIC,
         title = title,
         coverUrl = coverUrl,
+        author = author,
+        tags = tags,
     )
 
     private fun extractChapterId(base: ComicUrl, anchor: Element): String? =
@@ -890,7 +964,10 @@ class JmcomicSitePlugin(
                 SiteCapability.FEED,
                 SiteCapability.EXPLORE,
                 SiteCapability.SEARCH,
+                SiteCapability.TAGS,
+                SiteCapability.AUTHORS,
                 SiteCapability.MIRRORS,
+                SiteCapability.LISTING_TAGS,
             ),
             accessNote = "自动选择镜像",
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR, FeedSort.RELEVANCE),
