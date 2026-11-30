@@ -4,23 +4,26 @@
     android:height="48dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <!-- Dark Obsidian circular badge -->
+    <!-- Dark Obsidian optical circular badge -->
     <path
         android:fillColor="#09090B"
         android:pathData="M24,2a22,22 0,1 1,0 44a22,22 0,1 1,0 -44z" />
     <path
-        android:strokeColor="#1FFFFFFF"
+        android:fillColor="#121216"
+        android:pathData="M24,5a19,19 0,1 1,0 38a19,19 0,1 1,0 -38z" />
+    <path
+        android:strokeColor="#24FFFFFF"
         android:strokeWidth="1"
         android:pathData="M24,2.5a21.5,21.5 0,1 1,0 43a21.5,21.5 0,1 1,0 -43z" />
-    <!-- Crisp white-line magnifying glass -->
+    <!-- Precision optical magnifying lens & beveled handle -->
     <path
         android:strokeColor="#F5F5F7"
-        android:strokeWidth="2.4"
+        android:strokeWidth="2.35"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M22,14a8,8 0,1 1,0 16a8,8 0,1 1,0 -16z M28,28l6,6" />
-    <!-- Subtle Raven Crimson focus dot -->
+        android:pathData="M21.8,13.6a8.2,8.2 0,1 1,0 16.4a8.2,8.2 0,1 1,0 -16.4z M27.8,27.8l6.4,6.4" />
+    <!-- Raven Crimson optical focus core -->
     <path
         android:fillColor="#FF4D58"
-        android:pathData="M22,20.5a1.5,1.5 0,1 1,0 3a1.5,1.5 0,1 1,0 -3z" />
+        android:pathData="M21.8,19.8a2,2 0,1 1,0 4a2,2 0,1 1,0 -4z" />
 </vector>

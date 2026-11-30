@@ -4,11 +4,12 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Minimalist monochrome inbox-update notification glyph (Android status-bar compliant) -->
+    <!-- Raven Precision Blade monochrome update-notification glyph (Android status-bar compliant) -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M12,3a1.25,1.25 0,0 1,1.25 1.25v0.35A6.25,6.25 0,0 1,18.25 10.75v3.65l1.35,1.62A1,1 0,0 1,18.83 17.65H5.17a1,1 0,0 1,-0.77 -1.63l1.35,-1.62v-3.65A6.25,6.25 0,0 1,10.75 4.6V4.25A1.25,1.25 0,0 1,12 3z" />
+        android:fillType="evenOdd"
+        android:pathData="M12,3.1c0.66,0 1.2,0.52 1.2,1.18v0.42c2.95,0.56 5.0,2.92 5.0,6.05v3.85l1.45,1.88c0.38,0.49 0.03,1.22 -0.6,1.22H4.95c-0.63,0 -0.98,-0.73 -0.6,-1.22l1.45,-1.88v-3.85c0,-3.13 2.05,-5.49 5.0,-6.05V4.28c0,-0.66 0.54,-1.18 1.2,-1.18zM12,8.4l-2.8,2.8h1.85v3.1h1.9v-3.1h1.85L12,8.4z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M9.75,18.75h4.5a2.25,2.25 0,0 1,-4.5 0z" />
+        android:pathData="M9.6,18.9h4.8c-0.36,1.22 -1.3,2.0 -2.4,2.0s-2.04,-0.78 -2.4,-2.0z" />
 </vector>

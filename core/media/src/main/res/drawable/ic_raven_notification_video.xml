@@ -4,9 +4,9 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Minimalist monochrome video playback notification glyph (Android status-bar compliant) -->
+    <!-- Raven Precision Blade cinema video notification glyph (Android status-bar compliant) -->
     <path
         android:fillColor="#FFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M5.5,4.5h13a3,3 0,0 1,3 3v9a3,3 0,0 1,-3 3h-13a3,3 0,0 1,-3 -3v-9a3,3 0,0 1,3 -3zM10.1,8.55c-0.45,-0.25 -1.0,0.08 -1.0,0.59v5.72c0,0.51 0.55,0.84 1.0,0.59l5.2,-2.86c0.46,-0.25 0.46,-0.93 0,-1.18L10.1,8.55z" />
+        android:pathData="M5.4,4.5h13.2a2.9,2.9 0,0 1,2.9 2.9v9.2a2.9,2.9 0,0 1,-2.9 2.9H5.4a2.9,2.9 0,0 1,-2.9 -2.9V7.4a2.9,2.9 0,0 1,2.9 -2.9zM10.1,8.3c-0.46,-0.26 -1.02,0.07 -1.02,0.6v6.2c0,0.53 0.56,0.86 1.02,0.6l5.45,-3.1c0.46,-0.26 0.46,-0.94 0,-1.2L10.1,8.3z" />
 </vector>

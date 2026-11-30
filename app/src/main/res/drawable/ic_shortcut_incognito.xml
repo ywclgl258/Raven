@@ -4,25 +4,34 @@
     android:height="48dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <!-- Dark Obsidian circular badge -->
+    <!-- Dark Obsidian optical circular badge -->
     <path
         android:fillColor="#09090B"
         android:pathData="M24,2a22,22 0,1 1,0 44a22,22 0,1 1,0 -44z" />
     <path
-        android:strokeColor="#1FFFFFFF"
+        android:fillColor="#121216"
+        android:pathData="M24,5a19,19 0,1 1,0 38a19,19 0,1 1,0 -38z" />
+    <path
+        android:strokeColor="#24FFFFFF"
         android:strokeWidth="1"
         android:pathData="M24,2.5a21.5,21.5 0,1 1,0 43a21.5,21.5 0,1 1,0 -43z" />
-    <!-- Crisp white-line incognito hat & glasses -->
+    <!-- Precision Raven stealth fedora silhouette & brim -->
     <path
         android:strokeColor="#F5F5F7"
         android:strokeWidth="2.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M13,22h22 M16.5,22l2,-7h11l2,7 M18.5,26.5a3.5,3.5 0,1 1,0 7a3.5,3.5 0,1 1,0 -7z M29.5,26.5a3.5,3.5 0,1 1,0 7a3.5,3.5 0,1 1,0 -7z M22,30h4" />
-    <!-- Subtle Raven Crimson privacy slash accent -->
+        android:pathData="M12.5,22.2h23 M16.4,22.2l2.1,-7.2c0.25,-0.85 1.0,-1.4 1.9,-1.4h7.2c0.9,0 1.65,0.55 1.9,1.4l2.1,7.2" />
+    <!-- Twin optical stealth lenses & bridge -->
+    <path
+        android:strokeColor="#F5F5F7"
+        android:strokeWidth="2.15"
+        android:strokeLineCap="round"
+        android:pathData="M18.2,26.6a3.6,3.6 0,1 1,0 7.2a3.6,3.6 0,1 1,0 -7.2z M29.8,26.6a3.6,3.6 0,1 1,0 7.2a3.6,3.6 0,1 1,0 -7.2z M21.9,30.1h4.2" />
+    <!-- Raven Crimson hatband signature -->
     <path
         android:strokeColor="#FF4D58"
-        android:strokeWidth="2"
+        android:strokeWidth="2.1"
         android:strokeLineCap="round"
-        android:pathData="M20.5,18.5h7" />
+        android:pathData="M19.8,19.1h8.4" />
 </vector>
