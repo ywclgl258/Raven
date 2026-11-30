@@ -1,8 +1,10 @@
 package com.raven.app.core.designsystem
 
+import androidx.compose.ui.unit.IntSize
 import com.raven.app.core.designsystem.component.CounterDirectionTracker
 import com.raven.app.core.designsystem.component.HighlightDelta
 import com.raven.app.core.designsystem.component.HighlightRect
+import com.raven.app.core.designsystem.component.RavenHighlightState
 import com.raven.app.core.designsystem.component.computeHighlightDelta
 import com.raven.app.core.designsystem.component.resolveHighlightRect
 import com.raven.app.core.designsystem.component.slidingCharProgress
@@ -129,5 +131,38 @@ class RavenAnimateUiPrimitivesTest {
         val invalid = computeSpringTiltAngles(pointerX = Float.NaN, pointerY = 10f, width = 0f, height = 100f, maxDegrees = 3f)
         assertEquals(0f, invalid.rotationX, 0f)
         assertEquals(0f, invalid.rotationY, 0f)
+    }
+
+    @Test
+    fun `highlight state suppresses redundant draw invalidations on repeated placement`() {
+        val state = RavenHighlightState()
+        state.bindInitialKey("all")
+
+        // Initial container placement before any item bounds exist does not schedule extra draw frames.
+        state.recordContainerSize(IntSize(1080, 144))
+        assertEquals(0, state.drawVersion)
+
+        // Inactive item placement records bounds without invalidating the active pill.
+        state.recordItemBounds("attention", HighlightRect(left = 140f, top = 7f, width = 120f, height = 34f))
+        assertEquals(0, state.drawVersion)
+
+        // Active item placement bumps drawVersion exactly once.
+        val activeRect = HighlightRect(left = 20f, top = 7f, width = 80f, height = 34f)
+        state.recordItemBounds("all", activeRect)
+        assertEquals(1, state.drawVersion)
+
+        // Repeated identical container placement or sub-pixel jitter must NOT bump drawVersion
+        // (prevents infinite frame loops that starve Compose idle checks and LTPO idle down).
+        repeat(5) {
+            state.recordContainerSize(IntSize(1080, 144))
+            state.recordItemBounds("all", activeRect.copy(left = activeRect.left + 0.1f))
+        }
+        assertEquals(1, state.drawVersion)
+
+        // Real container resize or real active item movement invalidates once.
+        state.recordContainerSize(IntSize(1200, 144))
+        assertEquals(2, state.drawVersion)
+        state.recordItemBounds("all", activeRect.copy(left = activeRect.left + 12f))
+        assertEquals(3, state.drawVersion)
     }
 }

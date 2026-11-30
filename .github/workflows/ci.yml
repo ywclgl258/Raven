@@ -127,9 +127,8 @@ jobs:
 
   device-tests:
     name: Compose Smoke & Room Migration Tests
-    needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -160,7 +159,7 @@ jobs:
           # F3-F12 之后应用内存占用更高，guest 2GB 在 CI 上出现过 system 崩溃掉线
           # （device offline），提到 3GB 并保留 -noaudio、显式禁用快照与遥测提示。
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 3072
-          script: adb shell settings put global anr_show_background 0 && adb shell settings put secure show_first_crash_dialog 0 && ./gradlew :app:connectedDebugAndroidTest :core:database:connectedDebugAndroidTest --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
+          script: adb shell settings put global anr_show_background 0 && adb shell settings put secure show_first_crash_dialog 0 && ./gradlew :app:connectedDebugAndroidTest :core:database:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=180000 --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
 
       - name: Upload instrumented test reports
         if: failure()

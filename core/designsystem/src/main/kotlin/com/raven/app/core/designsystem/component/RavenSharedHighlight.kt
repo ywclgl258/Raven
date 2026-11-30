@@ -29,11 +29,13 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import kotlin.math.abs
 
 /*
  * 共享滑块微交互原语（参考 animate-ui 的 Highlight primitive）：
@@ -57,7 +59,15 @@ internal data class HighlightRect(
         get() = left.isFinite() && top.isFinite() &&
             width.isFinite() && height.isFinite() &&
             width > 0f && height > 0f
+
+    fun nearlyEquals(other: HighlightRect, epsilonPx: Float = HIGHLIGHT_BOUNDS_EPSILON_PX): Boolean =
+        abs(left - other.left) <= epsilonPx &&
+            abs(top - other.top) <= epsilonPx &&
+            abs(width - other.width) <= epsilonPx &&
+            abs(height - other.height) <= epsilonPx
 }
+
+private const val HIGHLIGHT_BOUNDS_EPSILON_PX: Float = 0.25f
 
 /** Offset and size difference `(from - to)` animated down to zero by a single spring. */
 @Immutable
@@ -113,6 +123,7 @@ private val SharedHighlightSpring = spring(
 @Stable
 class RavenHighlightState {
     internal var containerCoords: LayoutCoordinates? = null
+    private var lastContainerSize: IntSize? = null
     private val itemRects = HashMap<Any, HighlightRect>()
 
     /** Read in draw scope only so LazyRow scrolling never triggers recomposition. */
@@ -152,27 +163,41 @@ class RavenHighlightState {
 
     internal fun updateContainerCoords(coords: LayoutCoordinates) {
         containerCoords = coords
-        drawVersion += 1
+        recordContainerSize(coords.size)
+    }
+
+    internal fun recordContainerSize(size: IntSize) {
+        if (lastContainerSize != size) {
+            lastContainerSize = size
+            if (hasBoundsFor(activeKey)) {
+                drawVersion += 1
+            }
+        }
     }
 
     internal fun updateItemBounds(key: Any, childCoords: LayoutCoordinates) {
         val parent = containerCoords ?: return
         if (!parent.isAttached || !childCoords.isAttached) return
         val box = parent.localBoundingBoxOf(childCoords, clipBounds = false)
-        val rect = HighlightRect(box.left, box.top, box.width, box.height)
+        recordItemBounds(key, HighlightRect(box.left, box.top, box.width, box.height))
+    }
+
+    internal fun recordItemBounds(key: Any, rect: HighlightRect) {
         if (!rect.isValid) return
         val prev = itemRects[key]
-        if (prev != rect) {
+        if (prev == null || !prev.nearlyEquals(rect)) {
             itemRects[key] = rect
-            if (key == activeKey && !isAnimating) {
-                lastKnownActiveRect = rect
+            if (key == activeKey) {
+                if (!isAnimating) {
+                    lastKnownActiveRect = rect
+                }
+                drawVersion += 1
             }
-            drawVersion += 1
         }
     }
 
     internal fun removeItemBounds(key: Any) {
-        if (itemRects.remove(key) != null) {
+        if (itemRects.remove(key) != null && key == activeKey) {
             drawVersion += 1
         }
     }
