@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -36,6 +34,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.security.PrivacyLockStore
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
@@ -72,7 +71,7 @@ internal fun PrivateSpaceSettings(
         title = "私密空间",
         subtitle = "隐藏指定站点与自定义片单，切至后台自动复锁",
         value = statusLabel,
-        icon = Icons.Outlined.Lock,
+        icon = RavenIcons.Outlined.Lock,
         showChevron = true,
         onClick = { open = true },
     )

@@ -2,31 +2,6 @@ package com.raven.app.feature.settings
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.AutoDelete
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.Cached
-import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Contrast
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.FileCopy
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Fullscreen
-import androidx.compose.material.icons.outlined.Headphones
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.HighQuality
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material.icons.outlined.TouchApp
-import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,6 +24,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import kotlin.math.roundToInt
 
@@ -75,7 +51,7 @@ internal fun SettingsGeneralGroup(
         RavenGroupedRow(
             title = "启动默认站点",
             subtitle = startupDefaultSiteLabel,
-            icon = Icons.Outlined.Home,
+            icon = RavenIcons.Outlined.Home,
             showChevron = true,
             onClick = onOpenStartupDefaultSitePicker,
             modifier = Modifier.testTag("settings_startup_default_site_row"),
@@ -84,7 +60,7 @@ internal fun SettingsGeneralGroup(
         RavenGroupedSwitchRow(
             title = "减少透明效果",
             subtitle = "关闭顶栏与悬浮条模糊效果，使用实色深曜石遮罩",
-            icon = Icons.Outlined.Contrast,
+            icon = RavenIcons.Outlined.Contrast,
             checked = uiState.settings.reduceTransparency,
             onCheckedChange = onToggleReduceTransparency,
             modifier = Modifier.testTag("settings_reduce_transparency"),
@@ -93,7 +69,7 @@ internal fun SettingsGeneralGroup(
         RavenGroupedSwitchRow(
             title = "交互短音效",
             subtitle = "点击按钮、切换标签与收藏时播放轻柔短音效（静音/震动模式自动关闭）",
-            icon = Icons.AutoMirrored.Outlined.VolumeUp,
+            icon = RavenIcons.AutoMirrored.VolumeUp,
             checked = uiState.settings.uiSoundEffectsEnabled,
             onCheckedChange = onToggleUiSoundEffects,
             modifier = Modifier.testTag("settings_ui_sound_effects"),
@@ -102,7 +78,7 @@ internal fun SettingsGeneralGroup(
         RavenGroupedSwitchRow(
             title = "中文标签词典翻译",
             subtitle = "结合内置、EhTagTranslation 社区与自定义译名中文化显示标签与搜索联想",
-            icon = Icons.Outlined.Translate,
+            icon = RavenIcons.Outlined.Translate,
             checked = uiState.settings.translateTags,
             onCheckedChange = onToggleTranslateTags,
             modifier = Modifier.testTag("settings_translate_tags"),
@@ -114,7 +90,7 @@ internal fun SettingsGeneralGroup(
             title = "标签中文词典",
             subtitle = "内置 ${dictStats.builtInCount} · 社区 ${dictStats.communityCount} · 自定义 ${dictStats.customCount}\n同步 40,000+ 社区中文词库并管理自定义标签译名",
             value = "$totalDictCount 条",
-            icon = Icons.Outlined.AutoStories,
+            icon = RavenIcons.Outlined.AutoStories,
             showChevron = true,
             onClick = onOpenTagDictionary,
             modifier = Modifier.testTag("settings_tag_dictionary_row"),
@@ -123,7 +99,7 @@ internal fun SettingsGeneralGroup(
         RavenGroupedRow(
             title = "重置功能新手引导",
             subtitle = "重新显示首页、详情、阅读器与鸦巢的初次使用说明",
-            icon = Icons.Outlined.AutoStories,
+            icon = RavenIcons.Outlined.AutoStories,
             showChevron = true,
             onClick = onResetFeatureTutorials,
             modifier = Modifier.testTag("settings_reset_tutorials_row"),
@@ -156,7 +132,7 @@ internal fun SettingsVideoPlaybackGroup(
             title = "默认清晰度",
             subtitle = "新播放视频及下载时优先匹配的分辨率",
             value = SettingsFormatters.qualityLabel(uiState.settings.preferredQuality),
-            icon = Icons.Outlined.HighQuality,
+            icon = RavenIcons.Outlined.HighQuality,
             showChevron = true,
             onClick = onOpenQualityPicker,
             modifier = Modifier.testTag("settings_preferred_quality"),
@@ -165,7 +141,7 @@ internal fun SettingsVideoPlaybackGroup(
         RavenGroupedSliderRow(
             title = "全局默认倍速",
             subtitle = "范围 0.25× – 3.00×，各站点可在播放器内单独覆盖",
-            icon = Icons.Outlined.Speed,
+            icon = RavenIcons.Outlined.Speed,
             value = sliderSpeed,
             valueRange = 0.25f..3.0f,
             steps = 10,
@@ -178,7 +154,7 @@ internal fun SettingsVideoPlaybackGroup(
         RavenGroupedSwitchRow(
             title = "自动播放详情页视频",
             subtitle = "进入播放器详情时自动开始播放（保持小窗内嵌不自动全屏）",
-            icon = Icons.Outlined.PlayCircle,
+            icon = RavenIcons.Outlined.PlayCircle,
             checked = uiState.settings.autoplayVideo,
             onCheckedChange = onToggleAutoplayVideo,
             modifier = Modifier.testTag("settings_autoplay_video"),
@@ -187,7 +163,7 @@ internal fun SettingsVideoPlaybackGroup(
         RavenGroupedSwitchRow(
             title = "手动播放自动匹配方向全屏",
             subtitle = "仅手动点击播放或横屏时生效，自动播放绝不自动全屏",
-            icon = Icons.Outlined.Fullscreen,
+            icon = RavenIcons.Outlined.Fullscreen,
             checked = uiState.settings.autoFullscreen,
             onCheckedChange = onToggleAutoFullscreen,
             modifier = Modifier.testTag("settings_auto_fullscreen"),
@@ -196,7 +172,7 @@ internal fun SettingsVideoPlaybackGroup(
         RavenGroupedSwitchRow(
             title = "后台音频继续播放",
             subtitle = "切出播放器或锁屏时保持音频轨道在后台继续播放",
-            icon = Icons.Outlined.Headphones,
+            icon = RavenIcons.Outlined.Headphones,
             checked = uiState.settings.backgroundAudioPlayback,
             onCheckedChange = onToggleBackgroundAudio,
             modifier = Modifier.testTag("settings_background_audio"),
@@ -205,7 +181,7 @@ internal fun SettingsVideoPlaybackGroup(
         RavenGroupedSwitchRow(
             title = "512 MiB 流式缓存",
             subtitle = "播放时缓存媒体分段，减少重复拉流耗流",
-            icon = Icons.Outlined.Cached,
+            icon = RavenIcons.Outlined.Cached,
             checked = uiState.settings.streamCacheEnabled,
             onCheckedChange = onToggleStreamCache,
             modifier = Modifier.testTag("settings_stream_cache"),
@@ -214,7 +190,7 @@ internal fun SettingsVideoPlaybackGroup(
         RavenGroupedSwitchRow(
             title = "Seek 会话缓存",
             subtitle = "保留当前播放会话的进度回看缓冲",
-            icon = Icons.Outlined.Memory,
+            icon = RavenIcons.Outlined.Memory,
             checked = uiState.settings.seekCacheEnabled,
             onCheckedChange = onToggleSeekCache,
             modifier = Modifier.testTag("settings_seek_cache"),
@@ -251,7 +227,7 @@ internal fun SettingsReadingGroup(
         RavenGroupedSwitchRow(
             title = "阅读器三段点击翻页",
             subtitle = "左右边缘点击翻页，中间点击显隐阅读 HUD 工具栏",
-            icon = Icons.Outlined.TouchApp,
+            icon = RavenIcons.Outlined.TouchApp,
             checked = uiState.settings.readerTapZonesEnabled,
             onCheckedChange = onToggleReaderTapZones,
             modifier = Modifier.testTag("settings_reader_tap_zones"),
@@ -260,7 +236,7 @@ internal fun SettingsReadingGroup(
         RavenGroupedSwitchRow(
             title = "阅读器底部状态栏进度",
             subtitle = "沉浸隐藏 HUD 时保留精简页码与时间指示",
-            icon = Icons.AutoMirrored.Outlined.ChromeReaderMode,
+            icon = RavenIcons.AutoMirrored.ChromeReaderMode,
             checked = uiState.settings.readerShowStatusBar,
             onCheckedChange = onToggleReaderShowStatusBar,
             modifier = Modifier.testTag("settings_reader_status_bar"),
@@ -269,7 +245,7 @@ internal fun SettingsReadingGroup(
         RavenGroupedSwitchRow(
             title = "双页宽图自动分割",
             subtitle = "纵屏阅读日漫跨页图时按阅读方向自动拆分为两页",
-            icon = Icons.Outlined.AutoStories,
+            icon = RavenIcons.Outlined.AutoStories,
             checked = uiState.settings.readerAutoSplitWidePages,
             onCheckedChange = onToggleReaderAutoSplit,
             modifier = Modifier.testTag("settings_reader_auto_split"),
@@ -278,7 +254,7 @@ internal fun SettingsReadingGroup(
         RavenGroupedSliderRow(
             title = "阅读预加载页数",
             subtitle = "提前缓冲后续页面以减少翻页白屏等待",
-            icon = Icons.Outlined.CloudDownload,
+            icon = RavenIcons.Outlined.CloudDownload,
             value = sliderPrefetch.toFloat(),
             valueRange = 1f..6f,
             steps = 4,
@@ -291,7 +267,7 @@ internal fun SettingsReadingGroup(
         RavenGroupedSliderRow(
             title = "阅读内存解码上限",
             subtitle = "超出当前锚点范围与上限的图片缓存将自动回收",
-            icon = Icons.Outlined.Memory,
+            icon = RavenIcons.Outlined.Memory,
             value = sliderMemoryMb.toFloat(),
             valueRange = 16f..96f,
             steps = 4,
@@ -304,7 +280,7 @@ internal fun SettingsReadingGroup(
         RavenGroupedSliderRow(
             title = "图集并发加载与下载线程",
             subtitle = "建议 2–3 线程，自动按站点限流策略与浏览器节拍错峰请求",
-            icon = Icons.Outlined.CloudDownload,
+            icon = RavenIcons.Outlined.CloudDownload,
             value = sliderConcurrency.toFloat(),
             valueRange = 2f..3f,
             steps = 0,
@@ -353,7 +329,7 @@ internal fun SettingsStorageCacheGroup(
         RavenGroupedSwitchRow(
             title = "仅非计费网络下载",
             subtitle = "使用移动数据等计费网络时自动暂停后台下载",
-            icon = Icons.Outlined.Wifi,
+            icon = RavenIcons.Outlined.Wifi,
             checked = uiState.settings.downloadUnmeteredOnly,
             onCheckedChange = onToggleDownloadUnmeteredOnly,
             modifier = Modifier.testTag("settings_download_unmetered"),
@@ -389,7 +365,7 @@ internal fun SettingsStorageCacheGroup(
         RavenGroupedSwitchRow(
             title = "已读章节自动清理",
             subtitle = "连载单话读完后自动释放离线副本，始终跳过标记保留项",
-            icon = Icons.Outlined.AutoDelete,
+            icon = RavenIcons.Outlined.AutoDelete,
             checked = uiState.settings.autoDeleteReadChapters,
             onCheckedChange = onToggleAutoDeleteReadChapters,
             modifier = Modifier.testTag("settings_auto_delete_read_chapters_switch"),
@@ -399,7 +375,7 @@ internal fun SettingsStorageCacheGroup(
             title = "存储位置管理",
             subtitle = uiState.storageStatus?.note?.ifBlank { uiState.storageStatus.activePath }
                 ?: "查看应用内与公共目录路径并执行校验迁移",
-            icon = Icons.Outlined.Folder,
+            icon = RavenIcons.Outlined.Folder,
             showChevron = true,
             onClick = onOpenStorageMigration,
             modifier = Modifier.testTag("settings_storage_migration_row"),
@@ -408,7 +384,7 @@ internal fun SettingsStorageCacheGroup(
         RavenGroupedRow(
             title = "存储空间体检",
             subtitle = "查看下载、本地导入、缓存和日志的磁盘占用",
-            icon = Icons.Outlined.Folder,
+            icon = RavenIcons.Outlined.Folder,
             showChevron = true,
             onClick = onOpenStorageHealth,
             modifier = Modifier.testTag("settings_storage_health_row"),
@@ -417,7 +393,7 @@ internal fun SettingsStorageCacheGroup(
         RavenGroupedRow(
             title = "重复漫画检查",
             subtitle = "按页数与逐页 SHA-256 精确识别已下载和本地导入的重复整本",
-            icon = Icons.Outlined.FileCopy,
+            icon = RavenIcons.Outlined.FileCopy,
             showChevron = true,
             onClick = onOpenDuplicateScanner,
             modifier = Modifier.testTag("settings_duplicate_scanner_row"),
@@ -427,7 +403,7 @@ internal fun SettingsStorageCacheGroup(
             title = "阅读缓存占用",
             subtitle = "临时浏览图页缓存（不影响已永久下载的漫画与写真）",
             value = cacheSummaryText,
-            icon = Icons.Outlined.CleaningServices,
+            icon = RavenIcons.Outlined.CleaningServices,
             enabled = !uiState.readingCache.isClearing,
             trailingContent = {
                 if (uiState.readingCache.totalPages > 0 || uiState.readingCache.totalBytes > 0L) {
@@ -447,7 +423,7 @@ internal fun SettingsStorageCacheGroup(
             title = "流媒体与 Seek 缓存",
             subtitle = "视频分段 + 快进回看缓存，可随时安全释放",
             value = RavenFormatters.formatByteSize(uiState.mediaCache.streamBytes + uiState.mediaCache.seekBytes),
-            icon = Icons.Outlined.Cached,
+            icon = RavenIcons.Outlined.Cached,
             enabled = !uiState.mediaCache.isClearing,
             trailingContent = {
                 if (uiState.mediaCache.streamBytes + uiState.mediaCache.seekBytes > 0L) {
@@ -466,7 +442,7 @@ internal fun SettingsStorageCacheGroup(
             title = "封面与缩略图缓存",
             subtitle = "Coil 站点分区磁盘图片缓存（最高 64 MiB）",
             value = RavenFormatters.formatByteSize(uiState.mediaCache.imageBytes),
-            icon = Icons.Outlined.CleaningServices,
+            icon = RavenIcons.Outlined.CleaningServices,
             enabled = !uiState.mediaCache.isClearing,
             trailingContent = {
                 if (uiState.mediaCache.imageBytes > 0L) {
@@ -485,7 +461,7 @@ internal fun SettingsStorageCacheGroup(
             title = "统一缓存仪表盘",
             subtitle = "全部临时缓存合计（绝不删除离线下载或收藏数据）",
             value = RavenFormatters.formatByteSize(uiState.totalCacheBytes),
-            icon = Icons.Outlined.DeleteSweep,
+            icon = RavenIcons.Outlined.DeleteSweep,
             enabled = !uiState.readingCache.isClearing && !uiState.mediaCache.isClearing,
             trailingContent = {
                 if (uiState.totalCacheBytes > 0L) {
@@ -544,14 +520,14 @@ internal fun SettingsAboutGroup(
             subtitle = uiState.appInfo.packageName,
             subtitleMaxLines = 1,
             value = versionReadout,
-            icon = Icons.Outlined.Info,
+            icon = RavenIcons.Outlined.Info,
             modifier = Modifier.testTag("settings_version_row"),
         )
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedSwitchRow(
             title = "自动检查更新",
             subtitle = "启动时检查正式发布通道（GitHub Releases / 官方备用镜像）；距上次不足 12 小时则跳过",
-            icon = Icons.Outlined.CloudDownload,
+            icon = RavenIcons.Outlined.CloudDownload,
             checked = uiState.settings.autoUpdateCheck,
             onCheckedChange = onToggleAutoUpdateCheck,
             modifier = Modifier.testTag("settings_auto_update_switch"),
@@ -568,7 +544,7 @@ internal fun SettingsAboutGroup(
                 UpdateUiState.Idle -> "手动获取最新正式发布并校验签名"
             },
             value = if (uiState.updateState is UpdateUiState.Checking) "检查中" else null,
-            icon = Icons.Outlined.SystemUpdate,
+            icon = RavenIcons.Outlined.SystemUpdate,
             iconTint = if (uiState.updateState is UpdateUiState.Available) colors.crimson else colors.inkPrimary,
             showChevron = true,
             enabled = uiState.updateState !is UpdateUiState.Checking,
@@ -579,7 +555,7 @@ internal fun SettingsAboutGroup(
         RavenGroupedRow(
             title = "开源许可与免责说明",
             subtitle = "第三方开源组件清单及使用合规声明",
-            icon = Icons.Outlined.Description,
+            icon = RavenIcons.Outlined.Description,
             showChevron = true,
             onClick = onOpenLicenses,
             modifier = Modifier.testTag("settings_licenses_row"),
@@ -593,7 +569,7 @@ internal fun SeriesAutoCacheSettings(count: Int, onChange: (Int) -> Unit) {
     RavenGroupedSliderRow(
         title = "追更自动缓存数量",
         subtitle = "仅在非计费网络、电量充足且剩余空间大于 2 GiB 时缓存",
-        icon = Icons.Outlined.CloudDownload,
+        icon = RavenIcons.Outlined.CloudDownload,
         value = draft.toFloat(),
         valueRange = 1f..5f,
         steps = 3,

@@ -15,15 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,6 +34,8 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -150,10 +145,10 @@ internal fun SettingsNoticeBanner(
         else -> accent.copy(alpha = 0.30f)
     }
     val resolvedIcon = icon ?: when (tone) {
-        RavenStatusTone.SUCCESS -> Icons.Outlined.CheckCircle
-        RavenStatusTone.WARNING -> Icons.Outlined.WarningAmber
-        RavenStatusTone.ERROR -> Icons.Outlined.ErrorOutline
-        else -> Icons.Outlined.Info
+        RavenStatusTone.SUCCESS -> RavenIcons.Outlined.CheckCircle
+        RavenStatusTone.WARNING -> RavenIcons.Outlined.WarningAmber
+        RavenStatusTone.ERROR -> RavenIcons.Outlined.ErrorOutline
+        else -> RavenIcons.Outlined.Info
     }
 
     Column(
@@ -298,7 +293,7 @@ internal fun SettingsTextField(
 ) {
     val colors = LocalRavenColors.current
 
-    OutlinedTextField(
+    RavenTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
@@ -352,20 +347,6 @@ internal fun SettingsTextField(
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         shape = RavenShapes.ControlShape,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = colors.inkPrimary,
-            unfocusedTextColor = colors.inkPrimary,
-            disabledTextColor = colors.inkTertiary,
-            focusedContainerColor = colors.surface2,
-            unfocusedContainerColor = colors.surface2,
-            disabledContainerColor = colors.surface1,
-            cursorColor = colors.crimson,
-            focusedBorderColor = colors.crimson,
-            unfocusedBorderColor = colors.outlineSubtle,
-            errorBorderColor = colors.error,
-            focusedLabelColor = colors.inkPrimary,
-            unfocusedLabelColor = colors.inkSecondary,
-            errorLabelColor = colors.error,
-        ),
+        containerColor = colors.surface2,
     )
 }

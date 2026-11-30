@@ -38,29 +38,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.BlurOn
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.ManageAccounts
-import androidx.compose.material.icons.outlined.NetworkCheck
-import androidx.compose.material.icons.outlined.PrivacyTip
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.SnackbarDuration
@@ -100,6 +80,7 @@ import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -400,7 +381,7 @@ fun SettingsScreenContent(
                     modifier = Modifier.testTag("settings_back_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -523,7 +504,7 @@ fun SettingsScreenContent(
                     RavenGroupedSwitchRow(
                         title = "后台检查订阅更新",
                         subtitle = "联网时约每 12 小时检查标签、保存的搜索和追更作品",
-                        icon = Icons.Outlined.Sync,
+                        icon = RavenIcons.Outlined.Sync,
                         checked = uiState.settings.backgroundSubscriptionSync,
                         onCheckedChange = onToggleBackgroundSync,
                         modifier = Modifier.testTag("settings_background_sync_switch"),
@@ -534,7 +515,7 @@ fun SettingsScreenContent(
                     RavenGroupedSwitchRow(
                         title = "收件箱更新通知",
                         subtitle = "后台发现新内容时发送摘要",
-                        icon = Icons.Outlined.Notifications,
+                        icon = RavenIcons.Outlined.Notifications,
                         checked = uiState.settings.updateNotificationsEnabled,
                         onCheckedChange = onToggleUpdateNotifications,
                         modifier = Modifier.testTag("settings_update_notifications_switch"),
@@ -543,7 +524,7 @@ fun SettingsScreenContent(
                         RavenGroupedDivider(insetWithIcon = true)
                         RavenGroupedRow(
                             title = "开启系统通知权限",
-                            icon = Icons.Outlined.Notifications,
+                            icon = RavenIcons.Outlined.Notifications,
                             showChevron = true,
                             onClick = onOpenNotificationSettings,
                         )
@@ -552,7 +533,7 @@ fun SettingsScreenContent(
                     RavenGroupedRow(
                         title = "WebDAV 云同步",
                         subtitle = if (uiState.settings.webDavAutoSync.hasConflict) "发现远端更新，需要确认合并" else "配置或查看加密同步状态",
-                        icon = Icons.Outlined.Sync,
+                        icon = RavenIcons.Outlined.Sync,
                         showChevron = true,
                         onClick = navigator::openWebDav,
                     )
@@ -571,7 +552,7 @@ fun SettingsScreenContent(
                         title = "管理站点账号",
                         subtitle = "支持 ${uiState.authSites.size} 个认证站点的独立登录与注销",
                         value = "$signedInCount / ${uiState.authSites.size} 已登录",
-                        icon = Icons.Outlined.Security,
+                        icon = RavenIcons.Outlined.Security,
                         modifier = Modifier.testTag("settings_manage_accounts_toggle"),
                     ) {
                         uiState.authSites.sortedByDescending { it.descriptor.id == activeSiteId }.forEach { entry ->
@@ -613,7 +594,7 @@ fun SettingsScreenContent(
                         subtitle = activeSite?.let { "管理 ${it.displayName} 的标签与关键词屏蔽规则" }
                             ?: "管理当前站点屏蔽词",
                         value = "${uiState.activeSiteBlockedTermsCount} 条",
-                        icon = Icons.Outlined.Block,
+                        icon = RavenIcons.Outlined.Block,
                         showChevron = true,
                         onClick = { navigator.openBlockedTerms(activeSiteId) },
                         modifier = Modifier.testTag("settings_blocked_terms_row"),
@@ -622,7 +603,7 @@ fun SettingsScreenContent(
                     RavenGroupedSwitchRow(
                         title = "启用屏蔽词过滤",
                         subtitle = "关闭后可临时查看全部条目，保留规则列表不丢失",
-                        icon = Icons.Outlined.VisibilityOff,
+                        icon = RavenIcons.Outlined.VisibilityOff,
                         checked = uiState.settings.blockedTermsEnabled,
                         onCheckedChange = onToggleBlockedTermsEnabled,
                         modifier = Modifier.testTag("settings_blocked_terms_enabled_switch"),
@@ -631,7 +612,7 @@ fun SettingsScreenContent(
                     RavenGroupedSwitchRow(
                         title = "长按屏蔽默认作用于全局",
                         subtitle = "开启后长按作品标签屏蔽会默认加入全局规则，否则仅对当前站点生效",
-                        icon = Icons.Outlined.Public,
+                        icon = RavenIcons.Outlined.Public,
                         checked = uiState.settings.blockTagsGlobally,
                         onCheckedChange = onToggleBlockTagsGlobally,
                         modifier = Modifier.testTag("settings_block_tags_globally_switch"),
@@ -641,7 +622,7 @@ fun SettingsScreenContent(
                         title = "网络诊断与镜像状态",
                         subtitle = "查看系统代理、路由纪元 #${uiState.routeEpoch}、站点镜像租约与 DNS/TLS 实测",
                         value = if (uiState.isConnectedNetwork) "在线" else "离线",
-                        icon = Icons.Outlined.NetworkCheck,
+                        icon = RavenIcons.Outlined.NetworkCheck,
                         showChevron = true,
                         onClick = {
                             onOpenDiagnostics(activeSiteId)
@@ -661,7 +642,7 @@ fun SettingsScreenContent(
                     RavenGroupedSwitchRow(
                         title = "无痕模式",
                         subtitle = "暂停写入新历史记录与搜索联想痕迹",
-                        icon = Icons.Outlined.VisibilityOff,
+                        icon = RavenIcons.Outlined.VisibilityOff,
                         checked = uiState.settings.incognitoMode,
                         onCheckedChange = onToggleIncognitoMode,
                         modifier = Modifier.testTag("settings_incognito_switch"),
@@ -672,7 +653,7 @@ fun SettingsScreenContent(
                         title = "按站点自动无痕",
                         subtitle = "为指定敏感站点独立启用无痕浏览，不记录历史与首页续看",
                         value = if (incognitoCount > 0) "已选 $incognitoCount 站" else "未设置",
-                        icon = Icons.Outlined.Public,
+                        icon = RavenIcons.Outlined.Public,
                         showChevron = true,
                         onClick = { activeSheet = SettingsSheetKind.SITE_INCOGNITO },
                         modifier = Modifier.testTag("settings_site_incognito_row"),
@@ -685,7 +666,7 @@ fun SettingsScreenContent(
                         } else {
                             "公共场合瞬时对全应用封面启用高斯模糊或深曜石遮罩（Boss Key）"
                         },
-                        icon = Icons.Outlined.BlurOn,
+                        icon = RavenIcons.Outlined.BlurOn,
                         checked = uiState.safeCoverMode,
                         enabled = !uiState.isDecoySession,
                         onCheckedChange = onToggleSafeCoverMode,
@@ -695,7 +676,7 @@ fun SettingsScreenContent(
                     RavenGroupedSwitchRow(
                         title = "全局防截屏保护 (FLAG_SECURE)",
                         subtitle = "禁止系统截屏、录屏及多任务最近列表缩略图预览",
-                        icon = Icons.Outlined.PrivacyTip,
+                        icon = RavenIcons.Outlined.PrivacyTip,
                         checked = uiState.settings.privacyScreenSecure,
                         onCheckedChange = onTogglePrivacyScreenSecure,
                         modifier = Modifier.testTag("settings_screen_secure_switch"),
@@ -704,7 +685,7 @@ fun SettingsScreenContent(
                     RavenGroupedSwitchRow(
                         title = "应用启动 PIN 锁",
                         subtitle = if (uiState.hasAppPin) "已配置 4–8 位数字解锁码（关闭前需校验主 PIN 或生物识别）" else "需先点击下方设置解锁 PIN",
-                        icon = Icons.Outlined.Lock,
+                        icon = RavenIcons.Outlined.Lock,
                         checked = uiState.settings.appLockEnabled,
                         onCheckedChange = { enabled ->
                             if (!enabled && uiState.hasAppPin) {
@@ -720,7 +701,7 @@ fun SettingsScreenContent(
                         title = if (uiState.hasAppPin) "修改或清除解锁 PIN" else "设置应用锁 PIN",
                         subtitle = if (uiState.hasAppPin) "修改或清除前均需校验当前主 PIN 或生物识别" else "设置 4 至 8 位数字密码保护本地资料库与浏览记录",
                         value = if (uiState.hasAppPin) "已配置" else "未设置",
-                        icon = Icons.Outlined.Security,
+                        icon = RavenIcons.Outlined.Security,
                         showChevron = true,
                         onClick = { activeSheet = SettingsSheetKind.PIN_SETUP },
                         modifier = Modifier.testTag("settings_pin_setup_row"),
@@ -731,7 +712,7 @@ fun SettingsScreenContent(
                             title = "访客 / 伪装 PIN（Decoy Vault）",
                             subtitle = "锁屏输入访客 PIN 后自动进入安全封面模糊 + 隐藏私密空间的访客视图（不纳入备份）",
                             value = if (uiState.hasDecoyPin) "已配置" else "未设置",
-                            icon = Icons.Outlined.Shield,
+                            icon = RavenIcons.Outlined.Shield,
                             showChevron = true,
                             onClick = { activeSheet = SettingsSheetKind.DECOY_PIN_SETUP },
                             modifier = Modifier.testTag("settings_decoy_pin_row"),
@@ -795,7 +776,7 @@ fun SettingsScreenContent(
                     RavenGroupedRow(
                         title = "加密备份与恢复",
                         subtitle = "支持 Raven 原生 (RVNBK01) 及旧版 R34V (R34VBK01) 加密备份导入",
-                        icon = Icons.Outlined.Backup,
+                        icon = RavenIcons.Outlined.Backup,
                         showChevron = true,
                         onClick = navigator::openBackupRestore,
                         modifier = Modifier.testTag("settings_backup_restore_row"),
@@ -804,7 +785,7 @@ fun SettingsScreenContent(
                     RavenGroupedRow(
                         title = "局域网多设备同步",
                         subtitle = "同一 Wi-Fi 自动发现附近渡鸦设备，端到端加密同步收藏、进度与片单",
-                        icon = Icons.Outlined.Devices,
+                        icon = RavenIcons.Outlined.Devices,
                         showChevron = true,
                         onClick = navigator::openLanSync,
                         modifier = Modifier.testTag("settings_lan_sync_row"),
@@ -813,7 +794,7 @@ fun SettingsScreenContent(
                     RavenGroupedRow(
                         title = "反馈问题",
                         subtitle = "描述问题并上传诊断日志到官网后台",
-                        icon = Icons.Outlined.BugReport,
+                        icon = RavenIcons.Outlined.BugReport,
                         showChevron = true,
                         onClick = navigator::openFeedback,
                         modifier = Modifier.testTag("settings_feedback_row"),
@@ -868,7 +849,7 @@ fun SettingsScreenContent(
                             trailingContent = if (rememberLastUsed) {
                                 {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = RavenIcons.Outlined.Check,
                                         contentDescription = "已选中",
                                         tint = colors.crimson,
                                     )
@@ -891,7 +872,7 @@ fun SettingsScreenContent(
                                 trailingContent = if (selected) {
                                     {
                                         Icon(
-                                            imageVector = Icons.Rounded.Check,
+                                            imageVector = RavenIcons.Outlined.Check,
                                             contentDescription = "已选中",
                                             tint = colors.crimson,
                                         )
@@ -930,7 +911,7 @@ fun SettingsScreenContent(
                             trailingContent = if (selected) {
                                 {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = RavenIcons.Outlined.Check,
                                         contentDescription = "已选中",
                                         tint = colors.crimson,
                                     )

@@ -26,21 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FileCopy
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,11 +48,13 @@ import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -130,7 +121,7 @@ fun DuplicateScannerScreenContent(
                     modifier = Modifier.testTag("duplicate_scanner_back_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -142,7 +133,7 @@ fun DuplicateScannerScreenContent(
                     modifier = Modifier.testTag("duplicate_scanner_rescan_button"),
                 ) {
                     Icon(
-                        imageVector = if (uiState.isScanning) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                        imageVector = if (uiState.isScanning) RavenIcons.Outlined.Close else RavenIcons.Outlined.Refresh,
                         contentDescription = if (uiState.isScanning) "停止扫描" else "重新扫描",
                         tint = colors.inkPrimary,
                     )
@@ -189,12 +180,12 @@ fun DuplicateScannerScreenContent(
                         RavenStatusPill(
                             text = "${uiState.groups.size} 组重复",
                             tone = if (uiState.groups.isNotEmpty()) RavenStatusTone.WARNING else RavenStatusTone.SUCCESS,
-                            icon = Icons.Outlined.FileCopy,
+                            icon = RavenIcons.Outlined.FileCopy,
                         )
                     }
 
                     if (uiState.isScanning) {
-                        LinearProgressIndicator(
+                        RavenLinearProgress(
                             color = colors.crimson,
                             trackColor = colors.surface3,
                             modifier = Modifier.fillMaxWidth(),
@@ -222,7 +213,7 @@ fun DuplicateScannerScreenContent(
                         } else {
                             SettingsPrimaryButton(
                                 text = "重新全盘扫描",
-                                icon = Icons.Rounded.Refresh,
+                                icon = RavenIcons.Outlined.Refresh,
                                 onClick = onRescan,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -275,7 +266,7 @@ fun DuplicateScannerScreenContent(
                     RavenEmptyState(
                         title = "未发现重复漫画",
                         message = "已检查 ${uiState.scannedBooks} 本完整下载与本地导入漫画，所有作品内容指纹均唯一。",
-                        icon = Icons.Outlined.CheckCircle,
+                        icon = RavenIcons.Outlined.CheckCircle,
                     )
                 }
             }
@@ -402,7 +393,7 @@ private fun DuplicateGroupCard(
             }
 
             Icon(
-                imageVector = Icons.Rounded.ExpandMore,
+                imageVector = RavenIcons.Outlined.ExpandMore,
                 contentDescription = if (expanded) "收起副本列表" else "展开副本列表",
                 tint = colors.inkSecondary,
                 modifier = Modifier.graphicsLayer { rotationZ = chevronRotation.value },
@@ -471,7 +462,7 @@ private fun DuplicateGroupCard(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Folder,
+                                        imageVector = RavenIcons.Outlined.Folder,
                                         contentDescription = null,
                                         tint = colors.inkTertiary,
                                         modifier = Modifier.size(14.dp),
@@ -495,7 +486,7 @@ private fun DuplicateGroupCard(
                                 .testTag("duplicate_delete_copy_${copy.id}"),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
+                                imageVector = RavenIcons.Outlined.DeleteOutline,
                                 contentDescription = "删除副本 ${copy.title}",
                                 tint = if (isDeleting) colors.inkTertiary else colors.error,
                             )

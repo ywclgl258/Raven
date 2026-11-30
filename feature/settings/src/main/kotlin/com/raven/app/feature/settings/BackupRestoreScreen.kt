@@ -18,20 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.CloudSync
-import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.EnhancedEncryption
-import androidx.compose.material.icons.outlined.FileOpen
-import androidx.compose.material.icons.outlined.FileUpload
-import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.NetworkCheck
-import androidx.compose.material.icons.outlined.Restore
-import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +46,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.security.BackupCodec
@@ -199,7 +186,7 @@ fun BackupRestoreScreenContent(
                     modifier = Modifier.testTag("backup_restore_back_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -223,21 +210,21 @@ fun BackupRestoreScreenContent(
                     RavenFilterChip(
                         label = "导出加密备份",
                         selected = uiState.activeTab == BackupRestoreTab.EXPORT,
-                        leadingIcon = Icons.Outlined.FileUpload,
+                        leadingIcon = RavenIcons.Outlined.FileUpload,
                         onClick = { onSelectTab(BackupRestoreTab.EXPORT) },
                         modifier = Modifier.testTag("backup_tab_export"),
                     )
                     RavenFilterChip(
                         label = "导入与恢复",
                         selected = uiState.activeTab == BackupRestoreTab.IMPORT,
-                        leadingIcon = Icons.Outlined.Restore,
+                        leadingIcon = RavenIcons.Outlined.Restore,
                         onClick = { onSelectTab(BackupRestoreTab.IMPORT) },
                         modifier = Modifier.testTag("backup_tab_import"),
                     )
                     RavenFilterChip(
                         label = "WebDAV 云同步",
                         selected = uiState.activeTab == BackupRestoreTab.WEBDAV,
-                        leadingIcon = Icons.Outlined.CloudSync,
+                        leadingIcon = RavenIcons.Outlined.CloudSync,
                         onClick = { onSelectTab(BackupRestoreTab.WEBDAV) },
                         modifier = Modifier.testTag("backup_tab_webdav"),
                     )
@@ -248,7 +235,7 @@ fun BackupRestoreScreenContent(
                 SettingsNoticeBanner(
                     title = "端到端离线加密保障",
                     message = "采用 PBKDF2-HMAC-SHA1 (600,000 次迭代) + AES-256-GCM 认证加密。导出内容仅含收藏、历史、片单、书签、订阅、屏蔽词及便携偏好，绝不包含登录 Cookie、Bearer 令牌、密钥或媒体文件。",
-                    icon = Icons.Outlined.Shield,
+                    icon = RavenIcons.Outlined.Shield,
                     tone = RavenStatusTone.NEUTRAL,
                 )
             }
@@ -258,7 +245,7 @@ fun BackupRestoreScreenContent(
                     RavenGroupedRow(
                         title = "局域网多设备自动发现同步",
                         subtitle = "同一 Wi-Fi 下自动发现附近设备并端到端加密合并",
-                        icon = Icons.Outlined.Devices,
+                        icon = RavenIcons.Outlined.Devices,
                         showChevron = true,
                         onClick = navigator::openLanSync,
                         modifier = Modifier.testTag("backup_lan_sync_shortcut_row"),
@@ -329,7 +316,7 @@ fun BackupRestoreScreenContent(
 
                                 SettingsPrimaryButton(
                                     text = if (uiState.isExporting) "正在加密并导出…" else "选择保存位置并导出",
-                                    icon = Icons.Outlined.EnhancedEncryption,
+                                    icon = RavenIcons.Outlined.EnhancedEncryption,
                                     loading = uiState.isExporting,
                                     success = uiState.exportCompleted != null,
                                     failure = !uiState.exportError.isNullOrBlank(),
@@ -381,7 +368,7 @@ fun BackupRestoreScreenContent(
                                 } else {
                                     "通过系统文件选择器安全读取，恢复后自动释放 URI 授权"
                                 },
-                                icon = Icons.Outlined.FileOpen,
+                                icon = RavenIcons.Outlined.FileOpen,
                                 iconTint = colors.crimson,
                                 showChevron = true,
                                 enabled = !uiState.isDecrypting && !uiState.isRestoring,
@@ -446,7 +433,7 @@ fun BackupRestoreScreenContent(
                                         )
                                         SettingsPrimaryButton(
                                             text = if (uiState.isDecrypting) "正在解密校验…" else "解密并预览",
-                                            icon = Icons.Outlined.LockOpen,
+                                            icon = RavenIcons.Outlined.LockOpen,
                                             loading = uiState.isDecrypting,
                                             enabled = uiState.canDecryptImport,
                                             onClick = onDecryptImport,
@@ -573,7 +560,7 @@ fun BackupRestoreScreenContent(
                                     )
                                     SettingsPrimaryButton(
                                         text = if (uiState.isRestoring) "正在原子合并…" else "确认合并恢复",
-                                        icon = Icons.Outlined.Restore,
+                                        icon = RavenIcons.Outlined.Restore,
                                         loading = uiState.isRestoring,
                                         onClick = onConfirmRestore,
                                         modifier = Modifier
@@ -715,14 +702,14 @@ fun BackupRestoreScreenContent(
                                 ) {
                                     SettingsSecondaryButton(
                                         text = if (uiState.webDavHasUnsavedChanges) "保存配置*" else "保存配置",
-                                        icon = Icons.Outlined.Save,
+                                        icon = RavenIcons.Outlined.Save,
                                         enabled = !uiState.isWebDavBusy,
                                         onClick = onSaveWebDavConfig,
                                         modifier = Modifier.testTag("webdav_save_button"),
                                     )
                                     SettingsSecondaryButton(
                                         text = "测试连接",
-                                        icon = Icons.Outlined.NetworkCheck,
+                                        icon = RavenIcons.Outlined.NetworkCheck,
                                         enabled = !uiState.isWebDavBusy,
                                         onClick = onTestWebDavConnection,
                                         modifier = Modifier.testTag("webdav_test_button"),
@@ -730,7 +717,7 @@ fun BackupRestoreScreenContent(
                                     if (uiState.webDavSaved) {
                                         SettingsSecondaryButton(
                                             text = "清除配置",
-                                            icon = Icons.Outlined.DeleteOutline,
+                                            icon = RavenIcons.Outlined.DeleteOutline,
                                             destructive = true,
                                             enabled = !uiState.isWebDavBusy,
                                             onClick = { showClearWebDavConfirm = true },
@@ -745,7 +732,7 @@ fun BackupRestoreScreenContent(
                                 ) {
                                     SettingsPrimaryButton(
                                         text = if (uiState.isWebDavBusy) "处理中…" else "上传加密备份",
-                                        icon = Icons.Outlined.CloudUpload,
+                                        icon = RavenIcons.Outlined.CloudUpload,
                                         loading = uiState.isWebDavBusy,
                                         enabled = !uiState.isWebDavBusy,
                                         onClick = {
@@ -761,7 +748,7 @@ fun BackupRestoreScreenContent(
                                     )
                                     SettingsSecondaryButton(
                                         text = "拉取并预览",
-                                        icon = Icons.Outlined.Restore,
+                                        icon = RavenIcons.Outlined.Restore,
                                         enabled = !uiState.isWebDavBusy && uiState.webDavPullPreview == null,
                                         onClick = onPullWebDavBackup,
                                         modifier = Modifier
@@ -913,7 +900,7 @@ fun BackupRestoreScreenContent(
                                     )
                                     SettingsPrimaryButton(
                                         text = if (uiState.isWebDavBusy) "正在原子合并…" else "确认合并恢复",
-                                        icon = Icons.Outlined.Restore,
+                                        icon = RavenIcons.Outlined.Restore,
                                         loading = uiState.isWebDavBusy,
                                         enabled = !uiState.isWebDavBusy,
                                         onClick = onConfirmWebDavRestore,
@@ -1090,7 +1077,7 @@ private fun WebDavConflictDiffCard(
         ) {
             SettingsPrimaryButton(
                 text = "智能合并（推荐）",
-                icon = Icons.Outlined.CloudSync,
+                icon = RavenIcons.Outlined.CloudSync,
                 loading = isBusy,
                 enabled = !isBusy,
                 onClick = onSmartMerge,
@@ -1104,7 +1091,7 @@ private fun WebDavConflictDiffCard(
             ) {
                 SettingsSecondaryButton(
                     text = "拉取预览",
-                    icon = Icons.Outlined.Restore,
+                    icon = RavenIcons.Outlined.Restore,
                     enabled = !isBusy,
                     onClick = onPullPreview,
                     modifier = Modifier
@@ -1113,7 +1100,7 @@ private fun WebDavConflictDiffCard(
                 )
                 SettingsSecondaryButton(
                     text = "覆盖远端",
-                    icon = Icons.Outlined.CloudUpload,
+                    icon = RavenIcons.Outlined.CloudUpload,
                     destructive = true,
                     enabled = !isBusy,
                     onClick = onRequestOverwrite,

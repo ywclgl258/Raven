@@ -14,14 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +43,7 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.TagTranslationEntry
 import org.koin.androidx.compose.koinViewModel
@@ -132,7 +125,7 @@ fun TagDictionaryScreenContent(
                     modifier = Modifier.testTag("tag_dictionary_back_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -176,7 +169,7 @@ fun TagDictionaryScreenContent(
                         title = "社区词条状态",
                         subtitle = syncMetaSubtitle,
                         value = "${stats.communityCount} 条",
-                        icon = Icons.Outlined.CloudDownload,
+                        icon = RavenIcons.Outlined.CloudDownload,
                         iconTint = if (stats.communityCount > 0) colors.success else colors.inkPrimary,
                         modifier = Modifier.testTag("tag_dictionary_community_status_row"),
                     )
@@ -184,7 +177,7 @@ fun TagDictionaryScreenContent(
                     RavenGroupedSwitchRow(
                         title = "每周自动更新",
                         subtitle = "应用启动时按 7 天周期在后台静默检查并增量更新词库",
-                        icon = Icons.Outlined.Sync,
+                        icon = RavenIcons.Outlined.Sync,
                         checked = uiState.autoSyncEnabled,
                         onCheckedChange = onToggleAutoSync,
                         modifier = Modifier.testTag("tag_dictionary_auto_sync_switch"),
@@ -198,7 +191,7 @@ fun TagDictionaryScreenContent(
                     ) {
                         SettingsPrimaryButton(
                             text = if (uiState.isSyncing) "正在同步社区词库…" else "立即同步社区词库 (40,000+)",
-                            icon = Icons.Outlined.CloudDownload,
+                            icon = RavenIcons.Outlined.CloudDownload,
                             loading = uiState.isSyncing,
                             onClick = onSyncNow,
                             modifier = Modifier
@@ -219,7 +212,7 @@ fun TagDictionaryScreenContent(
                     RavenGroupedRow(
                         title = "清空社区缓存",
                         subtitle = "移除本地缓存的 EhTagTranslation 词条（不影响内置与自定义译名）",
-                        icon = Icons.Outlined.DeleteSweep,
+                        icon = RavenIcons.Outlined.DeleteSweep,
                         destructive = true,
                         enabled = stats.communityCount > 0 && !uiState.isSyncing,
                         onClick = { showClearCommunitySheet = true },
@@ -246,7 +239,7 @@ fun TagDictionaryScreenContent(
                         )
                         SettingsPrimaryButton(
                             text = "新增",
-                            icon = Icons.Outlined.Add,
+                            icon = RavenIcons.Outlined.Add,
                             onClick = {
                                 editingEntry = null
                                 showEditorSheet = true
@@ -266,7 +259,7 @@ fun TagDictionaryScreenContent(
                         } else {
                             "没有包含「${uiState.searchQuery}」的自定义译名条目。"
                         },
-                        icon = Icons.Outlined.Translate,
+                        icon = RavenIcons.Outlined.Translate,
                         actionLabel = if (uiState.searchQuery.isBlank()) "新增自定义译名" else null,
                         onActionClick = if (uiState.searchQuery.isBlank()) {
                             {
@@ -289,7 +282,7 @@ fun TagDictionaryScreenContent(
                             RavenGroupedRow(
                                 title = entry.chineseName,
                                 subtitle = entry.qualifiedSlug,
-                                icon = Icons.Outlined.Translate,
+                                icon = RavenIcons.Outlined.Translate,
                                 iconTint = colors.crimson,
                                 onClick = {
                                     editingEntry = entry
@@ -303,7 +296,7 @@ fun TagDictionaryScreenContent(
                                             .testTag("tag_dictionary_delete_${entry.qualifiedSlug}"),
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            imageVector = RavenIcons.Outlined.DeleteOutline,
                                             contentDescription = "删除 ${entry.qualifiedSlug}",
                                             tint = colors.error,
                                         )

@@ -14,18 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FolderShared
-import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.Verified
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,11 +38,13 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -128,7 +120,7 @@ fun StorageMigrationScreenContent(
                     modifier = Modifier.testTag("storage_migration_back_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -141,7 +133,7 @@ fun StorageMigrationScreenContent(
                     modifier = Modifier.testTag("storage_migration_refresh_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Refresh,
+                        imageVector = RavenIcons.Outlined.Refresh,
                         contentDescription = "刷新存储状态",
                         tint = colors.inkPrimary,
                     )
@@ -224,7 +216,7 @@ fun StorageMigrationScreenContent(
                     SettingsNoticeBanner(
                         title = "已预约冷启动切换",
                         message = "目标存储位置（${if (pendingLocation == StorageLocation.SHARED) "公共目录" else "应用内存储"}）将在下次完全重启渡鸦 Raven 时自动生效。在重启前将暂时暂停新下载以保证索引一致。",
-                        icon = Icons.Outlined.RestartAlt,
+                        icon = RavenIcons.Outlined.RestartAlt,
                         tone = RavenStatusTone.WARNING,
                         action = {
                             RavenTextButton(
@@ -260,7 +252,7 @@ fun StorageMigrationScreenContent(
                     RavenGroupedRow(
                         title = "应用内私有目录 (PRIVATE)",
                         subtitle = uiState.privatePath.ifBlank { "应用沙盒 filesDir" },
-                        icon = Icons.Outlined.Folder,
+                        icon = RavenIcons.Outlined.Folder,
                         trailingContent = if (activeLocation == StorageLocation.PRIVATE) {
                             { RavenStatusPill(text = "使用中", tone = RavenStatusTone.ACCENT) }
                         } else {
@@ -272,7 +264,7 @@ fun StorageMigrationScreenContent(
                     RavenGroupedRow(
                         title = "公共共享目录 (SHARED)",
                         subtitle = status?.sharedPath ?: "设备未暴露外部共享目录",
-                        icon = Icons.Outlined.FolderShared,
+                        icon = RavenIcons.Outlined.FolderShared,
                         trailingContent = when {
                             activeLocation == StorageLocation.SHARED -> {
                                 { RavenStatusPill(text = "使用中", tone = RavenStatusTone.SUCCESS) }
@@ -309,7 +301,7 @@ fun StorageMigrationScreenContent(
                             )
                             SettingsPrimaryButton(
                                 text = "前往系统设置授权",
-                                icon = Icons.Outlined.AdminPanelSettings,
+                                icon = RavenIcons.Outlined.AdminPanelSettings,
                                 onClick = onGrantPermission,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -366,14 +358,14 @@ fun StorageMigrationScreenContent(
                                 },
                                 label = "storageMigrationProgress",
                             )
-                            LinearProgressIndicator(
+                            RavenLinearProgress(
                                 progress = { animatedFraction },
                                 color = colors.crimson,
                                 trackColor = colors.surface3,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         } else {
-                            LinearProgressIndicator(
+                            RavenLinearProgress(
                                 color = colors.crimson,
                                 trackColor = colors.surface3,
                                 modifier = Modifier.fillMaxWidth(),
@@ -435,7 +427,7 @@ fun StorageMigrationScreenContent(
                                 "已复制并通过 SHA-256 校验（图集与索引）"
                             },
                             value = "${result.copiedFiles} 个文件",
-                            icon = Icons.Outlined.Verified,
+                            icon = RavenIcons.Outlined.Verified,
                             iconTint = colors.success,
                         )
                         RavenGroupedDivider(insetWithIcon = true)
@@ -467,7 +459,7 @@ fun StorageMigrationScreenContent(
                         if (activeLocation == StorageLocation.PRIVATE) {
                             SettingsPrimaryButton(
                                 text = if (uiState.isMigrating) "迁移进行中…" else "校验并迁移到公共目录",
-                                icon = Icons.AutoMirrored.Outlined.DriveFileMove,
+                                icon = RavenIcons.AutoMirrored.DriveFileMove,
                                 loading = uiState.isMigrating,
                                 enabled = uiState.canStartMigrationToShared,
                                 onClick = { showStartMigrationConfirm = true },
@@ -478,7 +470,7 @@ fun StorageMigrationScreenContent(
                         } else {
                             SettingsSecondaryButton(
                                 text = "切回应用内私有存储（下次重启生效）",
-                                icon = Icons.Outlined.RestartAlt,
+                                icon = RavenIcons.Outlined.RestartAlt,
                                 enabled = uiState.canScheduleSwitchToPrivate,
                                 onClick = { showSwitchPrivateConfirm = true },
                                 modifier = Modifier

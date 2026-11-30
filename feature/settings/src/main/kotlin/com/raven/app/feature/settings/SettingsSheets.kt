@@ -20,14 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Fingerprint
-import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,8 +47,10 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
+import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
@@ -242,7 +237,7 @@ internal fun NetworkDiagnosticsSheet(
                 }
                 SettingsPrimaryButton(
                     text = if (state.isProbing) "正在实测…" else "运行连通探针",
-                    icon = Icons.Rounded.Refresh,
+                    icon = RavenIcons.Outlined.Refresh,
                     loading = state.isProbing,
                     onClick = { onRunProbe(selectedId) },
                     modifier = Modifier
@@ -386,7 +381,7 @@ internal fun PrivacyPinSetupSheet(
                     if (biometricSupported && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && activity != null) {
                         SettingsSecondaryButton(
                             text = "使用生物识别验证原身份",
-                            icon = Icons.Outlined.Fingerprint,
+                            icon = RavenIcons.Outlined.Fingerprint,
                             onClick = {
                                 activeSignal?.cancel()
                                 activeSignal = launchBiometricGuard(
@@ -602,7 +597,7 @@ internal fun VerifyDisableAppLockSheet(
             if (biometricSupported && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && activity != null) {
                 SettingsSecondaryButton(
                     text = "使用生物识别验证并关闭",
-                    icon = Icons.Outlined.Fingerprint,
+                    icon = RavenIcons.Outlined.Fingerprint,
                     enabled = !isVerifying,
                     onClick = {
                         activeSignal?.cancel()
@@ -749,7 +744,7 @@ internal fun DecoyPinSetupSheet(
                 if (biometricSupported && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && activity != null) {
                     SettingsSecondaryButton(
                         text = "使用生物识别验证主身份",
-                        icon = Icons.Outlined.Fingerprint,
+                        icon = RavenIcons.Outlined.Fingerprint,
                         onClick = {
                             activeSignal?.cancel()
                             activeSignal = launchBiometricGuard(
@@ -940,7 +935,7 @@ internal fun SiteIncognitoSheet(
                     RavenGroupedSwitchRow(
                         title = site.displayName,
                         subtitle = site.defaultHost,
-                        icon = Icons.Outlined.VisibilityOff,
+                        icon = RavenIcons.Outlined.VisibilityOff,
                         checked = checked,
                         onCheckedChange = { enabled -> onToggleSiteIncognito(site.id, enabled) },
                         modifier = Modifier.testTag("settings_site_incognito_${site.id.value}"),
@@ -1023,7 +1018,7 @@ internal fun UpdateAvailableSheet(
                             color = colors.inkPrimary,
                         )
                     }
-                    LinearProgressIndicator(
+                    RavenLinearProgress(
                         progress = { progress.fraction },
                         color = colors.crimson,
                         trackColor = colors.surface3,
@@ -1061,7 +1056,7 @@ internal fun UpdateAvailableSheet(
                 if (readyFile != null) {
                     SettingsPrimaryButton(
                         text = "立即安装",
-                        icon = Icons.Outlined.SystemUpdate,
+                        icon = RavenIcons.Outlined.SystemUpdate,
                         onClick = { onInstall(readyFile) },
                         modifier = Modifier
                             .weight(1f)
@@ -1070,7 +1065,7 @@ internal fun UpdateAvailableSheet(
                 } else {
                     SettingsPrimaryButton(
                         text = if (state.isDownloading) "下载中…" else "下载更新",
-                        icon = Icons.Outlined.CloudDownload,
+                        icon = RavenIcons.Outlined.CloudDownload,
                         loading = state.isDownloading,
                         onClick = onDownload,
                         modifier = Modifier
