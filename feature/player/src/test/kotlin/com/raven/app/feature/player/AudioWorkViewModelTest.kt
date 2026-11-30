@@ -1,0 +1,319 @@
+package com.raven.app.feature.player
+
+import com.raven.app.core.media.playback.AudioPlaybackState
+import com.raven.app.core.media.playback.AudioRepeatMode
+import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.model.VideoStream
+import com.raven.app.core.model.WatchProgress
+import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AudioWorkViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testAudioSite = SiteId.of("audio_demo")
+
+    private fun sampleAudioDetail(
+        id: String = "RJ01234567",
+        streams: List<VideoStream> = listOf(
+            VideoStream(quality = "mp3", label = "SE有 · 01_Intro.mp3", url = "https://audio.example/1.mp3"),
+            VideoStream(quality = "mp3", label = "SE有 · 02_Whisper.mp3", url = "https://audio.example/2.mp3"),
+            VideoStream(quality = "flac", label = "SE無 · 01_Intro.flac", url = "https://audio.example/3.flac"),
+        ),
+    ): VideoDetail = VideoDetail(
+        item = MediaItem(
+            siteId = testAudioSite,
+            id = id,
+            url = "https://audio.example/work/$id",
+            kind = MediaKind.AUDIO,
+            title = "Midnight Whisper",
+            coverUrl = "https://audio.example/cover/$id.jpg",
+            durationSeconds = 3600,
+            rating = 4.85f,
+            views = 12_500L,
+            dateLabel = "2026-10-01",
+            author = AuthorRef(id = "circle-1", name = "Starlight Circle", role = "社团"),
+            tags = listOf(TagRef(slug = "whisper", label = "耳语")),
+        ),
+        streams = streams,
+        tags = listOf(TagRef(slug = "whisper", label = "耳语")),
+        authors = listOf(
+            AuthorRef(id = "va-1", name = "Alice", role = "CV"),
+            AuthorRef(id = "va-2", name = "Bob", role = "CV"),
+        ),
+    )
+
+    private fun createVm(
+        harness: PlayerTestHarness,
+        fakeAudio: FakeAudioWorkPlaybackPort,
+        detail: VideoDetail = sampleAudioDetail(),
+    ): AudioWorkViewModel {
+        val plugin = FakeVideoSitePlugin(
+            descriptor = sampleVideoDescriptor(testAudioSite, "AudioDemo"),
+            detailHandler = { detail },
+        )
+        val route = RavenRoute.AudioWork(
+            siteId = testAudioSite.value,
+            mediaId = detail.item.id,
+            url = detail.item.url,
+            title = detail.item.title,
+            coverUrl = detail.item.coverUrl,
+        )
+        return AudioWorkViewModel(
+            route = route,
+            siteRegistry = SiteRegistry(listOf(plugin)),
+            playbackPort = fakeAudio,
+            dispatchers = harness.dispatchers,
+            favoriteRepository = harness.favoriteRepository,
+            shelfRepository = harness.shelfRepository,
+            historyRepository = harness.historyRepository,
+            blockedTermsRepository = harness.blockedTermsRepository,
+            mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            tagDictionaryRepository = harness.tagDictionaryRepository,
+            tagDictionary = harness.tagDictionary,
+            preferencesRepository = harness.preferencesRepository,
+            clockMs = harness.clock,
+        )
+    }
+
+    @Test
+    fun enteringAudioWorkOpensReadyWithoutAutoPlayAndStartsOnlyOnExplicitPlayOrTrackSelection() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val fakeAudio = FakeAudioWorkPlaybackPort()
+        val vm = createVm(harness, fakeAudio)
+
+        val collectUi = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        // Ready to browse tracks & folders with zero auto-play
+        val ready = vm.uiState.value
+        assertFalse(ready.isLoading)
+        assertNull(ready.loadError)
+        assertEquals(3, ready.tracks.size)
+        assertEquals(listOf("SE有", "SE無"), ready.trackFolders)
+        assertFalse(ready.isLoadedWorkActive)
+        assertEquals(-1, ready.activeTrackIndex)
+        assertTrue("Entering an audio work must never auto-play", fakeAudio.playCalls.isEmpty())
+
+        // Explicit track tap starts playback at that exact track
+        vm.selectTrack(2)
+        advanceUntilIdle()
+        assertEquals(1, fakeAudio.playCalls.size)
+        assertEquals(2, fakeAudio.playCalls.single().startTrackIndex)
+        assertEquals(0L, fakeAudio.playCalls.single().startPositionMs)
+        assertTrue(vm.uiState.value.isLoadedWorkActive)
+        assertEquals(2, vm.uiState.value.activeTrackIndex)
+        assertTrue(vm.uiState.value.playback?.isPlaying == true)
+
+        // Primary action toggles pause when already active
+        vm.playPrimaryAction()
+        advanceUntilIdle()
+        assertEquals(1, fakeAudio.toggleCalls)
+        assertFalse(vm.uiState.value.playback?.isPlaying == true)
+
+        // Selecting another track while paused seeks and resumes
+        vm.selectTrack(0)
+        advanceUntilIdle()
+        assertEquals(listOf(0), fakeAudio.seekTrackCalls)
+        assertEquals(1, fakeAudio.resumeCalls)
+        assertTrue(vm.uiState.value.playback?.isPlaying == true)
+
+        collectUi.cancel()
+    }
+
+    @Test
+    fun enteringAudioWorkWithSavedProgressDoesNotAutoPlayAndPrimaryPlayResumesWhileRestartStartsAtZero() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        harness.historyRepository.saveWatchProgress(
+            WatchProgress(
+                siteId = testAudioSite,
+                mediaId = "RJ01234567",
+                url = "https://audio.example/work/RJ01234567",
+                title = "Midnight Whisper",
+                positionMs = 65_000L,
+                durationMs = 180_000L,
+                updatedAt = harness.nowMs,
+                quality = "track:1",
+            ),
+        )
+        val fakeAudio = FakeAudioWorkPlaybackPort()
+        val vm = createVm(harness, fakeAudio)
+
+        val collectUi = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        // Loaded saved resume hint without auto-playing
+        assertTrue(fakeAudio.playCalls.isEmpty())
+        val savedResume = vm.uiState.value.savedResume
+        assertNotNull(savedResume)
+        assertEquals(1, savedResume!!.trackIndex)
+        assertEquals(65_000L, savedResume.positionMs)
+        assertEquals(1, vm.uiState.value.previewTrackIndex)
+
+        // Primary Play CTA resumes from saved track & position
+        vm.playPrimaryAction()
+        advanceUntilIdle()
+        assertEquals(1, fakeAudio.playCalls.size)
+        assertEquals(1, fakeAudio.playCalls.last().startTrackIndex)
+        assertEquals(65_000L, fakeAudio.playCalls.last().startPositionMs)
+
+        // Restart from beginning explicitly starts at track 0, position 0
+        vm.restartFromBeginning()
+        advanceUntilIdle()
+        assertEquals(2, fakeAudio.playCalls.size)
+        assertEquals(0, fakeAudio.playCalls.last().startTrackIndex)
+        assertEquals(0L, fakeAudio.playCalls.last().startPositionMs)
+
+        collectUi.cancel()
+    }
+
+    @Test
+    fun enteringAnotherAudioWorkDoesNotInterruptCurrentlyPlayingBackgroundWork() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val existingPlayback = AudioPlaybackState(
+            siteId = testAudioSite,
+            mediaId = "RJ99999999",
+            workUrl = "https://audio.example/work/RJ99999999",
+            title = "Other Playing Work",
+            coverUrl = "",
+            trackLabels = listOf("Other Track 1"),
+            currentTrackIndex = 0,
+            isPlaying = true,
+            isBuffering = false,
+            positionMs = 30_000L,
+            durationMs = 120_000L,
+            speed = 1.0f,
+        )
+        val fakeAudio = FakeAudioWorkPlaybackPort(initialState = existingPlayback)
+        val vm = createVm(harness, fakeAudio)
+
+        val collectUi = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        // Browsing this work must NOT hijack the background playing work
+        assertTrue(fakeAudio.playCalls.isEmpty())
+        assertTrue(vm.uiState.value.hasOtherActiveAudio)
+        assertFalse(vm.uiState.value.isLoadedWorkActive)
+        assertEquals("RJ99999999", fakeAudio.state.value?.mediaId)
+
+        // Explicit play takes over for this work
+        vm.playPrimaryAction()
+        advanceUntilIdle()
+        assertEquals(1, fakeAudio.playCalls.size)
+        assertEquals("RJ01234567", fakeAudio.state.value?.mediaId)
+        assertTrue(vm.uiState.value.isLoadedWorkActive)
+        assertFalse(vm.uiState.value.hasOtherActiveAudio)
+
+        collectUi.cancel()
+    }
+
+    @Test
+    fun repeatModeSleepTimerPrePlaySpeedTrackWrapAndErrorRetryWorkCleanly() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val fakeAudio = FakeAudioWorkPlaybackPort()
+        val vm = createVm(harness, fakeAudio)
+        val messages = mutableListOf<String>()
+        val collectMsg = launch { vm.messages.collect { messages += it } }
+        val collectUi = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        // Pre-play speed selection is reflected immediately and applied when playback starts
+        vm.setSpeed(0.85f)
+        advanceUntilIdle()
+        assertEquals(0.85f, vm.uiState.value.effectiveSpeed, 0.001f)
+        assertTrue(fakeAudio.playCalls.isEmpty())
+
+        // Sleep timer works even before starting playback
+        vm.setSleepTimerMinutes(0) // invalid
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.sleepTimer.isActive)
+
+        vm.setSleepTimerMinutes(30)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.sleepTimer.isActive)
+        assertEquals(30, vm.uiState.value.sleepTimer.durationMinutes)
+
+        vm.setSleepAfterCurrentTrack()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.sleepTimer.stopAfterCurrentTrack)
+        assertEquals("本轨后停", vm.uiState.value.sleepTimer.formattedRemaining)
+
+        vm.cancelSleepTimer()
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.sleepTimer.isActive)
+
+        // Repeat mode cycles cleanly
+        assertEquals(AudioRepeatMode.SEQUENTIAL, vm.uiState.value.repeatMode)
+        vm.cycleRepeatMode()
+        advanceUntilIdle()
+        assertEquals(AudioRepeatMode.REPEAT_ALL, vm.uiState.value.repeatMode)
+        vm.cycleRepeatMode()
+        advanceUntilIdle()
+        assertEquals(AudioRepeatMode.REPEAT_ONE, vm.uiState.value.repeatMode)
+        vm.cycleRepeatMode()
+        advanceUntilIdle()
+        assertEquals(AudioRepeatMode.SEQUENTIAL, vm.uiState.value.repeatMode)
+
+        // Start playback -> honors pre-selected 0.85x speed
+        vm.playPrimaryAction()
+        advanceUntilIdle()
+        assertEquals(0.85f, fakeAudio.state.value?.speed ?: 0f, 0.001f)
+
+        // In SEQUENTIAL mode at track 0, skipToPreviousTrack is a no-op
+        vm.skipToPreviousTrack()
+        advanceUntilIdle()
+        assertTrue(fakeAudio.seekTrackCalls.isEmpty())
+
+        // In REPEAT_ALL mode at track 0, skipToPreviousTrack wraps to last track (index 2)
+        vm.setRepeatMode(AudioRepeatMode.REPEAT_ALL)
+        advanceUntilIdle()
+        vm.skipToPreviousTrack()
+        advanceUntilIdle()
+        assertEquals(listOf(2), fakeAudio.seekTrackCalls)
+
+        // And skipToNextTrack at last track wraps back to index 0
+        vm.skipToNextTrack()
+        advanceUntilIdle()
+        assertEquals(listOf(2, 0), fakeAudio.seekTrackCalls)
+
+        // Error recovery via retryPlayback clears error and restarts at current position
+        fakeAudio.emitProgress(trackIndex = 0, positionMs = 25_000L, durationMs = 180_000L)
+        fakeAudio.emitError("网络中断")
+        advanceUntilIdle()
+        vm.playPrimaryAction() // active + errorMessage -> triggers retryPlayback
+        advanceUntilIdle()
+        assertEquals(1, fakeAudio.clearErrorCalls)
+        assertEquals(2, fakeAudio.playCalls.size)
+        assertEquals(25_000L, fakeAudio.playCalls.last().startPositionMs)
+
+        // Stop playback resets session & speed
+        vm.stopPlayback()
+        advanceUntilIdle()
+        assertEquals(1, fakeAudio.stopCalls)
+        assertFalse(vm.uiState.value.isLoadedWorkActive)
+        assertEquals(1.0f, vm.uiState.value.effectiveSpeed, 0.001f)
+        assertTrue(messages.any { it.contains("已停止音声播放") })
+
+        collectMsg.cancel()
+        collectUi.cancel()
+    }
+}

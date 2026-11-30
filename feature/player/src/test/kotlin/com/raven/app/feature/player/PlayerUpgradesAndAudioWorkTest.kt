@@ -2,7 +2,10 @@ package com.raven.app.feature.player
 
 import app.cash.turbine.test
 import com.raven.app.core.media.download.OfflineMediaHandle
+import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.AudioPlaybackState
+import com.raven.app.core.media.playback.AudioRepeatMode
+import com.raven.app.core.media.playback.AudioSleepTimerState
 import com.raven.app.core.media.playback.AudioWorkPlayback
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.MediaItem
@@ -572,6 +575,10 @@ class PlayerUpgradesAndAudioWorkTest {
         val collectUi = launch { vm.uiState.collect {} }
         advanceUntilIdle()
 
+        // 0. Entering an audio work must NOT auto-play
+        assertTrue(fakeAudio.playCalls.isEmpty())
+        assertFalse(vm.uiState.value.isLoadedWorkActive)
+
         // 1. Blocked related item filtered out
         assertEquals(listOf("rj-clean"), vm.uiState.value.filteredRelated.map { it.id })
 
@@ -591,7 +598,10 @@ class PlayerUpgradesAndAudioWorkTest {
         assertTrue(vm.uiState.value.containingShelfIds.isNotEmpty())
         assertTrue(vm.uiState.value.shelves.any { it.shelf.name == "助眠精选" })
 
-        // 5. Listening progress persisted to HistoryRepository with track index encoded
+        // 5. Explicitly starting playback and emitting progress persists to HistoryRepository
+        vm.playPrimaryAction()
+        advanceUntilIdle()
+        assertEquals(1, fakeAudio.playCalls.size)
         fakeAudio.emitProgress(trackIndex = 1, positionMs = 42_000L, durationMs = 180_000L)
         advanceUntilIdle()
         val savedProgress = harness.historyRepository.getWatchProgress(audioSite, "rj1001")
@@ -604,10 +614,26 @@ class PlayerUpgradesAndAudioWorkTest {
     }
 }
 
-private class FakeAudioWorkPlaybackPort : AudioWorkPlaybackPort {
-    private val _state = MutableStateFlow<AudioPlaybackState?>(null)
+internal class FakeAudioWorkPlaybackPort(
+    initialState: AudioPlaybackState? = null,
+) : AudioWorkPlaybackPort {
+    private val _state = MutableStateFlow(initialState)
     override val state: StateFlow<AudioPlaybackState?> = _state.asStateFlow()
+
+    private val _repeatMode = MutableStateFlow(AudioRepeatMode.SEQUENTIAL)
+    override val repeatMode: StateFlow<AudioRepeatMode> = _repeatMode.asStateFlow()
+
+    private val _sleepTimer = MutableStateFlow(AudioSleepTimerState())
+    override val sleepTimer: StateFlow<AudioSleepTimerState> = _sleepTimer.asStateFlow()
+
     val playCalls = mutableListOf<AudioWorkPlayback>()
+    val speedCalls = mutableListOf<Float>()
+    val seekTrackCalls = mutableListOf<Int>()
+    var resumeCalls: Int = 0
+    var pauseCalls: Int = 0
+    var toggleCalls: Int = 0
+    var stopCalls: Int = 0
+    var clearErrorCalls: Int = 0
 
     override fun play(request: AudioWorkPlayback) {
         playCalls += request
@@ -623,7 +649,8 @@ private class FakeAudioWorkPlaybackPort : AudioWorkPlaybackPort {
             isBuffering = false,
             positionMs = request.startPositionMs,
             durationMs = 180_000L,
-            speed = 1.0f,
+            speed = speedCalls.lastOrNull() ?: 1.0f,
+            repeatMode = _repeatMode.value,
         )
     }
 
@@ -637,12 +664,71 @@ private class FakeAudioWorkPlaybackPort : AudioWorkPlaybackPort {
         }
     }
 
-    override fun resume() { _state.update { it?.copy(isPlaying = true) } }
-    override fun togglePlayPause() { _state.update { it?.copy(isPlaying = !it.isPlaying) } }
+    fun emitError(message: String) {
+        _state.update { it?.copy(isPlaying = false, errorMessage = message) }
+    }
+
+    override fun resume() {
+        resumeCalls++
+        _state.update { it?.copy(isPlaying = true) }
+    }
+
+    override fun pause() {
+        pauseCalls++
+        _state.update { it?.copy(isPlaying = false) }
+    }
+
+    override fun togglePlayPause() {
+        toggleCalls++
+        _state.update { it?.copy(isPlaying = !it.isPlaying) }
+    }
+
     override fun seekTo(positionMs: Long) { _state.update { it?.copy(positionMs = positionMs.coerceAtLeast(0L)) } }
     override fun seekBy(deltaMs: Long) { seekTo((_state.value?.positionMs ?: 0L) + deltaMs) }
-    override fun seekToTrack(index: Int) { _state.update { it?.copy(currentTrackIndex = index, positionMs = 0L) } }
-    override fun setSpeed(speed: Float) { _state.update { it?.copy(speed = speed) } }
-    override fun clearError() { _state.update { it?.copy(errorMessage = null) } }
-    override fun stop() { _state.value = null }
+    override fun seekToTrack(index: Int) {
+        seekTrackCalls += index
+        _state.update { it?.copy(currentTrackIndex = index, positionMs = 0L) }
+    }
+
+    override fun setSpeed(speed: Float) {
+        val clamped = speed.coerceIn(AudioPlaybackController.MIN_SPEED, AudioPlaybackController.MAX_SPEED)
+        speedCalls += clamped
+        _state.update { it?.copy(speed = clamped) }
+    }
+
+    override fun setRepeatMode(mode: AudioRepeatMode) {
+        _repeatMode.value = mode
+        _state.update { it?.copy(repeatMode = mode) }
+    }
+
+    override fun setSleepTimerMinutes(minutes: Int): Boolean {
+        if (minutes !in AudioPlaybackController.MIN_SLEEP_MINUTES..AudioPlaybackController.MAX_SLEEP_MINUTES) {
+            return false
+        }
+        _sleepTimer.value = AudioSleepTimerState(
+            remainingMs = minutes * 60_000L,
+            durationMinutes = minutes,
+            stopAfterCurrentTrack = false,
+        )
+        return true
+    }
+
+    override fun setSleepAfterCurrentTrack() {
+        _sleepTimer.value = AudioSleepTimerState(stopAfterCurrentTrack = true)
+    }
+
+    override fun cancelSleepTimer() {
+        _sleepTimer.value = AudioSleepTimerState()
+    }
+
+    override fun clearError() {
+        clearErrorCalls++
+        _state.update { it?.copy(errorMessage = null) }
+    }
+
+    override fun stop() {
+        stopCalls++
+        _sleepTimer.value = AudioSleepTimerState()
+        _state.value = null
+    }
 }

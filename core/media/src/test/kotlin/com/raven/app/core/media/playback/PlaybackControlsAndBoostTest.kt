@@ -210,4 +210,55 @@ class PlaybackControlsAndBoostTest {
         assertEquals(NetProxy.NO_PROXY, castClient.proxy)
         assertFalse(castClient.followSslRedirects)
     }
+
+    @Test
+    fun `audio repeat mode cycles cleanly and roundtrips ExoPlayer repeat constants`() {
+        assertEquals(AudioRepeatMode.REPEAT_ALL, AudioRepeatMode.SEQUENTIAL.next())
+        assertEquals(AudioRepeatMode.REPEAT_ONE, AudioRepeatMode.REPEAT_ALL.next())
+        assertEquals(AudioRepeatMode.SEQUENTIAL, AudioRepeatMode.REPEAT_ONE.next())
+
+        for (mode in AudioRepeatMode.entries) {
+            assertEquals(mode, AudioRepeatMode.fromExoRepeatMode(mode.toExoRepeatMode()))
+        }
+        assertEquals(Player.REPEAT_MODE_OFF, AudioRepeatMode.SEQUENTIAL.toExoRepeatMode())
+        assertEquals(Player.REPEAT_MODE_ALL, AudioRepeatMode.REPEAT_ALL.toExoRepeatMode())
+        assertEquals(Player.REPEAT_MODE_ONE, AudioRepeatMode.REPEAT_ONE.toExoRepeatMode())
+    }
+
+    @Test
+    fun `audio sleep timer formatting bounds and track boundary rules behave deterministically`() {
+        assertFalse(AudioSleepTimerState().isActive)
+        assertEquals("", AudioSleepTimerState().formattedRemaining)
+
+        val timedMinutes = AudioSleepTimerState(remainingMs = 15 * 60_000L, durationMinutes = 15)
+        assertTrue(timedMinutes.isActive)
+        assertEquals("15:00", timedMinutes.formattedRemaining)
+
+        val timedHours = AudioSleepTimerState(remainingMs = 3_905_000L, durationMinutes = 65)
+        assertEquals("1:05:05", timedHours.formattedRemaining)
+
+        val afterTrack = AudioSleepTimerState(stopAfterCurrentTrack = true)
+        assertTrue(afterTrack.isActive)
+        assertEquals("本轨后停", afterTrack.formattedRemaining)
+
+        assertEquals(null, normalizeAudioSleepMinutes(0))
+        assertEquals(null, normalizeAudioSleepMinutes(-5))
+        assertEquals(1, normalizeAudioSleepMinutes(1))
+        assertEquals(45, normalizeAudioSleepMinutes(45))
+        assertEquals(180, normalizeAudioSleepMinutes(180))
+        assertEquals(null, normalizeAudioSleepMinutes(181))
+
+        assertEquals(5_000L, computeAudioSleepRemainingMs(deadlineElapsedMs = 20_000L, nowElapsedMs = 15_000L))
+        assertEquals(0L, computeAudioSleepRemainingMs(deadlineElapsedMs = 20_000L, nowElapsedMs = 25_000L))
+
+        assertTrue(shouldPauseOnAudioTrackTransition(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, stopAfterCurrentTrack = true))
+        assertTrue(shouldPauseOnAudioTrackTransition(Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT, stopAfterCurrentTrack = true))
+        assertFalse(shouldPauseOnAudioTrackTransition(Player.MEDIA_ITEM_TRANSITION_REASON_SEEK, stopAfterCurrentTrack = true))
+        assertFalse(shouldPauseOnAudioTrackTransition(Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED, stopAfterCurrentTrack = true))
+        assertFalse(shouldPauseOnAudioTrackTransition(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, stopAfterCurrentTrack = false))
+
+        assertTrue(shouldClearStopAfterTrackOnPlaybackState(Player.STATE_ENDED, stopAfterCurrentTrack = true))
+        assertFalse(shouldClearStopAfterTrackOnPlaybackState(Player.STATE_READY, stopAfterCurrentTrack = true))
+        assertFalse(shouldClearStopAfterTrackOnPlaybackState(Player.STATE_ENDED, stopAfterCurrentTrack = false))
+    }
 }

@@ -5,6 +5,7 @@ package com.raven.app.core.media.playback
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -56,6 +57,57 @@ data class AudioWorkPlayback(
     val startPositionMs: Long = 0L,
 )
 
+/** 音声播放循环模式：顺序播放 / 列表循环 / 单轨循环。 */
+enum class AudioRepeatMode(val label: String) {
+    SEQUENTIAL("顺序播放"),
+    REPEAT_ALL("列表循环"),
+    REPEAT_ONE("单轨循环");
+
+    fun next(): AudioRepeatMode = when (this) {
+        SEQUENTIAL -> REPEAT_ALL
+        REPEAT_ALL -> REPEAT_ONE
+        REPEAT_ONE -> SEQUENTIAL
+    }
+
+    fun toExoRepeatMode(): Int = when (this) {
+        SEQUENTIAL -> Player.REPEAT_MODE_OFF
+        REPEAT_ALL -> Player.REPEAT_MODE_ALL
+        REPEAT_ONE -> Player.REPEAT_MODE_ONE
+    }
+
+    companion object {
+        fun fromExoRepeatMode(mode: Int): AudioRepeatMode = when (mode) {
+            Player.REPEAT_MODE_ONE -> REPEAT_ONE
+            Player.REPEAT_MODE_ALL -> REPEAT_ALL
+            else -> SEQUENTIAL
+        }
+    }
+}
+
+/** 音声后台睡眠定时状态快照（支持倒计时与“播完本轨暂停”）。 */
+data class AudioSleepTimerState(
+    val remainingMs: Long = 0L,
+    val durationMinutes: Int? = null,
+    val stopAfterCurrentTrack: Boolean = false,
+) {
+    val isActive: Boolean get() = stopAfterCurrentTrack || remainingMs > 0L
+
+    val formattedRemaining: String
+        get() {
+            if (stopAfterCurrentTrack) return "本轨后停"
+            if (remainingMs <= 0L) return ""
+            val totalSeconds = ((remainingMs + 999L) / 1_000L).coerceAtLeast(0L)
+            val hours = totalSeconds / 3600L
+            val minutes = (totalSeconds % 3600L) / 60L
+            val seconds = totalSeconds % 60L
+            return if (hours > 0L) {
+                "%d:%02d:%02d".format(hours, minutes, seconds)
+            } else {
+                "%02d:%02d".format(minutes, seconds)
+            }
+        }
+}
+
 /** 音声播放状态快照，驱动详情页与底部迷你控制栏。`null` 表示当前没有会话。 */
 data class AudioPlaybackState(
     val siteId: SiteId,
@@ -71,6 +123,7 @@ data class AudioPlaybackState(
     val durationMs: Long,
     val speed: Float,
     val errorMessage: String? = null,
+    val repeatMode: AudioRepeatMode = AudioRepeatMode.SEQUENTIAL,
 ) {
     val compositeKey: String get() = "${siteId.value}:$mediaId"
     val currentTrackLabel: String
@@ -99,14 +152,23 @@ class AudioPlaybackController(
     private var mediaSession: MediaSession? = null
     private var tickerJob: Job? = null
     private var settingsJob: Job? = null
+    private var sleepTimerJob: Job? = null
+    private var sleepTimerDeadlineElapsedMs: Long? = null
     private var currentWork: AudioWorkPlayback? = null
     private var serviceStartPending: Boolean = false
     private val safeCoverMode = MutableStateFlow(false)
     private var privacyModeOn: Boolean = true
     private var lastErrorMessage: String? = null
+    private var preferredSpeed: Float = 1.0f
 
     private val _state = MutableStateFlow<AudioPlaybackState?>(null)
     val state: StateFlow<AudioPlaybackState?> = _state.asStateFlow()
+
+    private val _repeatMode = MutableStateFlow(AudioRepeatMode.SEQUENTIAL)
+    val repeatMode: StateFlow<AudioRepeatMode> = _repeatMode.asStateFlow()
+
+    private val _sleepTimer = MutableStateFlow(AudioSleepTimerState())
+    val sleepTimer: StateFlow<AudioSleepTimerState> = _sleepTimer.asStateFlow()
 
     /** Syncs Boss Key / decoy-session safe cover mode so audio notifications redact title & artwork. */
     fun setSafeCoverMode(enabled: Boolean) {
@@ -132,6 +194,9 @@ class AudioPlaybackController(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY) lastErrorMessage = null
+            if (shouldClearStopAfterTrackOnPlaybackState(playbackState, _sleepTimer.value.stopAfterCurrentTrack)) {
+                _sleepTimer.value = AudioSleepTimerState()
+            }
             syncFromPlayer()
         }
 
@@ -145,7 +210,17 @@ class AudioPlaybackController(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (shouldPauseOnAudioTrackTransition(reason, _sleepTimer.value.stopAfterCurrentTrack)) {
+                _sleepTimer.value = AudioSleepTimerState()
+                player?.pause()
+                player?.setWakeMode(C.WAKE_MODE_NONE)
+            }
             updateSessionPresentation()
+            syncFromPlayer()
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            _repeatMode.value = AudioRepeatMode.fromExoRepeatMode(repeatMode)
             syncFromPlayer()
         }
 
@@ -187,6 +262,8 @@ class AudioPlaybackController(
         }
         val startIndex = request.startTrackIndex.coerceIn(0, request.streams.lastIndex)
         exo.setMediaSources(mediaSources, startIndex, request.startPositionMs.coerceAtLeast(0L))
+        exo.repeatMode = _repeatMode.value.toExoRepeatMode()
+        exo.setPlaybackSpeed(preferredSpeed)
         exo.setWakeMode(C.WAKE_MODE_NETWORK)
         exo.playWhenReady = true
         exo.prepare()
@@ -256,9 +333,77 @@ class AudioPlaybackController(
     }
 
     fun setSpeed(speed: Float) {
-        val exo = player ?: return
-        exo.setPlaybackSpeed(speed.coerceIn(MIN_SPEED, MAX_SPEED))
+        val clamped = speed.coerceIn(MIN_SPEED, MAX_SPEED)
+        preferredSpeed = clamped
+        player?.setPlaybackSpeed(clamped)
         syncFromPlayer()
+    }
+
+    fun setRepeatMode(mode: AudioRepeatMode) {
+        _repeatMode.value = mode
+        player?.repeatMode = mode.toExoRepeatMode()
+        syncFromPlayer()
+    }
+
+    fun cycleRepeatMode(): AudioRepeatMode {
+        val next = _repeatMode.value.next()
+        setRepeatMode(next)
+        return next
+    }
+
+    /** 设置后台睡眠定时（1–180 分钟），离开音声详情页仍继续倒计时，到期自动暂停。 */
+    fun setSleepTimerMinutes(minutes: Int): Boolean {
+        val validMinutes = normalizeAudioSleepMinutes(minutes) ?: return false
+        sleepTimerJob?.cancel()
+        val durationMs = validMinutes * 60_000L
+        val deadline = SystemClock.elapsedRealtime() + durationMs
+        sleepTimerDeadlineElapsedMs = deadline
+        _sleepTimer.value = AudioSleepTimerState(
+            remainingMs = durationMs,
+            durationMinutes = validMinutes,
+            stopAfterCurrentTrack = false,
+        )
+        sleepTimerJob = scope.launch {
+            while (isActive) {
+                val targetDeadline = sleepTimerDeadlineElapsedMs ?: break
+                val remaining = computeAudioSleepRemainingMs(targetDeadline, SystemClock.elapsedRealtime())
+                if (remaining <= 0L) {
+                    sleepTimerDeadlineElapsedMs = null
+                    _sleepTimer.value = AudioSleepTimerState()
+                    pause()
+                    break
+                }
+                _sleepTimer.value = AudioSleepTimerState(
+                    remainingMs = remaining,
+                    durationMinutes = validMinutes,
+                    stopAfterCurrentTrack = false,
+                )
+                delay(remaining.coerceAtMost(SLEEP_TIMER_POLL_MS))
+            }
+        }
+        return true
+    }
+
+    /** 设置“播完当前音轨后暂停”，适合 ASMR 助眠避免句中截断。 */
+    fun setSleepAfterCurrentTrack() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        sleepTimerDeadlineElapsedMs = null
+        _sleepTimer.value = AudioSleepTimerState(
+            remainingMs = 0L,
+            durationMinutes = null,
+            stopAfterCurrentTrack = true,
+        )
+    }
+
+    /** 取消当前睡眠定时。 */
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        sleepTimerDeadlineElapsedMs = null
+        if (_sleepTimer.value.isActive) {
+            _sleepTimer.value = AudioSleepTimerState()
+        }
     }
 
     fun clearError() {
@@ -285,6 +430,8 @@ class AudioPlaybackController(
 
     /** 完全停止并销毁会话（关闭迷你栏、停掉通知）。 */
     fun stop() {
+        cancelSleepTimer()
+        preferredSpeed = 1.0f
         currentWork = null
         lastErrorMessage = null
         tickerJob?.cancel()
@@ -494,6 +641,7 @@ class AudioPlaybackController(
             durationMs = duration,
             speed = exo.playbackParameters.speed,
             errorMessage = lastErrorMessage,
+            repeatMode = _repeatMode.value,
         )
         restartTickerIfNeeded(exo)
     }
@@ -515,6 +663,8 @@ class AudioPlaybackController(
     companion object {
         const val MIN_SPEED: Float = 0.5f
         const val MAX_SPEED: Float = 3.0f
+        const val MIN_SLEEP_MINUTES: Int = 1
+        const val MAX_SLEEP_MINUTES: Int = 180
         const val SEEK_BACK_MS: Long = 10_000L
         const val SEEK_FORWARD_MS: Long = 30_000L
         /**
@@ -524,9 +674,29 @@ class AudioPlaybackController(
          */
         const val EXTRA_OPEN_ACTIVE_AUDIO_WORK: String = "com.raven.app.extra.OPEN_ACTIVE_AUDIO_WORK"
         private const val POSITION_POLL_MS: Long = 500L
+        private const val SLEEP_TIMER_POLL_MS: Long = 1_000L
         private const val AUDIO_SESSION_ACTIVITY_REQUEST_CODE: Int = 1001
     }
 }
+
+internal fun normalizeAudioSleepMinutes(minutes: Int): Int? =
+    minutes.takeIf { it in AudioPlaybackController.MIN_SLEEP_MINUTES..AudioPlaybackController.MAX_SLEEP_MINUTES }
+
+internal fun computeAudioSleepRemainingMs(deadlineElapsedMs: Long, nowElapsedMs: Long): Long =
+    (deadlineElapsedMs - nowElapsedMs).coerceAtLeast(0L)
+
+internal fun shouldPauseOnAudioTrackTransition(
+    reason: Int,
+    stopAfterCurrentTrack: Boolean,
+): Boolean = stopAfterCurrentTrack && (
+    reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+        reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+    )
+
+internal fun shouldClearStopAfterTrackOnPlaybackState(
+    playbackState: Int,
+    stopAfterCurrentTrack: Boolean,
+): Boolean = stopAfterCurrentTrack && playbackState == Player.STATE_ENDED
 
 /**
  * Privacy redaction contract for audio playback notifications & lockscreen metadata,

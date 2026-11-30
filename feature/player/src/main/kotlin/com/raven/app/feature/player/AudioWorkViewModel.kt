@@ -19,6 +19,8 @@ import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.AudioPlaybackState
+import com.raven.app.core.media.playback.AudioRepeatMode
+import com.raven.app.core.media.playback.AudioSleepTimerState
 import com.raven.app.core.media.playback.AudioWorkPlayback
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
@@ -61,6 +63,12 @@ data class AudioTrackEntry(
     val quality: String,
 )
 
+/** 上次听音续播目标（进入详情页仅作展示，用户显式点按播放时才从此位置起播）。 */
+data class AudioResumeTarget(
+    val trackIndex: Int,
+    val positionMs: Long,
+)
+
 /** 音声作品详情页的静态内容 + 个人库状态 + 实时播放状态合并快照。 */
 data class AudioWorkUiState(
     val route: RavenRoute.AudioWork,
@@ -68,6 +76,10 @@ data class AudioWorkUiState(
     val detail: VideoDetail? = null,
     val loadError: String? = null,
     val playback: AudioPlaybackState? = null,
+    val savedResume: AudioResumeTarget? = null,
+    val repeatMode: AudioRepeatMode = AudioRepeatMode.SEQUENTIAL,
+    val sleepTimer: AudioSleepTimerState = AudioSleepTimerState(),
+    val preferredSpeed: Float = 1.0f,
     val isFavorite: Boolean = false,
     val shelves: List<ShelfWithSummary> = emptyList(),
     val containingShelfIds: Set<String> = emptySet(),
@@ -84,6 +96,14 @@ data class AudioWorkUiState(
             val activeKey = playback?.compositeKey ?: return false
             return activeKey == compositeKey || activeKey == resolvedCompositeKey
         }
+
+    /** 后台是否正在播放另一部音声（进入本详情页不打断它，直到用户主动点击播放或选轨）。 */
+    val hasOtherActiveAudio: Boolean
+        get() = playback != null && !isLoadedWorkActive
+
+    /** 当前有效倍速：已起播取实时播放器倍速，未起播展示用户预选倍速。 */
+    val effectiveSpeed: Float
+        get() = if (isLoadedWorkActive) playback?.speed ?: preferredSpeed else preferredSpeed
 
     /** 本作品的完整音轨列表（直接来自详情解析结果，无需等待起播即可选择）。 */
     val tracks: List<AudioTrackEntry>
@@ -106,9 +126,24 @@ data class AudioWorkUiState(
             return emptyList()
         }
 
+    /** 音轨按目录分组后的唯一目录列表（保序，供多目录作品快速筛选如 SE有 / SE無 / 特典）。 */
+    val trackFolders: List<String>
+        get() = tracks.mapNotNull { it.folder }.distinct()
+
     /** 当前活跃音轨下标；本作品未处于播放会话时为 `-1`。 */
     val activeTrackIndex: Int
         get() = if (isLoadedWorkActive) playback?.currentTrackIndex ?: 0 else -1
+
+    /** 底部控制面板展示的目标音轨下标：活跃时取当前轨，待播时优先上次续播轨，否则第 0 轨。 */
+    val previewTrackIndex: Int
+        get() {
+            val maxIndex = (tracks.size - 1).coerceAtLeast(0)
+            return when {
+                isLoadedWorkActive -> activeTrackIndex.coerceIn(0, maxIndex)
+                savedResume != null -> savedResume.trackIndex.coerceIn(0, maxIndex)
+                else -> 0
+            }
+        }
 }
 
 internal fun parseAudioTrackEntry(
@@ -136,13 +171,20 @@ internal fun parseAudioTrackEntry(
 /** Narrow playback port enabling pure-JVM unit tests of [AudioWorkViewModel]. */
 internal interface AudioWorkPlaybackPort {
     val state: StateFlow<AudioPlaybackState?>
+    val repeatMode: StateFlow<AudioRepeatMode>
+    val sleepTimer: StateFlow<AudioSleepTimerState>
     fun play(request: AudioWorkPlayback)
     fun resume()
+    fun pause()
     fun togglePlayPause()
     fun seekTo(positionMs: Long)
     fun seekBy(deltaMs: Long)
     fun seekToTrack(index: Int)
     fun setSpeed(speed: Float)
+    fun setRepeatMode(mode: AudioRepeatMode)
+    fun setSleepTimerMinutes(minutes: Int): Boolean
+    fun setSleepAfterCurrentTrack()
+    fun cancelSleepTimer()
     fun clearError()
     fun stop()
 }
@@ -151,16 +193,29 @@ private class ControllerAudioWorkPlaybackPort(
     private val controller: AudioPlaybackController,
 ) : AudioWorkPlaybackPort {
     override val state: StateFlow<AudioPlaybackState?> get() = controller.state
+    override val repeatMode: StateFlow<AudioRepeatMode> get() = controller.repeatMode
+    override val sleepTimer: StateFlow<AudioSleepTimerState> get() = controller.sleepTimer
     override fun play(request: AudioWorkPlayback) = controller.play(request)
     override fun resume() = controller.resume()
+    override fun pause() = controller.pause()
     override fun togglePlayPause() = controller.togglePlayPause()
     override fun seekTo(positionMs: Long) = controller.seekTo(positionMs)
     override fun seekBy(deltaMs: Long) = controller.seekBy(deltaMs)
     override fun seekToTrack(index: Int) = controller.seekToTrack(index)
     override fun setSpeed(speed: Float) = controller.setSpeed(speed)
+    override fun setRepeatMode(mode: AudioRepeatMode) = controller.setRepeatMode(mode)
+    override fun setSleepTimerMinutes(minutes: Int): Boolean = controller.setSleepTimerMinutes(minutes)
+    override fun setSleepAfterCurrentTrack() = controller.setSleepAfterCurrentTrack()
+    override fun cancelSleepTimer() = controller.cancelSleepTimer()
     override fun clearError() = controller.clearError()
     override fun stop() = controller.stop()
 }
+
+private data class AudioRuntimeSlice(
+    val playback: AudioPlaybackState? = null,
+    val repeatMode: AudioRepeatMode = AudioRepeatMode.SEQUENTIAL,
+    val sleepTimer: AudioSleepTimerState = AudioSleepTimerState(),
+)
 
 private data class AudioPersonalSlice(
     val isFavorite: Boolean = false,
@@ -268,13 +323,25 @@ class AudioWorkViewModel internal constructor(
         }
     }
 
+    private val runtimeSliceFlow: Flow<AudioRuntimeSlice> = combine(
+        playbackPort.state,
+        playbackPort.repeatMode,
+        playbackPort.sleepTimer,
+    ) { playback, repeatMode, sleepTimer ->
+        AudioRuntimeSlice(
+            playback = playback,
+            repeatMode = repeatMode,
+            sleepTimer = sleepTimer,
+        )
+    }
+
     val uiState: StateFlow<AudioWorkUiState> =
         combine(
             contentState,
-            playbackPort.state,
+            runtimeSliceFlow,
             personalSliceFlow,
             preferencesRepository?.settings ?: flowOf(AppSettings()),
-        ) { content, playback, personal, appSettings ->
+        ) { content, runtime, personal, appSettings ->
             latestAppSettings.value = appSettings
             val effectiveBlocked = if (appSettings.blockedTermsEnabled) personal.blockedTerms else emptySet()
             val rawRelated = content.detail?.related.orEmpty()
@@ -291,7 +358,9 @@ class AudioWorkViewModel internal constructor(
                 }
             }
             content.copy(
-                playback = playback,
+                playback = runtime.playback,
+                repeatMode = runtime.repeatMode,
+                sleepTimer = runtime.sleepTimer,
                 isFavorite = personal.isFavorite,
                 shelves = personal.shelves,
                 containingShelfIds = personal.containingShelfIds,
@@ -322,18 +391,26 @@ class AudioWorkViewModel internal constructor(
                 val detail = withContext(dispatchers.io) { loadDetail() }
                 val resolvedMediaId = detail.item.id.ifBlank { route.mediaId }
                 val emptyStreamError = if (detail.streams.isEmpty()) "该作品暂无可播放的音频轨" else null
+                // 音声详情默认保持待播/浏览态（绝不自动起播），仅预读历史听音进度供用户显式点击播放时续播。
+                val saved = if (detail.streams.isNotEmpty()) loadSavedListeningProgress(resolvedMediaId) else null
+                val (resumeTrack, resumePosMs) = resolveAudioResumeTarget(saved, detail.streams.size)
+                val resumeTarget = if (detail.streams.isNotEmpty() && (resumeTrack > 0 || resumePosMs > 0L)) {
+                    AudioResumeTarget(
+                        trackIndex = resumeTrack,
+                        positionMs = resumePosMs,
+                    )
+                } else {
+                    null
+                }
                 contentState.update {
-                    it.copy(isLoading = false, detail = detail, loadError = emptyStreamError)
+                    it.copy(
+                        isLoading = false,
+                        detail = detail,
+                        loadError = emptyStreamError,
+                        savedResume = resumeTarget,
+                    )
                 }
                 cacheDetailTagsIfAllowed(resolvedMediaId, detail)
-
-                // 首次进入（且播放器里没有这部作品）时自动起播；若有可续播听音进度则恢复到上次音轨和位置。
-                val activeKey = playbackPort.state.value?.compositeKey
-                if (detail.streams.isNotEmpty() && activeKey != workKey && activeKey != detail.item.compositeKey) {
-                    val saved = loadSavedListeningProgress(resolvedMediaId)
-                    val (resumeTrack, resumePosMs) = resolveAudioResumeTarget(saved, detail.streams.size)
-                    startPlayback(detail, startTrackIndex = resumeTrack, startPositionMs = resumePosMs)
-                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: SiteException) {
@@ -431,6 +508,18 @@ class AudioWorkViewModel internal constructor(
         }
         lastSavedTrackIndex = playback.currentTrackIndex
         lastSavedPositionMs = playback.positionMs
+        contentState.update {
+            it.copy(
+                savedResume = if (completed) {
+                    null
+                } else {
+                    AudioResumeTarget(
+                        trackIndex = playback.currentTrackIndex,
+                        positionMs = playback.positionMs.coerceAtLeast(0L),
+                    )
+                },
+            )
+        }
     }
 
     private fun isSameWork(playback: AudioPlaybackState): Boolean {
@@ -521,7 +610,56 @@ class AudioWorkViewModel internal constructor(
 
     // ---- Transport Controls ----
 
-    /** 开始/接管播放：整部作品全部音轨装入播放列表，播完自动接下一轨。 */
+    /** 主播放/暂停入口：已激活则切换播放/暂停（出错时重试）；未激活则优先从上次听音进度续播。 */
+    fun playPrimaryAction() {
+        val state = uiState.value
+        if (state.isLoadedWorkActive) {
+            if (state.playback?.errorMessage != null) {
+                retryPlayback()
+            } else {
+                playbackPort.togglePlayPause()
+            }
+            return
+        }
+        val resume = state.savedResume
+        startPlayback(
+            detail = state.detail,
+            startTrackIndex = resume?.trackIndex ?: 0,
+            startPositionMs = resume?.positionMs ?: 0L,
+        )
+    }
+
+    /** 忽略历史进度，从第 1 轨开头重新开始播放。 */
+    fun restartFromBeginning() {
+        startPlayback(
+            detail = uiState.value.detail,
+            startTrackIndex = 0,
+            startPositionMs = 0L,
+        )
+    }
+
+    /** 播放失败时清除错误并重新拉起当前音轨。 */
+    fun retryPlayback() {
+        val state = uiState.value
+        playbackPort.clearError()
+        val detail = state.detail
+        if (detail == null) {
+            reload()
+            return
+        }
+        val playback = state.playback
+        if (state.isLoadedWorkActive && playback != null) {
+            startPlayback(
+                detail = detail,
+                startTrackIndex = playback.currentTrackIndex,
+                startPositionMs = playback.positionMs,
+            )
+        } else {
+            playPrimaryAction()
+        }
+    }
+
+    /** 开始/接管播放：整部作品全部音轨装入播放列表，播完按当前循环模式衔接。 */
     fun startPlayback(
         detail: VideoDetail? = uiState.value.detail,
         startTrackIndex: Int = 0,
@@ -529,6 +667,7 @@ class AudioWorkViewModel internal constructor(
     ) {
         val d = detail ?: return
         if (d.streams.isEmpty()) return
+        val speed = contentState.value.preferredSpeed
         playbackPort.play(
             AudioWorkPlayback(
                 siteId = d.item.siteId,
@@ -542,6 +681,9 @@ class AudioWorkViewModel internal constructor(
                 startPositionMs = startPositionMs.coerceAtLeast(0L),
             ),
         )
+        if (abs(speed - 1.0f) >= 0.01f) {
+            playbackPort.setSpeed(speed)
+        }
     }
 
     /** 点选播放列表中的任意音轨：未起播则直接从该轨起播，已在播则切轨并继续播放。 */
@@ -551,13 +693,43 @@ class AudioWorkViewModel internal constructor(
         if (trackCount <= 0) return
         val target = index.coerceIn(0, trackCount - 1)
         if (!state.isLoadedWorkActive) {
-            startPlayback(state.detail, startTrackIndex = target)
+            startPlayback(state.detail, startTrackIndex = target, startPositionMs = 0L)
             return
         }
         playbackPort.seekToTrack(target)
         if (state.playback?.isPlaying != true) {
             playbackPort.resume()
         }
+    }
+
+    fun skipToPreviousTrack() {
+        val state = uiState.value
+        val trackCount = state.tracks.size
+        if (trackCount <= 1 || !state.isLoadedWorkActive) return
+        val currentIndex = state.activeTrackIndex.coerceIn(0, trackCount - 1)
+        val target = when {
+            currentIndex > 0 -> currentIndex - 1
+            state.repeatMode == AudioRepeatMode.REPEAT_ALL -> trackCount - 1
+            else -> return
+        }
+        selectTrack(target)
+    }
+
+    fun skipToNextTrack() {
+        val state = uiState.value
+        val trackCount = state.tracks.size
+        if (trackCount <= 1) return
+        if (!state.isLoadedWorkActive) {
+            playPrimaryAction()
+            return
+        }
+        val currentIndex = state.activeTrackIndex.coerceIn(0, trackCount - 1)
+        val target = when {
+            currentIndex < trackCount - 1 -> currentIndex + 1
+            state.repeatMode == AudioRepeatMode.REPEAT_ALL -> 0
+            else -> return
+        }
+        selectTrack(target)
     }
 
     fun togglePlayPause() = playbackPort.togglePlayPause()
@@ -568,12 +740,51 @@ class AudioWorkViewModel internal constructor(
 
     fun seekToTrack(index: Int) = playbackPort.seekToTrack(index)
 
-    fun setSpeed(speed: Float) = playbackPort.setSpeed(speed)
+    fun setSpeed(speed: Float) {
+        val clamped = speed.coerceIn(AudioPlaybackController.MIN_SPEED, AudioPlaybackController.MAX_SPEED)
+        contentState.update { it.copy(preferredSpeed = clamped) }
+        playbackPort.setSpeed(clamped)
+    }
+
+    fun cycleRepeatMode() {
+        val next = playbackPort.repeatMode.value.next()
+        setRepeatMode(next)
+    }
+
+    fun setRepeatMode(mode: AudioRepeatMode) {
+        playbackPort.setRepeatMode(mode)
+        _messages.tryEmit("播放模式：${mode.label}")
+    }
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        if (playbackPort.setSleepTimerMinutes(minutes)) {
+            _messages.tryEmit("已设置 ${minutes} 分钟后暂停播放")
+        } else {
+            _messages.tryEmit(
+                "睡眠定时支持 ${AudioPlaybackController.MIN_SLEEP_MINUTES} 至 ${AudioPlaybackController.MAX_SLEEP_MINUTES} 分钟",
+            )
+        }
+    }
+
+    fun setSleepAfterCurrentTrack() {
+        playbackPort.setSleepAfterCurrentTrack()
+        _messages.tryEmit("将在本轨播完后自动暂停")
+    }
+
+    fun cancelSleepTimer() {
+        if (!playbackPort.sleepTimer.value.isActive) return
+        playbackPort.cancelSleepTimer()
+        _messages.tryEmit("已取消睡眠定时")
+    }
 
     fun clearPlaybackError() = playbackPort.clearError()
 
     /** 关闭播放并清掉迷你栏/通知。 */
-    fun stopPlayback() = playbackPort.stop()
+    fun stopPlayback() {
+        playbackPort.stop()
+        contentState.update { it.copy(preferredSpeed = 1.0f) }
+        _messages.tryEmit("已停止音声播放")
+    }
 
     override fun onCleared() {
         loadJob?.cancel()
@@ -592,6 +803,8 @@ class AudioWorkViewModel internal constructor(
     companion object {
         private const val AUDIO_PROGRESS_SAVE_DELTA_MS: Long = 3_000L
         internal const val TRACK_QUALITY_PREFIX: String = "track:"
+        val AUDIO_SPEED_PRESETS: List<Float> = listOf(0.75f, 0.85f, 1.0f, 1.15f, 1.25f, 1.5f, 2.0f)
+        val AUDIO_SLEEP_TIMER_PRESETS_MINUTES: List<Int> = listOf(15, 30, 45, 60, 90)
 
         internal fun resolveAudioResumeTarget(
             saved: WatchProgress?,

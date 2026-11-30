@@ -1,6 +1,5 @@
 package com.raven.app.feature.player
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,8 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +29,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.CollectionsBookmark
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -58,8 +59,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
 import com.raven.app.core.designsystem.component.RavenTopBar
@@ -71,17 +78,21 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 
-/** 音声倍速档位，短按循环切换。 */
-private val AUDIO_SPEED_STEPS = listOf(1.0f, 1.25f, 1.5f, 2.0f, 0.75f)
 private val WIDE_AUDIO_BREAKPOINT = 600.dp
+
+private enum class AudioWorkSheet {
+    Playlist,
+    SleepTimer,
+    Speed,
+    ShelfPicker,
+}
 
 /**
  * 音声（ASMR）作品详情 + 播放页。
  *
- * 页面在主 Activity 导航栈内：离开本页去看漫画/写真/设置不销毁播放会话，
- * 由底部迷你控制栏接管；只有点开视频（PlayerActivity）才会中断播放。
- * 平板/宽屏采用左右双栏直出播放列表，手机采用紧凑头部 + 首屏音轨列表，
- * 底部播放栏同时提供「播放列表」弹窗快捷入口。
+ * 页面在主 Activity 导航栈内：首次进入保持待播浏览态（不自动起播），用户浏览元数据与音轨列表后
+ * 显式点击播放或点选音轨再起播；离开本页去看漫画/写真/设置不销毁播放会话，由底部迷你控制栏接管；
+ * 只有点开视频（PlayerActivity）才会中断播放。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,8 +104,7 @@ fun AudioWorkScreen(
 ) {
     val colors = LocalRavenColors.current
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
-    var showPlaylistSheet by remember { mutableStateOf(false) }
-    var showShelfPicker by remember { mutableStateOf(false) }
+    var activeSheet by remember { mutableStateOf<AudioWorkSheet?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel) {
@@ -131,15 +141,24 @@ fun AudioWorkScreen(
                             springPreset = MorphSpringPreset.BOUNCY,
                         )
                     }
-                    IconButton(onClick = { showShelfPicker = true }) {
+                    IconButton(onClick = { activeSheet = AudioWorkSheet.ShelfPicker }) {
                         Icon(
                             imageVector = Icons.Rounded.CollectionsBookmark,
                             contentDescription = "加入片单",
                             tint = if (ui.containingShelfIds.isNotEmpty()) colors.crimson else colors.inkPrimary,
                         )
                     }
+                    if (ui.isLoadedWorkActive) {
+                        IconButton(onClick = viewModel::stopPlayback) {
+                            Icon(
+                                imageVector = Icons.Rounded.StopCircle,
+                                contentDescription = "停止音声播放",
+                                tint = colors.inkSecondary,
+                            )
+                        }
+                    }
                     if (ui.tracks.isNotEmpty()) {
-                        IconButton(onClick = { showPlaylistSheet = true }) {
+                        IconButton(onClick = { activeSheet = AudioWorkSheet.Playlist }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                                 contentDescription = "打开播放列表",
@@ -172,20 +191,20 @@ fun AudioWorkScreen(
                         if (maxWidth >= WIDE_AUDIO_BREAKPOINT) {
                             AudioWorkWideBody(
                                 ui = ui,
-                                onToggleCover = {
-                                    if (ui.isLoadedWorkActive) viewModel.togglePlayPause() else viewModel.startPlayback()
-                                },
+                                onPrimaryPlayPause = viewModel::playPrimaryAction,
+                                onRestartFromBeginning = viewModel::restartFromBeginning,
                                 onSelectTrack = viewModel::selectTrack,
+                                onSearchQuery = onOpenSearch,
                                 onTagClick = tagClickHandler,
                                 onOpenMedia = onOpenMedia,
                             )
                         } else {
                             AudioWorkCompactBody(
                                 ui = ui,
-                                onToggleCover = {
-                                    if (ui.isLoadedWorkActive) viewModel.togglePlayPause() else viewModel.startPlayback()
-                                },
+                                onPrimaryPlayPause = viewModel::playPrimaryAction,
+                                onRestartFromBeginning = viewModel::restartFromBeginning,
                                 onSelectTrack = viewModel::selectTrack,
+                                onSearchQuery = onOpenSearch,
                                 onTagClick = tagClickHandler,
                                 onOpenMedia = onOpenMedia,
                             )
@@ -193,16 +212,16 @@ fun AudioWorkScreen(
                     }
                     AudioPlaybackPanel(
                         ui = ui,
-                        onToggle = viewModel::togglePlayPause,
-                        onStartWork = { viewModel.startPlayback() },
+                        onPrimaryPlayPause = viewModel::playPrimaryAction,
                         onSeekTo = viewModel::seekTo,
                         onSeekBy = viewModel::seekBy,
-                        onSelectTrack = viewModel::selectTrack,
-                        onOpenPlaylist = { showPlaylistSheet = true },
-                        onSpeed = { current ->
-                            val idx = AUDIO_SPEED_STEPS.indexOfFirst { kotlin.math.abs(it - current) < 0.01f }
-                            viewModel.setSpeed(AUDIO_SPEED_STEPS[(idx + 1).mod(AUDIO_SPEED_STEPS.size)])
-                        },
+                        onPrevTrack = viewModel::skipToPreviousTrack,
+                        onNextTrack = viewModel::skipToNextTrack,
+                        onCycleRepeatMode = viewModel::cycleRepeatMode,
+                        onOpenSpeedSheet = { activeSheet = AudioWorkSheet.Speed },
+                        onOpenSleepTimerSheet = { activeSheet = AudioWorkSheet.SleepTimer },
+                        onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
+                        onRetryPlayback = viewModel::retryPlayback,
                     )
                 }
             }
@@ -225,21 +244,39 @@ fun AudioWorkScreen(
         }
     }
 
-    if (showPlaylistSheet && ui.tracks.isNotEmpty()) {
-        AudioPlaylistSheet(
-            tracks = ui.tracks,
-            activeIndex = ui.activeTrackIndex,
-            isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true),
-            onSelect = { index ->
-                viewModel.selectTrack(index)
-                showPlaylistSheet = false
-            },
-            onDismiss = { showPlaylistSheet = false },
-        )
-    }
+    when (activeSheet) {
+        null -> Unit
 
-    if (showShelfPicker) {
-        RavenShelfPickerSheet(
+        AudioWorkSheet.Playlist -> if (ui.tracks.isNotEmpty()) {
+            AudioPlaylistSheet(
+                tracks = ui.tracks,
+                folders = ui.trackFolders,
+                activeIndex = ui.activeTrackIndex,
+                resumeTrackIndex = ui.savedResume?.trackIndex,
+                isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true),
+                onSelect = { index ->
+                    viewModel.selectTrack(index)
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null },
+            )
+        }
+
+        AudioWorkSheet.SleepTimer -> AudioSleepTimerSheet(
+            sleepTimer = ui.sleepTimer,
+            onDismiss = { activeSheet = null },
+            onSetMinutes = viewModel::setSleepTimerMinutes,
+            onSetAfterCurrentTrack = viewModel::setSleepAfterCurrentTrack,
+            onCancelTimer = viewModel::cancelSleepTimer,
+        )
+
+        AudioWorkSheet.Speed -> AudioSpeedSheet(
+            currentSpeed = ui.effectiveSpeed,
+            onDismiss = { activeSheet = null },
+            onSelectSpeed = viewModel::setSpeed,
+        )
+
+        AudioWorkSheet.ShelfPicker -> RavenShelfPickerSheet(
             title = ui.detail?.item?.title ?: ui.route.title.ifBlank { "音声作品" },
             shelves = ui.shelves.map { summary ->
                 RavenShelfOption(
@@ -252,7 +289,7 @@ fun AudioWorkScreen(
             },
             onToggleShelf = viewModel::setShelfMembership,
             onCreateShelf = viewModel::createShelfAndAdd,
-            onDismiss = { showShelfPicker = false },
+            onDismiss = { activeSheet = null },
         )
     }
 }
@@ -260,8 +297,10 @@ fun AudioWorkScreen(
 @Composable
 private fun AudioWorkWideBody(
     ui: AudioWorkUiState,
-    onToggleCover: () -> Unit,
+    onPrimaryPlayPause: () -> Unit,
+    onRestartFromBeginning: () -> Unit,
     onSelectTrack: (Int) -> Unit,
+    onSearchQuery: (String) -> Unit,
     onTagClick: (TagRef) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
 ) {
@@ -269,7 +308,7 @@ private fun AudioWorkWideBody(
     Row(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .weight(0.42f)
+                .weight(0.44f)
                 .fillMaxHeight()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -280,17 +319,32 @@ private fun AudioWorkWideBody(
                 siteId = ui.siteId,
                 title = ui.detail?.item?.title ?: ui.route.title,
                 isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true),
-                onToggle = onToggleCover,
+                onToggle = onPrimaryPlayPause,
                 modifier = Modifier
                     .widthIn(max = 220.dp)
                     .fillMaxWidth()
                     .aspectRatio(1f),
             )
             Spacer(modifier = Modifier.height(14.dp))
-            AudioWorkMeta(ui = ui, onTagClick = onTagClick, centered = true)
+            AudioWorkMeta(
+                ui = ui,
+                onSearchQuery = onSearchQuery,
+                onTagClick = onTagClick,
+                centered = true,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            AudioPrimaryActionBar(
+                ui = ui,
+                onPrimaryPlayPause = onPrimaryPlayPause,
+                onRestartFromBeginning = onRestartFromBeginning,
+            )
             ui.detail?.description?.takeIf { it.isNotBlank() }?.let { description ->
                 Spacer(modifier = Modifier.height(12.dp))
                 AudioWorkDescription(description)
+            }
+            ui.detail?.comments?.takeIf { it.isNotEmpty() }?.let { comments ->
+                Spacer(modifier = Modifier.height(14.dp))
+                AudioCommentsSection(comments = comments)
             }
             ui.filteredRelated.takeIf { it.isNotEmpty() }?.let { related ->
                 Spacer(modifier = Modifier.height(16.dp))
@@ -306,11 +360,13 @@ private fun AudioWorkWideBody(
         )
         AudioTrackListPane(
             tracks = ui.tracks,
+            folders = ui.trackFolders,
             activeIndex = ui.activeTrackIndex,
+            resumeTrackIndex = ui.savedResume?.trackIndex,
             isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true),
             onSelect = onSelectTrack,
             modifier = Modifier
-                .weight(0.58f)
+                .weight(0.56f)
                 .fillMaxHeight(),
         )
     }
@@ -319,37 +375,43 @@ private fun AudioWorkWideBody(
 @Composable
 private fun AudioWorkCompactBody(
     ui: AudioWorkUiState,
-    onToggleCover: () -> Unit,
+    onPrimaryPlayPause: () -> Unit,
+    onRestartFromBeginning: () -> Unit,
     onSelectTrack: (Int) -> Unit,
+    onSearchQuery: (String) -> Unit,
     onTagClick: (TagRef) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     val tracks = ui.tracks
+    val folders = ui.trackFolders
+    var selectedFolder by remember(ui.resolvedCompositeKey, folders) { mutableStateOf<String?>(null) }
+    val visibleTracks = remember(tracks, selectedFolder) {
+        if (selectedFolder == null) tracks else tracks.filter { it.folder == selectedFolder }
+    }
     val activeIndex = ui.activeTrackIndex
     val isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true)
     val item = ui.detail?.item
-    val tags = (ui.detail?.tags ?: item?.tags.orEmpty()).take(16)
+    val tags = collectAudioDisplayTags(ui)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
             ) {
                 AudioWorkCover(
                     coverUrl = item?.coverUrl ?: ui.route.coverUrl,
                     siteId = ui.siteId,
                     title = item?.title ?: ui.route.title,
                     isPlaying = isPlaying,
-                    onToggle = onToggleCover,
+                    onToggle = onPrimaryPlayPause,
                     compactBadge = true,
-                    modifier = Modifier.size(96.dp),
+                    modifier = Modifier.size(104.dp),
                 )
                 Column(
                     modifier = Modifier.weight(1f),
@@ -359,48 +421,146 @@ private fun AudioWorkCompactBody(
                         text = item?.title ?: ui.route.title.ifBlank { "音声作品" },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = colors.inkPrimary,
+                        color = LocalRavenColors.current.inkPrimary,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    AudioWorkMetaSubline(ui = ui)
+                    AudioWorkStatsRow(ui = ui)
                 }
             }
         }
+        item(key = "creators") {
+            AudioCreatorChips(ui = ui, onSearchQuery = onSearchQuery)
+        }
+        item(key = "primary_actions") {
+            AudioPrimaryActionBar(
+                ui = ui,
+                onPrimaryPlayPause = onPrimaryPlayPause,
+                onRestartFromBeginning = onRestartFromBeginning,
+            )
+        }
         if (tracks.isNotEmpty()) {
             item(key = "playlist_header") {
-                Spacer(modifier = Modifier.height(4.dp))
                 AudioPlaylistHeader(
                     trackCount = tracks.size,
                     activeIndex = activeIndex,
+                    resumeTrackIndex = ui.savedResume?.trackIndex,
                 )
             }
-            items(items = tracks, key = { "track_${it.index}" }) { track ->
+            if (folders.size >= 2) {
+                item(key = "folder_filters") {
+                    AudioFolderFilterRow(
+                        tracks = tracks,
+                        folders = folders,
+                        selectedFolder = selectedFolder,
+                        onSelectFolder = { selectedFolder = it },
+                    )
+                }
+            }
+            items(items = visibleTracks, key = { "track_${it.index}" }) { track ->
                 AudioTrackRowItem(
                     track = track,
                     active = track.index == activeIndex,
+                    isResumeMark = activeIndex !in tracks.indices && track.index == ui.savedResume?.trackIndex,
                     isPlaying = isPlaying,
+                    showFolder = selectedFolder == null,
                     onClick = { onSelectTrack(track.index) },
                 )
             }
         }
         if (tags.isNotEmpty()) {
             item(key = "tags") {
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowTagChips(tags = tags, onTagClick = onTagClick)
+                ExpandableTagChips(tags = tags, onTagClick = onTagClick)
             }
         }
         ui.detail?.description?.takeIf { it.isNotBlank() }?.let { description ->
             item(key = "description") {
-                Spacer(modifier = Modifier.height(4.dp))
                 AudioWorkDescription(description)
+            }
+        }
+        ui.detail?.comments?.takeIf { it.isNotEmpty() }?.let { comments ->
+            item(key = "comments") {
+                AudioCommentsSection(comments = comments)
             }
         }
         ui.filteredRelated.takeIf { it.isNotEmpty() }?.let { related ->
             item(key = "related") {
-                Spacer(modifier = Modifier.height(6.dp))
                 AudioRelatedRow(items = related, onOpen = onOpenMedia)
             }
+        }
+    }
+}
+
+@Composable
+private fun AudioPrimaryActionBar(
+    ui: AudioWorkUiState,
+    onPrimaryPlayPause: () -> Unit,
+    onRestartFromBeginning: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val hasStreams = ui.tracks.isNotEmpty()
+    val isActive = ui.isLoadedWorkActive
+    val isPlaying = isActive && (ui.playback?.isPlaying == true)
+    val savedResume = ui.savedResume
+
+    val primaryText = when {
+        isPlaying -> "暂停播放"
+        isActive -> "继续播放"
+        savedResume != null -> {
+            val pos = RavenFormatters.formatDurationMs(savedResume.positionMs)
+            "继续收听 · 第 ${savedResume.trackIndex + 1} 轨 $pos"
+        }
+        ui.tracks.size > 1 -> "开始播放 · ${ui.tracks.size} 轨"
+        else -> "开始播放"
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RavenPrimaryButton(
+                text = primaryText,
+                onClick = onPrimaryPlayPause,
+                enabled = hasStreams || isActive,
+                size = RavenButtonSize.Medium,
+                variant = if (isPlaying) RavenPrimaryButtonVariant.Crimson else RavenPrimaryButtonVariant.Cta,
+                leadingIcon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                modifier = Modifier.weight(1f),
+            )
+            if (!isActive && savedResume != null && hasStreams) {
+                RavenSecondaryButton(
+                    text = "从头",
+                    onClick = onRestartFromBeginning,
+                    size = RavenButtonSize.Medium,
+                    variant = RavenSecondaryButtonVariant.Surface2,
+                    leadingIcon = Icons.Rounded.RestartAlt,
+                )
+            }
+        }
+        if (ui.hasOtherActiveAudio) {
+            val otherTitle = ui.playback?.title.orEmpty()
+            Text(
+                text = if (otherTitle.isNotBlank()) {
+                    "后台正在播放「$otherTitle」· 点击播放或选轨将切换至此作品"
+                } else {
+                    "后台正在播放其他音声 · 点击播放或选轨将切换至此作品"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkTertiary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RavenShapes.ControlShape)
+                    .background(colors.surface1)
+                    .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
     }
 }
@@ -436,7 +596,7 @@ private fun AudioWorkCover(
                 .padding(if (compactBadge) 6.dp else 10.dp)
                 .size(if (compactBadge) 32.dp else 44.dp)
                 .clip(CircleShape)
-                .background(colors.crimson.copy(alpha = 0.9f)),
+                .background(colors.crimsonFill.copy(alpha = 0.92f)),
             contentAlignment = Alignment.Center,
         ) {
             RavenMorphIcon(
@@ -451,11 +611,13 @@ private fun AudioWorkCover(
 @Composable
 private fun AudioWorkMeta(
     ui: AudioWorkUiState,
+    onSearchQuery: (String) -> Unit,
     onTagClick: (TagRef) -> Unit,
     centered: Boolean,
 ) {
     val colors = LocalRavenColors.current
     val item = ui.detail?.item
+    val tags = collectAudioDisplayTags(ui)
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
@@ -470,180 +632,12 @@ private fun AudioWorkMeta(
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(6.dp))
-        AudioWorkMetaSubline(ui = ui)
-        val tags = (ui.detail?.tags ?: item?.tags.orEmpty()).take(16)
+        AudioWorkStatsRow(ui = ui)
+        Spacer(modifier = Modifier.height(8.dp))
+        AudioCreatorChips(ui = ui, onSearchQuery = onSearchQuery)
         if (tags.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
-            FlowTagChips(tags = tags, onTagClick = onTagClick)
-        }
-    }
-}
-
-@Composable
-private fun AudioWorkMetaSubline(ui: AudioWorkUiState) {
-    val colors = LocalRavenColors.current
-    val item = ui.detail?.item
-    val cvNames = ui.detail?.authors.orEmpty().map { it.name }.filter { it.isNotBlank() }.take(3)
-    val circle = item?.author?.name?.takeIf { it.isNotBlank() }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(colors.crimson),
-            )
-            Text(
-                text = buildString {
-                    append(circle ?: ui.siteId.value)
-                    if (ui.tracks.isNotEmpty()) append(" · ${ui.tracks.size} 轨")
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            item?.dateLabel?.takeIf { it.isNotBlank() }?.let { date ->
-                Text(
-                    text = date,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.inkTertiary,
-                )
-            }
-        }
-        if (cvNames.isNotEmpty()) {
-            Text(
-                text = "CV：${cvNames.joinToString(" / ")}",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.inkTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FlowTagChips(
-    tags: List<TagRef>,
-    onTagClick: (TagRef) -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        tags.forEach { tag ->
-            Text(
-                text = tag.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.crimson,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(RavenShapes.PillShape)
-                    .background(colors.crimson.copy(alpha = 0.10f))
-                    .border(0.5.dp, colors.crimson.copy(alpha = 0.28f), RavenShapes.PillShape)
-                    .clickable(role = Role.Button) { onTagClick(tag) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun AudioWorkDescription(description: String) {
-    val colors = LocalRavenColors.current
-    var expanded by remember { mutableStateOf(false) }
-    Text(
-        text = description,
-        style = MaterialTheme.typography.bodySmall,
-        color = colors.inkSecondary,
-        maxLines = if (expanded) Int.MAX_VALUE else 3,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize()
-            .clickable(role = Role.Button) { expanded = !expanded },
-    )
-}
-
-@Composable
-private fun AudioRelatedRow(
-    items: List<MediaItem>,
-    onOpen: (MediaItem) -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "相关推荐",
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.inkSecondary,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        items.take(6).forEach { item ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RavenShapes.CardShape)
-                    .background(colors.surface1)
-                    .clickable(role = Role.Button) { onOpen(item) }
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                RavenImage(
-                    url = item.coverUrl,
-                    siteId = item.siteId,
-                    contentDescription = item.title,
-                    modifier = Modifier
-                        .size(width = 64.dp, height = 44.dp)
-                        .clip(RavenShapes.SmallShape),
-                )
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.inkPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-        }
-    }
-}
-
-@Composable
-private fun AudioWorkErrorPane(
-    message: String,
-    onRetry: () -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.inkSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 32.dp),
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "重试",
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.crimson,
-                modifier = Modifier
-                    .clip(RavenShapes.PillShape)
-                    .border(0.5.dp, colors.crimson.copy(alpha = 0.4f), RavenShapes.PillShape)
-                    .clickable(role = Role.Button) { onRetry() }
-                    .padding(horizontal = 22.dp, vertical = 10.dp),
-            )
+            ExpandableTagChips(tags = tags, onTagClick = onTagClick)
         }
     }
 }
