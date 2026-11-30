@@ -546,7 +546,7 @@ class DownloadsViewModelTest {
             assertEquals(SiteId.NHENTAI, scoped.siteFilter)
             assertEquals(1, scoped.completedCount)
             assertEquals(1, scoped.activeTransferCount)
-            assertEquals(4, scoped.allCount)
+            assertEquals(2, scoped.allCount)
 
             vm.deleteCompletedDownloads()
             advanceUntilIdle()
@@ -557,6 +557,165 @@ class DownloadsViewModelTest {
             advanceUntilIdle()
             assertEquals(listOf("m2"), harness.downloadGateway.pausedIds)
             assertEquals(DownloadStatus.DOWNLOADING, harness.downloadStateRepository.getById("o2")?.status)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `deleteCompletedDownloads protects pinnedKeep by default and includes pinned when requested`() = runTest {
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("dl-pinned-clean"))
+        harness.downloadStateRepository.upsertAll(
+            listOf(
+                sampleDownload(
+                    id = "c-normal",
+                    status = DownloadStatus.COMPLETED,
+                    title = "普通已完成",
+                    pinnedKeep = false,
+                    downloadedBytes = 1_000L,
+                    totalBytes = 1_000L,
+                ),
+                sampleDownload(
+                    id = "c-pinned",
+                    status = DownloadStatus.COMPLETED,
+                    title = "标记保留已完成",
+                    pinnedKeep = true,
+                    downloadedBytes = 2_000L,
+                    totalBytes = 2_000L,
+                ),
+            ),
+        )
+
+        val vm = DownloadsViewModel(
+            downloadGateway = harness.downloadGateway,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+            mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            preferencesRepository = harness.preferencesRepository,
+            tagDictionary = harness.runtimeDictionary,
+        )
+
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            val initial = expectMostRecentItem()
+            assertEquals(2, initial.completedCount)
+            assertEquals(1, initial.pinnedCompletedCount)
+            assertEquals(1, initial.cleanableCompletedCount)
+            assertEquals(1_000L, initial.cleanableCompletedBytes)
+
+            // Default cleanup skips pinnedKeep == true
+            vm.deleteCompletedDownloads(includePinned = false)
+            advanceUntilIdle()
+            val afterDefault = expectMostRecentItem()
+            assertEquals(listOf("c-normal"), harness.downloadGateway.deletedIds)
+            assertNotNull(harness.downloadStateRepository.getById("c-pinned"))
+            assertTrue(afterDefault.message.orEmpty().contains("已跳过 1 项标记保留"))
+
+            // Second default cleanup with only pinned item remaining reports skip without deleting
+            vm.deleteCompletedDownloads(includePinned = false)
+            advanceUntilIdle()
+            assertEquals(listOf("c-normal"), harness.downloadGateway.deletedIds)
+            assertTrue(expectMostRecentItem().message.orEmpty().contains("1 项标记保留"))
+
+            // Explicit includePinned = true deletes the pinned item
+            vm.deleteCompletedDownloads(includePinned = true)
+            advanceUntilIdle()
+            assertEquals(listOf("c-normal", "c-pinned"), harness.downloadGateway.deletedIds)
+            assertNull(harness.downloadStateRepository.getById("c-pinned"))
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `togglePinnedKeep cancelQueued priority sort switch batch dismiss and multi-select work cleanly`() = runTest {
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("dl-phase3"))
+        harness.downloadStateRepository.upsertAll(
+            listOf(
+                sampleDownload(
+                    id = "q1",
+                    kind = DownloadKind.COMIC,
+                    status = DownloadStatus.QUEUED,
+                    title = "排队漫画",
+                ),
+                sampleDownload(
+                    id = "d1",
+                    kind = DownloadKind.PHOTO,
+                    status = DownloadStatus.COMPLETED,
+                    title = "完成写真",
+                    pinnedKeep = true,
+                ),
+                sampleDownload(
+                    id = "d2",
+                    kind = DownloadKind.VIDEO,
+                    status = DownloadStatus.COMPLETED,
+                    title = "完成视频",
+                    pinnedKeep = false,
+                ),
+            ),
+        )
+        harness.downloadGateway.mutableBatchProgress.value =
+            com.raven.app.core.media.download.BatchEnqueueProgress(
+                total = 2,
+                processed = 2,
+                added = 1,
+                errors = listOf("1 项解析失败"),
+                isRunning = false,
+            )
+
+        val vm = DownloadsViewModel(
+            downloadGateway = harness.downloadGateway,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+            mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            preferencesRepository = harness.preferencesRepository,
+            tagDictionary = harness.runtimeDictionary,
+        )
+
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            val initial = expectMostRecentItem()
+            assertTrue(initial.showBatchBanner)
+
+            vm.dismissBatchErrors()
+            advanceUntilIdle()
+            assertFalse(expectMostRecentItem().showBatchBanner)
+
+            // Priority move switches sort to QUEUE even for COMIC/PHOTO
+            vm.selectSort(DownloadSort.TITLE)
+            advanceUntilIdle()
+            val comicItem = expectMostRecentItem().allItems.first { it.id == "q1" }
+            vm.prioritize(comicItem.id)
+            advanceUntilIdle()
+            val afterPrioritize = expectMostRecentItem()
+            assertEquals(DownloadSort.QUEUE, afterPrioritize.sort)
+            assertEquals(listOf("q1"), harness.downloadGateway.prioritizedIds)
+
+            // Cancel queued marks CANCELLED
+            vm.cancelQueued(comicItem)
+            advanceUntilIdle()
+            assertEquals(listOf("q1"), harness.downloadGateway.cancelledIds)
+            assertEquals(DownloadStatus.CANCELLED, harness.downloadStateRepository.getById("q1")?.status)
+
+            // Toggle pinnedKeep emits feedback
+            val videoItem = expectMostRecentItem().allItems.first { it.id == "d2" }
+            vm.togglePinnedKeep(videoItem)
+            advanceUntilIdle()
+            assertTrue(harness.downloadStateRepository.getById("d2")?.pinnedKeep == true)
+            assertTrue(expectMostRecentItem().message.orEmpty().contains("标记保留"))
+
+            // Multi-select drag range + batch delete skipping pinned items
+            vm.selectRange(listOf("d1", "d2"))
+            advanceUntilIdle()
+            assertEquals(setOf("d1", "d2"), expectMostRecentItem().selectedIds)
+            vm.batchDeleteSelected(includePinned = false)
+            advanceUntilIdle()
+            assertTrue(harness.downloadGateway.deletedIds.isEmpty())
+            assertTrue(expectMostRecentItem().message.orEmpty().contains("标记保留"))
+
+            vm.batchDeleteSelected(includePinned = true)
+            advanceUntilIdle()
+            assertEquals(setOf("d1", "d2"), harness.downloadGateway.deletedIds.toSet())
             cancelAndIgnoreRemainingEvents()
         }
     }

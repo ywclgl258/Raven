@@ -197,7 +197,7 @@ internal fun ShelfOfflinePreparationSheet(
                     )
                 } else {
                     RavenSecondaryButton(
-                        text = "查看下载与收藏",
+                        text = "查看离线下载",
                         onClick = onOpenDownloads,
                         modifier = Modifier.weight(1f),
                         variant = RavenSecondaryButtonVariant.Surface1,

@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -39,6 +42,8 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
+import com.raven.app.core.designsystem.component.computeDragSelectRange
+import com.raven.app.core.designsystem.component.ravenDragMultiSelect
 import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -196,6 +201,7 @@ internal fun LibrarySelectionActionBar(
             RavenDangerButton(
                 text = "移除",
                 onClick = onDeleteSelected,
+                enabled = selectedCount > 0,
                 size = RavenButtonSize.Small,
                 outlined = true,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -219,4 +225,99 @@ internal fun LibrarySelectionActionBar(
             )
         }
     }
+}
+
+/**
+ * Key-mapped [ravenDragMultiSelect] helpers that ignore non-selectable header items
+ * and emit selected key ranges from [orderedKeys].
+ */
+internal fun Modifier.libraryStaggeredDragSelect(
+    staggeredGridState: LazyStaggeredGridState,
+    orderedKeys: List<String>,
+    keyResolver: (Any) -> String? = { it as? String },
+    enabled: Boolean = true,
+    onSelectKeys: (List<String>) -> Unit,
+): Modifier {
+    val indexByKey = orderedKeys.withIndex().associate { it.value to it.index }
+    return ravenDragMultiSelect(
+        enabled = enabled && orderedKeys.isNotEmpty(),
+        itemIndexAtPosition = { offset ->
+            val x = offset.x.toInt()
+            val y = offset.y.toInt()
+            val hitKey = staggeredGridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                x in item.offset.x until (item.offset.x + item.size.width) &&
+                    y in item.offset.y until (item.offset.y + item.size.height)
+            }?.key ?: return@ravenDragMultiSelect null
+            val resolved = keyResolver(hitKey) ?: return@ravenDragMultiSelect null
+            indexByKey[resolved]
+        },
+        onDragStart = { anchor ->
+            orderedKeys.getOrNull(anchor)?.let { onSelectKeys(listOf(it)) }
+        },
+        onDragRangeChanged = { anchor, current ->
+            val range = computeDragSelectRange(anchor, current)
+            val slice = range.mapNotNull { orderedKeys.getOrNull(it) }
+            if (slice.isNotEmpty()) onSelectKeys(slice)
+        },
+    )
+}
+
+internal fun Modifier.libraryListDragSelect(
+    listState: LazyListState,
+    orderedKeys: List<String>,
+    keyResolver: (Any) -> String? = { it as? String },
+    enabled: Boolean = true,
+    onSelectKeys: (List<String>) -> Unit,
+): Modifier {
+    val indexByKey = orderedKeys.withIndex().associate { it.value to it.index }
+    return ravenDragMultiSelect(
+        enabled = enabled && orderedKeys.isNotEmpty(),
+        itemIndexAtPosition = { offset ->
+            val y = offset.y.toInt()
+            val hitKey = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                y in item.offset until (item.offset + item.size)
+            }?.key ?: return@ravenDragMultiSelect null
+            val resolved = keyResolver(hitKey) ?: return@ravenDragMultiSelect null
+            indexByKey[resolved]
+        },
+        onDragStart = { anchor ->
+            orderedKeys.getOrNull(anchor)?.let { onSelectKeys(listOf(it)) }
+        },
+        onDragRangeChanged = { anchor, current ->
+            val range = computeDragSelectRange(anchor, current)
+            val slice = range.mapNotNull { orderedKeys.getOrNull(it) }
+            if (slice.isNotEmpty()) onSelectKeys(slice)
+        },
+    )
+}
+
+internal fun Modifier.libraryGridDragSelect(
+    gridState: LazyGridState,
+    orderedKeys: List<String>,
+    keyResolver: (Any) -> String? = { it as? String },
+    enabled: Boolean = true,
+    onSelectKeys: (List<String>) -> Unit,
+): Modifier {
+    val indexByKey = orderedKeys.withIndex().associate { it.value to it.index }
+    return ravenDragMultiSelect(
+        enabled = enabled && orderedKeys.isNotEmpty(),
+        itemIndexAtPosition = { offset ->
+            val x = offset.x.toInt()
+            val y = offset.y.toInt()
+            val hitKey = gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                x in item.offset.x until (item.offset.x + item.size.width) &&
+                    y in item.offset.y until (item.offset.y + item.size.height)
+            }?.key ?: return@ravenDragMultiSelect null
+            val resolved = keyResolver(hitKey) ?: return@ravenDragMultiSelect null
+            indexByKey[resolved]
+        },
+        onDragStart = { anchor ->
+            orderedKeys.getOrNull(anchor)?.let { onSelectKeys(listOf(it)) }
+        },
+        onDragRangeChanged = { anchor, current ->
+            val range = computeDragSelectRange(anchor, current)
+            val slice = range.mapNotNull { orderedKeys.getOrNull(it) }
+            if (slice.isNotEmpty()) onSelectKeys(slice)
+        },
+    )
 }

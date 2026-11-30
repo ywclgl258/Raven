@@ -7,8 +7,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,13 +19,18 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -151,41 +157,74 @@ internal fun ShelfSummaryCard(
             )
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        var menuExpanded by remember(shelf.id) { mutableStateOf(false) }
+        Box {
             IconButton(
-                onClick = onTogglePinClick,
+                onClick = { menuExpanded = true },
                 modifier = Modifier
-                    .size(40.dp)
-                    .ravenBurstFeedback(trigger = shelf.isPinned, burstColor = colors.crimson),
+                    .size(48.dp)
+                    .ravenBurstFeedback(trigger = shelf.isPinned, burstColor = colors.crimson)
+                    .testTag("shelf_card_more_${shelf.id}"),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.PushPin,
-                    contentDescription = if (shelf.isPinned) "取消置顶" else "置顶",
-                    tint = if (shelf.isPinned) colors.crimson else colors.inkTertiary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            IconButton(
-                onClick = onEditClick,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Edit,
-                    contentDescription = "编辑片单",
+                    imageVector = Icons.Outlined.MoreVert,
+                    contentDescription = "片单更多操作",
                     tint = colors.inkSecondary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            if (onDeleteClick != null) {
-                IconButton(
-                    onClick = onDeleteClick,
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "删除片单",
-                        tint = colors.inkTertiary,
-                        modifier = Modifier.size(18.dp),
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                containerColor = colors.surface2,
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (shelf.isPinned) "取消置顶" else "置顶片单",
+                            color = colors.inkPrimary,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.PushPin,
+                            contentDescription = null,
+                            tint = if (shelf.isPinned) colors.crimson else colors.inkSecondary,
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onTogglePinClick()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(text = "编辑片单", color = colors.inkPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = null,
+                            tint = colors.inkSecondary,
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onEditClick()
+                    },
+                )
+                if (onDeleteClick != null) {
+                    DropdownMenuItem(
+                        text = { Text(text = "删除片单", color = colors.error) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = null,
+                                tint = colors.error,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onDeleteClick()
+                        },
                     )
                 }
             }
@@ -193,6 +232,7 @@ internal fun ShelfSummaryCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SmartShelfSummaryCard(
     summary: SmartShelfSummary,
@@ -203,6 +243,9 @@ internal fun SmartShelfSummaryCard(
 ) {
     val colors = LocalRavenColors.current
     val smart = summary.smartShelf
+    val ruleBadges = remember(smart, summary.siteLabel) {
+        buildSmartShelfRuleBadges(smart = smart, siteLabel = summary.siteLabel)
+    }
 
     Row(
         modifier = modifier
@@ -254,30 +297,15 @@ internal fun SmartShelfSummaryCard(
                 }
             }
 
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (!smart.filterSpec.isEmpty) {
-                    val spec = smart.filterSpec
-                    RavenStatusPill(text = "组合规则", tone = RavenStatusTone.ACCENT)
-                    if (spec.includeTags.isNotEmpty()) {
-                        RavenStatusPill(text = "${spec.includeTags.size} 标签", tone = RavenStatusTone.NEUTRAL)
-                    }
-                    if (spec.siteIds.isNotEmpty()) {
-                        RavenStatusPill(text = "${spec.siteIds.size} 站点", tone = RavenStatusTone.NEUTRAL)
-                    }
-                    if (spec.offlineOnly) {
-                        RavenStatusPill(text = "仅离线", tone = RavenStatusTone.NEUTRAL)
-                    }
-                } else {
-                    RavenStatusPill(text = smart.rule.displayLabel(), tone = RavenStatusTone.NEUTRAL)
-                    smart.mediaKindFilter?.let { kind ->
-                        RavenStatusPill(text = kind.displayLabel(), tone = RavenStatusTone.NEUTRAL)
-                    }
-                    summary.siteLabel?.let { label ->
-                        RavenStatusPill(text = label, tone = RavenStatusTone.NEUTRAL)
-                    }
+                ruleBadges.take(4).forEach { badge ->
+                    RavenStatusPill(
+                        text = badge.text,
+                        tone = if (badge.accent) RavenStatusTone.ACCENT else RavenStatusTone.NEUTRAL,
+                    )
                 }
             }
 
@@ -288,21 +316,53 @@ internal fun SmartShelfSummaryCard(
             )
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onEditClick, modifier = Modifier.size(40.dp)) {
+        var menuExpanded by remember(smart.id) { mutableStateOf(false) }
+        Box {
+            IconButton(
+                onClick = { menuExpanded = true },
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("smart_shelf_card_more_${smart.id}"),
+            ) {
                 Icon(
-                    imageVector = Icons.Outlined.Edit,
-                    contentDescription = "编辑智能片单",
+                    imageVector = Icons.Outlined.MoreVert,
+                    contentDescription = "智能片单更多操作",
                     tint = colors.inkSecondary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            IconButton(onClick = onDeleteClick, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = "删除智能片单",
-                    tint = colors.inkTertiary,
-                    modifier = Modifier.size(18.dp),
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                containerColor = colors.surface2,
+            ) {
+                DropdownMenuItem(
+                    text = { Text(text = "编辑规则", color = colors.inkPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = null,
+                            tint = colors.inkSecondary,
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onEditClick()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(text = "删除智能片单", color = colors.error) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            tint = colors.error,
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onDeleteClick()
+                    },
                 )
             }
         }

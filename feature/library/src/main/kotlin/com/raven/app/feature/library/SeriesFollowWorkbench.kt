@@ -5,7 +5,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -13,6 +20,7 @@ import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
+import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
@@ -27,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -53,7 +62,7 @@ internal class SeriesFollowWorkbenchViewModel(
             val unread = unreadBySource["${follow.siteId.value}:${follow.seriesId}"].orEmpty()
             SeriesFollowRow(follow, unread.sortedBy { it.discoveredAt })
         }.sortedWith(compareByDescending<SeriesFollowRow> { it.unread.size }.thenByDescending { it.updatedAt })
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(dispatchers.default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val message = MutableStateFlow<String?>(null)
 
@@ -76,6 +85,11 @@ internal class SeriesFollowWorkbenchViewModel(
 
     fun markRead(inboxItemId: String) = doAction {
         subscriptions.markRead(inboxItemId)
+    }
+
+    fun unfollow(follow: SeriesFollow) = doAction {
+        subscriptions.unfollowSeries(follow.siteId, follow.seriesId)
+        message.value = "已取消追更「${follow.title}」"
     }
 
     private fun doAction(block: suspend () -> Unit) {
@@ -122,6 +136,8 @@ private fun SeriesFollowCard(
     viewModel: SeriesFollowWorkbenchViewModel,
 ) {
     val next = row.unread.firstOrNull()
+    var confirmUnfollow by remember(row.key) { mutableStateOf(false) }
+
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         RavenGroupedSection(title = row.follow.title) {
             if (next != null) {
@@ -142,11 +158,50 @@ private fun SeriesFollowCard(
                 RavenGroupedRow(title = "暂无未读新话")
                 RavenGroupedDivider()
             }
+            RavenGroupedRow(
+                title = "查看连载目录",
+                subtitle = if (row.follow.lastCheckedAt != null) {
+                    "上次检查 · ${formatRelativeTime(row.follow.lastCheckedAt ?: 0L)}"
+                } else {
+                    "进入作品详情与完整章节目录"
+                },
+                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                showChevron = true,
+                onClick = {
+                    navigator.openGallery(
+                        siteId = row.follow.siteId,
+                        mediaId = row.follow.seriesId,
+                        url = row.follow.url,
+                    )
+                },
+            )
+            RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedSwitchRow(
                 title = "自动预缓存新话",
                 checked = row.follow.autoDownload,
                 onCheckedChange = { viewModel.setAutoDownload(row.follow, it) },
             )
+            RavenGroupedDivider()
+            RavenGroupedRow(
+                title = "取消追更",
+                icon = Icons.Outlined.DeleteOutline,
+                destructive = true,
+                onClick = { confirmUnfollow = true },
+            )
         }
+    }
+
+    if (confirmUnfollow) {
+        RavenConfirmDialog(
+            onDismissRequest = { confirmUnfollow = false },
+            title = "取消追更「${row.follow.title}」？",
+            message = "将停止检测该连载的新话更新，并清理其未读收件箱记录（不会删除已下载章节）。",
+            confirmLabel = "取消追更",
+            destructive = true,
+            onConfirm = {
+                confirmUnfollow = false
+                viewModel.unfollow(row.follow)
+            },
+        )
     }
 }

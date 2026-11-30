@@ -17,17 +17,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.SyncProblem
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenGalleryCard
@@ -57,6 +56,8 @@ import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSkeletonBox
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
@@ -102,7 +103,7 @@ fun ProfileScreenContent(
     ) {
         RavenTopBar(
             title = "我的",
-            subtitle = if (uiState.isIncognito) "无痕模式 · 消费足迹与工具" else "消费足迹与系统工具",
+            subtitle = if (uiState.isIncognito) "无痕模式 · 个人消费动态" else "续看、历史、订阅与统计",
             actions = {
                 IconButton(
                     onClick = navigator::openSettings,
@@ -129,14 +130,30 @@ fun ProfileScreenContent(
                     ProfileLoadingPlaceholder(modifier = Modifier.padding(horizontal = 16.dp))
                 }
             } else {
-                // 1. 继续观看与阅读：Hero 续看卡 + 未完成横排，入口收敛到「全部」
-                uiState.heroItem?.takeIf { it.source == ProfileHeroSource.CONTINUE_ACTIVITY }?.let { hero ->
+                // 0. 顶部简洁的账号与同步状态速览卡片（工具与系统配置归设置页）
+                item(key = "profile_account_sync_overview") {
+                    ProfileAccountSyncOverviewCard(
+                        uiState = uiState,
+                        navigator = navigator,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+
+                // 1. 继续观看与阅读：Hero 续看卡（允许 WATCH_LATER_FALLBACK 回退）+ 去重后的未完成横排
+                uiState.heroItem?.let { hero ->
                     item(key = "profile_hero_${hero.compositeKey}") {
                         ProfileHeroFeatureCard(
                             hero = hero,
                             onContinueClick = {
-                                if (hero.kind.isVideo) {
-                                    navigator.openVideo(
+                                when {
+                                    hero.kind.isAudio -> navigator.openAudioWork(
+                                        siteId = hero.siteId,
+                                        mediaId = hero.mediaId,
+                                        url = hero.url,
+                                        title = hero.title,
+                                        coverUrl = hero.coverUrl,
+                                    )
+                                    hero.kind.isVideo -> navigator.openVideo(
                                         siteId = hero.siteId,
                                         mediaId = hero.mediaId,
                                         url = hero.url,
@@ -144,8 +161,13 @@ fun ProfileScreenContent(
                                         coverUrl = hero.coverUrl,
                                         offlineOnly = hero.siteId.isLocal,
                                     )
-                                } else {
-                                    navigator.openReader(siteId = hero.siteId, mediaId = hero.mediaId, url = hero.url, startPage = hero.resumePage, offlineOnly = hero.siteId.isLocal)
+                                    else -> navigator.openReader(
+                                        siteId = hero.siteId,
+                                        mediaId = hero.mediaId,
+                                        url = hero.url,
+                                        startPage = hero.resumePage,
+                                        offlineOnly = hero.siteId.isLocal,
+                                    )
                                 }
                             },
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -153,7 +175,7 @@ fun ProfileScreenContent(
                     }
                 }
 
-                if (uiState.continueItems.isNotEmpty()) {
+                if (uiState.shelfContinueItems.isNotEmpty()) {
                     item(key = "profile_continue_shelf") {
                         RavenHorizontalShelf(
                             title = "继续观看与阅读",
@@ -163,10 +185,10 @@ fun ProfileScreenContent(
                             modifier = Modifier.testTag("profile_continue_shelf"),
                         ) {
                             items(
-                                items = uiState.continueItems,
+                                items = uiState.shelfContinueItems,
                                 key = { "cont_${it.compositeKey}" },
                             ) { entry ->
-                                if (entry.kind.isVideo) {
+                                if (entry.kind.isVideo || entry.kind.isAudio) {
                                     RavenVideoCard(
                                         item = entry.mediaItem,
                                         onClick = { navigator.openMedia(entry.mediaItem) },
@@ -195,12 +217,12 @@ fun ProfileScreenContent(
                     }
                 }
 
-                // Empty guidance when user has no activity yet
-                if (uiState.continueItems.isEmpty()) {
+                // Empty guidance when user has neither hero nor continue activity
+                if (uiState.heroItem == null && uiState.continueItems.isEmpty()) {
                     item(key = "profile_empty") {
                         RavenEmptyState(
                             title = "还没有观看或阅读记录",
-                            message = "浏览视频、漫画或写真后，未看完的作品与订阅更新会自动汇集到这里。",
+                            message = "浏览视频、漫画、写真或音声后，未看完的作品与订阅更新会自动汇集到这里。",
                             icon = Icons.Outlined.BookmarkBorder,
                             actionLabel = "前往搜索发现",
                             onActionClick = { navigator.openSearch() },
@@ -208,21 +230,111 @@ fun ProfileScreenContent(
                     }
                 }
 
-                // 2. 动态与追踪：订阅更新 / 历史 / 统计，资产入口全部归鸦巢
+                // 2. 动态与追踪：订阅更新 / 历史 / 统计（明确「我的 = 消费动态」边界）
                 item(key = "profile_activity_tracking") {
                     ProfileActivityLinks(uiState, navigator)
                 }
-
-                // 3. 站点与规则：账号、屏蔽词与词典
-                item(key = "profile_site_rules") {
-                    ProfileSiteLinks(uiState, navigator)
-                }
-
-                // 4. 数据与工具：体检、同步与备份
-                item(key = "profile_data_tools") {
-                    ProfileDataLinks(navigator)
-                }
             }
+        }
+    }
+}
+
+@Composable
+private fun ProfileAccountSyncOverviewCard(
+    uiState: ProfileUiState,
+    navigator: LibraryNavigator,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRavenColors.current
+    val syncTone = when {
+        uiState.webDavHasConflict -> RavenStatusTone.WARNING
+        uiState.webDavLastSyncAt > 0L -> RavenStatusTone.SUCCESS
+        else -> RavenStatusTone.NEUTRAL
+    }
+    val syncLabel = when {
+        uiState.webDavHasConflict -> "同步存在冲突"
+        uiState.webDavLastSyncAt > 0L -> "已同步 · ${formatRelativeTime(uiState.webDavLastSyncAt)}"
+        else -> "未配置云同步"
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RavenShapes.CardShape)
+            .background(colors.surface1)
+            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .padding(14.dp)
+            .testTag("profile_account_sync_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = uiState.activeSite?.displayName ?: "当前站点",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.inkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (uiState.isIncognito) {
+                        "无痕浏览已开启 · 不记录历史"
+                    } else if (uiState.activeSiteSupportsAccount) {
+                        "支持站点登录态与会员功能"
+                    } else {
+                        "当前站点无需登录即可浏览"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            RavenStatusPill(
+                text = syncLabel,
+                tone = syncTone,
+                icon = when {
+                    uiState.webDavHasConflict -> Icons.Outlined.SyncProblem
+                    uiState.webDavLastSyncAt > 0L -> Icons.Outlined.CloudDone
+                    else -> Icons.Outlined.CloudOff
+                },
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RavenSecondaryButton(
+                text = if (uiState.activeSiteSupportsAccount) "站点账号" else "账号与设置",
+                onClick = {
+                    if (uiState.activeSiteSupportsAccount && uiState.activeSite != null) {
+                        navigator.openSiteAccount(uiState.activeSite.id)
+                    } else {
+                        navigator.openSiteAccounts()
+                    }
+                },
+                size = RavenButtonSize.Small,
+                variant = RavenSecondaryButtonVariant.Surface2,
+                leadingIcon = Icons.Outlined.ManageAccounts,
+                modifier = Modifier.weight(1f),
+            )
+            RavenSecondaryButton(
+                text = if (uiState.webDavHasConflict) "处理同步冲突" else "备份与同步",
+                onClick = navigator::openBackupRestore,
+                size = RavenButtonSize.Small,
+                variant = if (uiState.webDavHasConflict) {
+                    RavenSecondaryButtonVariant.CrimsonTint
+                } else {
+                    RavenSecondaryButtonVariant.Surface2
+                },
+                leadingIcon = if (uiState.webDavHasConflict) Icons.Outlined.SyncProblem else Icons.Outlined.CloudDone,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -261,78 +373,6 @@ private fun ProfileActivityLinks(uiState: ProfileUiState, navigator: LibraryNavi
             showChevron = true,
             onClick = navigator::openStats,
             modifier = Modifier.testTag("profile_stats_row"),
-        )
-    }
-}
-
-@Composable
-private fun ProfileSiteLinks(uiState: ProfileUiState, navigator: LibraryNavigator) {
-    RavenGroupedSection(
-        title = "站点与规则",
-        modifier = Modifier.padding(horizontal = 16.dp),
-    ) {
-        RavenGroupedRow(
-            title = "站点账号管理",
-            icon = Icons.Outlined.ManageAccounts,
-            showChevron = true,
-            onClick = navigator::openSiteAccounts,
-            modifier = Modifier.testTag("profile_site_account_row"),
-        )
-        RavenGroupedDivider(insetWithIcon = true)
-        RavenGroupedRow(
-            title = "屏蔽词管理",
-            subtitle = "标签与关键词过滤规则",
-            icon = Icons.Outlined.Block,
-            showChevron = true,
-            enabled = uiState.activeSite != null,
-            onClick = uiState.activeSite?.let { site ->
-                { navigator.openBlockedTerms(site.id) }
-            },
-            modifier = Modifier.testTag("profile_blocked_terms_row"),
-        )
-        RavenGroupedDivider(insetWithIcon = true)
-        RavenGroupedRow(
-            title = "标签中文词典",
-            subtitle = "社区词库同步与自定义译名管理",
-            icon = Icons.Outlined.Translate,
-            showChevron = true,
-            onClick = navigator::openTagDictionary,
-            modifier = Modifier.testTag("profile_tag_dictionary_row"),
-        )
-    }
-}
-
-@Composable
-private fun ProfileDataLinks(navigator: LibraryNavigator) {
-    RavenGroupedSection(
-        title = "数据与工具",
-        modifier = Modifier.padding(horizontal = 16.dp),
-    ) {
-        RavenGroupedRow(
-            title = "存储空间体检",
-            subtitle = "下载、本地导入、缓存与日志占用",
-            icon = Icons.Outlined.Storage,
-            showChevron = true,
-            onClick = navigator::openStorageHealth,
-            modifier = Modifier.testTag("profile_storage_health_row"),
-        )
-        RavenGroupedDivider(insetWithIcon = true)
-        RavenGroupedRow(
-            title = "局域网多设备同步",
-            subtitle = "同一 Wi-Fi 端到端加密同步收藏与进度",
-            icon = Icons.Outlined.Devices,
-            showChevron = true,
-            onClick = navigator::openLanSync,
-            modifier = Modifier.testTag("profile_lan_sync_row"),
-        )
-        RavenGroupedDivider(insetWithIcon = true)
-        RavenGroupedRow(
-            title = "加密备份与恢复",
-            subtitle = "RVNBK01 加密备份导入与导出",
-            icon = Icons.Outlined.Backup,
-            showChevron = true,
-            onClick = navigator::openBackupRestore,
-            modifier = Modifier.testTag("profile_backup_restore_row"),
         )
     }
 }

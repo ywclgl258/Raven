@@ -550,7 +550,7 @@ private fun SubscriptionUpdateListRow(
             IconButton(
                 onClick = onMenuClick,
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(48.dp)
                     .testTag("inbox_list_menu_${entry.id}"),
             ) {
                 Icon(
@@ -605,30 +605,33 @@ private fun SubscriptionUpdateCard(
                 onClick = onMenuClick,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(4.dp)
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(colors.canvas.copy(alpha = 0.58f))
+                    .size(48.dp)
                     .testTag("inbox_menu_${entry.id}"),
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = "更新操作",
-                    tint = colors.inkPrimary,
-                    modifier = Modifier.size(18.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(colors.canvas.copy(alpha = 0.62f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = "更新操作",
+                        tint = colors.inkPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
 
-        if (!entry.item.kind.isVideo) {
-            Text(
-                text = entry.item.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.inkPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = entry.item.title,
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.inkPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text(
             text = "$siteLabel · $sourcePrefix：${entry.sourceLabel}",
             style = MaterialTheme.typography.bodySmall,

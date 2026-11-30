@@ -135,6 +135,9 @@ data class DownloadsUiState(
     val allCount: Int = 0,
     val inProgressCount: Int = 0,
     val completedCount: Int = 0,
+    val pinnedCompletedCount: Int = 0,
+    val cleanableCompletedCount: Int = 0,
+    val cleanableCompletedBytes: Long = 0L,
     val attentionCount: Int = 0,
     val activeTransferCount: Int = 0,
     val pausedCount: Int = 0,
@@ -147,6 +150,9 @@ data class DownloadsUiState(
     val availableGroups: List<String> = emptyList(),
     val networkPolicy: DownloadNetworkPolicy = DownloadNetworkPolicy(),
     val batchProgress: BatchEnqueueProgress = BatchEnqueueProgress(),
+    val showBatchBanner: Boolean = false,
+    val selectionMode: Boolean = false,
+    val selectedIds: Set<String> = emptySet(),
     val integrityState: IntegrityAuditDialogState? = null,
     val isSyncingDisk: Boolean = false,
     val message: String? = null,
@@ -182,6 +188,9 @@ private data class DownloadsControls(
     val selectedTagKeys: Set<String> = emptySet(),
     val selectedTagNamespace: String? = null,
     val collapsedSectionKeys: Set<String> = emptySet(),
+    val selectionMode: Boolean = false,
+    val selectedIds: Set<String> = emptySet(),
+    val dismissedBatchSignature: String? = null,
     val integrityState: IntegrityAuditDialogState? = null,
     val isSyncingDisk: Boolean = false,
     val message: String? = null,
@@ -316,6 +325,14 @@ class DownloadsViewModel(
 
         // 站点入口进入时，统计和批量操作必须都限定在该站点，而不是默默作用于全局。
         val scopedDownloads = if (ctrl.siteFilter == null) allDownloads else allDownloads.filter { it.siteId == ctrl.siteFilter }
+        val completedScoped = scopedDownloads.filter { it.status == DownloadStatus.COMPLETED }
+        val pinnedCompleted = completedScoped.count { it.pinnedKeep }
+        val cleanableCompleted = completedScoped.filterNot { it.pinnedKeep }
+        val visibleIds = sorted.mapTo(HashSet()) { it.id }
+        val validSelection = if (ctrl.selectionMode) ctrl.selectedIds.filterTo(LinkedHashSet()) { it in visibleIds } else emptySet()
+        val batchSignature = batchErrorSignature(source.batchProgress)
+        val showBatchBanner = source.batchProgress.isRunning ||
+            (source.batchProgress.errors.isNotEmpty() && ctrl.dismissedBatchSignature != batchSignature)
         DownloadsUiState(
             selectedTab = ctrl.selectedTab,
             searchQuery = ctrl.searchQuery,
@@ -334,22 +351,26 @@ class DownloadsViewModel(
             sections = sections,
             groupSummaries = groupSummaries,
             allItems = sortDownloads(allDownloads, DownloadSort.RECENT),
-            allCount = allDownloads.size,
+            allCount = scopedDownloads.size,
             inProgressCount = scopedDownloads.count { it.status.isInProgressBucket() },
-            completedCount = scopedDownloads.count { it.status == DownloadStatus.COMPLETED },
+            completedCount = completedScoped.size,
+            pinnedCompletedCount = pinnedCompleted,
+            cleanableCompletedCount = cleanableCompleted.size,
+            cleanableCompletedBytes = cleanableCompleted.sumOf { downloadBytes(it) },
             attentionCount = scopedDownloads.count { it.status.needsAttention() },
             activeTransferCount = scopedDownloads.count { it.status.isActiveTransfer() },
             pausedCount = scopedDownloads.count { it.status == DownloadStatus.PAUSED },
             failedCount = scopedDownloads.count { it.status == DownloadStatus.FAILED },
-            totalCompletedBytes = scopedDownloads
-                .filter { it.status == DownloadStatus.COMPLETED }
-                .sumOf { it.totalBytes ?: it.downloadedBytes },
+            totalCompletedBytes = completedScoped.sumOf { downloadBytes(it) },
             items = sorted,
             siteOptions = siteRegistry.buildSiteFilterOptions(allDownloads.map { it.siteId }),
             siteLabels = allDownloads.associate { it.siteId to siteRegistry.displayNameFor(it.siteId) },
             availableGroups = groups,
             networkPolicy = source.networkPolicy,
             batchProgress = source.batchProgress,
+            showBatchBanner = showBatchBanner,
+            selectionMode = ctrl.selectionMode,
+            selectedIds = validSelection,
             integrityState = ctrl.integrityState,
             isCleaningCompleted = ctrl.isCleaningCompleted,
             isSyncingDisk = ctrl.isSyncingDisk,
@@ -562,6 +583,123 @@ class DownloadsViewModel(
         downloadGateway.cancelBatch()
     }
 
+    fun dismissBatchErrors() {
+        val signature = batchErrorSignature(uiState.value.batchProgress)
+        controls.update { it.copy(dismissedBatchSignature = signature) }
+    }
+
+    // ---- Multi-Selection & Batch Organization ----
+
+    fun enterSelection(id: String) {
+        controls.update { it.copy(selectionMode = true, selectedIds = it.selectedIds + id) }
+    }
+
+    fun toggleSelection(id: String) {
+        controls.update { current ->
+            val next = if (id in current.selectedIds) current.selectedIds - id else current.selectedIds + id
+            current.copy(selectionMode = next.isNotEmpty() || current.selectionMode, selectedIds = next)
+        }
+    }
+
+    fun selectRange(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        controls.update { it.copy(selectionMode = true, selectedIds = it.selectedIds + ids) }
+    }
+
+    fun selectAllVisible() {
+        val allVisible = uiState.value.items.map { it.id }.toSet()
+        if (allVisible.isEmpty()) return
+        controls.update { it.copy(selectionMode = true, selectedIds = allVisible) }
+    }
+
+    fun clearSelection() {
+        controls.update { it.copy(selectionMode = false, selectedIds = emptySet()) }
+    }
+
+    fun batchSetGroup(groupName: String) {
+        val ids = uiState.value.selectedIds.toList()
+        if (ids.isEmpty()) return
+        val normalized = groupName.trim()
+        val msg = if (normalized.isEmpty()) {
+            "已清除 ${ids.size} 项的下载分组"
+        } else {
+            "已将 ${ids.size} 项归入分组「$normalized」"
+        }
+        updateGroupMembers(
+            ids = ids,
+            groupName = normalized,
+            successMessage = msg,
+            onCommitted = { clearSelection() },
+        )
+    }
+
+    fun batchSetPinnedKeep(pinned: Boolean) {
+        val ids = uiState.value.selectedIds.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch(dispatchers.io) {
+            var updated = 0
+            var failed = 0
+            ids.forEach { id ->
+                try {
+                    downloadGateway.setPinnedKeep(id, pinned)
+                    updated += 1
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    failed += 1
+                }
+            }
+            controls.update {
+                it.copy(
+                    selectionMode = false,
+                    selectedIds = emptySet(),
+                    message = buildString {
+                        append(if (pinned) "已标记保留 $updated 项下载" else "已取消保留 $updated 项下载")
+                        if (failed > 0) append("，$failed 项失败")
+                    },
+                )
+            }
+        }
+    }
+
+    fun batchDeleteSelected(includePinned: Boolean = false) {
+        val selected = uiState.value.items.filter { it.id in uiState.value.selectedIds }
+        if (selected.isEmpty()) return
+        val skippedPinned = if (includePinned) 0 else selected.count { it.pinnedKeep }
+        val targets = if (includePinned) selected else selected.filterNot { it.pinnedKeep }
+        if (targets.isEmpty()) {
+            controls.update {
+                it.copy(message = "已跳过 $skippedPinned 项标记保留的下载，当前没有可删除的选中项")
+            }
+            return
+        }
+        viewModelScope.launch(dispatchers.io) {
+            var deleted = 0
+            var failed = 0
+            targets.forEach { item ->
+                try {
+                    downloadGateway.delete(item.id, item.localPath.orEmpty())
+                    deleted += 1
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    failed += 1
+                }
+            }
+            controls.update {
+                it.copy(
+                    selectionMode = false,
+                    selectedIds = emptySet(),
+                    message = buildString {
+                        append("已删除 $deleted 项下载")
+                        if (skippedPinned > 0) append("（已跳过 $skippedPinned 项标记保留的下载）")
+                        if (failed > 0) append("，$failed 项删除失败")
+                    },
+                )
+            }
+        }
+    }
+
     fun syncFromDisk() {
         var claimed = false
         controls.update { current ->
@@ -625,7 +763,10 @@ class DownloadsViewModel(
     fun movePriority(id: String, delta: Int) {
         viewModelScope.launch(dispatchers.io) {
             runCatching { downloadGateway.movePriority(id, delta) }
-                .onSuccess { showVideoQueueOrder(id) }
+                .onSuccess {
+                    showQueueOrder()
+                    controls.update { it.copy(message = "已调整队列优先级，并切换至队列排序") }
+                }
                 .onFailure { e -> controls.update { it.copy(message = e.message ?: "调整优先级失败") } }
         }
     }
@@ -634,22 +775,48 @@ class DownloadsViewModel(
         viewModelScope.launch(dispatchers.io) {
             runCatching { downloadGateway.prioritize(id) }
                 .onSuccess {
-                    showVideoQueueOrder(id)
-                    controls.update { it.copy(message = "已将任务置顶优先下载") }
+                    showQueueOrder()
+                    controls.update { it.copy(message = "已将任务置顶优先下载，并切换至队列排序") }
                 }
                 .onFailure { e -> controls.update { it.copy(message = e.message ?: "置顶失败") } }
         }
     }
 
-    private fun showVideoQueueOrder(id: String) {
-        if (uiState.value.allItems.any { it.id == id && it.kind == DownloadKind.VIDEO }) {
-            controls.update { it.copy(sort = DownloadSort.QUEUE) }
+    private fun showQueueOrder() {
+        controls.update { it.copy(sort = DownloadSort.QUEUE) }
+    }
+
+    fun cancelQueued(item: DownloadItem) {
+        if (!item.status.isInProgressBucket()) return
+        viewModelScope.launch(dispatchers.io) {
+            runCatching { downloadGateway.cancelQueued(item.id) }
+                .onSuccess {
+                    controls.update {
+                        it.copy(message = "已取消排队「${item.title}」（保留已有缓存，可随时重试）")
+                    }
+                }
+                .onFailure { e -> controls.update { it.copy(message = e.message ?: "取消排队失败") } }
         }
     }
 
     fun togglePinnedKeep(item: DownloadItem) {
+        val nextPinned = !item.pinnedKeep
         viewModelScope.launch(dispatchers.io) {
-            downloadGateway.setPinnedKeep(item.id, !item.pinnedKeep)
+            runCatching { downloadGateway.setPinnedKeep(item.id, nextPinned) }
+                .onSuccess {
+                    controls.update {
+                        it.copy(
+                            message = if (nextPinned) {
+                                "已标记保留「${item.title}」，清理已完成时将自动跳过"
+                            } else {
+                                "已取消保留「${item.title}」"
+                            },
+                        )
+                    }
+                }
+                .onFailure { e ->
+                    controls.update { it.copy(message = e.message ?: "更新保留状态失败") }
+                }
         }
     }
 
@@ -746,10 +913,18 @@ class DownloadsViewModel(
         }
     }
 
-    fun deleteCompletedDownloads() {
-        val targets = scopedItems().filter { it.status == DownloadStatus.COMPLETED }
-        if (targets.isEmpty()) {
+    fun deleteCompletedDownloads(includePinned: Boolean = false) {
+        val completed = scopedItems().filter { it.status == DownloadStatus.COMPLETED }
+        if (completed.isEmpty()) {
             controls.update { it.copy(message = "当前没有可清理的已完成下载") }
+            return
+        }
+        val skippedPinned = if (includePinned) 0 else completed.count { it.pinnedKeep }
+        val targets = if (includePinned) completed else completed.filterNot { it.pinnedKeep }
+        if (targets.isEmpty()) {
+            controls.update {
+                it.copy(message = "已跳过 $skippedPinned 项标记保留的下载，当前没有可清理的已完成下载")
+            }
             return
         }
         var claimed = false
@@ -782,7 +957,13 @@ class DownloadsViewModel(
                 controls.update {
                     it.copy(
                         isCleaningCompleted = false,
-                        message = completedCleanupMessage(deletedCount, releasedBytes, failedCount, scope),
+                        message = completedCleanupMessage(
+                            deletedCount = deletedCount,
+                            releasedBytes = releasedBytes,
+                            failedCount = failedCount,
+                            skippedPinnedCount = skippedPinned,
+                            scope = scope,
+                        ),
                     )
                 }
             } finally {
@@ -855,15 +1036,22 @@ class DownloadsViewModel(
 
 private val WHITESPACE_REGEX = Regex("\\s+")
 
+private fun batchErrorSignature(progress: BatchEnqueueProgress): String =
+    "${progress.total}:${progress.processed}:${progress.added}:${progress.errors.joinToString("|")}"
+
 private fun completedCleanupMessage(
     deletedCount: Int,
     releasedBytes: Long,
     failedCount: Int,
+    skippedPinnedCount: Int = 0,
     scope: String = "",
-): String = when {
-    deletedCount > 0 && failedCount > 0 ->
-        "已清理 ${scope}$deletedCount 个已完成下载，释放 ${RavenFormatters.formatByteSize(releasedBytes)}；$failedCount 项删除失败"
-    deletedCount > 0 ->
-        "已清理 ${scope}$deletedCount 个已完成下载，释放 ${RavenFormatters.formatByteSize(releasedBytes)}"
-    else -> "未能清理已完成下载，请稍后重试"
+): String {
+    val skippedSuffix = if (skippedPinnedCount > 0) "（已跳过 $skippedPinnedCount 项标记保留的下载）" else ""
+    return when {
+        deletedCount > 0 && failedCount > 0 ->
+            "已清理 ${scope}$deletedCount 个已完成下载，释放 ${RavenFormatters.formatByteSize(releasedBytes)}$skippedSuffix；$failedCount 项删除失败"
+        deletedCount > 0 ->
+            "已清理 ${scope}$deletedCount 个已完成下载，释放 ${RavenFormatters.formatByteSize(releasedBytes)}$skippedSuffix"
+        else -> "未能清理已完成下载，请稍后重试"
+    }
 }

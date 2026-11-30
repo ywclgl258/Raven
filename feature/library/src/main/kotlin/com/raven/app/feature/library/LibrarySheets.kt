@@ -377,11 +377,14 @@ internal fun SmartShelfEditorBottomSheet(
                 )
             }
 
-            RavenGroupedSwitchRow(
-                title = "组合筛选",
-                checked = useCombinedFilters,
-                onCheckedChange = { useCombinedFilters = it },
-            )
+            RavenGroupedSection(title = "规则模式") {
+                RavenGroupedSwitchRow(
+                    title = "组合筛选",
+                    subtitle = "开启后按标签、站点、类型、离线与状态多维自由组合",
+                    checked = useCombinedFilters,
+                    onCheckedChange = { useCombinedFilters = it },
+                )
+            }
             if (useCombinedFilters) {
                 CombinedSmartShelfFilters(
                     filter = filterSpec,
@@ -389,6 +392,13 @@ internal fun SmartShelfEditorBottomSheet(
                     onChange = { filterSpec = it },
                     shelfKey = editingShelf?.id,
                 )
+                if (filterSpec.isEmpty) {
+                    Text(
+                        text = "请至少选择或填写一项组合条件，或关闭「组合筛选」改用预设规则。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalRavenColors.current.warning,
+                    )
+                }
             } else {
                 LegacySmartShelfFilters(
                     selectedRule, selectedKind, selectedSiteId, siteOptions,
@@ -422,6 +432,7 @@ internal fun SmartShelfEditorBottomSheet(
                     maxLines = 2,
                 )
 
+                val canSaveSmart = !useCombinedFilters || !filterSpec.isEmpty
                 RavenPrimaryButton(
                     text = if (editingShelf == null) "创建智能片单" else "保存修改",
                     onClick = {
@@ -435,6 +446,7 @@ internal fun SmartShelfEditorBottomSheet(
                         )
                         onDismiss()
                     },
+                    enabled = canSaveSmart,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("smart_shelf_editor_save_button"),

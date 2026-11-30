@@ -20,9 +20,80 @@ import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.workId
 import com.raven.app.core.model.workTitle
+import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.SmartShelfRule
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.sitespi.SiteRegistry
+
+data class SmartShelfRuleBadge(
+    val text: String,
+    val accent: Boolean = false,
+)
+
+/**
+ * Unified rule summary pills shared by [SmartShelfSummaryCard] and [ShelfHeaderActionsCard]
+ * so combined [SmartShelf.filterSpec] rules never fall back to stale legacy [SmartShelf.rule] labels.
+ */
+fun buildSmartShelfRuleBadges(
+    smart: SmartShelf,
+    siteLabel: String? = null,
+    siteLabels: Map<SiteId, String> = emptyMap(),
+): List<SmartShelfRuleBadge> {
+    val spec = smart.filterSpec
+    if (!spec.isEmpty) {
+        return buildList {
+            add(SmartShelfRuleBadge("组合规则", accent = true))
+            if (spec.includeTags.isNotEmpty()) {
+                val preview = spec.includeTags.take(2).joinToString("、")
+                val suffix = if (spec.includeTags.size > 2) " +${spec.includeTags.size - 2}" else ""
+                add(SmartShelfRuleBadge("含 $preview$suffix"))
+            }
+            if (spec.excludeTags.isNotEmpty()) {
+                add(SmartShelfRuleBadge("排 ${spec.excludeTags.size} 标签"))
+            }
+            if (spec.mediaKinds.isNotEmpty()) {
+                val labels = spec.mediaKinds.mapNotNull { raw ->
+                    runCatching { MediaKind.valueOf(raw).displayLabel() }.getOrNull()
+                }
+                if (labels.isNotEmpty()) {
+                    add(SmartShelfRuleBadge(labels.joinToString("/")))
+                }
+            }
+            if (spec.siteIds.isNotEmpty()) {
+                val label = if (spec.siteIds.size == 1) {
+                    val only = SiteId.of(spec.siteIds.first())
+                    siteLabels[only] ?: siteLabel ?: only.value
+                } else {
+                    "${spec.siteIds.size} 站点"
+                }
+                add(SmartShelfRuleBadge(label))
+            }
+            if (spec.offlineOnly) {
+                add(SmartShelfRuleBadge("仅离线"))
+            }
+            when (spec.completedState.uppercase()) {
+                "UNFINISHED" -> add(SmartShelfRuleBadge("未完成"))
+                "COMPLETED" -> add(SmartShelfRuleBadge("已完成"))
+                "UNSEEN" -> add(SmartShelfRuleBadge("未开始"))
+            }
+            if (spec.updatedWithinDays > 0) {
+                add(SmartShelfRuleBadge("近 ${spec.updatedWithinDays} 天"))
+            }
+        }
+    }
+    return buildList {
+        add(SmartShelfRuleBadge(smart.rule.displayLabel(), accent = true))
+        smart.mediaKindFilter?.let { add(SmartShelfRuleBadge(it.displayLabel())) }
+        val resolvedSite = siteLabel ?: smart.siteIdFilter?.let { siteLabels[it] ?: it.value }
+        resolvedSite?.takeIf { it.isNotBlank() }?.let { add(SmartShelfRuleBadge(it)) }
+    }
+}
+
+/**
+ * Resolves whether a [WatchProgress] entry belongs to an audio-first site without hardcoding [SiteId].
+ */
+fun SiteRegistry.resolveWatchMediaKind(siteId: SiteId): MediaKind =
+    if (get(siteId)?.descriptor?.primaryKind == MediaKind.AUDIO) MediaKind.AUDIO else MediaKind.VIDEO
 
 data class SiteFilterOption(
     val siteId: SiteId,

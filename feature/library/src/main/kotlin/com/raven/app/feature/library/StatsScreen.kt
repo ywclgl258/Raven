@@ -4,15 +4,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -51,6 +57,8 @@ import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.model.MediaKind
+import kotlin.math.roundToInt
 import org.koin.androidx.compose.koinViewModel
 
 /**
@@ -169,6 +177,29 @@ fun StatsScreen(
                             text = "统计口径：观看为当前播放进度时长之和，阅读为当前页数之和，并非累计播放或累计阅读。收藏按收藏时间、下载按最后更新时间计入所选范围。",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkTertiary,
+                        )
+                    }
+                }
+
+                if (uiState.mediaKindShares.isNotEmpty()) {
+                    item(key = "stats_media_kind_share") {
+                        StatsMediaKindDistributionCard(
+                            shares = uiState.mediaKindShares,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .testTag("stats_media_kind_distribution"),
+                        )
+                    }
+                }
+
+                if (uiState.dailyActivity.any { it.count > 0 }) {
+                    item(key = "stats_daily_activity") {
+                        StatsDailyActivityCard(
+                            points = uiState.dailyActivity,
+                            range = uiState.selectedRange,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .testTag("stats_daily_activity_chart"),
                         )
                     }
                 }
@@ -302,7 +333,7 @@ fun StatsScreen(
                                         label = "${tag.label} · ${tag.count}",
                                         selected = false,
                                         onClick = {
-                                            navigator.openSearch(initialQuery = tag.slug, crossSite = false)
+                                            navigator.openSearch(initialQuery = tag.slug, crossSite = true)
                                         },
                                         modifier = Modifier.testTag("stats_tag_${tag.slug}"),
                                     )
@@ -318,7 +349,7 @@ fun StatsScreen(
                         modifier = Modifier.padding(horizontal = 16.dp),
                     ) {
                         RavenGroupedRow(
-                            title = "前往下载与收藏",
+                            title = "前往离线下载",
                             subtitle = RavenFormatters.formatByteSize(uiState.downloadTotalBytes),
                             icon = Icons.Outlined.Download,
                             showChevron = true,
@@ -388,12 +419,193 @@ private fun StatMetricCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StatsMediaKindDistributionCard(
+    shares: List<StatsMediaKindShare>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRavenColors.current
+    val totalCount = shares.sumOf { it.count }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RavenShapes.CardShape)
+            .background(colors.surface1)
+            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "媒体类型占比",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.inkPrimary,
+            )
+            Text(
+                text = "共 $totalCount 部",
+                style = MaterialTheme.typography.labelMedium.tabular(),
+                color = colors.inkSecondary,
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(colors.surface3),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            shares.forEach { share ->
+                val segmentColor = when (share.kind) {
+                    MediaKind.VIDEO -> colors.crimson
+                    MediaKind.COMIC -> colors.inkPrimary
+                    MediaKind.PHOTO -> colors.inkSecondary
+                    MediaKind.AUDIO -> colors.warning
+                    else -> colors.inkTertiary
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(share.fraction.coerceAtLeast(0.02f))
+                        .fillMaxHeight()
+                        .background(segmentColor),
+                )
+            }
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            shares.forEach { share ->
+                val dotColor = when (share.kind) {
+                    MediaKind.VIDEO -> colors.crimson
+                    MediaKind.COMIC -> colors.inkPrimary
+                    MediaKind.PHOTO -> colors.inkSecondary
+                    MediaKind.AUDIO -> colors.warning
+                    else -> colors.inkTertiary
+                }
+                val pct = (share.fraction * 100f).roundToInt()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(dotColor),
+                    )
+                    Text(
+                        text = "${share.label} ${share.count} (${pct}%)",
+                        style = MaterialTheme.typography.bodySmall.tabular(),
+                        color = colors.inkSecondary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsDailyActivityCard(
+    points: List<StatsDailyActivityPoint>,
+    range: StatsTimeRange,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRavenColors.current
+    val maxCount = points.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
+    val totalEvents = points.sumOf { it.count }
+    val activeDays = points.count { it.count > 0 }
+    val windowTitle = when (range) {
+        StatsTimeRange.LAST_7_DAYS -> "近 7 天活跃趋势"
+        StatsTimeRange.LAST_30_DAYS -> "近 30 天活跃趋势"
+        StatsTimeRange.ALL -> "近 14 天活跃趋势"
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RavenShapes.CardShape)
+            .background(colors.surface1)
+            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = windowTitle,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.inkPrimary,
+            )
+            Text(
+                text = "$activeDays 天活跃 · $totalEvents 次记录",
+                style = MaterialTheme.typography.labelMedium.tabular(),
+                color = colors.inkSecondary,
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (points.size > 14) 2.dp else 4.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            points.forEach { point ->
+                val heightFraction = if (point.count == 0) {
+                    0.08f
+                } else {
+                    (point.count.toFloat() / maxCount.toFloat()).coerceIn(0.18f, 1f)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(heightFraction)
+                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                        .background(if (point.count > 0) colors.crimson else colors.surface3),
+                )
+            }
+        }
+        if (points.isNotEmpty()) {
+            val midPoint = points[points.size / 2]
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = points.first().label,
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = colors.inkTertiary,
+                )
+                Text(
+                    text = midPoint.label,
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = colors.inkTertiary,
+                )
+                Text(
+                    text = points.last().label,
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = colors.inkTertiary,
+                )
+            }
+        }
+    }
+}
+
 private fun formatWatchHoursMinutes(durationMs: Long): String {
     val totalMinutes = (durationMs.coerceAtLeast(0L) / 60_000L)
     val hours = totalMinutes / 60L
     val mins = totalMinutes % 60L
     return when {
-        hours > 0L -> "${hours}小时${mins}分"
+        hours > 0L -> "${hours} 小时 ${mins} 分钟"
         totalMinutes > 0L -> "${totalMinutes} 分钟"
         else -> "0 分钟"
     }

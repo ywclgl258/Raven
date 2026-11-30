@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import com.raven.app.core.common.CustomAppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.BlockedTermDao
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.FavoriteDao
@@ -13,6 +14,8 @@ import com.raven.app.core.database.dao.ImageFavoriteDao
 import com.raven.app.core.database.dao.MediaTagCacheDao
 import com.raven.app.core.database.dao.PageBookmarkDao
 import com.raven.app.core.database.dao.PlaybackPreferencesDao
+import com.raven.app.core.database.dao.PrivateLibraryDao
+import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.SavedSearchDao
@@ -171,11 +174,13 @@ internal class FakeLibraryDownloadGateway(
 
     val enqueuedBatches = mutableListOf<Pair<List<MediaItem>, String>>()
     val pausedIds = mutableListOf<String>()
+    val cancelledIds = mutableListOf<String>()
     val resumedIds = mutableListOf<String>()
     val retriedIds = mutableListOf<String>()
     val deletedIds = mutableListOf<String>()
     val prioritizedIds = mutableListOf<String>()
     val priorityMoves = mutableListOf<Pair<String, Int>>()
+    val pinnedUpdates = mutableListOf<Pair<String, Boolean>>()
     val inspectedIds = mutableListOf<String>()
     val repairedIds = mutableListOf<String>()
     var pauseAllCount: Int = 0
@@ -204,6 +209,16 @@ internal class FakeLibraryDownloadGateway(
     override suspend fun pause(id: String) {
         pausedIds += id
         downloadStateRepository.updateStatus(id, DownloadStatus.PAUSED)
+    }
+
+    override suspend fun cancelQueued(id: String) {
+        cancelledIds += id
+        downloadStateRepository.updateStatus(id, DownloadStatus.CANCELLED)
+    }
+
+    override suspend fun setPinnedKeep(id: String, pinned: Boolean) {
+        pinnedUpdates += id to pinned
+        downloadStateRepository.setPinnedKeep(id, pinned)
     }
 
     override suspend fun resume(id: String) {
@@ -411,6 +426,7 @@ internal class LibraryTestHarness(
         blockedTermDao = blockedTermDao,
         transactionRunner = transactionRunner,
         clock = clock,
+        dispatchers = dispatchers,
     )
     val bookmarkRepository = BookmarkRepository(
         pageBookmarkDao = pageBookmarkDao,
@@ -534,6 +550,7 @@ internal fun sampleDownload(
     errorMessage: String? = null,
     createdAt: Long = 0L,
     updatedAt: Long = createdAt,
+    pinnedKeep: Boolean = false,
 ): DownloadItem = DownloadItem(
     id = id,
     siteId = siteId,
@@ -554,7 +571,16 @@ internal fun sampleDownload(
     errorMessage = errorMessage,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    pinnedKeep = pinnedKeep,
 )
+
+internal class InMemoryPrivateLibraryDao(
+    initial: List<PrivateLibraryIdentity> = emptyList(),
+) : PrivateLibraryDao {
+    val rows = MutableStateFlow(initial)
+    override fun observeHiddenLibrary(): Flow<List<PrivateLibraryIdentity>> = rows
+    override suspend fun readHiddenLibrary(): List<PrivateLibraryIdentity> = rows.value
+}
 
 /**
  * Generates a minimal valid 1x1 PNG byte array accepted by `ImageStructureValidator` on pure JVM.

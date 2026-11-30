@@ -11,11 +11,15 @@ import org.koin.dsl.module
  * Registers [LibraryDownloadGateway] backed by `DownloadCoordinator` plus all Library ViewModels.
  */
 val libraryFeatureModule: Module = module {
-    viewModel { LibrarySearchViewModel(get(), get(), get(), get(), get(), getOrNull()) }
+    viewModel { LibrarySearchViewModel(get(), get(), get(), get(), get(), getOrNull(), getOrNull()) }
     viewModel { SeriesFollowWorkbenchViewModel(get(), get(), get(), get(), get()) }
 
     single<LibraryDownloadGateway> {
-        DownloadCoordinatorGateway(coordinator = get(), privateLibrary = get())
+        DownloadCoordinatorGateway(
+            coordinator = get(),
+            privateLibrary = get(),
+            downloadStateRepository = getOrNull(),
+        )
     }
 
     single {
@@ -64,6 +68,8 @@ val libraryFeatureModule: Module = module {
             mediaTagCacheRepository = get(),
             siteRegistry = get(),
             tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
+            dispatchers = get(),
+            privateLibrary = getOrNull(),
         )
     }
 
@@ -132,6 +138,8 @@ val libraryFeatureModule: Module = module {
             shelfRepository = get(),
             historyRepository = get(),
             dispatchers = get(),
+            favoriteRepository = getOrNull(),
+            bookmarkRepository = getOrNull(),
         )
     }
 

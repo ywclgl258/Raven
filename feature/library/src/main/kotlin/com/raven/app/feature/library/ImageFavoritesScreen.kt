@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -36,10 +37,14 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -87,15 +92,18 @@ import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenDangerButton
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChip
+import com.raven.app.core.designsystem.component.RavenFloatingToolbar
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenToolbarAction
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -234,6 +242,13 @@ class ImageFavoritesViewModel(
         selection.copy(ids = selection.ids + uiState.value.items.map(ImageFavorite::id))
     }
 
+    fun selectRange(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        updateSelection { selection ->
+            selection.copy(active = true, ids = selection.ids + ids)
+        }
+    }
+
     private fun updateSelection(transform: (ImageFavoritesSelection) -> ImageFavoritesSelection) {
         controls.update { if (it.selection.exportProgress == null) it.copy(selection = transform(it.selection)) else it }
     }
@@ -288,6 +303,40 @@ class ImageFavoritesViewModel(
         viewModelScope.launch(dispatchers.io) {
             bookmarkRepository.deleteImageFavorite(id)
             controls.update { it.copy(selection = it.selection.copy(ids = it.selection.ids - id), message = "已取消单图收藏") }
+        }
+    }
+
+    fun deleteSelected() {
+        val ids = controls.value.selection.ids
+        if (ids.isEmpty() || controls.value.selection.exportProgress != null) return
+        viewModelScope.launch(dispatchers.io) {
+            var removed = 0
+            ids.forEach { id ->
+                runCatching { bookmarkRepository.deleteImageFavorite(id) }.onSuccess { removed += 1 }
+            }
+            controls.update {
+                it.copy(
+                    selection = ImageFavoritesSelection(),
+                    message = "已取消收藏 $removed 张单图",
+                )
+            }
+        }
+    }
+
+    fun clearVisibleScope() {
+        val visibleIds = uiState.value.items.map(ImageFavorite::id)
+        if (visibleIds.isEmpty()) return
+        viewModelScope.launch(dispatchers.io) {
+            var removed = 0
+            visibleIds.forEach { id ->
+                runCatching { bookmarkRepository.deleteImageFavorite(id) }.onSuccess { removed += 1 }
+            }
+            controls.update {
+                it.copy(
+                    selection = ImageFavoritesSelection(),
+                    message = "已清空当前筛选范围内的 $removed 张单图收藏",
+                )
+            }
         }
     }
 
@@ -352,8 +401,14 @@ fun ImageFavoritesScreen(
     var slides by remember { mutableStateOf<ImageFavoritesSlides?>(null) }
     var showTagFilter by rememberSaveable { mutableStateOf(false) }
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
+    var clearAllInsteadOfFiltered by rememberSaveable { mutableStateOf(false) }
+    var showBatchDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     val isExporting = uiState.selection.exportProgress != null
-    val confirmClear = { showClearConfirm = true }
+    val hasActiveFilter = uiState.siteFilter != null || uiState.selectedTag != null || uiState.searchQuery.isNotBlank()
+    val confirmClear = {
+        clearAllInsteadOfFiltered = !hasActiveFilter
+        showClearConfirm = true
+    }
     val startSlideshow: (ImageFavorite?) -> Unit = { favorite ->
         val images = sections.values.flatten()
         if (images.isNotEmpty()) {
@@ -362,49 +417,92 @@ fun ImageFavoritesScreen(
     }
 
     BackHandler(enabled = uiState.selection.active && !isExporting, onBack = viewModel::exitSelection)
-    Column(modifier.fillMaxSize().background(colors.canvas).testTag("image_favorites_screen")) {
-        if (!embedded) {
-            RavenTopBar(
-                title = "单图收藏",
-                subtitle = "共 ${uiState.items.size} / ${uiState.totalCount} 张",
-                navigationIcon = {
-                    IconButton(onClick = navigator::navigateBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = colors.inkPrimary)
-                    }
-                },
-                actions = {
-                    if (uiState.totalCount > 0) ImageFavoritesClearButton(confirmClear, enabled = !isExporting)
-                },
+    Box(modifier.fillMaxSize().background(colors.canvas).testTag("image_favorites_screen")) {
+        Column(Modifier.fillMaxSize()) {
+            if (!embedded) {
+                RavenTopBar(
+                    title = "单图收藏",
+                    subtitle = "共 ${uiState.items.size} / ${uiState.totalCount} 张",
+                    navigationIcon = {
+                        IconButton(onClick = navigator::navigateBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = colors.inkPrimary)
+                        }
+                    },
+                    actions = {
+                        if (uiState.totalCount > 0) ImageFavoritesClearButton(confirmClear, enabled = !isExporting)
+                    },
+                )
+            }
+            ImageFavoritesGrid(
+                uiState = uiState,
+                sections = sections,
+                viewModel = viewModel,
+                onPreview = { previewTarget = it },
+                onPlay = { startSlideshow(null) },
+                onFilterTags = { showTagFilter = true },
+                onClear = confirmClear.takeIf { embedded && uiState.totalCount > 0 },
+                modifier = Modifier.weight(1f),
             )
         }
-        ImageFavoritesGrid(
-            uiState = uiState,
-            sections = sections,
-            viewModel = viewModel,
-            onPreview = { previewTarget = it },
-            onPlay = { startSlideshow(null) },
-            onFilterTags = { showTagFilter = true },
-            onClear = confirmClear.takeIf { embedded && uiState.totalCount > 0 },
-            modifier = Modifier.weight(1f),
-        )
         if (uiState.selection.active) {
-            ImageFavoritesSelectionBar(
-                selection = uiState.selection,
-                hasVisibleImages = uiState.items.isNotEmpty(),
-                onSelectAll = viewModel::selectAllVisible,
-                onDone = viewModel::exitSelection,
-                onExport = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || ContextCompat.checkSelfPermission(
-                            context, Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                        ) == PackageManager.PERMISSION_GRANTED
-                    ) {
-                        viewModel.exportSelected(media::saveImage)
-                    } else {
-                        permissionRequest.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    }
-                },
+            val exporting = uiState.selection.exportProgress != null
+            RavenFloatingToolbar(
+                selectedCount = uiState.selection.ids.size,
+                onClearSelection = if (!exporting) viewModel::exitSelection else null,
+                actions = listOf(
+                    RavenToolbarAction(
+                        id = "select_all",
+                        label = "全选",
+                        icon = Icons.Outlined.SelectAll,
+                        enabled = !exporting && uiState.items.isNotEmpty(),
+                        onClick = viewModel::selectAllVisible,
+                    ),
+                    RavenToolbarAction(
+                        id = "export",
+                        label = uiState.selection.exportProgress ?: "导出相册",
+                        icon = Icons.Outlined.Download,
+                        enabled = !exporting && uiState.selection.ids.isNotEmpty(),
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || ContextCompat.checkSelfPermission(
+                                    context, Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                                ) == PackageManager.PERMISSION_GRANTED
+                            ) {
+                                viewModel.exportSelected(media::saveImage)
+                            } else {
+                                permissionRequest.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                            }
+                        },
+                    ),
+                    RavenToolbarAction(
+                        id = "delete",
+                        label = "取消收藏",
+                        icon = Icons.Outlined.DeleteOutline,
+                        destructive = true,
+                        enabled = !exporting && uiState.selection.ids.isNotEmpty(),
+                        onClick = { showBatchDeleteConfirm = true },
+                    ),
+                ),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .testTag("image_favorites_floating_toolbar"),
             )
         }
+    }
+
+    if (showBatchDeleteConfirm) {
+        val selectedCount = uiState.selection.ids.size
+        RavenConfirmDialog(
+            onDismissRequest = { showBatchDeleteConfirm = false },
+            title = "批量取消收藏 $selectedCount 张单图？",
+            message = "将从单图收藏中移除所选图片记录，原作品与下载文件不受影响。",
+            confirmLabel = "取消收藏",
+            destructive = true,
+            onConfirm = {
+                showBatchDeleteConfirm = false
+                viewModel.deleteSelected()
+            },
+        )
     }
 
     previewTarget?.let { favorite ->
@@ -445,12 +543,54 @@ fun ImageFavoritesScreen(
         )
     }
     if (showClearConfirm) {
-        LibraryConfirmBottomSheet(
-            title = "清空全部单图收藏？",
-            message = "共 ${uiState.totalCount} 张单图收藏记录将被清除，原作品与下载文件不受影响。",
-            confirmLabel = "确认清空",
-            onConfirm = viewModel::clearAll,
-            onDismiss = { showClearConfirm = false },
+        val clearingAll = clearAllInsteadOfFiltered || !hasActiveFilter
+        val targetCount = if (clearingAll) uiState.totalCount else uiState.items.size
+        RavenConfirmDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = if (clearingAll) "清空全部单图收藏？" else "清空当前筛选的单图收藏？",
+            message = if (clearingAll) {
+                "共 ${uiState.totalCount} 张单图收藏记录将被清除，原作品与下载文件不受影响。"
+            } else {
+                "将仅清除当前筛选范围内的 ${uiState.items.size} 张单图收藏（全部共 ${uiState.totalCount} 张），原作品与下载文件不受影响。"
+            },
+            confirmLabel = "确认清空 ($targetCount)",
+            destructive = true,
+            confirmEnabled = targetCount > 0,
+            onConfirm = {
+                showClearConfirm = false
+                if (clearingAll) viewModel.clearAll() else viewModel.clearVisibleScope()
+            },
+            extraContent = if (hasActiveFilter) {
+                {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RavenShapes.ControlShape)
+                            .background(colors.surface1)
+                            .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
+                            .clickable(role = Role.Checkbox) {
+                                clearAllInsteadOfFiltered = !clearAllInsteadOfFiltered
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = if (clearAllInsteadOfFiltered) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+                            contentDescription = null,
+                            tint = if (clearAllInsteadOfFiltered) colors.crimson else colors.inkSecondary,
+                        )
+                        Text(
+                            text = "改为清空全部 ${uiState.totalCount} 张单图收藏",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            } else {
+                null
+            },
         )
     }
 }
@@ -467,11 +607,30 @@ private fun ImageFavoritesGrid(
     modifier: Modifier = Modifier,
 ) {
     val selection = uiState.selection
+    val gridState = rememberLazyGridState()
+    val orderedIds = remember(sections) { sections.values.flatten().map(ImageFavorite::id) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(computeLibraryGridColumns(maxWidth.value.toInt())),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 28.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .libraryGridDragSelect(
+                    gridState = gridState,
+                    orderedKeys = orderedIds,
+                    keyResolver = { key ->
+                        val str = key as? String ?: return@libraryGridDragSelect null
+                        if (str.startsWith("favorite:")) str.removePrefix("favorite:") else null
+                    },
+                    enabled = selection.exportProgress == null,
+                    onSelectKeys = viewModel::selectRange,
+                ),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 10.dp,
+                end = 16.dp,
+                bottom = if (selection.active) 96.dp else 28.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {

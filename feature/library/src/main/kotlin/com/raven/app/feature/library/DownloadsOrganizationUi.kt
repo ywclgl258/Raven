@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
@@ -85,6 +86,7 @@ internal fun DownloadsTagPanel(
     onSelectNamespace: (String?) -> Unit,
     onToggleMatchAll: () -> Unit,
     onClearTags: () -> Unit,
+    horizontalPadding: Dp = 16.dp,
 ) {
     val colors = LocalRavenColors.current
     Column(
@@ -96,7 +98,7 @@ internal fun DownloadsTagPanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = horizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -137,7 +139,7 @@ internal fun DownloadsTagPanel(
                 text = "浏览作品详情后，已识别的标签会出现在这里，可直接搜索与分组。",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkTertiary,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = horizontalPadding),
             )
             return@Column
         }
@@ -149,7 +151,7 @@ internal fun DownloadsTagPanel(
                 color = colors.crimson,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = horizontalPadding),
             )
         }
 
@@ -161,6 +163,7 @@ internal fun DownloadsTagPanel(
                 labelProvider = { option -> option?.let { "${it.label} ${it.tagCount}" } ?: "全部标签" },
                 onItemSelected = { onSelectNamespace(it?.key) },
                 keyProvider = { it?.key ?: "__all_namespaces__" },
+                contentPadding = PaddingValues(horizontal = horizontalPadding),
             )
         }
 
@@ -169,12 +172,12 @@ internal fun DownloadsTagPanel(
                 text = "当前类别或关键词下没有匹配标签，下载标题搜索仍然有效。",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkTertiary,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = horizontalPadding),
             )
         } else {
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp),
+                contentPadding = PaddingValues(horizontal = horizontalPadding),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(visibleTags, key = DownloadTagOption::key) { tag ->
@@ -194,12 +197,13 @@ internal fun DownloadsTagPanel(
 internal fun DownloadSectionHeader(
     section: DownloadSection,
     onToggle: () -> Unit,
+    horizontalPadding: Dp = 16.dp,
 ) {
     val colors = LocalRavenColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = horizontalPadding)
             .clip(RavenShapes.CardShape)
             .background(colors.surface1)
             .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
