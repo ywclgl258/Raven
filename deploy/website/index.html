@@ -278,7 +278,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero" aria-labelledby="title" data-od-id="hero">
       <div class="hero-copy">
-        <div class="version">ANDROID&nbsp; / &nbsp;v0.9.9</div>
+        <div class="version">ANDROID&nbsp; / &nbsp;v0.9.10</div>
         <h1 id="title">Raven<span>渡鸦</span></h1>
         <p class="hero-line">一个 App，浏览视频、漫画、图集与音声</p>
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
@@ -292,7 +292,7 @@
     <dl class="facts" aria-label="应用信息">
       <div><dt>支持设备</dt><dd>Android 7.0 及以上</dd></div>
       <div><dt>布局</dt><dd>手机与平板自适应</dd></div>
-      <div><dt>内容来源</dt><dd>25 个在线站点及本地库</dd></div>
+      <div><dt>内容来源</dt><dd>26 个在线站点及本地库</dd></div>
     </dl>
     <section id="features" class="section" aria-labelledby="features-title" data-od-id="features">
       <div class="section-head">
@@ -368,6 +368,18 @@
       </div>
       <div>
         <details class="release" open>
+          <summary><span class="version release-version">v0.9.10</span><span class="label">正式上线 CosersLove 写真站，全应用图标与交互控件渡鸦主题重绘</span><time datetime="2026-12-01">2026-12-01</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>正式上线 CosersLove（coserslove.com）写真站点（在线站点增至 26 个），补齐图集详情、搜索、目录与深链解析，全面打通浏览/详情/阅读页可见 WebView 人工安全验证（Strategy C1）与全版本 AVIF 解码链路。</li>
+              <li>从零重绘全应用 255 枚渡鸦专属矢量图标（RavenIcons，含线性、实心与 RTL 镜像变体）及 10 枚通知/快捷方式图标，彻底替换原通用 Material Icons 并移除冗余图标库依赖。</li>
+              <li>重绘全应用核心交互控件（开关、滑块、复选/三态复选框、单选框、圆形/线性加载进度条、输入框、下拉菜单与下拉刷新），全面统一 Dark Obsidian × Apple HIG Precision × Netflix Cinema 视觉与物理弹簧反馈。</li>
+              <li>全量通过 17 模块单测、Lint、Detekt、Roborazzi 截图基线、R8 瘦身与 Android 14 仪器测试。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.10">查看 v0.9.10 发布详情</a>
+          </div>
+        </details>
+        <details class="release">
           <summary><span class="version release-version">v0.9.9</span><span class="label">25 站插件全面升级、ASMR 音频体验优化与 Android 12–16 渲染动效升级</span><time datetime="2026-11-30">2026-11-30</time></summary>
           <div class="release-content">
             <ul>
@@ -512,13 +524,13 @@
     <section id="download" class="section" aria-labelledby="download-title" data-od-id="download">
       <div class="download-panel">
         <div>
-          <div class="version">v0.9.9 · 正式版</div>
+          <div class="version">v0.9.10 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p>Android 7.0+ · APK 12.83 MiB · <code>com.raven.app</code></p>
+          <p>Android 7.0+ · APK 12.80 MiB · <code>com.raven.app</code></p>
         </div>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v0.9.9/Raven-v0.9.9-release.apk">GitHub 下载</a>
-          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v0.9.9-release.apk" download>VPS 镜像下载</a>
+          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v0.9.10/Raven-v0.9.10-release.apk">GitHub 下载</a>
+          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v0.9.10-release.apk" download>VPS 镜像下载</a>
         </div>
         <div class="install-guide">
           <details>
@@ -532,8 +544,8 @@
           <details>
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
-            <code class="hash">d8135a7c99c4f41ec8b3e82706af96f3a873b86315c5ab9a7b90faf7ff6c5551</code>
-            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v0.9.9/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
+            <code class="hash">da3b9a5146d4b238aaba7a305e715189a99474ef1a254173a59b146a307ba000</code>
+            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v0.9.10/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
       </div>
