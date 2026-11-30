@@ -1,5 +1,6 @@
 package com.raven.app.core.designsystem.component
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -81,16 +83,18 @@ fun RavenSectionHeader(
         }
 
         if (onActionClick != null) {
+            val actionInteraction = remember { MutableInteractionSource() }
             TextButton(
                 onClick = {
                     feedback.perform(RavenFeedbackEffect.TAP)
                     onActionClick()
                 },
+                interactionSource = actionInteraction,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = colors.inkSecondary),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .ravenSpringPress(),
+                    .ravenSpringPress(interactionSource = actionInteraction),
             ) {
                 Text(
                     text = actionLabel ?: "查看全部",

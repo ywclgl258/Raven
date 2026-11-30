@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +64,7 @@ import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
+import kotlinx.coroutines.yield
 
 /**
  * Base HarmonyOS modal dialog shell:
@@ -88,9 +90,11 @@ fun RavenDialog(
     val maxHeight = (windowSize.heightDp * RavenLayout.DIALOG_MAX_HEIGHT_FRACTION).dp
     val borderColor = if (reduceTransparency) colors.outlineSubtle else colors.hairline
     val enterProgress = remember(motionReduced) { Animatable(if (motionReduced) 1f else 0f) }
+    val dialogFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         feedback.perform(RavenFeedbackEffect.SHEET_OPEN)
+        runCatching { dialogFocusRequester.requestFocus() }
     }
     LaunchedEffect(motionReduced) {
         if (motionReduced) {
@@ -119,6 +123,8 @@ fun RavenDialog(
                 .width(dialogWidth)
                 .heightIn(max = maxHeight)
                 .imePadding()
+                .focusRequester(dialogFocusRequester)
+                .focusable()
                 .graphicsLayer {
                     val p = enterProgress.value
                     alpha = p
@@ -350,9 +356,11 @@ fun RavenInputDialog(
 ) {
     val colors = LocalRavenColors.current
     val focusRequester = remember { FocusRequester() }
+    val scrollState = rememberScrollState()
 
     LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+        yield()
+        runCatching { focusRequester.requestFocus() }
     }
 
     RavenDialog(
@@ -362,72 +370,80 @@ fun RavenInputDialog(
         dismissOnBackPress = !confirmLoading,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.inkPrimary,
-                modifier = Modifier.semantics { heading() },
-            )
-            if (!message.isNullOrBlank()) {
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkSecondary,
-                )
-            }
-        }
-
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
             modifier = Modifier
                 .fillMaxWidth()
-                .focusRequester(focusRequester),
-            enabled = !confirmLoading,
-            singleLine = singleLine,
-            isError = isError,
-            placeholder = placeholder?.let { hint ->
-                {
+                .weight(1f, fill = false)
+                .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.inkPrimary,
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (!message.isNullOrBlank()) {
                     Text(
-                        text = hint,
+                        text = message,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colors.inkTertiary,
+                        color = colors.inkSecondary,
                     )
                 }
-            },
-            supportingText = supportingText?.let { support ->
-                {
-                    Text(
-                        text = support,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isError) colors.error else colors.inkTertiary,
-                    )
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(
-                onDone = {
-                    if (confirmEnabled && !confirmLoading) {
-                        onConfirm()
+            }
+
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
+                enabled = !confirmLoading,
+                singleLine = singleLine,
+                isError = isError,
+                placeholder = placeholder?.let { hint ->
+                    {
+                        Text(
+                            text = hint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.inkTertiary,
+                        )
                     }
                 },
-            ),
-            shape = RavenShapes.ControlShape,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = colors.inkPrimary,
-                unfocusedTextColor = colors.inkPrimary,
-                disabledTextColor = colors.inkTertiary,
-                focusedContainerColor = colors.surface1,
-                unfocusedContainerColor = colors.surface1,
-                cursorColor = colors.crimson,
-                focusedBorderColor = colors.crimson,
-                unfocusedBorderColor = colors.outlineSubtle,
-                errorBorderColor = colors.error,
-            ),
-        )
+                supportingText = supportingText?.let { support ->
+                    {
+                        Text(
+                            text = support,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isError) colors.error else colors.inkTertiary,
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (confirmEnabled && !confirmLoading) {
+                            onConfirm()
+                        }
+                    },
+                ),
+                shape = RavenShapes.ControlShape,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = colors.inkPrimary,
+                    unfocusedTextColor = colors.inkPrimary,
+                    disabledTextColor = colors.inkTertiary,
+                    focusedContainerColor = colors.surface1,
+                    unfocusedContainerColor = colors.surface1,
+                    cursorColor = colors.crimson,
+                    focusedBorderColor = colors.crimson,
+                    unfocusedBorderColor = colors.outlineSubtle,
+                    errorBorderColor = colors.error,
+                ),
+            )
+        }
 
         RavenButtonRow(
             secondary = { buttonModifier ->

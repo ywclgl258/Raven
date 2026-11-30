@@ -35,8 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -45,6 +43,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import kotlinx.coroutines.launch
 
@@ -63,7 +64,8 @@ fun RavenScrollToTopButton(
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
-    val haptics = LocalHapticFeedback.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
 
     val enter: EnterTransition = if (motionReduced) {
@@ -113,15 +115,15 @@ fun RavenScrollToTopButton(
             modifier = Modifier
                 .testTag("raven_scroll_to_top_button")
                 .size(48.dp)
+                .ravenSpringPress(interactionSource = interactionSource)
                 .shadow(
                     elevation = 10.dp,
                     shape = CircleShape,
                     ambientColor = colors.crimson.copy(alpha = 0.28f),
                     spotColor = colors.crimson.copy(alpha = 0.32f),
                 )
-                .ravenSpringPress(interactionSource = interactionSource)
                 .clip(CircleShape)
-                .background(colors.surface2.copy(alpha = 0.94f))
+                .background(if (reduceTransparency) colors.surface2 else colors.surface2.copy(alpha = 0.94f))
                 .border(
                     width = 1.dp,
                     color = colors.crimson.copy(alpha = 0.45f),
@@ -133,7 +135,7 @@ fun RavenScrollToTopButton(
                     indication = null,
                     role = Role.Button,
                     onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        feedback.perform(RavenFeedbackEffect.TAP)
                         onClick()
                     },
                 ),
@@ -157,6 +159,7 @@ fun RavenScrollToTopButton(
     offsetThresholdPx: Int = DefaultOffsetThresholdPx,
 ) {
     val scope = rememberCoroutineScope()
+    val motionReduced = LocalMotionReduced.current
     val visible by remember(listState, itemThreshold, offsetThresholdPx) {
         derivedStateOf {
             listState.firstVisibleItemIndex >= itemThreshold ||
@@ -167,10 +170,14 @@ fun RavenScrollToTopButton(
         visible = visible,
         onClick = {
             scope.launch {
-                if (listState.firstVisibleItemIndex > 18) {
-                    listState.scrollToItem(12)
+                if (motionReduced) {
+                    listState.scrollToItem(0)
+                } else {
+                    if (listState.firstVisibleItemIndex > 18) {
+                        listState.scrollToItem(12)
+                    }
+                    listState.animateScrollToItem(0)
                 }
-                listState.animateScrollToItem(0)
             }
         },
         modifier = modifier,
@@ -185,6 +192,7 @@ fun RavenScrollToTopButton(
     offsetThresholdPx: Int = DefaultOffsetThresholdPx,
 ) {
     val scope = rememberCoroutineScope()
+    val motionReduced = LocalMotionReduced.current
     val visible by remember(gridState, itemThreshold, offsetThresholdPx) {
         derivedStateOf {
             gridState.firstVisibleItemIndex >= itemThreshold ||
@@ -195,10 +203,14 @@ fun RavenScrollToTopButton(
         visible = visible,
         onClick = {
             scope.launch {
-                if (gridState.firstVisibleItemIndex > 24) {
-                    gridState.scrollToItem(12)
+                if (motionReduced) {
+                    gridState.scrollToItem(0)
+                } else {
+                    if (gridState.firstVisibleItemIndex > 24) {
+                        gridState.scrollToItem(12)
+                    }
+                    gridState.animateScrollToItem(0)
                 }
-                gridState.animateScrollToItem(0)
             }
         },
         modifier = modifier,
@@ -213,6 +225,7 @@ fun RavenScrollToTopButton(
     offsetThresholdPx: Int = DefaultOffsetThresholdPx,
 ) {
     val scope = rememberCoroutineScope()
+    val motionReduced = LocalMotionReduced.current
     val visible by remember(staggeredGridState, itemThreshold, offsetThresholdPx) {
         derivedStateOf {
             staggeredGridState.firstVisibleItemIndex >= itemThreshold ||
@@ -226,10 +239,14 @@ fun RavenScrollToTopButton(
         visible = visible,
         onClick = {
             scope.launch {
-                if (staggeredGridState.firstVisibleItemIndex > 24) {
-                    staggeredGridState.scrollToItem(12)
+                if (motionReduced) {
+                    staggeredGridState.scrollToItem(0)
+                } else {
+                    if (staggeredGridState.firstVisibleItemIndex > 24) {
+                        staggeredGridState.scrollToItem(12)
+                    }
+                    staggeredGridState.animateScrollToItem(0)
                 }
-                staggeredGridState.animateScrollToItem(0)
             }
         },
         modifier = modifier,
@@ -243,13 +260,20 @@ fun RavenScrollToTopButton(
     offsetThresholdPx: Int = DefaultOffsetThresholdPx,
 ) {
     val scope = rememberCoroutineScope()
+    val motionReduced = LocalMotionReduced.current
     val visible by remember(scrollState, offsetThresholdPx) {
         derivedStateOf { scrollState.value > offsetThresholdPx }
     }
     RavenScrollToTopButton(
         visible = visible,
         onClick = {
-            scope.launch { scrollState.animateScrollTo(0) }
+            scope.launch {
+                if (motionReduced) {
+                    scrollState.scrollTo(0)
+                } else {
+                    scrollState.animateScrollTo(0)
+                }
+            }
         },
         modifier = modifier,
     )

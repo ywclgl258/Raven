@@ -1,12 +1,20 @@
 package com.raven.app.core.designsystem
 
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RAVEN_DRAWER_BREAKPOINT_DP
 import com.raven.app.core.designsystem.component.RAVEN_RAIL_BREAKPOINT_DP
+import com.raven.app.core.designsystem.component.RavenSafeCoverVisualMode
 import com.raven.app.core.designsystem.component.RavenTopDestination
+import com.raven.app.core.designsystem.component.computeDragSelectRange
 import com.raven.app.core.designsystem.component.displayLabel
+import com.raven.app.core.designsystem.component.isRavenDrawerWidth
 import com.raven.app.core.designsystem.component.isRavenRailWidth
+import com.raven.app.core.designsystem.component.resolveRavenNavigationSuiteType
+import com.raven.app.core.designsystem.component.resolveSafeCoverVisualMode
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RAVEN_TABULAR_FONT_FEATURE
 import com.raven.app.core.designsystem.theme.RavenColors
 import com.raven.app.core.designsystem.theme.RavenDarkColorScheme
@@ -15,12 +23,16 @@ import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.designsystem.theme.RavenTypography
+import com.raven.app.core.designsystem.theme.extractAmbientCoverColor
+import com.raven.app.core.designsystem.theme.extractAmbientCoverColorFromArgb
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.RavenRoute
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,8 +48,9 @@ class RavenDesignTokensTest {
         assertEquals(Color(0xFF2A2A33), RavenColors.OutlineSubtle)
         assertEquals(Color(0xFFF5F5F7), RavenColors.InkPrimary)
         assertEquals(Color(0xFF9E9EA8), RavenColors.InkSecondary)
-        assertEquals(Color(0xFF6E6E78), RavenColors.InkTertiary)
+        assertEquals(Color(0xFF868692), RavenColors.InkTertiary)
         assertEquals(Color(0xFFFF4D58), RavenColors.Crimson)
+        assertEquals(Color(0xFFD02835), RavenColors.CrimsonFill)
         assertEquals(Color(0xFFF5F5F7), RavenColors.PrimaryCtaContainer)
         assertEquals(Color(0xFF09090B), RavenColors.PrimaryCtaInk)
         assertEquals(0.78f, RavenColors.SecondaryCtaContainer.alpha, 0.01f)
@@ -45,6 +58,7 @@ class RavenDesignTokensTest {
         assertEquals(Color(0xFF30D158), RavenColors.Success)
         assertEquals(Color(0xFFFFD60A), RavenColors.Warning)
         assertEquals(Color(0xFFFF453A), RavenColors.Error)
+        assertEquals(Color(0xFFD2281C), RavenColors.ErrorFill)
 
         // Regression guard against legacy R34V pink theme (#FF8DB4)
         val legacyPink = Color(0xFFFF8DB4)
@@ -67,6 +81,23 @@ class RavenDesignTokensTest {
         val extended = RavenExtendedColors()
         assertEquals(RavenColors.Canvas, extended.canvas)
         assertEquals(RavenColors.Crimson, extended.crimson)
+        assertEquals(RavenColors.CrimsonFill, extended.crimsonFill)
+        assertEquals(RavenColors.ErrorFill, extended.errorFill)
+    }
+
+    @Test
+    fun `filled accent buttons and tertiary ink satisfy WCAG 2_1 AA contrast at or above 4_5`() {
+        val crimsonFillContrast = wcagContrastRatio(RavenColors.InkPrimary, RavenColors.CrimsonFill)
+        val errorFillContrast = wcagContrastRatio(RavenColors.InkPrimary, RavenColors.ErrorFill)
+        val tertiaryOnCanvas = wcagContrastRatio(RavenColors.InkTertiary, RavenColors.Canvas)
+        val tertiaryOnSurface1 = wcagContrastRatio(RavenColors.InkTertiary, RavenColors.Surface1)
+        val tertiaryOnSurface2 = wcagContrastRatio(RavenColors.InkTertiary, RavenColors.Surface2)
+
+        assertTrue("Expected InkPrimary on CrimsonFill >= 4.5:1, got $crimsonFillContrast", crimsonFillContrast >= 4.5)
+        assertTrue("Expected InkPrimary on ErrorFill >= 4.5:1, got $errorFillContrast", errorFillContrast >= 4.5)
+        assertTrue("Expected InkTertiary on Canvas >= 4.5:1, got $tertiaryOnCanvas", tertiaryOnCanvas >= 4.5)
+        assertTrue("Expected InkTertiary on Surface1 >= 4.5:1, got $tertiaryOnSurface1", tertiaryOnSurface1 >= 4.5)
+        assertTrue("Expected InkTertiary on Surface2 >= 4.5:1, got $tertiaryOnSurface2", tertiaryOnSurface2 >= 4.5)
     }
 
     @Test
@@ -154,6 +185,10 @@ class RavenDesignTokensTest {
         assertTrue(RavenMotion.supportsNativeBlur(sdkInt = 36, reduceTransparency = false))
         assertFalse(RavenMotion.supportsNativeBlur(sdkInt = 31, reduceTransparency = true))
         assertFalse(RavenMotion.supportsNativeBlur(sdkInt = 36, reduceTransparency = true))
+
+        // Pure optical frost gradients work across API 24+ and are gated solely by reduceTransparency
+        assertTrue(RavenMotion.supportsOpticalFrost(reduceTransparency = false))
+        assertFalse(RavenMotion.supportsOpticalFrost(reduceTransparency = true))
     }
 
     @Test
@@ -212,18 +247,80 @@ class RavenDesignTokensTest {
         assertFalse(RavenTopDestination.HOME.matchesRoute(RavenRoute.Settings()))
 
         assertEquals(600, RAVEN_RAIL_BREAKPOINT_DP)
+        assertEquals(1200, RAVEN_DRAWER_BREAKPOINT_DP)
         assertFalse(isRavenRailWidth(360))
         assertFalse(isRavenRailWidth(599))
         assertTrue(isRavenRailWidth(600))
         assertTrue(isRavenRailWidth(840))
         assertTrue(isRavenRailWidth(1199))
         assertFalse(isRavenRailWidth(1200))
-        assertFalse(com.raven.app.core.designsystem.component.isRavenDrawerWidth(1199))
-        assertTrue(com.raven.app.core.designsystem.component.isRavenDrawerWidth(1200))
+        assertFalse(isRavenDrawerWidth(1199))
+        assertTrue(isRavenDrawerWidth(1200))
+
+        assertEquals(NavigationSuiteType.None, resolveRavenNavigationSuiteType(showNavigation = false, widthDp = 1280))
+        assertEquals(NavigationSuiteType.NavigationBar, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 390))
+        assertEquals(NavigationSuiteType.NavigationRail, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 600))
+        assertEquals(NavigationSuiteType.NavigationRail, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 1199))
+        assertEquals(NavigationSuiteType.NavigationDrawer, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 1200))
+        assertEquals(NavigationSuiteType.NavigationDrawer, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 1440))
 
         assertEquals("全部", ComicLanguage.ALL.displayLabel())
         assertEquals("中文", ComicLanguage.CHINESE.displayLabel())
         assertEquals("日文", ComicLanguage.JAPANESE.displayLabel())
         assertEquals("中＋日", ComicLanguage.CHINESE_AND_JAPANESE.displayLabel())
+    }
+
+    @Test
+    fun `safe cover mode, drag multi-select range, and ambient cover color sampling stay deterministic`() {
+        assertNotNull(LocalSafeCoverMode)
+        assertEquals(
+            RavenSafeCoverVisualMode.NONE,
+            resolveSafeCoverVisualMode(safeCoverMode = false, allowPrivacyBlur = true, sdkInt = 34),
+        )
+        assertEquals(
+            RavenSafeCoverVisualMode.NONE,
+            resolveSafeCoverVisualMode(safeCoverMode = true, allowPrivacyBlur = false, sdkInt = 34),
+        )
+        assertEquals(
+            RavenSafeCoverVisualMode.NATIVE_BLUR,
+            resolveSafeCoverVisualMode(safeCoverMode = true, allowPrivacyBlur = true, sdkInt = 31),
+        )
+        assertEquals(
+            RavenSafeCoverVisualMode.OBSIDIAN_MASK,
+            resolveSafeCoverVisualMode(safeCoverMode = true, allowPrivacyBlur = true, sdkInt = 30),
+        )
+
+        assertEquals(2..5, computeDragSelectRange(2, 5))
+        assertEquals(2..5, computeDragSelectRange(5, 2))
+        assertEquals(3..3, computeDragSelectRange(3, 3))
+
+        // Ambient cover color sampling falls back on null/empty/grayscale and extracts desaturated hue on color inputs
+        assertEquals(RavenColors.Crimson, extractAmbientCoverColor(null))
+        assertEquals(RavenColors.Crimson, extractAmbientCoverColorFromArgb(intArrayOf()))
+        assertEquals(
+            RavenColors.Crimson,
+            extractAmbientCoverColorFromArgb(IntArray(16) { 0xFF808080.toInt() }),
+        )
+        val blueSample = extractAmbientCoverColorFromArgb(IntArray(64) { 0xFF1E88E5.toInt() })
+        assertTrue("Expected dominant blue channel > red channel, got $blueSample", blueSample.blue > blueSample.red)
+        assertEquals(1f, blueSample.alpha, 0.001f)
+    }
+
+    private fun wcagContrastRatio(foreground: Color, background: Color): Double {
+        val l1 = relativeLuminance(foreground)
+        val l2 = relativeLuminance(background)
+        val lighter = maxOf(l1, l2)
+        val darker = minOf(l1, l2)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
+
+    private fun relativeLuminance(color: Color): Double {
+        fun linearize(channel: Float): Double {
+            val c = channel.toDouble()
+            return if (c <= 0.03928) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
+        }
+        return 0.2126 * linearize(color.red) +
+            0.7152 * linearize(color.green) +
+            0.0722 * linearize(color.blue)
     }
 }

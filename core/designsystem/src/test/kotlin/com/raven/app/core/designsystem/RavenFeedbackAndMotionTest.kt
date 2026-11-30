@@ -142,6 +142,13 @@ class RavenFeedbackAndMotionTest {
         assertFalse(RavenLayout.supportsCenteredSheet(599))
         assertTrue(RavenLayout.supportsCenteredSheet(600))
         assertTrue(RavenLayout.supportsCenteredSheet(1200))
+
+        // Landscape phones (>= 600dp wide, < 480dp tall) must stay bottom-anchored, not centered
+        assertFalse(RavenLayout.supportsCenteredSheet(widthDp = 840, heightDp = 360))
+        assertFalse(RavenLayout.supportsCenteredSheet(widthDp = 600, heightDp = 479))
+        assertTrue(RavenLayout.supportsCenteredSheet(widthDp = 600, heightDp = 480))
+        assertTrue(RavenLayout.supportsCenteredSheet(widthDp = 840, heightDp = 600))
+        assertTrue(RavenLayout.supportsCenteredSheet(widthDp = 1200, heightDp = 800))
     }
 
     @Test

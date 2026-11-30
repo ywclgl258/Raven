@@ -11,6 +11,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,8 +29,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -59,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +72,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -77,6 +84,8 @@ import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenLayout
+import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
@@ -115,9 +124,13 @@ fun RavenHeroBanner(
     val motionReduced = LocalMotionReduced.current
     val reduceTransparency = LocalReduceTransparency.current
     val feedback = LocalRavenFeedback.current
+    val fontScale = LocalDensity.current.fontScale
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isLifecycleResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val screenHeightDp = rememberRavenWindowSize().heightDp
+    val minHeightForFont = (240f + (fontScale - 1f).coerceAtLeast(0f) * 90f).dp
     val effectiveBannerHeight = if (screenHeightDp in 1..600) {
-        minOf(bannerHeight, (screenHeightDp * 0.60f).dp).coerceAtLeast(240.dp)
+        minOf(bannerHeight, (screenHeightDp * 0.65f).dp).coerceAtLeast(minHeightForFont.coerceAtMost(bannerHeight))
     } else {
         bannerHeight
     }
@@ -125,7 +138,11 @@ fun RavenHeroBanner(
     val scope = rememberCoroutineScope()
     var paused by rememberSaveable { mutableStateOf(false) }
 
-    val canAutoAdvance = items.size > 1 && !paused && !motionReduced && autoAdvanceMillis > 0L
+    val canAutoAdvance = items.size > 1 &&
+        !paused &&
+        !motionReduced &&
+        isLifecycleResumed &&
+        autoAdvanceMillis > 0L
     val autoAdvanceProgress = remember { Animatable(0f) }
     LaunchedEffect(canAutoAdvance, pagerState.currentPage, pagerState.isScrollInProgress, items.size) {
         if (canAutoAdvance && !pagerState.isScrollInProgress) {
@@ -142,16 +159,6 @@ fun RavenHeroBanner(
         } else {
             autoAdvanceProgress.snapTo(0f)
         }
-    }
-
-    val specularRimBrush = remember(colors.inkPrimary, colors.hairline) {
-        Brush.verticalGradient(
-            colors = listOf(
-                colors.inkPrimary.copy(alpha = 0.22f),
-                colors.inkPrimary.copy(alpha = 0.08f),
-                colors.hairline,
-            ),
-        )
     }
 
     Box(
@@ -177,7 +184,7 @@ fun RavenHeroBanner(
                 RavenImage(
                     url = item.coverUrl,
                     siteId = item.siteId,
-                    contentDescription = item.title,
+                    contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
@@ -250,7 +257,10 @@ fun RavenHeroBanner(
                         ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    HeroMetadataRow(item = item)
+                    HeroMetadataRow(
+                        item = item,
+                        maxPills = if (fontScale >= 1.5f || screenHeightDp in 1..600) 3 else 5,
+                    )
 
                     RavenTextReveal(
                         text = item.title,
@@ -262,7 +272,9 @@ fun RavenHeroBanner(
                     )
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .widthIn(max = RavenLayout.ButtonMaxWidth)
+                            .fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -303,8 +315,9 @@ fun RavenHeroBanner(
                         RavenFrostedBox(
                             shape = RavenShapes.PillShape,
                             reduceTransparency = reduceTransparency,
-                            borderColor = Color.Transparent,
-                            borderWidth = 0.dp,
+                            borderColor = colors.rimHighlight,
+                            borderWidth = 0.75.dp,
+                            tier = RavenMaterialTier.REGULAR,
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
@@ -327,12 +340,6 @@ fun RavenHeroBanner(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(colors.secondaryCtaContainer)
-                                    .border(
-                                        width = 0.75.dp,
-                                        brush = specularRimBrush,
-                                        shape = RavenShapes.PillShape,
-                                    )
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
@@ -386,18 +393,24 @@ fun RavenHeroBanner(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val indicatorScrollState = rememberScrollState()
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.testTag("hero_page_indicators"),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                        .horizontalScroll(indicatorScrollState)
+                        .testTag("hero_page_indicators"),
                 ) {
+                    val dotMinWidth = if (items.size <= 5) 36.dp else 28.dp
                     repeat(items.size) { index ->
                         val active = pagerState.currentPage == index
                         val dotTrackColor = colors.inkPrimary.copy(alpha = 0.28f)
                         val dotActiveColor = colors.crimson
                         Box(
                             modifier = Modifier
-                                .defaultMinSize(minWidth = 28.dp, minHeight = 48.dp)
+                                .defaultMinSize(minWidth = dotMinWidth, minHeight = 48.dp)
                                 .clickable(
                                     onClick = {
                                         if (!active) {
@@ -488,9 +501,12 @@ fun RavenHeroBanner(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HeroMetadataRow(item: MediaItem) {
+private fun HeroMetadataRow(
+    item: MediaItem,
+    maxPills: Int = 5,
+) {
     val colors = LocalRavenColors.current
-    val pills = remember(item) {
+    val pills = remember(item, maxPills) {
         buildList {
             val duration = RavenFormatters.formatDuration(item.durationSeconds)
             if (duration.isNotEmpty()) add(duration)
@@ -507,7 +523,7 @@ private fun HeroMetadataRow(item: MediaItem) {
                     if (tag.label.isNotBlank()) add(tag.label)
                 }
             }
-        }
+        }.take(maxPills.coerceAtLeast(1))
     }
     if (pills.isEmpty()) return
 

@@ -273,7 +273,7 @@ fun RavenMorphToggleIcon(
     val motionReduced = LocalMotionReduced.current
     val targetTint = if (active) activeTint else inactiveTint
     val scaleAnim = remember { Animatable(1f) }
-    val kickTriggered = remember { booleanArrayOf(false) }
+    val kickTriggered = remember { booleanArrayOf(active) }
 
     LaunchedEffect(active, motionReduced, scaleKick) {
         if (motionReduced || !scaleKick) {

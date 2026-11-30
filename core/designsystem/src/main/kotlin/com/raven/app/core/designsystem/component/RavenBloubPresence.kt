@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -42,6 +43,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.raven.app.core.designsystem.motion.BloubMood
 import com.raven.app.core.designsystem.motion.BloubOrbitArc
 import com.raven.app.core.designsystem.motion.BloubSilhouette
@@ -124,21 +128,24 @@ fun RavenBloubPresence(
         }
     }
 
-    LaunchedEffect(motionReduced) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(motionReduced, lifecycleOwner) {
         if (motionReduced) {
             tapSquash.snapTo(0f)
             winkProgress.snapTo(0f)
             frameTimeSec.floatValue = STATIC_TIME_SEC
             return@LaunchedEffect
         }
-        var lastNanos = 0L
-        while (isActive) {
-            withInfiniteAnimationFrameNanos { now ->
-                if (lastNanos != 0L) {
-                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    frameTimeSec.floatValue += dt
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var lastNanos = 0L
+            while (isActive) {
+                withInfiniteAnimationFrameNanos { now ->
+                    if (lastNanos != 0L) {
+                        val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                        frameTimeSec.floatValue += dt
+                    }
+                    lastNanos = now
                 }
-                lastNanos = now
             }
         }
     }
@@ -198,188 +205,195 @@ fun RavenBloubPresence(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(size)) {
-            val t = if (motionReduced) STATIC_TIME_SEC else frameTimeSec.floatValue
-            val centerX = this.size.width * 0.5f
-            val centerY = this.size.height * 0.5f
-            val baseRadius = this.size.minDimension * 0.34f
-
-            val targetSilhouette = BloubSilhouettes.forMood(currentMood)
-            blendSilhouettes(
-                a = fromSilhouette,
-                b = targetSilhouette,
-                t = morphProgress.value,
-                out = blendedSilhouette,
-            )
-
-            // Apply living idle breathing and interactive squash-and-stretch
-            val breath = if (motionReduced) 0f else loopNoise(t, period = 3.6f, seed = 0.7f)
-            val bounce = tapSquash.value.coerceIn(0f, 1f)
-            val moodPulse = when (currentMood) {
-                BloubMood.SUCCESS -> if (motionReduced) 0f else sin(t * 5.2f) * 0.03f
-                BloubMood.ERROR -> if (motionReduced) 0f else loopNoise(t, period = 1.6f, seed = 4.2f) * 0.025f
-                else -> 0f
-            }
-            val effectiveSx = blendedSilhouette.sx * (1f + breath * 0.025f + bounce * 0.14f)
-            val effectiveSy = blendedSilhouette.sy * (1f - breath * 0.025f - bounce * 0.11f + moodPulse)
-            val savedSx = blendedSilhouette.sx
-            val savedSy = blendedSilhouette.sy
-            val savedCy = blendedSilhouette.cy
-            val effectiveCy = savedCy - bounce * 0.08f + moodPulse * 0.5f
-            blendedSilhouette.sx = effectiveSx
-            blendedSilhouette.sy = effectiveSy
-            blendedSilhouette.cy = effectiveCy
-
-            val haloAlpha = when (currentMood) {
-                BloubMood.ERROR -> 0.18f
-                BloubMood.SUCCESS -> 0.20f
-                BloubMood.ORBIT, BloubMood.SEARCHING -> 0.18f
-                else -> 0.14f
-            }.coerceAtMost(MAX_HALO_ALPHA)
-            val haloColor = when (currentMood) {
-                BloubMood.ERROR -> colors.error
-                BloubMood.SUCCESS -> resolvedAccent
-                else -> resolvedAccent
-            }
-
-            // 1. Subtle obsidian accent halo (strictly capped <= 0.22f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        haloColor.copy(alpha = haloAlpha),
-                        haloColor.copy(alpha = haloAlpha * 0.32f),
-                        Color.Transparent,
-                    ),
-                    center = Offset(centerX, centerY),
-                    radius = baseRadius * 1.85f,
-                ),
-                center = Offset(centerX, centerY),
-                radius = baseRadius * 1.85f,
-            )
-
-            // 2. Depth-sorted back orbital rings
-            val arcs = if (currentMood == BloubMood.ORBIT || currentMood == BloubMood.SEARCHING) {
-                computeOrbitArcs(t = t, scale = baseRadius)
-            } else {
-                emptyList()
-            }
-            for (arc in arcs) {
-                if (!arc.isFront) {
-                    drawOrbitArc(
-                        arc = arc,
-                        centerX = centerX,
-                        centerY = centerY,
-                        primaryColor = resolvedAccent,
-                        secondaryColor = colors.lightRimTop,
-                        baseStrokePx = 1.6.dp.toPx(),
-                        arcPath = arcPath,
+        Box(
+            modifier = Modifier
+                .size(size)
+                .drawWithCache {
+                    val centerX = this.size.width * 0.5f
+                    val centerY = this.size.height * 0.5f
+                    val baseRadius = this.size.minDimension * 0.34f
+                    val haloAlpha = when (currentMood) {
+                        BloubMood.ERROR -> 0.18f
+                        BloubMood.SUCCESS -> 0.20f
+                        BloubMood.ORBIT, BloubMood.SEARCHING -> 0.18f
+                        else -> 0.14f
+                    }.coerceAtMost(MAX_HALO_ALPHA)
+                    val haloColor = when (currentMood) {
+                        BloubMood.ERROR -> colors.error
+                        BloubMood.SUCCESS -> resolvedAccent
+                        else -> resolvedAccent
+                    }
+                    val haloBrush = Brush.radialGradient(
+                        colors = listOf(
+                            haloColor.copy(alpha = haloAlpha),
+                            haloColor.copy(alpha = haloAlpha * 0.32f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(centerX, centerY),
+                        radius = baseRadius * 1.85f,
                     )
-                }
-            }
-
-            // 3. Catmull-Rom morphed Dark Obsidian glass body
-            val projectedCount = projectSilhouettePoints(
-                silhouette = blendedSilhouette,
-                centerX = centerX,
-                centerY = centerY,
-                baseRadius = baseRadius,
-                outPoints = pointsBuffer,
-            )
-            blendedSilhouette.sx = savedSx
-            blendedSilhouette.sy = savedSy
-            blendedSilhouette.cy = savedCy
-
-            if (projectedCount >= 3) {
-                writeCatmullRomClosedPath(
-                    pointsXY = pointsBuffer,
-                    pointCount = projectedCount,
-                    outPath = bodyPath,
-                )
-                drawPath(
-                    path = bodyPath,
-                    brush = Brush.radialGradient(
+                    val bodyFillBrush = Brush.radialGradient(
                         colors = listOf(colors.surface3, colors.surface2, colors.surface1),
                         center = Offset(centerX - baseRadius * 0.24f, centerY - baseRadius * 0.28f),
                         radius = baseRadius * 1.55f,
-                    ),
-                )
-                if (currentMood == BloubMood.ERROR) {
-                    drawPath(path = bodyPath, color = colors.error.copy(alpha = 0.12f))
-                } else if (currentMood == BloubMood.SUCCESS) {
-                    drawPath(path = bodyPath, color = resolvedAccent.copy(alpha = 0.10f))
-                }
-                drawPath(
-                    path = bodyPath,
-                    brush = Brush.verticalGradient(
+                    )
+                    val bodyRimBrush = Brush.verticalGradient(
                         colors = listOf(colors.lightRimTop, colors.lightRimBottom),
                         startY = centerY - baseRadius,
                         endY = centerY + baseRadius,
-                    ),
-                    style = Stroke(width = 1.1.dp.toPx()),
-                )
-            }
-
-            val faceCenterX = centerX + blendedSilhouette.cx * baseRadius
-            val faceCenterY = centerY + effectiveCy * baseRadius
-
-            // 3b. Sleek Raven crimson feather-crest flick at top-left crown
-            drawFeatherCrest(
-                centerX = faceCenterX,
-                centerY = faceCenterY,
-                baseRadius = baseRadius,
-                sx = effectiveSx,
-                sy = effectiveSy,
-                bodyRotRad = blendedSilhouette.rot,
-                swayDeg = if (motionReduced) 0f else breath * 3.5f - bounce * 5.5f,
-                crestColor = resolvedAccent,
-                rimHighlightColor = colors.lightRimTop,
-                crestPath = crestPath,
-            )
-
-            // 4. Expressive Raven bean-eyes (豆豆眼) & mood/wink mouth
-            drawBeanEyes(
-                mood = currentMood,
-                t = t,
-                motionReduced = motionReduced,
-                winkAmount = winkProgress.value.coerceIn(0f, 1f),
-                centerX = faceCenterX,
-                centerY = faceCenterY,
-                baseRadius = baseRadius,
-                bodyRotRad = blendedSilhouette.rot,
-                inkColor = colors.inkPrimary,
-                accentColor = if (currentMood == BloubMood.ERROR) colors.error else resolvedAccent,
-                errorColor = colors.error,
-                mouthPath = mouthPath,
-            )
-
-            // 5. Depth-sorted front orbital rings
-            for (arc in arcs) {
-                if (arc.isFront) {
-                    drawOrbitArc(
-                        arc = arc,
-                        centerX = centerX,
-                        centerY = centerY,
-                        primaryColor = resolvedAccent,
-                        secondaryColor = colors.inkPrimary,
-                        baseStrokePx = 1.6.dp.toPx(),
-                        arcPath = arcPath,
                     )
-                }
-            }
+                    val bodyStroke = Stroke(width = 1.1.dp.toPx())
+                    val orbitBaseStrokePx = 1.6.dp.toPx()
 
-            // 6. Spiral vortex particles for SEARCHING mood
-            if (currentMood == BloubMood.SEARCHING) {
-                val particles = computeSpiralParticles(t = t, scale = baseRadius * 1.08f, count = 9)
-                for (particle in particles) {
-                    val particleColor = if (particle.index % 2 == 0) resolvedAccent else colors.inkPrimary
-                    drawCircle(
-                        color = particleColor.copy(alpha = particle.alpha),
-                        radius = particle.radius.coerceAtLeast(1.dp.toPx()),
-                        center = Offset(centerX + particle.x, centerY + particle.y),
-                    )
-                }
-            }
-        }
+                    onDrawBehind {
+                        val t = if (motionReduced) STATIC_TIME_SEC else frameTimeSec.floatValue
+                        val targetSilhouette = BloubSilhouettes.forMood(currentMood)
+                        blendSilhouettes(
+                            a = fromSilhouette,
+                            b = targetSilhouette,
+                            t = morphProgress.value,
+                            out = blendedSilhouette,
+                        )
+
+                        // Apply living idle breathing and interactive squash-and-stretch
+                        val breath = if (motionReduced) 0f else loopNoise(t, period = 3.6f, seed = 0.7f)
+                        val bounce = tapSquash.value.coerceIn(0f, 1f)
+                        val moodPulse = when (currentMood) {
+                            BloubMood.SUCCESS -> if (motionReduced) 0f else sin(t * 5.2f) * 0.03f
+                            BloubMood.ERROR -> if (motionReduced) 0f else loopNoise(t, period = 1.6f, seed = 4.2f) * 0.025f
+                            else -> 0f
+                        }
+                        val effectiveSx = blendedSilhouette.sx * (1f + breath * 0.025f + bounce * 0.14f)
+                        val effectiveSy = blendedSilhouette.sy * (1f - breath * 0.025f - bounce * 0.11f + moodPulse)
+                        val savedSx = blendedSilhouette.sx
+                        val savedSy = blendedSilhouette.sy
+                        val savedCy = blendedSilhouette.cy
+                        val effectiveCy = savedCy - bounce * 0.08f + moodPulse * 0.5f
+                        blendedSilhouette.sx = effectiveSx
+                        blendedSilhouette.sy = effectiveSy
+                        blendedSilhouette.cy = effectiveCy
+
+                        // 1. Subtle obsidian accent halo (strictly capped <= 0.22f)
+                        drawCircle(
+                            brush = haloBrush,
+                            center = Offset(centerX, centerY),
+                            radius = baseRadius * 1.85f,
+                        )
+
+                        // 2. Depth-sorted back orbital rings
+                        val arcs = if (currentMood == BloubMood.ORBIT || currentMood == BloubMood.SEARCHING) {
+                            computeOrbitArcs(t = t, scale = baseRadius)
+                        } else {
+                            emptyList()
+                        }
+                        for (arc in arcs) {
+                            if (!arc.isFront) {
+                                drawOrbitArc(
+                                    arc = arc,
+                                    centerX = centerX,
+                                    centerY = centerY,
+                                    primaryColor = resolvedAccent,
+                                    secondaryColor = colors.lightRimTop,
+                                    baseStrokePx = orbitBaseStrokePx,
+                                    arcPath = arcPath,
+                                )
+                            }
+                        }
+
+                        // 3. Catmull-Rom morphed Dark Obsidian glass body
+                        val projectedCount = projectSilhouettePoints(
+                            silhouette = blendedSilhouette,
+                            centerX = centerX,
+                            centerY = centerY,
+                            baseRadius = baseRadius,
+                            outPoints = pointsBuffer,
+                        )
+                        blendedSilhouette.sx = savedSx
+                        blendedSilhouette.sy = savedSy
+                        blendedSilhouette.cy = savedCy
+
+                        if (projectedCount >= 3) {
+                            writeCatmullRomClosedPath(
+                                pointsXY = pointsBuffer,
+                                pointCount = projectedCount,
+                                outPath = bodyPath,
+                            )
+                            drawPath(path = bodyPath, brush = bodyFillBrush)
+                            if (currentMood == BloubMood.ERROR) {
+                                drawPath(path = bodyPath, color = colors.error.copy(alpha = 0.12f))
+                            } else if (currentMood == BloubMood.SUCCESS) {
+                                drawPath(path = bodyPath, color = resolvedAccent.copy(alpha = 0.10f))
+                            }
+                            drawPath(
+                                path = bodyPath,
+                                brush = bodyRimBrush,
+                                style = bodyStroke,
+                            )
+                        }
+
+                        val faceCenterX = centerX + blendedSilhouette.cx * baseRadius
+                        val faceCenterY = centerY + effectiveCy * baseRadius
+
+                        // 3b. Sleek Raven crimson feather-crest flick at top-left crown
+                        drawFeatherCrest(
+                            centerX = faceCenterX,
+                            centerY = faceCenterY,
+                            baseRadius = baseRadius,
+                            sx = effectiveSx,
+                            sy = effectiveSy,
+                            bodyRotRad = blendedSilhouette.rot,
+                            swayDeg = if (motionReduced) 0f else breath * 3.5f - bounce * 5.5f,
+                            crestColor = resolvedAccent,
+                            rimHighlightColor = colors.lightRimTop,
+                            crestPath = crestPath,
+                        )
+
+                        // 4. Expressive Raven bean-eyes (豆豆眼) & mood/wink mouth
+                        drawBeanEyes(
+                            mood = currentMood,
+                            t = t,
+                            motionReduced = motionReduced,
+                            winkAmount = winkProgress.value.coerceIn(0f, 1f),
+                            centerX = faceCenterX,
+                            centerY = faceCenterY,
+                            baseRadius = baseRadius,
+                            bodyRotRad = blendedSilhouette.rot,
+                            inkColor = colors.inkPrimary,
+                            accentColor = if (currentMood == BloubMood.ERROR) colors.error else resolvedAccent,
+                            errorColor = colors.error,
+                            mouthPath = mouthPath,
+                        )
+
+                        // 5. Depth-sorted front orbital rings
+                        for (arc in arcs) {
+                            if (arc.isFront) {
+                                drawOrbitArc(
+                                    arc = arc,
+                                    centerX = centerX,
+                                    centerY = centerY,
+                                    primaryColor = resolvedAccent,
+                                    secondaryColor = colors.inkPrimary,
+                                    baseStrokePx = orbitBaseStrokePx,
+                                    arcPath = arcPath,
+                                )
+                            }
+                        }
+
+                        // 6. Spiral vortex particles for SEARCHING mood
+                        if (currentMood == BloubMood.SEARCHING) {
+                            val particles = computeSpiralParticles(t = t, scale = baseRadius * 1.08f, count = 9)
+                            for (particle in particles) {
+                                val particleColor = if (particle.index % 2 == 0) resolvedAccent else colors.inkPrimary
+                                drawCircle(
+                                    color = particleColor.copy(alpha = particle.alpha),
+                                    radius = particle.radius.coerceAtLeast(1.dp.toPx()),
+                                    center = Offset(centerX + particle.x, centerY + particle.y),
+                                )
+                            }
+                        }
+                    }
+                },
+        )
     }
 }
 
@@ -404,99 +418,107 @@ fun RavenBloubLoadingIndicator(
     val arcPath = remember { Path() }
     var tapCount by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(motionReduced) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(motionReduced, lifecycleOwner) {
         if (motionReduced) {
             frameTimeSec.floatValue = STATIC_TIME_SEC
             return@LaunchedEffect
         }
-        var lastNanos = 0L
-        while (isActive) {
-            withInfiniteAnimationFrameNanos { now ->
-                if (lastNanos != 0L) {
-                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    frameTimeSec.floatValue += dt
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var lastNanos = 0L
+            while (isActive) {
+                withInfiniteAnimationFrameNanos { now ->
+                    if (lastNanos != 0L) {
+                        val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                        frameTimeSec.floatValue += dt
+                    }
+                    lastNanos = now
                 }
-                lastNanos = now
             }
         }
     }
 
-    Canvas(modifier = modifier.size(size)) {
-        val t = if (motionReduced) STATIC_TIME_SEC else frameTimeSec.floatValue
-        val centerX = this.size.width * 0.5f
-        val centerY = this.size.height * 0.5f
-        val baseRadius = this.size.minDimension * 0.34f
-        val arcs = computeOrbitArcs(t = t, scale = baseRadius)
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    resolvedAccent.copy(alpha = 0.18f),
-                    Color.Transparent,
-                ),
-                center = Offset(centerX, centerY),
-                radius = baseRadius * 1.7f,
-            ),
-            center = Offset(centerX, centerY),
-            radius = baseRadius * 1.7f,
-        )
-
-        for (arc in arcs) {
-            if (!arc.isFront) {
-                drawOrbitArc(
-                    arc = arc,
-                    centerX = centerX,
-                    centerY = centerY,
-                    primaryColor = resolvedAccent,
-                    secondaryColor = colors.lightRimTop,
-                    baseStrokePx = 1.4.dp.toPx(),
-                    arcPath = arcPath,
+    Box(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val centerX = this.size.width * 0.5f
+                val centerY = this.size.height * 0.5f
+                val baseRadius = this.size.minDimension * 0.34f
+                val haloBrush = Brush.radialGradient(
+                    colors = listOf(
+                        resolvedAccent.copy(alpha = 0.18f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(centerX, centerY),
+                    radius = baseRadius * 1.7f,
                 )
-            }
-        }
-
-        val count = projectSilhouettePoints(
-            silhouette = BloubSilhouettes.CompactCore,
-            centerX = centerX,
-            centerY = centerY,
-            baseRadius = baseRadius,
-            outPoints = pointsBuffer,
-        )
-        if (count >= 3) {
-            writeCatmullRomClosedPath(pointsBuffer, count, bodyPath)
-            drawPath(
-                path = bodyPath,
-                brush = Brush.radialGradient(
+                val bodyFillBrush = Brush.radialGradient(
                     colors = listOf(colors.surface3, colors.surface1),
                     center = Offset(centerX - baseRadius * 0.2f, centerY - baseRadius * 0.2f),
                     radius = baseRadius * 1.2f,
-                ),
-            )
-            drawPath(
-                path = bodyPath,
-                brush = Brush.verticalGradient(
+                )
+                val bodyRimBrush = Brush.verticalGradient(
                     colors = listOf(colors.lightRimTop, colors.hairline),
                     startY = centerY - baseRadius * 0.7f,
                     endY = centerY + baseRadius * 0.7f,
-                ),
-                style = Stroke(width = 0.9.dp.toPx()),
-            )
-        }
-
-        for (arc in arcs) {
-            if (arc.isFront) {
-                drawOrbitArc(
-                    arc = arc,
-                    centerX = centerX,
-                    centerY = centerY,
-                    primaryColor = resolvedAccent,
-                    secondaryColor = colors.inkPrimary,
-                    baseStrokePx = 1.4.dp.toPx(),
-                    arcPath = arcPath,
                 )
-            }
-        }
-    }
+                val bodyStroke = Stroke(width = 0.9.dp.toPx())
+                val orbitStrokePx = 1.4.dp.toPx()
+
+                onDrawBehind {
+                    val t = if (motionReduced) STATIC_TIME_SEC else frameTimeSec.floatValue
+                    val arcs = computeOrbitArcs(t = t, scale = baseRadius)
+
+                    drawCircle(
+                        brush = haloBrush,
+                        center = Offset(centerX, centerY),
+                        radius = baseRadius * 1.7f,
+                    )
+
+                    for (arc in arcs) {
+                        if (!arc.isFront) {
+                            drawOrbitArc(
+                                arc = arc,
+                                centerX = centerX,
+                                centerY = centerY,
+                                primaryColor = resolvedAccent,
+                                secondaryColor = colors.lightRimTop,
+                                baseStrokePx = orbitStrokePx,
+                                arcPath = arcPath,
+                            )
+                        }
+                    }
+
+                    val count = projectSilhouettePoints(
+                        silhouette = BloubSilhouettes.CompactCore,
+                        centerX = centerX,
+                        centerY = centerY,
+                        baseRadius = baseRadius,
+                        outPoints = pointsBuffer,
+                    )
+                    if (count >= 3) {
+                        writeCatmullRomClosedPath(pointsBuffer, count, bodyPath)
+                        drawPath(path = bodyPath, brush = bodyFillBrush)
+                        drawPath(path = bodyPath, brush = bodyRimBrush, style = bodyStroke)
+                    }
+
+                    for (arc in arcs) {
+                        if (arc.isFront) {
+                            drawOrbitArc(
+                                arc = arc,
+                                centerX = centerX,
+                                centerY = centerY,
+                                primaryColor = resolvedAccent,
+                                secondaryColor = colors.inkPrimary,
+                                baseStrokePx = orbitStrokePx,
+                                arcPath = arcPath,
+                            )
+                        }
+                    }
+                }
+            },
+    )
 }
 
 /**

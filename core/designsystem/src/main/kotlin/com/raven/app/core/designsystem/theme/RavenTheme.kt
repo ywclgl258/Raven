@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,15 +23,23 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 
 /**
+ * Boss Key ("一键封面模糊 / 安全封面模式") switch consumed by [com.raven.app.core.designsystem.component.RavenImage].
+ * When enabled, covers with `allowPrivacyBlur = true` are blurred (API 31+) or masked with an
+ * opaque Dark Obsidian veil (API 24–30).
+ */
+val LocalSafeCoverMode = compositionLocalOf { false }
+
+/**
  * Root theme for Raven (`渡鸦`) implementing **Dark Obsidian × Apple HIG Precision × Netflix Cinema**.
  *
  * Provides [RavenDarkColorScheme], [RavenTypography], [RavenShapes], [LocalRavenColors],
- * [LocalReduceTransparency], [LocalMotionReduced], and [LocalRavenFeedback].
+ * [LocalReduceTransparency], [LocalMotionReduced], [LocalSafeCoverMode], and [LocalRavenFeedback].
  */
 @Composable
 fun RavenTheme(
     reduceTransparency: Boolean = false,
     uiSoundEffectsEnabled: Boolean = true,
+    safeCoverMode: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -87,6 +96,7 @@ fun RavenTheme(
         LocalRavenColors provides extendedColors,
         LocalReduceTransparency provides reduceTransparency,
         LocalMotionReduced provides motionReduced,
+        LocalSafeCoverMode provides safeCoverMode,
         LocalRavenFeedback provides feedbackController,
         LocalContentColor provides extendedColors.inkPrimary,
     ) {
@@ -120,6 +130,11 @@ object RavenTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalMotionReduced.current
+
+    val safeCoverMode: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalSafeCoverMode.current
 }
 
 private fun isSystemMotionReduced(context: Context): Boolean = runCatching {
@@ -128,5 +143,5 @@ private fun isSystemMotionReduced(context: Context): Boolean = runCatching {
         Settings.Global.ANIMATOR_DURATION_SCALE,
         1f,
     )
-    scale == 0f
+    scale <= 0f
 }.getOrDefault(false)

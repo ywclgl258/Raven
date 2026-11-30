@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -198,6 +201,7 @@ fun RavenBottomSheet(
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     dismissOnScrimClick: Boolean = true,
     confirmValueChange: (SheetValue) -> Boolean = { true },
+    dismissOnBackPress: Boolean = dismissOnScrimClick,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -206,24 +210,29 @@ fun RavenBottomSheet(
     val windowSize = rememberRavenWindowSize()
     val screenWidthDp = windowSize.widthDp
     val screenHeightDp = windowSize.heightDp
-    val isLandscapePhone = screenWidthDp > screenHeightDp && screenWidthDp < RavenLayout.BREAKPOINT_MD_DP
+    val isLandscapePhone = screenWidthDp > screenHeightDp &&
+        screenHeightDp < RavenLayout.SHEET_CENTER_MIN_VIEWPORT_HEIGHT_DP
 
     val useCenterPanel = when (presentation) {
         RavenSheetPresentation.Bottom -> false
         RavenSheetPresentation.Center,
         RavenSheetPresentation.Auto,
-        -> RavenLayout.supportsCenteredSheet(screenWidthDp)
+        -> RavenLayout.supportsCenteredSheet(screenWidthDp, screenHeightDp)
     }
+    val containerFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         feedback.perform(RavenFeedbackEffect.SHEET_OPEN)
+        runCatching { containerFocusRequester.requestFocus() }
     }
 
     if (useCenterPanel) {
         val motionReduced = LocalMotionReduced.current
-        val maxHeight = (minOf(screenHeightDp, screenWidthDp).coerceAtLeast(360) *
-            RavenLayout.SHEET_CENTER_MAX_HEIGHT_FRACTION).dp
-        val effectiveMaxHeight = maxOf(maxHeight, (screenHeightDp * RavenLayout.SHEET_CENTER_MAX_HEIGHT_FRACTION).dp)
+        val maxAvailableHeight = (screenHeightDp - 40).coerceAtLeast(160)
+        val effectiveMaxHeight = (screenHeightDp * RavenLayout.SHEET_CENTER_MAX_HEIGHT_FRACTION)
+            .coerceAtMost(maxAvailableHeight.toFloat())
+            .coerceAtLeast(160f)
+            .dp
         val containerColor = colors.surface2
         val borderColor = if (reduceTransparency) colors.outlineSubtle else colors.hairline
         val enterProgress = remember(motionReduced) { Animatable(if (motionReduced) 1f else 0f) }
@@ -256,13 +265,11 @@ fun RavenBottomSheet(
         }
 
         Dialog(
-            onDismissRequest = {
-                if (dismissOnScrimClick) onDismissRequest()
-            },
+            onDismissRequest = onDismissRequest,
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
                 dismissOnClickOutside = dismissOnScrimClick,
-                dismissOnBackPress = dismissOnScrimClick,
+                dismissOnBackPress = dismissOnBackPress,
             ),
         ) {
             Surface(
@@ -271,6 +278,8 @@ fun RavenBottomSheet(
                     .widthIn(max = RavenLayout.SheetCenterMaxWidth)
                     .fillMaxWidth()
                     .then(detentModifier)
+                    .focusRequester(containerFocusRequester)
+                    .focusable()
                     .graphicsLayer {
                         val p = enterProgress.value
                         alpha = p
@@ -281,7 +290,7 @@ fun RavenBottomSheet(
                     }
                     .border(0.75.dp, borderColor, RavenShapes.DialogShape)
                     .onPreviewKeyEvent { keyEvent ->
-                        if (dismissOnScrimClick &&
+                        if (dismissOnBackPress &&
                             keyEvent.type == KeyEventType.KeyUp &&
                             keyEvent.key == Key.Escape
                         ) {
@@ -336,8 +345,10 @@ fun RavenBottomSheet(
         modifier = modifier
             .statusBarsPadding()
             .padding(top = RavenLayout.SheetLargeTopClearance)
+            .focusRequester(containerFocusRequester)
+            .focusable()
             .onPreviewKeyEvent { keyEvent ->
-                if (dismissOnScrimClick &&
+                if (dismissOnBackPress &&
                     keyEvent.type == KeyEventType.KeyUp &&
                     keyEvent.key == Key.Escape
                 ) {
@@ -357,7 +368,7 @@ fun RavenBottomSheet(
         scrimColor = colors.canvas.copy(alpha = 0.62f),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = dismissOnScrimClick,
+            shouldDismissOnBackPress = dismissOnBackPress,
         ),
         dragHandle = {
             Box(

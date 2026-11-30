@@ -76,6 +76,7 @@ object RavenLayout {
     val SheetCenterDefaultHeight: Dp = 560.dp
     val SheetCenterMinHeight: Dp = 320.dp
     const val SHEET_CENTER_MAX_HEIGHT_FRACTION: Float = 0.90f
+    const val SHEET_CENTER_MIN_VIEWPORT_HEIGHT_DP: Int = 480
 
     // Desktop / large-screen content constraint
     val DesktopContentMaxWidth: Dp = 1280.dp
@@ -93,8 +94,14 @@ object RavenLayout {
         return available.coerceAtMost(DialogMaxWidth.value.toInt()).dp
     }
 
-    /** Returns true on medium/expanded/large screens (`>= 600dp`) where centered sheets are supported. */
-    fun supportsCenteredSheet(widthDp: Int): Boolean = widthDp >= BREAKPOINT_MD_DP
+    /**
+     * Returns true on medium/expanded/large screens (`widthDp >= 600dp` and `heightDp >= 480dp`)
+     * where centered sheets are supported without cramping landscape phones.
+     */
+    fun supportsCenteredSheet(
+        widthDp: Int,
+        heightDp: Int = Int.MAX_VALUE,
+    ): Boolean = widthDp >= BREAKPOINT_MD_DP && heightDp >= SHEET_CENTER_MIN_VIEWPORT_HEIGHT_DP
 
     fun gridSpecForWidth(widthDp: Int): RavenGridSpec = when {
         widthDp < BREAKPOINT_SM_DP -> RavenGridSpec(

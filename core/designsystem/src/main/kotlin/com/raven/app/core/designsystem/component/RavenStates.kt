@@ -58,7 +58,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -214,6 +218,7 @@ fun RavenEmptyState(
             RavenBloubPresence(
                 mood = BloubMood.EMPTY,
                 size = 72.dp,
+                interactive = false,
             )
             if (!isDefaultIcon) {
                 Box(
@@ -244,6 +249,7 @@ fun RavenEmptyState(
             style = MaterialTheme.typography.titleLarge,
             color = colors.inkPrimary,
             textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
         )
 
         Text(
@@ -294,6 +300,7 @@ fun RavenErrorState(
             mood = BloubMood.ERROR,
             size = 64.dp,
             accentColor = colors.error,
+            interactive = false,
         )
 
         RavenTextReveal(
@@ -301,6 +308,7 @@ fun RavenErrorState(
             style = MaterialTheme.typography.titleLarge,
             color = colors.inkPrimary,
             textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
         )
 
         Text(
@@ -308,6 +316,7 @@ fun RavenErrorState(
             style = MaterialTheme.typography.bodyMedium,
             color = colors.inkSecondary,
             textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
 
         Spacer(modifier = Modifier.height(4.dp))

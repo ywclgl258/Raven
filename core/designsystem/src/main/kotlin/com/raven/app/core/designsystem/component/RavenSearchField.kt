@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,14 +42,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -59,6 +58,8 @@ import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 
@@ -84,7 +85,7 @@ fun RavenSearchField(
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
-    val haptic = LocalHapticFeedback.current
+    val feedback = LocalRavenFeedback.current
     val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     var textFieldValueState by remember {
@@ -98,29 +99,31 @@ fun RavenSearchField(
     val pendingDispatched = remember { ArrayDeque<String>() }
     var lastExternalQuery by remember { mutableStateOf(query) }
 
-    if (query != lastExternalQuery) {
-        lastExternalQuery = query
-        val matchedIndex = pendingDispatched.indexOf(query)
-        if (matchedIndex >= 0) {
-            repeat(matchedIndex + 1) { pendingDispatched.removeFirst() }
-        } else if (query != textFieldValueState.text) {
-            pendingDispatched.clear()
+    SideEffect {
+        if (query != lastExternalQuery) {
+            lastExternalQuery = query
+            val matchedIndex = pendingDispatched.indexOf(query)
+            if (matchedIndex >= 0) {
+                repeat(matchedIndex + 1) { pendingDispatched.removeFirst() }
+            } else if (query != textFieldValueState.text) {
+                pendingDispatched.clear()
+                textFieldValueState = TextFieldValue(
+                    text = query,
+                    selection = TextRange(query.length),
+                )
+            }
+        } else if (!focused && query != textFieldValueState.text && pendingDispatched.isEmpty()) {
             textFieldValueState = TextFieldValue(
                 text = query,
                 selection = TextRange(query.length),
             )
         }
-    } else if (!focused && query != textFieldValueState.text && pendingDispatched.isEmpty()) {
-        textFieldValueState = TextFieldValue(
-            text = query,
-            selection = TextRange(query.length),
-        )
     }
 
     val currentText = textFieldValueState.text
 
     val borderColor by animateColorAsState(
-        targetValue = if (focused) colors.crimson.copy(alpha = 0.85f) else colors.lightRimTop.copy(alpha = 0.14f),
+        targetValue = if (focused) colors.crimson.copy(alpha = 0.85f) else colors.rimHighlight,
         animationSpec = if (motionReduced) {
             snap()
         } else {
@@ -265,7 +268,7 @@ fun RavenSearchField(
             val clearInteraction = remember { MutableInteractionSource() }
             IconButton(
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    feedback.perform(RavenFeedbackEffect.TAP)
                     textFieldValueState = TextFieldValue(text = "", selection = TextRange.Zero)
                     pendingDispatched.clear()
                     if (lastExternalQuery.isNotEmpty()) {

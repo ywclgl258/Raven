@@ -27,11 +27,13 @@ object RavenColors {
     // Off-white ink ramp (reduces OLED halation compared to #FFFFFF)
     val InkPrimary: Color = Color(0xFFF5F5F7)
     val InkSecondary: Color = Color(0xFF9E9EA8)
-    val InkTertiary: Color = Color(0xFF6E6E78)
+    val InkTertiary: Color = Color(0xFF868692) // >= 4.66:1 WCAG AA across Canvas / Surface1 / Surface2
 
     // Raven Crimson — strictly reserved for active nav, progress bars, unread badges, and brand eye.
     // Never flood full-screen backgrounds with Crimson.
     val Crimson: Color = Color(0xFFFF4D58)
+    // Deeper WCAG AA filled-surface Crimson for InkPrimary (#F5F5F7) buttons & pop badges (4.78:1 AA).
+    val CrimsonFill: Color = Color(0xFFD02835)
 
     // High-contrast cinema CTAs
     val PrimaryCtaContainer: Color = Color(0xFFF5F5F7)
@@ -50,6 +52,8 @@ object RavenColors {
     val Success: Color = Color(0xFF30D158)
     val Warning: Color = Color(0xFFFFD60A)
     val Error: Color = Color(0xFFFF453A)
+    // Deeper WCAG AA filled-surface Error for InkPrimary (#F5F5F7) destructive buttons (4.75:1 AA).
+    val ErrorFill: Color = Color(0xFFD2281C)
 
     // Dark shimmer loading gradient stops
     val ShimmerBase: Color = Color(0xFF16161C)
@@ -101,6 +105,8 @@ data class RavenExtendedColors(
     val interactiveGlow: Color = RavenColors.InteractiveGlow,
     val accentGlow: Color = RavenColors.AccentGlow,
     val floatingBarScrim: Color = RavenColors.FloatingBarScrim,
+    val crimsonFill: Color = RavenColors.CrimsonFill,
+    val errorFill: Color = RavenColors.ErrorFill,
 )
 
 val LocalRavenColors = staticCompositionLocalOf { RavenExtendedColors() }

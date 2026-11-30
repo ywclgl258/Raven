@@ -5,8 +5,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -226,12 +226,16 @@ fun RavenShelfPickerSheet(
                                     color = rowBorder,
                                     shape = RavenShapes.ControlShape,
                                 )
-                                .clickable(role = Role.Checkbox) {
-                                    feedback.perform(
-                                        if (shelf.selected) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.TOGGLE_ON,
-                                    )
-                                    onToggleShelf(shelf.id, !shelf.selected)
-                                }
+                                .toggleable(
+                                    value = shelf.selected,
+                                    role = Role.Checkbox,
+                                    onValueChange = { nextSelected ->
+                                        feedback.perform(
+                                            if (nextSelected) RavenFeedbackEffect.TOGGLE_ON else RavenFeedbackEffect.TOGGLE_OFF,
+                                        )
+                                        onToggleShelf(shelf.id, nextSelected)
+                                    },
+                                )
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),

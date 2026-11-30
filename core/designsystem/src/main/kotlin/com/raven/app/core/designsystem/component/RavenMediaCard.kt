@@ -38,8 +38,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -92,6 +94,8 @@ fun RavenVideoCard(
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
+                role = Role.Button,
+                onLongClickLabel = onLongClick?.let { "更多操作" },
                 onClick = {
                     feedback.perform(RavenFeedbackEffect.TAP)
                     onClick()
@@ -120,7 +124,7 @@ fun RavenVideoCard(
             RavenImage(
                 url = item.coverUrl,
                 siteId = item.siteId,
-                contentDescription = item.title,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -213,6 +217,8 @@ fun RavenRankedVideoCard(
     badgeText: String? = null,
 ) {
     val colors = LocalRavenColors.current
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val rankFontSp = minOf(52f, 64f / fontScale).sp
     val posterHeight = cardWidth / RavenFormatters.VIDEO_ASPECT_RATIO
     val rankMinWidth = if (rank >= 10) 56.dp else 34.dp
 
@@ -230,8 +236,8 @@ fun RavenRankedVideoCard(
             Text(
                 text = rank.coerceAtLeast(1).toString(),
                 style = MaterialTheme.typography.displayLarge.tabular().copy(
-                    fontSize = 52.sp,
-                    lineHeight = 52.sp,
+                    fontSize = rankFontSp,
+                    lineHeight = rankFontSp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = (-2).sp,
                     shadow = Shadow(
@@ -296,6 +302,8 @@ fun RavenGalleryCard(
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
+                role = Role.Button,
+                onLongClickLabel = onLongClick?.let { "更多操作" },
                 onClick = {
                     feedback.perform(RavenFeedbackEffect.TAP)
                     onClick()
@@ -324,7 +332,7 @@ fun RavenGalleryCard(
             RavenImage(
                 url = item.coverUrl,
                 siteId = item.siteId,
-                contentDescription = item.title,
+                contentDescription = if (showCaption) null else item.title,
                 contentScale = ContentScale.Crop,
                 onAspectRatioResolved = { ratio ->
                     val clamped = RavenFormatters.clampAspectRatio(ratio)
@@ -426,6 +434,11 @@ fun RavenCompactMediaRow(
         }
     }
     val resolvedSubtitle = subtitle ?: remember(item) { buildMediaMetadataLine(item) }
+    val cardGlassRim = remember(colors.lightRimTop, colors.lightRimBottom) {
+        Brush.verticalGradient(
+            colors = listOf(colors.lightRimTop, colors.lightRimBottom),
+        )
+    }
 
     Row(
         modifier = modifier
@@ -440,14 +453,14 @@ fun RavenCompactMediaRow(
             )
             .border(
                 width = 0.5.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(colors.lightRimTop, colors.lightRimBottom),
-                ),
+                brush = cardGlassRim,
                 shape = RavenShapes.CardShape,
             )
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
+                role = Role.Button,
+                onLongClickLabel = onLongClick?.let { "更多操作" },
                 onClick = {
                     feedback.perform(RavenFeedbackEffect.TAP)
                     onClick()
@@ -474,7 +487,7 @@ fun RavenCompactMediaRow(
             RavenImage(
                 url = item.coverUrl,
                 siteId = item.siteId,
-                contentDescription = item.title,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )

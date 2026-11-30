@@ -47,8 +47,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -152,17 +154,19 @@ fun RavenGroupedRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    interactive: Boolean = onClick != null,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val feedback = LocalRavenFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val hovered by interactionSource.collectIsHoveredAsState()
     val focused by interactionSource.collectIsFocusedAsState()
+    val isInteractive = enabled && interactive
     val rowBackdropColor by animateColorAsState(
         targetValue = when {
-            !enabled || onClick == null -> Color.Transparent
+            !isInteractive -> Color.Transparent
             pressed -> colors.surface2.copy(alpha = 0.72f)
             hovered || focused -> colors.surface2.copy(alpha = 0.42f)
             else -> Color.Transparent
@@ -171,7 +175,7 @@ fun RavenGroupedRow(
         label = "ravenGroupedRowPressHighlight",
     )
     val iconScaleState = animateFloatAsState(
-        targetValue = if (pressed && enabled && onClick != null) 1.08f else 1.0f,
+        targetValue = if (pressed && isInteractive) 1.08f else 1.0f,
         animationSpec = if (motionReduced) snap() else RavenMotion.responsiveSpringSpec(),
         label = "ravenGroupedRowIconScale",
     )
@@ -214,7 +218,7 @@ fun RavenGroupedRow(
             .ravenInteractiveLight(
                 interactionSource = interactionSource,
                 shape = androidx.compose.ui.graphics.RectangleShape,
-                enabled = enabled && onClick != null,
+                enabled = isInteractive,
                 glowColor = colors.interactiveGlow,
                 highlightAlpha = 0.04f,
             )
@@ -319,15 +323,8 @@ fun RavenGroupedSwitchRow(
     enabled: Boolean = true,
 ) {
     val colors = LocalRavenColors.current
-    val motionReduced = LocalMotionReduced.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val switchBackdropColor by animateColorAsState(
-        targetValue = if (pressed && enabled) colors.surface2.copy(alpha = 0.72f) else Color.Transparent,
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = 120),
-        label = "ravenSwitchRowPressHighlight",
-    )
 
     RavenGroupedRow(
         title = title,
@@ -336,8 +333,9 @@ fun RavenGroupedSwitchRow(
         iconTint = iconTint,
         iconContainerColor = iconContainerColor,
         enabled = enabled,
+        interactionSource = interactionSource,
+        interactive = true,
         modifier = modifier
-            .background(switchBackdropColor)
             .toggleable(
                 value = checked,
                 enabled = enabled,
@@ -500,7 +498,12 @@ fun RavenGroupedSliderRow(
                 activeTickColor = colors.inkPrimary.copy(alpha = 0.55f),
                 inactiveTickColor = colors.inkTertiary.copy(alpha = 0.55f),
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics {
+                    contentDescription = title
+                    stateDescription = valueLabel
+                },
         )
     }
 }

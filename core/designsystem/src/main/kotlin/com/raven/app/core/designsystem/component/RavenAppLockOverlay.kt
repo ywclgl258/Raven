@@ -1,16 +1,11 @@
 package com.raven.app.core.designsystem.component
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,11 +32,8 @@ import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,12 +49,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -91,6 +84,7 @@ fun RavenAppLockOverlay(
     maxPinLength: Int = 8,
     minPinLength: Int = 4,
     onSubmitPinAsync: (suspend (String) -> Boolean)? = null,
+    subtitle: String = "输入 $minPinLength–$maxPinLength 位密码解锁",
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
@@ -214,13 +208,19 @@ fun RavenAppLockOverlay(
                 style = MaterialTheme.typography.headlineSmall,
                 color = colors.inkPrimary,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
             )
 
             Text(
-                text = displayError ?: "输入 $minPinLength–$maxPinLength 位 PIN 解锁渡鸦",
+                text = displayError ?: subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (displayError != null) colors.error else colors.inkSecondary,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.semantics {
+                    if (displayError != null) {
+                        liveRegion = LiveRegionMode.Assertive
+                    }
+                },
             )
 
             Row(
@@ -231,7 +231,10 @@ fun RavenAppLockOverlay(
                     .graphicsLayer { translationX = shakeOffsetPx.value }
                     .animateContentSize(
                         animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
-                    ),
+                    )
+                    .semantics {
+                        contentDescription = "已输入 ${pin.length} 位密码，共 $minPinLength 至 $maxPinLength 位"
+                    },
             ) {
                 val dotSlots = maxOf(minPinLength, pin.length).coerceAtMost(maxPinLength)
                 repeat(dotSlots) { idx ->
@@ -318,60 +321,14 @@ fun RavenAppLockOverlay(
                 }
             }
 
-            AnimatedVisibility(
-                visible = pin.length >= minPinLength,
-                enter = if (motionReduced) {
-                    fadeIn(snap())
-                } else {
-                    fadeIn(
-                        tween(
-                            durationMillis = 160,
-                            easing = RavenMotion.HarmonyDecelerationEasing,
-                        ),
-                    ) + expandVertically(
-                        animationSpec = tween(
-                            durationMillis = 180,
-                            easing = RavenMotion.HarmonyDecelerationEasing,
-                        ),
-                    )
-                },
-                exit = if (motionReduced) {
-                    fadeOut(snap())
-                } else {
-                    fadeOut(tween(durationMillis = 120)) + shrinkVertically(tween(durationMillis = 140))
-                },
-            ) {
-                Button(
-                    onClick = { attemptUnlock(pin) },
-                    enabled = !lockedOut && !isSubmitting,
-                    shape = RavenShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryCtaContainer,
-                        contentColor = colors.primaryCtaInk,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth(0.7f)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text("确认解锁", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-
             if (onBiometricClick != null) {
-                OutlinedButton(
+                RavenSecondaryButton(
+                    text = "生物识别解锁",
                     onClick = onBiometricClick,
                     enabled = !lockedOut,
+                    leadingIcon = Icons.Rounded.Fingerprint,
                     shape = RavenShapes.PillShape,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Fingerprint,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text("生物识别解锁", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                )
             } else {
                 Spacer(modifier = Modifier.height(8.dp))
             }

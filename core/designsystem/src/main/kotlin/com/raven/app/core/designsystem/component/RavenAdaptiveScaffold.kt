@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -64,15 +67,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.window.core.layout.WindowSizeClass
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -87,6 +92,8 @@ import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
+import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.rememberRavenWindowWidthDp
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteDescriptor
@@ -158,6 +165,17 @@ fun isRavenRailWidth(widthDp: Int): Boolean = widthDp in RAVEN_RAIL_BREAKPOINT_D
 /** Pure helper determining whether a window width should display the expanded NavigationDrawer. */
 fun isRavenDrawerWidth(widthDp: Int): Boolean = widthDp >= RAVEN_DRAWER_BREAKPOINT_DP
 
+/** Pure helper resolving the adaptive [NavigationSuiteType] for a given window width in `dp`. */
+fun resolveRavenNavigationSuiteType(
+    showNavigation: Boolean,
+    widthDp: Int,
+): NavigationSuiteType = when {
+    !showNavigation -> NavigationSuiteType.None
+    isRavenDrawerWidth(widthDp) -> NavigationSuiteType.NavigationDrawer
+    isRavenRailWidth(widthDp) -> NavigationSuiteType.NavigationRail
+    else -> NavigationSuiteType.NavigationBar
+}
+
 /**
  * Adaptive primary navigation shell built on Material 3 `NavigationSuiteScaffold`.
  *
@@ -175,23 +193,21 @@ fun RavenAdaptiveScaffold(
     showNavigation: Boolean = true,
     badges: Map<RavenTopDestination, Int> = emptyMap(),
     isIncognito: Boolean = false,
-    /** 常驻内容区底部的悬浮条（如音声迷你控制栏）；参数指示当前下方无系统底栏、需自行避让导航手势区。 */
+    /** 常驻内容区底部的独立底槽（如音声迷你控制栏）；参数指示当前下方无系统底栏、需自行避让导航手势区。 */
     bottomOverlay: (@Composable (applyNavigationBarsPadding: Boolean) -> Unit)? = null,
+    onExitIncognito: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
-    val adaptiveInfo = currentWindowAdaptiveInfo()
-    val layoutType = when {
-        !showNavigation -> NavigationSuiteType.None
-        adaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(RAVEN_DRAWER_BREAKPOINT_DP) ->
-            NavigationSuiteType.NavigationDrawer
-        adaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND) ->
-            NavigationSuiteType.NavigationRail
-        else -> NavigationSuiteType.NavigationBar
-    }
+    val adaptiveInfo = currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true)
+    val windowWidthDp = rememberRavenWindowWidthDp()
+    val layoutType = resolveRavenNavigationSuiteType(
+        showNavigation = showNavigation,
+        widthDp = maxOf(adaptiveInfo.windowSizeClass.minWidthDp, windowWidthDp),
+    )
 
     val navSurfaceColor = if (reduceTransparency) colors.surface1 else colors.floatingBarScrim
     val navItemColors = NavigationSuiteDefaults.itemColors(
@@ -279,7 +295,7 @@ fun RavenAdaptiveScaffold(
                         {
                             RavenPopBadge(
                                 count = badgeCount,
-                                containerColor = colors.crimson,
+                                containerColor = colors.crimsonFill,
                                 contentColor = colors.inkPrimary,
                             )
                         }
@@ -333,6 +349,7 @@ fun RavenAdaptiveScaffold(
                                 .background(colors.surface2)
                                 .statusBarsPadding()
                                 .padding(horizontal = 14.dp, vertical = 5.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite }
                                 .testTag("raven_incognito_strip"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -349,17 +366,53 @@ fun RavenAdaptiveScaffold(
                                 color = colors.inkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
+                            if (onExitIncognito != null) {
+                                val exitInteraction = remember { MutableInteractionSource() }
+                                Box(
+                                    modifier = Modifier
+                                        .ravenSpringPress(interactionSource = exitInteraction)
+                                        .clip(RavenShapes.PillShape)
+                                        .background(colors.surface3)
+                                        .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
+                                        .clickable(
+                                            interactionSource = exitInteraction,
+                                            indication = null,
+                                            role = Role.Button,
+                                            onClick = {
+                                                feedback.perform(RavenFeedbackEffect.TAP)
+                                                onExitIncognito()
+                                            },
+                                        )
+                                        .semantics { contentDescription = "退出无痕模式" }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        .testTag("raven_incognito_exit"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "退出",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.inkPrimary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
                     }
                 }
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(if (isIncognito) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier),
+                ) {
                     content()
-                    if (bottomOverlay != null) {
-                        Box(modifier = Modifier.align(Alignment.BottomCenter)) {
-                            bottomOverlay(layoutType != NavigationSuiteType.NavigationBar)
-                        }
+                }
+                if (bottomOverlay != null) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        bottomOverlay(layoutType != NavigationSuiteType.NavigationBar)
                     }
                 }
             }
@@ -424,7 +477,7 @@ private fun RavenNavDestinationIcon(
             size = 24.dp,
             strokeWidth = 2.dp,
             springPreset = MorphSpringPreset.SNAPPY,
-            contentDescription = destination.label,
+            contentDescription = null,
             modifier = Modifier.graphicsLayer {
                 val s = iconScaleState.value
                 scaleX = s
@@ -624,6 +677,7 @@ fun RavenSiteSwitcherPill(
             Row(
                 modifier = Modifier
                     .heightIn(min = 36.dp)
+                    .clearAndSetSemantics {}
                     .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -647,6 +701,7 @@ fun RavenSiteSwitcherPill(
                     color = colors.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 RavenMorphIcon(
                     glyph = RavenMorphIcons.ChevronDown,

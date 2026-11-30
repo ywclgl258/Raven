@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -49,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -159,7 +161,7 @@ fun RavenPrimaryButton(
     val baseContainer = when {
         success -> colors.success
         variant == RavenPrimaryButtonVariant.Cta -> colors.primaryCtaContainer
-        else -> colors.crimson
+        else -> colors.crimsonFill
     }
     val targetContainerColor = if (interactive && (isHovered || isFocused)) {
         baseContainer.copy(alpha = 0.92f)
@@ -602,9 +604,9 @@ fun RavenDangerButton(
             ),
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (interactive && (isHovered || isFocused)) {
-                    colors.error.copy(alpha = 0.90f)
+                    colors.errorFill.copy(alpha = 0.90f)
                 } else {
-                    colors.error
+                    colors.errorFill
                 },
                 contentColor = colors.inkPrimary,
                 disabledContainerColor = colors.surface3,
@@ -681,10 +683,10 @@ fun RavenIconButton(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .ravenSpringPress(interactionSource = interactionSource, enabled = enabled)
             .clip(shape)
             .background(resolvedContainer, shape)
             .then(borderModifier)
-            .ravenSpringPress(interactionSource = interactionSource, enabled = enabled)
             .ravenInteractiveLight(
                 interactionSource = interactionSource,
                 shape = shape,
@@ -774,19 +776,34 @@ fun RavenButtonRow(
             }
         }
         2 -> {
-            Box(
+            val fontScale = LocalDensity.current.fontScale
+            BoxWithConstraints(
                 modifier = modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = RavenLayout.ButtonMaxWidth)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(RavenLayout.ButtonRowSpacing),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    buttons[0](Modifier.weight(1f))
-                    buttons[1](Modifier.weight(1f))
+                val stackVertically = fontScale >= 1.5f || maxWidth < 300.dp
+                if (stackVertically) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = RavenLayout.ButtonMaxWidth)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(RavenLayout.ButtonRowSpacing),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        buttons[1](Modifier.fillMaxWidth())
+                        buttons[0](Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = RavenLayout.ButtonMaxWidth)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(RavenLayout.ButtonRowSpacing),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        buttons[0](Modifier.weight(1f))
+                        buttons[1](Modifier.weight(1f))
+                    }
                 }
             }
         }

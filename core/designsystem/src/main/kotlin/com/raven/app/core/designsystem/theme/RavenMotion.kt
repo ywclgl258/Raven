@@ -191,11 +191,20 @@ object RavenMotion {
         return alpha.coerceIn(0f, AMBIENT_GLOW_MAX_ALPHA)
     }
 
-    /** Returns true when native API 31+ blur can be applied cleanly. */
+    /** Returns true when native API 31+ RenderEffect blur can be applied cleanly. */
     fun supportsNativeBlur(
         sdkInt: Int = Build.VERSION.SDK_INT,
         reduceTransparency: Boolean = false,
     ): Boolean = !reduceTransparency && sdkInt >= Build.VERSION_CODES.S
+
+    /**
+     * Returns true when multi-stop optical translucent gradients and top specular refraction rims
+     * should be rendered. Pure optical gradients work on all API levels (24+) and are gated solely
+     * by [reduceTransparency].
+     */
+    fun supportsOpticalFrost(
+        reduceTransparency: Boolean = false,
+    ): Boolean = !reduceTransparency
 
     /**
      * Computes horizontal parent offset in pixels during an iOS-style push transition (`-18%`).
@@ -256,12 +265,12 @@ object RavenMotion {
 }
 
 /**
- * Applies a refined dark frosted surface styling directly onto a container holding foreground content
- * without blurring child text/icons.
+ * Applies a refined dark optical frosted surface styling directly onto a container holding
+ * foreground content without blurring child text/icons.
  *
- * - On API 31+ when `reduceTransparency == false`: multi-stop translucent optical frost tuned by
+ * - When `reduceTransparency == false` (API 24+): multi-stop translucent optical frost tuned by
  *   [tier] (`Ultra_Thin` -> `Ultra_Thick`) with top-lit specular refraction rim.
- * - On API 24–30 or when `reduceTransparency == true`: clean `#121216 @ 92%` scrim + [RavenColors.Hairline] border.
+ * - When `reduceTransparency == true`: clean `#121216 @ 92%` scrim + [RavenColors.Hairline] border.
  *
  * For surfaces that also render a dedicated backdrop layer behind crisp foreground content, use [RavenFrostedBox].
  */
@@ -272,7 +281,7 @@ fun Modifier.ravenFrostedSurface(
     borderWidth: Dp = 1.dp,
     tier: RavenMaterialTier = RavenMaterialTier.REGULAR,
 ): Modifier {
-    val frosted = RavenMotion.supportsNativeBlur(reduceTransparency = reduceTransparency)
+    val frosted = RavenMotion.supportsOpticalFrost(reduceTransparency = reduceTransparency)
     val spec = RavenMotion.materialSpec(tier)
     val backgroundModifier = if (frosted) {
         Modifier.background(
@@ -316,8 +325,8 @@ fun Modifier.ravenFrostedSurface(
 
 /**
  * Optical frosted backdrop layer for dedicated background-only composables (placed behind crisp
- * unblurred foreground content inside [RavenFrostedBox]). Falls back to `#121216 @ 92%` on
- * API 24–30 or when [reduceTransparency] is enabled. Zero third-party backdrop dependencies.
+ * unblurred foreground content inside [RavenFrostedBox]). Works across API 24+ and falls back to
+ * `#121216 @ 92%` when [reduceTransparency] is enabled. Zero third-party backdrop dependencies.
  */
 fun Modifier.ravenFrostedBackdropLayer(
     reduceTransparency: Boolean = false,
@@ -326,7 +335,7 @@ fun Modifier.ravenFrostedBackdropLayer(
     tier: RavenMaterialTier = RavenMaterialTier.REGULAR,
 ): Modifier {
     val spec = RavenMotion.materialSpec(tier)
-    return if (RavenMotion.supportsNativeBlur(reduceTransparency = reduceTransparency)) {
+    return if (RavenMotion.supportsOpticalFrost(reduceTransparency = reduceTransparency)) {
         this
             .clip(shape)
             .background(
@@ -362,7 +371,7 @@ fun RavenFrostedBox(
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val frosted = RavenMotion.supportsNativeBlur(reduceTransparency = reduceTransparency)
+    val frosted = RavenMotion.supportsOpticalFrost(reduceTransparency = reduceTransparency)
     val spec = RavenMotion.materialSpec(tier)
     val borderModifier = when {
         borderWidth <= 0.dp || borderColor == Color.Transparent -> Modifier

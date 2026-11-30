@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -30,6 +32,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
@@ -46,9 +50,11 @@ import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 import com.raven.app.core.designsystem.theme.tabular
 
 private val SegmentInset = 3.dp
+private val SegmentInnerShape = RoundedCornerShape(9.dp)
 
 internal fun segmentIndicatorTranslation(animatedIndex: Float, count: Int, segmentWidthPx: Float): Float {
     if (count <= 0 || !segmentWidthPx.isFinite() || segmentWidthPx <= 0f || !animatedIndex.isFinite()) return 0f
@@ -118,7 +124,7 @@ fun <T> RavenSegmentedTabs(
                             translationX = direction * segmentIndicatorTranslation(index, items.size, size.width)
                         }
                         .padding(SegmentInset)
-                        .clip(RavenShapes.ControlShape)
+                        .clip(SegmentInnerShape)
                         .background(colors.surface3),
                 ) {
                     Box(
@@ -131,10 +137,25 @@ fun <T> RavenSegmentedTabs(
                 items.forEachIndexed { index, item ->
                     val selected = index == selectedIndex
                     val interactionSource = remember { MutableInteractionSource() }
+                    val isFocused by interactionSource.collectIsFocusedAsState()
                     Box(
                         modifier = Modifier
                             .width(measuredSegmentWidth)
                             .heightIn(min = 48.dp)
+                            .padding(SegmentInset)
+                            .clip(SegmentInnerShape)
+                            .then(
+                                if (isFocused) {
+                                    Modifier.border(1.25.dp, colors.crimson.copy(alpha = 0.85f), SegmentInnerShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .ravenInteractiveLight(
+                                interactionSource = interactionSource,
+                                shape = SegmentInnerShape,
+                                glowColor = colors.interactiveGlow,
+                            )
                             .selectable(
                                 selected = selected,
                                 interactionSource = interactionSource,
@@ -145,7 +166,7 @@ fun <T> RavenSegmentedTabs(
                                     onItemSelected(item)
                                 },
                             )
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                            .padding(start = 6.dp, end = 6.dp, top = 7.dp, bottom = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         val emphasis by animateFloatAsState(
@@ -165,6 +186,42 @@ fun <T> RavenSegmentedTabs(
                         )
                     }
                 }
+            }
+        }
+        val startFade = remember(colors.surface1) {
+            Brush.horizontalGradient(colors = listOf(colors.surface1, Color.Transparent))
+        }
+        val endFade = remember(colors.surface1) {
+            Brush.horizontalGradient(colors = listOf(Color.Transparent, colors.surface1))
+        }
+        if (scroll.canScrollBackward) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .matchParentSize(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(16.dp)
+                        .fillMaxHeight()
+                        .background(startFade),
+                )
+            }
+        }
+        if (scroll.canScrollForward) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .matchParentSize(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(16.dp)
+                        .fillMaxHeight()
+                        .background(endFade),
+                )
             }
         }
     }

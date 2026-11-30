@@ -1,15 +1,18 @@
 package com.raven.app.core.designsystem.component
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BrokenImage
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
@@ -34,8 +38,31 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.SiteId
+
+/**
+ * Visual strategy applied by [RavenImage] when [LocalSafeCoverMode] is active.
+ */
+enum class RavenSafeCoverVisualMode {
+    NONE,
+    NATIVE_BLUR,
+    OBSIDIAN_MASK,
+}
+
+/**
+ * Resolves the safe-cover visual mode for [RavenImage] across Android API levels.
+ */
+fun resolveSafeCoverVisualMode(
+    safeCoverMode: Boolean,
+    allowPrivacyBlur: Boolean,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+): RavenSafeCoverVisualMode = when {
+    !safeCoverMode || !allowPrivacyBlur -> RavenSafeCoverVisualMode.NONE
+    sdkInt >= Build.VERSION_CODES.S -> RavenSafeCoverVisualMode.NATIVE_BLUR
+    else -> RavenSafeCoverVisualMode.OBSIDIAN_MASK
+}
 
 /**
  * Hook provided at app root so `:core:network` can attach per-site Coil 3 request extras
@@ -49,7 +76,8 @@ val LocalRavenImageRequestDecorator =
 
 /**
  * Thin Coil 3 [AsyncImage] wrapper with Obsidian matte placeholder, reduced-motion aware crossfade,
- * per-site [LocalRavenImageRequestDecorator] decoration, and optional aspect-ratio callback.
+ * per-site [LocalRavenImageRequestDecorator] decoration, [LocalSafeCoverMode] Boss Key privacy blur,
+ * and optional aspect-ratio callback.
  */
 @Composable
 fun RavenImage(
@@ -63,16 +91,21 @@ fun RavenImage(
     placeholderBottomColor: Color = LocalRavenColors.current.surface1,
     showErrorIcon: Boolean = true,
     onAspectRatioResolved: ((Float) -> Unit)? = null,
+    allowPrivacyBlur: Boolean = true,
 ) {
     val colors = LocalRavenColors.current
     val platformContext = LocalPlatformContext.current
     val decorator = LocalRavenImageRequestDecorator.current
     val motionReduced = LocalMotionReduced.current
+    val safeCoverMode = LocalSafeCoverMode.current
+    val safeVisualMode = resolveSafeCoverVisualMode(
+        safeCoverMode = safeCoverMode,
+        allowPrivacyBlur = allowPrivacyBlur,
+    )
     val currentRatioCallback by rememberUpdatedState(onAspectRatioResolved)
 
-    var loadState by remember(url, siteId) {
-        mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
-    }
+    var isSuccess by remember(url, siteId) { mutableStateOf(false) }
+    var isError by remember(url, siteId) { mutableStateOf(false) }
 
     val effectiveCrossfade = if (motionReduced) 0 else crossfadeMillis.coerceAtLeast(0)
     val request = remember(platformContext, url, siteId, effectiveCrossfade, decorator) {
@@ -95,12 +128,20 @@ fun RavenImage(
             },
     ) {
         if (url.isNotBlank()) {
+            val imageBlurModifier = if (safeVisualMode == RavenSafeCoverVisualMode.NATIVE_BLUR) {
+                Modifier.blur(18.dp)
+            } else {
+                Modifier
+            }
             AsyncImage(
                 model = request,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 onState = { state ->
-                    loadState = state
+                    val nextSuccess = state is AsyncImagePainter.State.Success
+                    val nextError = state is AsyncImagePainter.State.Error
+                    if (nextSuccess != isSuccess) isSuccess = nextSuccess
+                    if (nextError != isError) isError = nextError
                     if (state is AsyncImagePainter.State.Success) {
                         val image = state.result.image
                         if (image.width > 0 && image.height > 0) {
@@ -110,8 +151,9 @@ fun RavenImage(
                 },
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(imageBlurModifier)
                     .then(
-                        if (loadState is AsyncImagePainter.State.Success) {
+                        if (isSuccess) {
                             Modifier.testTag("raven_image_ready")
                         } else {
                             Modifier
@@ -120,8 +162,49 @@ fun RavenImage(
             )
         }
 
+        if (safeVisualMode == RavenSafeCoverVisualMode.NATIVE_BLUR) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.canvas.copy(alpha = 0.24f))
+                    .testTag("raven_image_safe_cover"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.VisibilityOff,
+                    contentDescription = null,
+                    tint = colors.inkPrimary.copy(alpha = 0.56f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        } else if (safeVisualMode == RavenSafeCoverVisualMode.OBSIDIAN_MASK) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                colors.surface2.copy(alpha = 0.96f),
+                                colors.surface1.copy(alpha = 0.98f),
+                            ),
+                        ),
+                    )
+                    .testTag("raven_image_safe_cover"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.VisibilityOff,
+                    contentDescription = null,
+                    tint = colors.inkTertiary.copy(alpha = 0.72f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
         AnimatedVisibility(
-            visible = showErrorIcon && (url.isBlank() || loadState is AsyncImagePainter.State.Error),
+            visible = showErrorIcon &&
+                safeVisualMode == RavenSafeCoverVisualMode.NONE &&
+                (url.isBlank() || isError),
             enter = fadeIn(if (motionReduced) snap() else tween(durationMillis = 160)),
             exit = fadeOut(if (motionReduced) snap() else tween(durationMillis = 100)),
             modifier = Modifier.align(Alignment.Center),
