@@ -279,4 +279,30 @@ class LibraryHubViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `selectTab updates uiState immediately without blocking on initial content emission`() = runTest {
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("hub4"))
+        val vm = LibraryHubViewModel(
+            shelfRepository = harness.shelfRepository,
+            historyRepository = harness.historyRepository,
+            favoriteRepository = harness.favoriteRepository,
+            bookmarkRepository = harness.bookmarkRepository,
+            subscriptionRepository = harness.subscriptionRepository,
+            downloadGateway = harness.downloadGateway,
+            localLibraryImporter = harness.localLibraryImporter,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+            clockMs = harness.clock,
+        )
+
+        vm.uiState.test {
+            assertEquals(LibraryHubTab.SHELVES, awaitItem().selectedTab)
+            vm.selectTab(LibraryHubTab.LOCAL)
+            assertEquals(LibraryHubTab.LOCAL, awaitItem().selectedTab)
+            vm.selectTab(LibraryHubTab.DOWNLOADS)
+            assertEquals(LibraryHubTab.DOWNLOADS, awaitItem().selectedTab)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

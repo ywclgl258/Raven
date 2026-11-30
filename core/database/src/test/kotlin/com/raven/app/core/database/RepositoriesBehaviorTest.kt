@@ -681,4 +681,46 @@ class RepositoriesBehaviorTest {
             assertFalse(subRepo.toggleSubscription(sub))
             assertTrue(subRepo.observeInbox().first().isEmpty())
         }
+
+    @Test
+    fun `community tag bulk replace and clear run without FTS triggers`() = runTest {
+        val db = FakeRavenDb()
+        var plainCalls = 0
+        var withoutFtsCalls = 0
+        val trackingRunner = object : DatabaseTransactionRunner {
+            override suspend fun <R> invoke(block: suspend () -> R): R {
+                plainCalls++
+                return db.transactionRunner.invoke(block)
+            }
+
+            override suspend fun <R> runWithoutFtsTriggers(block: suspend () -> R): R {
+                withoutFtsCalls++
+                return db.transactionRunner.runWithoutFtsTriggers(block)
+            }
+        }
+        val repo = TagDictionaryRepository(
+            tagTranslationDao = db.tagTranslations,
+            transactionRunner = trackingRunner,
+            runtimeDictionary = TagDictionary(emptyMap()),
+            clock = { 1_000L },
+        )
+
+        val saved = repo.replaceCommunityEntries(
+            listOf(
+                TagTranslationEntry(
+                    namespace = "female",
+                    rawSlug = "elf",
+                    chineseName = "精灵",
+                    source = TagTranslationSource.COMMUNITY_EHTAG,
+                ),
+            ),
+        )
+        assertEquals(1, saved)
+        assertEquals(0, plainCalls)
+        assertEquals(1, withoutFtsCalls)
+
+        repo.clearCommunityEntries()
+        assertEquals(0, plainCalls)
+        assertEquals(2, withoutFtsCalls)
+    }
 }

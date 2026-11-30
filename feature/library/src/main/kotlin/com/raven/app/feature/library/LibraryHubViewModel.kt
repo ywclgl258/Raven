@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -192,7 +193,10 @@ class LibraryHubViewModel(
     }.flowOn(dispatchers.default)
 
     private val initialState = LibraryHubUiState(allSiteOptions = allSiteOptions)
-    val uiState = combine(contentFlow, selectedTab) { content, tab ->
+    val uiState = combine(
+        contentFlow.onStart { emit(initialState) },
+        selectedTab,
+    ) { content, tab ->
         content.copy(selectedTab = tab)
     }.stateIn(
         scope = viewModelScope,

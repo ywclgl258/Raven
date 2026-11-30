@@ -144,7 +144,10 @@ class TagDictionaryRepository(
         }
 
         val normalizedList = deduped.values.toList()
-        transactionRunner {
+        // Community packs carry 40,000+ rows; suspend per-row FTS triggers during bulk replace
+        // so `DELETE FROM library_search_fts WHERE sync_key = ...` does not degenerate to O(N^2)
+        // and starve the single SQLite write connection.
+        transactionRunner.runWithoutFtsTriggers {
             tagTranslationDao.deleteBySource(TagTranslationSource.COMMUNITY_EHTAG)
             // Keep bind parameters <= 900 per statement for API 24 SQLite compatibility (6 cols * 150 = 900).
             normalizedList.chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
@@ -159,7 +162,9 @@ class TagDictionaryRepository(
         replaceCommunityEntries(entries)
 
     suspend fun clearCommunityEntries() {
-        tagTranslationDao.deleteBySource(TagTranslationSource.COMMUNITY_EHTAG)
+        transactionRunner.runWithoutFtsTriggers {
+            tagTranslationDao.deleteBySource(TagTranslationSource.COMMUNITY_EHTAG)
+        }
         hydrateCommunityLayer()
     }
 
