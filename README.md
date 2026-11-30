@@ -57,7 +57,7 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 | | `:feature:settings` | Apple HIG 分组设置、多站点账号管理、`SiteAuthActivity`、屏蔽词、存储迁移、存储空间体检、重复作品清理、加密备份恢复、WebDAV 云同步、网络诊断、局域网离线媒体快传、隐私锁与 GitHub Release 签名校验更新器 |
 | **Site Plugins** | `:sites:video` | 7 个视频站点插件（独立多绑定 `SitePlugin`） |
 | | `:sites:comic` | 12 个漫画站点插件（普通漫画 6 + 连载漫画 6，独立多绑定 `SitePlugin`） |
-| | `:sites:gallery` | 5 个写真/图集站点插件（共享 `WordPressPhotoEngine`） |
+| | `:sites:gallery` | 6 个写真/图集站点插件（5 站共享 `WordPressPhotoEngine` + `CosersloveSitePlugin` Astro/C1 人工安全验证/AVIF） |
 | **Core Engine** | `:core:media` | Media3 播放控制器、4 级缓存、`RouPngDataSource`、局域网投屏、图集页缓存与 JMComic 反混淆渲染、统一视频/图集下载引擎、存储迁移与去重扫描 |
 | | `:core:designsystem` | Dark Obsidian × Apple HIG × Netflix Cinema 令牌、等宽数字排版、`RavenAdaptiveScaffold`（支持 `>= 1200dp` Drawer）、影院/图集卡片、分组列表与底部表单 |
 | | `:core:database` | Room 27 表数据库（Schema v11，含资料库 FTS4 搜索索引与片头跳过规则）、Preferences DataStore（57 个固定 Key + 2 类动态站点 Key）与 16 个领域仓储 |
@@ -69,14 +69,15 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 
 ---
 
-## 支持的 25 个在线站点（+ 本地库）
+## 支持的 26 个在线站点（+ 本地库）
 
 | 类别 | 数量 | 站点列表 |
 |---|---|---|
 | **视频（Video）** | 7 | `R34Video` · `Hanime1` · `Iwara`（双媒体：视频 + 图集）· `MissAV` · `Jable` · `Rou.video`（PNG-HLS 协议）· `Pornhub` |
 | **漫画（Comic）** | 6 | `E-Hentai` · `ExHentai`（官方 WebView 登录态门禁）· `nhentai` · `Hitomi.la`（Nozomi + B-Tree）· `WNACG` · `JMComic`（镜像租约 + 条带还原） |
 | **连载漫画（Serial Comic）** | 6 | `拷贝漫画`（镜像 + API 列表）· `热辣漫画`（HotManga 同源 API）· `漫蛙2`（动态主机 + AES 图页）· `包子漫畫`（多镜像 + 章节分页）· `嬉皮漫畫`（双读图线路）· `瓜子漫画`（章节图页直读） |
-| **写真（Photo / Gallery）** | 5 | `4KHD` · `Everia` · `4KUP` · `GalleryEpic` · `CosplayTele`（双媒体：图集 + Cossora AES HLS） |
+| **写真（Photo / Gallery）** | 6 | `4KHD` · `Everia` · `4KUP` · `GalleryEpic` · `CosplayTele`（双媒体：图集 + Cossora AES HLS）· `Cosers爱`（Astro + 可见安全验证 C1 + AVIF） |
+| **音声（Audio / ASMR）** | 1 | `ASMR-100`（音声专辑与在线/离线播放） |
 | **本地源（Local）** | 1 | 支持通过 SAF 导入本地 CBZ / ZIP 漫画包、图片目录与视频文件离线管理 |
 
 ---

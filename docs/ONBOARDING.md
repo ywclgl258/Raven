@@ -114,10 +114,11 @@ flowchart TB
         FS[":feature:settings"]
     end
 
-    subgraph SITES["Site Plugin 层（25 个在线站点，Koin bind SitePlugin::class）"]
+    subgraph SITES["Site Plugin 层（26 个在线站点，Koin bind SitePlugin::class）"]
         SV[":sites:video (7)"]
         SC[":sites:comic (12 = 6 + 6)"]
-        SG[":sites:gallery (5)"]
+        SG[":sites:gallery (6)"]
+        SA[":sites:audio (1)"]
     end
 
     subgraph CORE_ANDROID["Core Android 引擎层"]
@@ -165,7 +166,7 @@ flowchart TB
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | `coreMediaModule` | `CoreMediaModule.kt`, `playback/PlayerSessionController.kt`, `reader/GalleryPageRepository.kt`, `reader/ReaderBuffer.kt`, `download/DownloadCoordinator.kt`, `storage/StorageRootManager.kt`, `LocalLibraryImporter.kt`, `DuplicateScanner.kt` | `.\gradlew.bat :core:media:testDebugUnitTest --no-daemon` |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | `videoSitesModule` | `VideoSitesModule.kt`, `VideoSiteSupport.kt`, 7 个视频插件 (`R34v`, `Hanime`, `Iwara`, `Missav`, `Jable`, `Rouvideo`, `Pornhub`) | `.\gradlew.bat :sites:video:test --no-daemon` |
 | 10 | `:sites:comic` | Pure JVM | `com.raven.app.sites.comic` | `comicSitesModule` | `ComicSitesModule.kt`, `EhSharedEngine.kt`, 12 个漫画插件（普通漫画 6 + 连载漫画 6） | `.\gradlew.bat :sites:comic:test --no-daemon` |
-| 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | `gallerySitesModule` | `GallerySitesModule.kt`, `WordPressPhotoEngine.kt`, 5 个写真插件 (`FourKhd`, `Everia`, `FourKup`, `GalleryEpic`, `Cosplaytele`) | `.\gradlew.bat :sites:gallery:test --no-daemon` |
+| 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | `gallerySitesModule` | `GallerySitesModule.kt`, `WordPressPhotoEngine.kt`, 6 个写真插件 (`FourKhd`, `Everia`, `FourKup`, `GalleryEpic`, `Cosplaytele`, `Coserslove`) | `.\gradlew.bat :sites:gallery:test --no-daemon` |
 | 12 | `:feature:browse` | Android Lib (Compose) | `com.raven.app.feature.browse` | `browseFeatureModule` | `BrowseFeatureModule.kt`, `BrowseNavigator.kt`, `HomeScreen.kt`, `ExploreScreen.kt`, `SearchScreen.kt`, `SiteFeedScreen.kt`, `SiteDirectoryScreen.kt`, `SiteFunctionsScreen.kt`, `SiteSwitcherSheet.kt` | `.\gradlew.bat :feature:browse:testDebugUnitTest --no-daemon` |
 | 13 | `:feature:library` | Android Lib (Compose) | `com.raven.app.feature.library` | `libraryFeatureModule` | `LibraryFeatureModule.kt`, `LibraryNavigator.kt`, `ProfileScreen.kt`, `LibraryHubScreen.kt`, `ShelfDetailScreen.kt`, `FavoritesScreen.kt`, `HistoryScreen.kt`, `ImageFavoritesScreen.kt`, `DownloadsScreen.kt`, `SubscriptionsScreen.kt`, `GlobalInboxScreen.kt`, `LocalLibraryScreen.kt` | `.\gradlew.bat :feature:library:testDebugUnitTest --no-daemon` |
 | 14 | `:feature:player` | Android Lib (Compose) | `com.raven.app.feature.player` | `playerFeatureModule` | `PlayerFeatureModule.kt`, `PlayerContracts.kt`, `PlayerViewModel.kt`, `VideoPlayerScreen.kt`, `PlayerControlsOverlay.kt`, `PlayerGestures.kt`, `PlayerSheets.kt`, `PlayerDetailPane.kt` | `.\gradlew.bat :feature:player:testDebugUnitTest --no-daemon` |

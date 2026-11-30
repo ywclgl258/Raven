@@ -19,8 +19,8 @@ EXCEPTION = re.compile(r"[A-Za-z][A-Za-z0-9]{0,39}")
 
 def read_report(path):
     rows = json.loads(path.read_text(encoding="utf-8"))["sites"]
-    if not isinstance(rows, list) or len(rows) != 24:
-        raise ValueError("Expected one result for each of the 24 live sites")
+    if not isinstance(rows, list) or len(rows) != 26:
+        raise ValueError("Expected one result for each of the 26 live sites")
     sites = {}
     for row in rows:
         site = row["siteId"]

@@ -4,6 +4,7 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.SitePlugin
@@ -158,6 +159,9 @@ internal class CanaryRunner(
             throw cancelled
         } catch (error: SiteException) {
             when {
+                error is SiteException.Forbidden && error.isChallenge &&
+                    SiteCapability.CHALLENGE_VERIFICATION in descriptor.capabilities ->
+                    Measurement(result("skipped", error, "challenge-verification-required"))
                 stage == "detail" && error is SiteException.AuthRequired ->
                     Measurement(result("skipped", error, "authentication-required"))
                 stage == "detail" && error is SiteException.Unsupported ->

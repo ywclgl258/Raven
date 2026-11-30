@@ -429,12 +429,17 @@ fun ReaderScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
+                        val canVerifyChallenge = uiState.challengeRequired || uiState.supportsChallengeVerification
                         RavenErrorState(
                             title = "无法打开阅读器",
                             message = uiState.errorMessage ?: "图集暂无可阅读页面，请检查网络或下载完整性。",
                             onRetry = { viewModel.loadGallery(forceRefresh = true) },
-                            secondaryActionLabel = "返回",
-                            onSecondaryActionClick = navigator::navigateBack,
+                            secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else "返回",
+                            onSecondaryActionClick = if (canVerifyChallenge) {
+                                { navigator.openSiteChallenge(uiState.siteId, uiState.url) }
+                            } else {
+                                navigator::navigateBack
+                            },
                         )
                     }
                 }

@@ -416,8 +416,10 @@ class SiteAuthActivity : ComponentActivity() {
                     errorResponse: WebResourceResponse,
                 ) {
                     if (request.isForMainFrame) {
-                        if (verificationMode == VerificationMode.CHALLENGE && errorResponse.statusCode == 403) {
-                            // Cloudflare challenge pages intentionally respond with HTTP 403 while rendering the widget.
+                        if (verificationMode == VerificationMode.CHALLENGE &&
+                            (errorResponse.statusCode == 403 || errorResponse.statusCode == 503)
+                        ) {
+                            // Cloudflare challenge pages intentionally respond with HTTP 403/503 while rendering the widget.
                             return
                         }
                         handleMainFrameError(

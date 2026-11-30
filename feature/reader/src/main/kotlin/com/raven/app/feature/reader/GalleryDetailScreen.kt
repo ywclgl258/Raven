@@ -298,11 +298,19 @@ fun GalleryDetailScreen(
                             modifier = Modifier.align(Alignment.TopCenter),
                         )
                     }
-                    2 -> RavenErrorState(
-                        title = "图集加载失败",
-                        message = uiState.errorMessage ?: "无法获取图集详情，请检查网络或重试。",
-                        onRetry = { viewModel.loadDetail(forceRefresh = true) },
-                    )
+                    2 -> {
+                        val canVerifyChallenge = uiState.challengeRequired ||
+                            uiState.siteDescriptor?.hasCapability(com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION) == true
+                        RavenErrorState(
+                            title = "图集加载失败",
+                            message = uiState.errorMessage ?: "无法获取图集详情，请检查网络或重试。",
+                            onRetry = { viewModel.loadDetail(forceRefresh = true) },
+                            secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else null,
+                            onSecondaryActionClick = if (canVerifyChallenge) {
+                                { navigator.openSiteChallenge(uiState.siteId, uiState.url) }
+                            } else null,
+                        )
+                    }
                     else -> {
                         val activeDetail = detail ?: return@RavenContentCrossfade
                         GalleryDetailContent(

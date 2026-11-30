@@ -551,9 +551,22 @@ fun SiteDirectoryScreenContent(
                         RavenLoadingSkeleton(rowCount = 6)
                     }
                     "error" -> {
+                        val canVerifyChallenge = site?.let {
+                            com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in it.capabilities
+                        } == true
                         RavenErrorState(
                             message = uiState.errorMessage ?: "目录加载失败",
                             onRetry = onRefresh,
+                            secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else null,
+                            onSecondaryActionClick = if (canVerifyChallenge) {
+                                site?.let { activeSite ->
+                                    {
+                                        val dirTarget = uiState.activeSection.takeIf { it.isNotBlank() }
+                                            ?.let { sec -> "https://${activeSite.defaultHost}/$sec" }
+                                        navigator.openSiteChallenge(activeSite.id, dirTarget)
+                                    }
+                                }
+                            } else null,
                         )
                     }
                     "empty" -> {

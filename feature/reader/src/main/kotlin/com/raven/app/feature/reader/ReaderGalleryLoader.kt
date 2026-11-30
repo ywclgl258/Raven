@@ -50,6 +50,7 @@ internal class ReaderGalleryLoader(
                     errorMessage = null,
                     authRequired = false,
                     authMessage = null,
+                    challengeRequired = false,
                 )
             }
 
@@ -150,6 +151,7 @@ internal class ReaderGalleryLoader(
                         autoSplitWidePages = currentSettings?.readerAutoSplitWidePages ?: it.autoSplitWidePages,
                         errorMessage = null,
                         authRequired = false,
+                        challengeRequired = false,
                     )
                 }
 
@@ -175,12 +177,15 @@ internal class ReaderGalleryLoader(
                         authMessage = auth.message.takeIf(String::isNotBlank)
                             ?: descriptor?.accessNote
                             ?: "该站点需要有效登录会话后才能阅读。",
+                        challengeRequired = false,
                     )
                 }
             } catch (error: Throwable) {
+                val isChallenge = error is SiteException.Forbidden && error.isChallenge
                 update {
                     it.copy(
                         isLoading = false,
+                        challengeRequired = isChallenge,
                         errorMessage = error.message?.takeIf(String::isNotBlank) ?: "图集加载失败",
                     )
                 }

@@ -2,8 +2,10 @@ package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.RequestSessionScope
@@ -13,18 +15,21 @@ import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CosersloveSitePluginTest {
     @Test
-    fun homeParsesGalleryCardsAndPagination() = runTest {
+    fun homeParsesGalleryCardsAndPaginationWithChallengeFriendlyRequests() = runTest {
         val http = FakeHttpClientAdapter().apply {
             stubHtml("$BASE/", LISTING, fromCache = true)
             stubHtml("$BASE/page/321", LISTING)
         }
         val plugin = CosersloveSitePlugin(http)
+        assertEquals(SiteId.COSERSLOVE, plugin.id)
+        assertEquals(SiteNetworkProfile.DEFAULT_MOBILE_UA, plugin.descriptor.networkProfile.userAgent)
 
         val home = plugin.feedSource.loadHome()
         val page = requireNotNull(home.primaryFeedPage)
@@ -53,17 +58,25 @@ class CosersloveSitePluginTest {
         http.recordedRequests.forEach { request ->
             assertEquals(SiteHttpMethod.GET, request.method)
             assertEquals(SiteRequestKind.PAGE, request.kind)
-            assertEquals(mapOf("User-Agent" to SiteNetworkProfile.RAVEN_API_UA), request.headers)
+            // Never hardcode User-Agent on request so SiteRequestHeaderInterceptor uses ChallengeSession UA.
+            assertTrue(request.headers.isEmpty())
             assertEquals(RequestSessionScope.SITE, request.sessionScope)
             assertFalse(request.allowCookies)
+            assertFalse(request.allowCache)
             assertFalse(request.allowRetry)
-            assertFalse(request.followRedirects)
+            assertTrue(request.followRedirects)
         }
     }
 
     @Test
-    fun knownCollectionLinksRequestOnlyVerifiedPaths() = runTest {
-        val paths = listOf("/games", "/category/landscape", "/tag/forest%20trail", "/coser/$ALBUM")
+    fun collectionRoutesAndLinkResolverSupportAllListingAndDirectoryUrls() = runTest {
+        val paths = listOf(
+            "/albums/with-video",
+            "/games",
+            "/category/landscape",
+            "/tag/forest%20trail",
+            "/coser/$ALBUM",
+        )
         val http = FakeHttpClientAdapter().apply {
             paths.forEach { stubHtml(BASE + it, LISTING) }
         }
@@ -79,36 +92,263 @@ class CosersloveSitePluginTest {
             assertFalse(page.hasMore)
         }
         assertEquals(paths.map { BASE + it }, http.recordedRequests.map { it.url })
+
+        // Album detail link with optional #p=N fragment
+        val galleryLink = plugin.linkResolver.resolve("$BASE/album/$ALBUM/#p=4") as ResolvedLink.Gallery
+        assertEquals(SiteId.COSERSLOVE, galleryLink.siteId)
+        assertEquals(ALBUM, galleryLink.id)
+        assertEquals("$BASE/album/$ALBUM", galleryLink.canonicalUrl)
+        assertEquals(4, galleryLink.pageIndex)
+        assertEquals("$BASE/album/$ALBUM", plugin.linkResolver.canonicalize("$BASE/album/$ALBUM/?utm=1"))
+
+        // Directory links
+        listOf("cosers", "categories", "tags").forEach { dir ->
+            val resolved = plugin.linkResolver.resolve("$BASE/$dir/") as ResolvedLink.Directory
+            assertEquals(SiteId.COSERSLOVE, resolved.siteId)
+            assertEquals(dir, resolved.section)
+            assertEquals("$BASE/$dir", resolved.canonicalUrl)
+            assertEquals("$BASE/$dir", plugin.linkResolver.canonicalize("$BASE/$dir/"))
+        }
+
+        // Search link
+        val searchLink = plugin.linkResolver.resolve("$BASE/search?q=meadow&page=2") as ResolvedLink.Feed
+        assertEquals("meadow", searchLink.request.query)
+        assertEquals(2, searchLink.request.page)
+
+        // Rejected invalid/foreign links
+        assertNull(plugin.linkResolver.resolve("https://example.invalid/album/$ALBUM"))
+        assertNull(plugin.linkResolver.resolve("http://coserslove.com/album/$ALBUM"))
+        assertNull(plugin.linkResolver.resolve("$BASE/tag/forest%2Ftrail"))
+        assertNull(plugin.linkResolver.resolve("$BASE/album/not-a-uuid"))
+        assertNull(plugin.linkResolver.resolve("$BASE/search"))
     }
 
     @Test
-    fun unverifiedCapabilitiesAndKnownChallengedRoutesStayUnavailable() = runTest {
-        val http = FakeHttpClientAdapter()
+    fun albumDetailExtractsImagesVariantsAstroPropsMetadataRelatedAndMultiPage() = runTest {
+        val coserId = "5e86d3b2-0903-4d0b-932e-8d39780ea8cc"
+        val img1 = "33333333-3333-4333-8333-333333333333"
+        val img2 = "44444444-4444-4444-8444-444444444444"
+        val img3 = "55555555-5555-4555-8555-555555555555"
+        val img4 = "66666666-6666-4666-8666-666666666666"
+        val page1Html = """
+            <!doctype html>
+            <html>
+            <head>
+              <title>Starlight Photobook - CosersLove</title>
+              <meta name="description" content="Sample Astro album description" />
+              <meta property="og:image" content="https://img.coserslove.com/pic/$ALBUM/$img1/md.avif" />
+            </head>
+            <body>
+              <header><nav><a href="/tag/nav-noise">Nav Noise</a></nav></header>
+              <main>
+                <h1>Starlight Photobook</h1>
+                <time datetime="2026-11-28T10:00:00Z">2026-11-28</time>
+                <a href="/coser/$coserId">@LunaCoser</a>
+                <a href="/category/anime">Anime</a>
+                <a href="/tag/starlight">#Starlight</a>
+                <a href="/tag/maid%20outfit">#Maid Outfit</a>
+                <div class="album-photos">
+                  <a href="https://img.coserslove.com/pic/$ALBUM/$img1/orig.avif">
+                    <img src="https://img.coserslove.com/pic/$ALBUM/$img1/md.avif"
+                         srcset="https://img.coserslove.com/pic/$ALBUM/$img1/md.avif 600w, https://img.coserslove.com/pic/$ALBUM/$img1/lg.avif 1600w" />
+                  </a>
+                  <img src="https://img.coserslove.com/pic/$ALBUM/$img2/md.avif" />
+                </div>
+                <astro-island props="{&quot;images&quot;:[&quot;https://img.coserslove.com/pic/$ALBUM/$img2/lg.avif&quot;,&quot;https://img.coserslove.com/pic/$ALBUM/$img3/md.avif&quot;]}"></astro-island>
+                <nav aria-label="Pagination">
+                  <a href="/album/$ALBUM/page/2">2</a>
+                </nav>
+                <section>
+                  <h2>相关推荐</h2>
+                  <div class="masonry-grid">
+                    <article class="masonry-item">
+                      <a href="/album/$SECOND_ALBUM">
+                        <img src="https://img.coserslove.com/pic/$SECOND_ALBUM/$img4/md.avif" alt="Related Set" />
+                        <h3>Related Set</h3>
+                      </a>
+                    </article>
+                  </div>
+                </section>
+              </main>
+            </body>
+            </html>
+        """.trimIndent()
+        val page2Html = """
+            <!doctype html>
+            <html><body><main>
+              <img src="https://img.coserslove.com/pic/$ALBUM/$img4/lg.avif" />
+            </main></body></html>
+        """.trimIndent()
+
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml("$BASE/album/$ALBUM", page1Html)
+            stubHtml("$BASE/album/$ALBUM/page/2", page2Html)
+        }
         val plugin = CosersloveSitePlugin(http)
         assertEquals(AuthMode.None, plugin.authProvider.mode)
-        assertEquals(
-            setOf(SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.CHALLENGE_VERIFICATION),
-            plugin.descriptor.capabilities,
-        )
-        assertNull(plugin.gallerySource)
-        assertNull(plugin.searchSource)
-        assertNull(plugin.directorySource)
-        assertNull(plugin.videoSource)
+        assertTrue(SiteCapability.CHALLENGE_VERIFICATION in plugin.descriptor.capabilities)
+        assertTrue(SiteCapability.SEARCH in plugin.descriptor.capabilities)
+        assertTrue(SiteCapability.DIRECTORY in plugin.descriptor.capabilities)
+        assertTrue(SiteCapability.ORIGINAL_IMAGES in plugin.descriptor.capabilities)
 
-        val unavailablePaths = listOf("/album/$ALBUM", "/search?q=meadow", "/cosers", "/categories", "/tags", "/albums/with-video")
-        unavailablePaths.forEach { assertNull(plugin.linkResolver.resolve(BASE + it)) }
-        assertNull(plugin.linkResolver.resolve("https://example.invalid/page/2"))
-        assertNull(plugin.linkResolver.resolve("$BASE/tag/forest%2Ftrail"))
+        val detail = plugin.gallerySource.loadGalleryDetail("$BASE/album/$ALBUM/")
+        assertEquals(ALBUM, detail.item.id)
+        assertEquals("Starlight Photobook", detail.item.title)
+        assertEquals("2026-11-28", detail.item.dateLabel)
+        assertEquals("Sample Astro album description", detail.description)
+        assertEquals("https://img.coserslove.com/pic/$ALBUM/$img1/md.avif", detail.item.coverUrl)
+        assertEquals(listOf("LunaCoser"), detail.authors.map { it.name })
+        assertEquals(listOf("Anime"), detail.categories.map { it.label })
+        assertEquals(listOf("starlight", "maid outfit"), detail.tags.map { it.slug })
+        assertEquals(listOf(SECOND_ALBUM), detail.related.map { it.id })
 
-        val unsupportedRequests = listOf(
-            FeedRequest(plugin.id, query = "meadow"),
-            FeedRequest(plugin.id, section = "with-video"),
-            FeedRequest(plugin.id, section = "games", page = 2),
-        )
-        unsupportedRequests.forEach { request ->
-            assertTrue(runCatching { plugin.feedSource.loadFeed(request) }.exceptionOrNull() is SiteException.Unsupported)
+        // Strictly 4 pages belonging only to ALBUM (related SECOND_ALBUM image is excluded!)
+        assertEquals(4, detail.pageCount)
+        assertEquals(4, detail.pages.size)
+        assertEquals("https://img.coserslove.com/pic/$ALBUM/$img1/lg.avif", detail.pages[0].imageUrl)
+        assertEquals("https://img.coserslove.com/pic/$ALBUM/$img1/md.avif", detail.pages[0].thumbUrl)
+        assertEquals("https://img.coserslove.com/pic/$ALBUM/$img1/orig.avif", detail.pages[0].originalImageUrl)
+        assertEquals("https://img.coserslove.com/pic/$ALBUM/$img2/lg.avif", detail.pages[1].imageUrl)
+        assertEquals("https://img.coserslove.com/pic/$ALBUM/$img2/md.avif", detail.pages[1].thumbUrl)
+        assertEquals("https://img.coserslove.com/pic/$ALBUM/$img3/md.avif", detail.pages[2].imageUrl)
+        assertNull(detail.pages[2].originalImageUrl)
+        assertEquals("https://img.coserslove.com/pic/$ALBUM/$img4/lg.avif", detail.pages[3].imageUrl)
+        assertEquals("$BASE/album/$ALBUM#p=4", detail.pages[3].pageUrl)
+
+        // Cached resolvePageImage does not re-fetch; forceReload does
+        assertEquals(2, http.recordedRequests.size)
+        val cachedPage = plugin.gallerySource.resolvePageImage("$BASE/album/$ALBUM#p=2")
+        assertEquals(2, cachedPage.index)
+        assertEquals(2, http.recordedRequests.size)
+        val reloadedPage = plugin.gallerySource.loadGalleryPage(detail, pageIndex = 1, forceReload = true)
+        assertEquals(1, reloadedPage.index)
+        assertEquals(4, http.recordedRequests.size)
+    }
+
+    @Test
+    fun albumDetailRejectsEmptyOrChangedMarkupAndSurfacesChallenges() = runTest {
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml("$BASE/album/$ALBUM", "<main><h1>No Photos Here</h1></main>")
+            stubHtml(
+                "$BASE/album/$SECOND_ALBUM",
+                "Checking your browser",
+                code = 403,
+                headers = mapOf("Cf-Mitigated" to listOf("challenge")),
+            )
         }
-        assertTrue(http.recordedRequests.isEmpty())
+        val plugin = CosersloveSitePlugin(http)
+        assertTrue(runCatching { plugin.gallerySource.loadGalleryDetail("$BASE/album/$ALBUM") }.exceptionOrNull() is SiteException.ParseError)
+        val challenge = runCatching { plugin.gallerySource.loadGalleryDetail("$BASE/album/$SECOND_ALBUM") }
+            .exceptionOrNull() as SiteException.Forbidden
+        assertTrue(challenge.isChallenge)
+        assertEquals(SiteId.COSERSLOVE, challenge.siteId)
+    }
+
+    @Test
+    fun searchSupportsPaginationEmptyStateAndAuthorUuidRouting() = runTest {
+        val coserId = "5e86d3b2-0903-4d0b-932e-8d39780ea8cc"
+        val searchHtml = """
+            <html><body><main>
+              <div class="masonry-grid">
+                <article class="masonry-item">
+                  <a href="/album/$ALBUM">
+                    <img src="$COVER" alt="Meadow Hit" />
+                    <h3>Meadow Hit</h3>
+                  </a>
+                </article>
+              </div>
+              <nav aria-label="Pagination">
+                <a href="/search?q=meadow&amp;page=2">2</a>
+                <a href="/search?q=meadow&amp;page=5">5</a>
+              </nav>
+            </main></body></html>
+        """.trimIndent()
+        val emptySearchHtml = "<html><body><main><p>没有找到相关图集</p></main></body></html>"
+
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml("$BASE/search?q=meadow", searchHtml)
+            stubHtml("$BASE/search?q=meadow&page=2", searchHtml)
+            stubHtml("$BASE/search?q=nothing", emptySearchHtml)
+            stubHtml("$BASE/coser/$coserId", LISTING)
+        }
+        val plugin = CosersloveSitePlugin(http)
+
+        val p1 = plugin.searchSource.search(FeedRequest(plugin.id, query = "meadow"))
+        assertEquals(listOf(ALBUM), p1.items.map { it.id })
+        assertEquals(5, p1.totalPages)
+        assertEquals(2, p1.nextPage)
+        assertTrue(p1.hasMore)
+
+        val p2 = plugin.searchSource.search(FeedRequest(plugin.id, query = "meadow", page = 2))
+        assertEquals(3, p2.nextPage)
+
+        val empty = plugin.searchSource.search(FeedRequest(plugin.id, query = "nothing"))
+        assertTrue(empty.items.isEmpty())
+        assertFalse(empty.hasMore)
+
+        val blank = plugin.searchSource.search(FeedRequest(plugin.id, query = "   "))
+        assertTrue(blank.items.isEmpty())
+
+        val byCoser = plugin.searchSource.search(FeedRequest(plugin.id, query = coserId, scope = SearchScope.AUTHOR))
+        assertEquals(2, byCoser.items.size)
+        assertTrue(http.recordedRequests.any { it.url == "$BASE/coser/$coserId" })
+    }
+
+    @Test
+    fun directoryParsesCosersCategoriesTagsAndFiltersByQuery() = runTest {
+        val coserId = "5e86d3b2-0903-4d0b-932e-8d39780ea8cc"
+        val cosersHtml = """
+            <html><body>
+              <header><a href="/coser/99999999-9999-4999-8999-999999999999">Nav Ignored</a></header>
+              <main>
+                <a href="/coser/$coserId">
+                  <img src="https://img.coserslove.com/avatar/$coserId.avif" />
+                  <h3>@Luna</h3>
+                  <span>42</span>
+                </a>
+              </main>
+            </body></html>
+        """.trimIndent()
+        val categoriesHtml = """
+            <html><body><main>
+              <a href="/category/genshin"><h3>原神</h3><span>128</span></a>
+              <a href="/category/star-rail"><h3>星穹铁道</h3><span>95</span></a>
+            </main></body></html>
+        """.trimIndent()
+        val tagsHtml = """
+            <html><body><main>
+              <a href="/tag/maid">#女仆 <span>64</span></a>
+              <a href="/tag/jk">#JK <span>112</span></a>
+            </main></body></html>
+        """.trimIndent()
+
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml("$BASE/cosers", cosersHtml)
+            stubHtml("$BASE/categories", categoriesHtml)
+            stubHtml("$BASE/tags", tagsHtml)
+        }
+        val plugin = CosersloveSitePlugin(http)
+        assertEquals(listOf("cosers", "categories", "tags"), plugin.directorySource.directorySections().map { it.id })
+
+        val cosers = plugin.directorySource.loadDirectory("cosers")
+        assertEquals(1, cosers.size)
+        assertEquals(coserId, cosers[0].id)
+        assertEquals("Luna", cosers[0].title)
+        assertEquals(42, cosers[0].itemCount)
+        assertEquals(SearchScope.AUTHOR, cosers[0].kind)
+        assertEquals("https://img.coserslove.com/avatar/$coserId.avif", cosers[0].coverUrl)
+
+        val categories = plugin.directorySource.loadDirectory("categories", query = "星穹")
+        assertEquals(1, categories.size)
+        assertEquals("star-rail", categories[0].id)
+        assertEquals(95, categories[0].itemCount)
+
+        val tags = plugin.directorySource.loadDirectory("tags")
+        assertEquals(listOf("maid", "jk"), tags.map { it.id })
+        assertEquals(listOf("女仆", "JK"), tags.map { it.title })
+        assertEquals(SearchScope.TAG, tags[0].kind)
+
+        assertTrue(runCatching { plugin.directorySource.loadDirectory("unknown") }.exceptionOrNull() is SiteException.Unsupported)
     }
 
     @Test
@@ -199,6 +439,7 @@ class CosersloveSitePluginTest {
         assertEquals(34, second.pageCount)
         assertTrue(second.extra.isEmpty())
         assertEquals(0.75f, requireNotNull(second.coverAspectRatio), 0.001f)
+        assertNotNull(plugin.linkResolver.resolve("$BASE/album/$SECOND_ALBUM"))
     }
 
     companion object {

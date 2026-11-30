@@ -209,11 +209,27 @@ internal class GalleryImageFetcher(
                         )
                     }
                     404, 410 -> SiteException.NotFound("图片已被移除 (HTTP ${res.code})", siteId = siteId)
-                    429, 503 -> SiteException.RateLimited(
+                    429 -> SiteException.RateLimited(
                         retryAfterSeconds = retryAfter,
                         message = "图片服务暂时不可用 (HTTP ${res.code})",
                         siteId = siteId,
                     )
+                    503 -> {
+                        val challenged = res.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true
+                        if (challenged) {
+                            SiteException.Forbidden(
+                                isChallenge = true,
+                                message = "图片触发站点安全验证 (HTTP 503)",
+                                siteId = siteId,
+                            )
+                        } else {
+                            SiteException.RateLimited(
+                                retryAfterSeconds = retryAfter,
+                                message = "图片服务暂时不可用 (HTTP ${res.code})",
+                                siteId = siteId,
+                            )
+                        }
+                    }
                     509 -> SiteException.QuotaExceeded("原站图片配额已用尽 (HTTP 509)", siteId = siteId)
                     else -> SiteException.Network("图片读取失败：HTTP ${res.code}", siteId = siteId)
                 }

@@ -155,6 +155,7 @@ class ReaderViewModel internal constructor(
                 else -> siteId.value
             },
             supportsOriginalImages = supportsOriginalImages,
+            supportsChallengeVerification = descriptor?.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) == true,
             currentPage = route.startPage.coerceAtLeast(1),
             queueSession = if (isInvalidSiteId) null else playbackQueueStore.sessionFor(route.queueToken, siteId, mediaId),
         ),

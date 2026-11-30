@@ -396,6 +396,10 @@ fun RavenAppShell(
                 }
             }
 
+            override fun openSiteChallenge(siteId: SiteId, targetUrl: String?) {
+                hostActions.launchChallengeVerification(siteId, targetUrl)
+            }
+
             override fun setSystemBarsVisible(visible: Boolean) {
                 hostActions.setSystemBarsVisible(visible)
             }
