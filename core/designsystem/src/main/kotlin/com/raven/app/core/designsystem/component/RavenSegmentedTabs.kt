@@ -4,12 +4,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -27,6 +29,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -111,20 +114,6 @@ fun <T> RavenSegmentedTabs(
             Brush.verticalGradient(colors = listOf(colors.hairline, colors.lightRimBottom))
         }
     }
-    val indicatorBgBrush = remember(colors.surface3, colors.surface2, reduceTransparency) {
-        if (reduceTransparency) {
-            Brush.verticalGradient(colors = listOf(colors.surface3, colors.surface3))
-        } else {
-            Brush.verticalGradient(colors = listOf(colors.surface3, colors.surface2))
-        }
-    }
-    val indicatorRimBrush = remember(colors.lightRimTop, colors.lightRimBottom, reduceTransparency) {
-        if (reduceTransparency) {
-            Brush.verticalGradient(colors = listOf(colors.outlineSubtle, colors.outlineSubtle))
-        } else {
-            Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.lightRimBottom))
-        }
-    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -151,46 +140,16 @@ fun <T> RavenSegmentedTabs(
 
         Box(Modifier.horizontalScroll(scroll).width(measuredSegmentWidth * items.size)) {
             Box(Modifier.matchParentSize()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .width(measuredSegmentWidth)
-                        .fillMaxHeight()
-                        .ravenMotionFrameRate(active = tabMotionBoost, withLayer = false)
-                        .graphicsLayer {
-                            val index = if (motionReduced) selectedIndex.toFloat() else indicatorIndexState.value
-                            translationX = direction * segmentIndicatorTranslation(index, items.size, size.width)
-                        }
-                        .padding(SegmentInset)
-                        .clip(SegmentInnerShape)
-                        .background(indicatorBgBrush)
-                        .border(0.5.dp, indicatorRimBrush, SegmentInnerShape),
-                ) {
-                    if (!reduceTransparency) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 2.dp)
-                                .width(28.dp)
-                                .height(6.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(Color.Transparent, colors.accentGlow, Color.Transparent),
-                                    ),
-                                ),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 4.dp)
-                            .width(18.dp)
-                            .height(2.5.dp)
-                            .clip(CircleShape)
-                            .background(colors.crimson),
-                    )
-                }
+                RavenSegmentedTabIndicator(
+                    segmentWidth = measuredSegmentWidth,
+                    itemCount = items.size,
+                    selectedIndex = selectedIndex,
+                    direction = direction,
+                    motionReduced = motionReduced,
+                    reduceTransparency = reduceTransparency,
+                    tabMotionBoost = tabMotionBoost,
+                    indicatorIndexState = indicatorIndexState,
+                )
             }
             Row(modifier = Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 items.forEachIndexed { index, item ->
@@ -210,34 +169,113 @@ fun <T> RavenSegmentedTabs(
         }
 
         if (shouldRenderEdgeToEdgeFeather(reduceTransparency = reduceTransparency)) {
-            val startFade = remember(colors.surface1) {
-                Brush.horizontalGradient(colors = listOf(colors.surface1, Color.Transparent))
+            RavenSegmentedTabsScrollFeathers(
+                scroll = scroll,
+                surfaceColor = colors.surface1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.RavenSegmentedTabIndicator(
+    segmentWidth: Dp,
+    itemCount: Int,
+    selectedIndex: Int,
+    direction: Float,
+    motionReduced: Boolean,
+    reduceTransparency: Boolean,
+    tabMotionBoost: Boolean,
+    indicatorIndexState: State<Float>,
+) {
+    val colors = LocalRavenColors.current
+    val indicatorBgBrush = remember(colors.surface3, colors.surface2, reduceTransparency) {
+        if (reduceTransparency) {
+            Brush.verticalGradient(colors = listOf(colors.surface3, colors.surface3))
+        } else {
+            Brush.verticalGradient(colors = listOf(colors.surface3, colors.surface2))
+        }
+    }
+    val indicatorRimBrush = remember(colors.lightRimTop, colors.lightRimBottom, reduceTransparency) {
+        if (reduceTransparency) {
+            Brush.verticalGradient(colors = listOf(colors.outlineSubtle, colors.outlineSubtle))
+        } else {
+            Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.lightRimBottom))
+        }
+    }
+    Box(
+        modifier = Modifier
+            .align(Alignment.CenterStart)
+            .width(segmentWidth)
+            .fillMaxHeight()
+            .ravenMotionFrameRate(active = tabMotionBoost, withLayer = false)
+            .graphicsLayer {
+                val index = if (motionReduced) selectedIndex.toFloat() else indicatorIndexState.value
+                translationX = direction * segmentIndicatorTranslation(index, itemCount, size.width)
             }
-            val endFade = remember(colors.surface1) {
-                Brush.horizontalGradient(colors = listOf(Color.Transparent, colors.surface1))
-            }
-            if (scroll.canScrollBackward) {
-                Box(modifier = Modifier.matchParentSize()) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .width(16.dp)
-                            .fillMaxHeight()
-                            .background(startFade),
-                    )
-                }
-            }
-            if (scroll.canScrollForward) {
-                Box(modifier = Modifier.matchParentSize()) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .width(16.dp)
-                            .fillMaxHeight()
-                            .background(endFade),
-                    )
-                }
-            }
+            .padding(SegmentInset)
+            .clip(SegmentInnerShape)
+            .background(indicatorBgBrush)
+            .border(0.5.dp, indicatorRimBrush, SegmentInnerShape),
+    ) {
+        if (!reduceTransparency) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 2.dp)
+                    .width(28.dp)
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, colors.accentGlow, Color.Transparent),
+                        ),
+                    ),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 4.dp)
+                .width(18.dp)
+                .height(2.5.dp)
+                .clip(CircleShape)
+                .background(colors.crimson),
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.RavenSegmentedTabsScrollFeathers(
+    scroll: ScrollState,
+    surfaceColor: Color,
+) {
+    val startFade = remember(surfaceColor) {
+        Brush.horizontalGradient(colors = listOf(surfaceColor, Color.Transparent))
+    }
+    val endFade = remember(surfaceColor) {
+        Brush.horizontalGradient(colors = listOf(Color.Transparent, surfaceColor))
+    }
+    if (scroll.canScrollBackward) {
+        Box(modifier = Modifier.matchParentSize()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(16.dp)
+                    .fillMaxHeight()
+                    .background(startFade),
+            )
+        }
+    }
+    if (scroll.canScrollForward) {
+        Box(modifier = Modifier.matchParentSize()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(16.dp)
+                    .fillMaxHeight()
+                    .background(endFade),
+            )
         }
     }
 }

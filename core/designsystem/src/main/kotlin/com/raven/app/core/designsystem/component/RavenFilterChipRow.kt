@@ -44,6 +44,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -106,72 +107,38 @@ private fun RavenFilterChipImpl(
     }
 
     val containerColor by animateColorAsState(
-        targetValue = when {
-            !enabled -> colors.surface1.copy(alpha = 0.5f)
-            selected && usesSharedHighlight -> Color.Transparent
-            selected -> colors.primaryCtaContainer
-            usesSharedHighlight -> colors.surface1.copy(alpha = 0.72f)
-            else -> colors.surface1
-        },
+        targetValue = resolveFilterChipContainerColor(colors, enabled, selected, usesSharedHighlight),
         animationSpec = colorSpec,
         label = "ravenChipContainerColor",
     )
     val contentColor by animateColorAsState(
-        targetValue = when {
-            !enabled -> colors.inkTertiary
-            selected -> colors.primaryCtaInk
-            else -> colors.inkPrimary
-        },
+        targetValue = resolveFilterChipContentColor(colors, enabled, selected),
         animationSpec = colorSpec,
         label = "ravenChipContentColor",
     )
     val borderColor by animateColorAsState(
-        targetValue = when {
-            selected -> Color.Transparent
-            !enabled -> colors.hairline.copy(alpha = 0.5f)
-            else -> colors.lightRimTop.copy(alpha = 0.14f)
-        },
+        targetValue = resolveFilterChipBorderColor(colors, enabled, selected),
         animationSpec = colorSpec,
         label = "ravenChipBorderColor",
     )
     val elevation by animateDpAsState(
         targetValue = if (selected && enabled && !usesSharedHighlight) 4.dp else 0.dp,
-        animationSpec = if (motionReduced) {
-            snap()
-        } else {
-            RavenMotion.interactiveSpringSpec()
-        },
+        animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
         label = "ravenChipElevation",
     )
 
-    val longClickAction = onLongClick
-    val performClick = {
-        feedback.perform(
-            if (!selected) RavenFeedbackEffect.TAB_SWITCH else RavenFeedbackEffect.TAP,
-        )
-        onClick()
-    }
-    val clickModifier = if (longClickAction == null) {
-        Modifier.selectable(
-            selected = selected,
-            enabled = enabled,
-            interactionSource = interactionSource,
-            indication = null,
-            role = Role.Tab,
-            onClick = performClick,
-        )
-    } else {
-        Modifier
-            .combinedClickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Tab,
-                onLongClick = longClickAction,
-                onClick = performClick,
+    val clickModifier = filterChipClickModifier(
+        selected = selected,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        onLongClick = onLongClick,
+        onClick = {
+            feedback.perform(
+                if (!selected) RavenFeedbackEffect.TAB_SWITCH else RavenFeedbackEffect.TAP,
             )
-            .semantics { this.selected = selected }
-    }
+            onClick()
+        },
+    )
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -181,23 +148,14 @@ private fun RavenFilterChipImpl(
             .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {
-        val chipRimModifier = when {
-            selected && !usesSharedHighlight && !reduceTransparency -> Modifier.border(
-                width = 0.5.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.45f), Color.Transparent),
-                ),
-                shape = RavenShapes.PillShape,
-            )
-            !selected && enabled && !reduceTransparency -> Modifier.border(
-                width = 0.5.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(colors.lightRimTop, colors.hairline),
-                ),
-                shape = RavenShapes.PillShape,
-            )
-            else -> Modifier.border(0.5.dp, borderColor, RavenShapes.PillShape)
-        }
+        val chipRimModifier = filterChipRimModifier(
+            colors = colors,
+            enabled = enabled,
+            selected = selected,
+            usesSharedHighlight = usesSharedHighlight,
+            reduceTransparency = reduceTransparency,
+            borderColor = borderColor,
+        )
         Row(
             modifier = Modifier
                 .heightIn(min = 34.dp)
@@ -242,6 +200,92 @@ private fun RavenFilterChipImpl(
             )
         }
     }
+}
+
+private fun resolveFilterChipContainerColor(
+    colors: RavenExtendedColors,
+    enabled: Boolean,
+    selected: Boolean,
+    usesSharedHighlight: Boolean,
+): Color = when {
+    !enabled -> colors.surface1.copy(alpha = 0.5f)
+    selected && usesSharedHighlight -> Color.Transparent
+    selected -> colors.primaryCtaContainer
+    usesSharedHighlight -> colors.surface1.copy(alpha = 0.72f)
+    else -> colors.surface1
+}
+
+private fun resolveFilterChipContentColor(
+    colors: RavenExtendedColors,
+    enabled: Boolean,
+    selected: Boolean,
+): Color = when {
+    !enabled -> colors.inkTertiary
+    selected -> colors.primaryCtaInk
+    else -> colors.inkPrimary
+}
+
+private fun resolveFilterChipBorderColor(
+    colors: RavenExtendedColors,
+    enabled: Boolean,
+    selected: Boolean,
+): Color = when {
+    selected -> Color.Transparent
+    !enabled -> colors.hairline.copy(alpha = 0.5f)
+    else -> colors.lightRimTop.copy(alpha = 0.14f)
+}
+
+private fun filterChipClickModifier(
+    selected: Boolean,
+    enabled: Boolean,
+    interactionSource: MutableInteractionSource,
+    onLongClick: (() -> Unit)?,
+    onClick: () -> Unit,
+): Modifier = if (onLongClick == null) {
+    Modifier.selectable(
+        selected = selected,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        indication = null,
+        role = Role.Tab,
+        onClick = onClick,
+    )
+} else {
+    Modifier
+        .combinedClickable(
+            enabled = enabled,
+            interactionSource = interactionSource,
+            indication = null,
+            role = Role.Tab,
+            onLongClick = onLongClick,
+            onClick = onClick,
+        )
+        .semantics { this.selected = selected }
+}
+
+private fun filterChipRimModifier(
+    colors: RavenExtendedColors,
+    enabled: Boolean,
+    selected: Boolean,
+    usesSharedHighlight: Boolean,
+    reduceTransparency: Boolean,
+    borderColor: Color,
+): Modifier = when {
+    selected && !usesSharedHighlight && !reduceTransparency -> Modifier.border(
+        width = 0.5.dp,
+        brush = Brush.verticalGradient(
+            colors = listOf(Color.White.copy(alpha = 0.45f), Color.Transparent),
+        ),
+        shape = RavenShapes.PillShape,
+    )
+    !selected && enabled && !reduceTransparency -> Modifier.border(
+        width = 0.5.dp,
+        brush = Brush.verticalGradient(
+            colors = listOf(colors.lightRimTop, colors.hairline),
+        ),
+        shape = RavenShapes.PillShape,
+    )
+    else -> Modifier.border(0.5.dp, borderColor, RavenShapes.PillShape)
 }
 
 /**

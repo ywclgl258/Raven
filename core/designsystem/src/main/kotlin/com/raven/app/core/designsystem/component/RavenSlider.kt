@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -51,6 +53,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import kotlinx.coroutines.coroutineScope
@@ -172,11 +175,11 @@ fun RavenSlider(
     val feedback = LocalRavenFeedback.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
-    val currentValue by rememberUpdatedState(value)
-    val currentOnValueChange by rememberUpdatedState(onValueChange)
-    val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
-    val currentValueRange by rememberUpdatedState(valueRange)
-    val currentSteps by rememberUpdatedState(steps)
+    val currentValueState = rememberUpdatedState(value)
+    val currentOnValueChangeState = rememberUpdatedState(onValueChange)
+    val currentOnValueChangeFinishedState = rememberUpdatedState(onValueChangeFinished)
+    val currentValueRangeState = rememberUpdatedState(valueRange)
+    val currentStepsState = rememberUpdatedState(steps)
 
     val isPressed by interactionSource.collectIsPressedAsState()
     val isDragged by interactionSource.collectIsDraggedAsState()
@@ -201,118 +204,50 @@ fun RavenSlider(
         activeInteraction || abs(dragEmphasisState.value - dragEmphasisTarget) > 0.002f
         )
 
-    fun dispatchPositionFraction(rawFraction: Float) {
+    val dispatchFractionState = rememberUpdatedState<(Float) -> Unit> { rawFraction ->
+        val currentSteps = currentStepsState.value
         val snappedFraction = snapSliderFraction(rawFraction, currentSteps)
         val stepIdx = sliderStepIndex(snappedFraction, currentSteps)
         if (currentSteps > 0 && stepIdx != lastHapticStep) {
             lastHapticStep = stepIdx
             feedback.perform(RavenFeedbackEffect.TAB_SWITCH, hapticOnly = true)
         }
-        val nextValue = sliderValueFromFraction(snappedFraction, currentValueRange, currentSteps)
-        currentOnValueChange(nextValue)
+        val nextValue = sliderValueFromFraction(snappedFraction, currentValueRangeState.value, currentSteps)
+        currentOnValueChangeState.value(nextValue)
     }
-
-    val gestureModifier = if (enabled) {
-        Modifier.pointerInput(interactionSource, isRtl) {
-            coroutineScope {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val padPx = SliderHorizontalPad.toPx()
-                    val usableWidth = (size.width - padPx * 2f).coerceAtLeast(1f)
-
-                    fun fractionForX(x: Float): Float {
-                        val raw = ((x - padPx) / usableWidth).coerceIn(0f, 1f)
-                        return if (isRtl) 1f - raw else raw
-                    }
-
-                    val press = PressInteraction.Press(down.position)
-                    localInteracting = true
-                    launch { interactionSource.emit(press) }
-
-                    var dragStart: DragInteraction.Start? = null
-                    val slopDrag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
-                        change.consume()
-                    }
-
-                    if (slopDrag != null) {
-                        val started = DragInteraction.Start()
-                        dragStart = started
-                        launch { interactionSource.emit(started) }
-                        dispatchPositionFraction(fractionForX(slopDrag.position.x))
-
-                        val finishedNormally = horizontalDrag(slopDrag.id) { change ->
-                            if (change.positionChange().x != 0f) {
-                                change.consume()
-                                dispatchPositionFraction(fractionForX(change.position.x))
-                            }
-                        }
-
-                        localInteracting = false
-                        if (finishedNormally) {
-                            launch {
-                                interactionSource.emit(DragInteraction.Stop(started))
-                                interactionSource.emit(PressInteraction.Release(press))
-                            }
-                            currentOnValueChangeFinished?.invoke()
-                        } else {
-                            launch {
-                                interactionSource.emit(DragInteraction.Cancel(started))
-                                interactionSource.emit(PressInteraction.Cancel(press))
-                            }
-                        }
-                    } else {
-                        val lastChange = currentEvent.changes.firstOrNull { it.id == down.id }
-                        val wasCleanTap = lastChange != null && !lastChange.pressed && !lastChange.isConsumed
-                        localInteracting = false
-                        if (wasCleanTap) {
-                            dispatchPositionFraction(fractionForX(down.position.x))
-                            launch { interactionSource.emit(PressInteraction.Release(press)) }
-                            currentOnValueChangeFinished?.invoke()
-                        } else {
-                            if (dragStart != null) {
-                                launch { interactionSource.emit(DragInteraction.Cancel(dragStart)) }
-                            }
-                            launch { interactionSource.emit(PressInteraction.Cancel(press)) }
-                        }
-                    }
-                }
-            }
-        }
-    } else {
-        Modifier
+    val keyboardCommitState = rememberUpdatedState<(Float) -> Unit> { next ->
+        feedback.perform(RavenFeedbackEffect.TAB_SWITCH, hapticOnly = true)
+        currentOnValueChangeState.value(next)
+        currentOnValueChangeFinishedState.value?.invoke()
     }
-
-    val keyModifier = if (enabled) {
-        Modifier.onPreviewKeyEvent { keyEvent ->
-            if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            val direction = when (keyEvent.key) {
-                Key.DirectionRight, Key.DirectionUp -> if (isRtl) -1 else 1
-                Key.DirectionLeft, Key.DirectionDown -> if (isRtl) 1 else -1
-                else -> 0
-            }
-            if (direction == 0) {
-                false
-            } else {
-                val next = computeSliderKeyboardStepValue(currentValue, currentValueRange, currentSteps, direction)
-                if (next != currentValue) {
-                    feedback.perform(RavenFeedbackEffect.TAB_SWITCH, hapticOnly = true)
-                    currentOnValueChange(next)
-                    currentOnValueChangeFinished?.invoke()
-                }
-                true
-            }
-        }
-    } else {
-        Modifier
-    }
+    val drawPalette = SliderDrawColors(
+        colors = colors,
+        activeTrack = activeTrackColor,
+        inactiveTrack = inactiveTrackColor,
+        thumb = thumbColor,
+    )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(SliderTouchHeight)
             .focusable(enabled = enabled, interactionSource = interactionSource)
-            .then(keyModifier)
-            .then(gestureModifier)
+            .ravenSliderKeyboardStepping(
+                enabled = enabled,
+                isRtl = isRtl,
+                currentValueState = currentValueState,
+                valueRangeState = currentValueRangeState,
+                stepsState = currentStepsState,
+                onStepCommitState = keyboardCommitState,
+            )
+            .ravenSliderGestures(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                isRtl = isRtl,
+                onInteractingChange = { localInteracting = it },
+                dispatchFractionState = dispatchFractionState,
+                onFinishedState = currentOnValueChangeFinishedState,
+            )
             .progressSemantics(clampedValue, valueRange, steps)
             .semantics(mergeDescendants = true) {
                 if (!enabled) disabled()
@@ -337,153 +272,328 @@ fun RavenSlider(
                 .height(SliderTouchHeight)
                 .ravenMotionFrameRate(active = isAnimating),
         ) {
-            val padPx = SliderHorizontalPad.toPx()
-            val trackStart = padPx
-            val trackEnd = (size.width - padPx).coerceAtLeast(trackStart + 1f)
-            val trackWidth = trackEnd - trackStart
-            val centerY = size.height * 0.5f
-
             val emphasis = dragEmphasisState.value.coerceIn(0f, 1f)
-            val trackHeight = lerpSlider(SliderRestTrackHeight.toPx(), SliderDragTrackHeight.toPx(), emphasis)
-            val trackTop = centerY - trackHeight * 0.5f
-            val trackCorner = CornerRadius(trackHeight * 0.5f, trackHeight * 0.5f)
-            val disabledAlpha = if (enabled) 1f else 0.42f
-
-            val visualFraction = if (isRtl) 1f - normalizedFraction else normalizedFraction
-            val thumbX = trackStart + trackWidth * visualFraction
-            val activeLeft = if (isRtl) thumbX else trackStart
-            val activeRight = if (isRtl) trackEnd else thumbX
-            val activeWidth = (activeRight - activeLeft).coerceAtLeast(0f)
-
-            // 1. Recessed obsidian inactive track groove
-            drawRoundRect(
-                color = inactiveTrackColor.copy(alpha = disabledAlpha),
-                topLeft = Offset(trackStart, trackTop),
-                size = Size(trackWidth, trackHeight),
-                cornerRadius = trackCorner,
+            val layout = computeSliderTrackLayout(
+                widthPx = size.width,
+                heightPx = size.height,
+                padPx = SliderHorizontalPad.toPx(),
+                trackHeightPx = lerpSlider(SliderRestTrackHeight.toPx(), SliderDragTrackHeight.toPx(), emphasis),
+                normalizedFraction = normalizedFraction,
+                enabled = enabled,
+                isRtl = isRtl,
             )
-            if (!reduceTransparency) {
-                drawRoundRect(
-                    color = colors.hairline.copy(alpha = 0.08f * disabledAlpha),
-                    topLeft = Offset(trackStart, trackTop),
-                    size = Size(trackWidth, trackHeight),
-                    cornerRadius = trackCorner,
-                    style = Stroke(width = 0.5.dp.toPx()),
-                )
-            }
-
-            // 2. Cinema Crimson luminous active beam + soft aura
-            if (activeWidth > 0.5f) {
-                val activeStartColor = activeTrackColor.copy(alpha = 0.78f * disabledAlpha)
-                val activeEndColor = activeTrackColor.copy(alpha = disabledAlpha)
-                val gradientColors = if (isRtl) {
-                    listOf(activeEndColor, activeStartColor)
-                } else {
-                    listOf(activeStartColor, activeEndColor)
-                }
-                if (!reduceTransparency && enabled) {
-                    val glowHeight = trackHeight + 4.dp.toPx() * (0.45f + 0.55f * emphasis)
-                    drawRoundRect(
-                        color = activeTrackColor.copy(alpha = 0.16f + 0.10f * emphasis),
-                        topLeft = Offset(activeLeft, centerY - glowHeight * 0.5f),
-                        size = Size(activeWidth, glowHeight),
-                        cornerRadius = CornerRadius(glowHeight * 0.5f, glowHeight * 0.5f),
-                    )
-                }
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(
-                        colors = gradientColors,
-                        startX = activeLeft,
-                        endX = activeRight,
-                    ),
-                    topLeft = Offset(activeLeft, trackTop),
-                    size = Size(activeWidth, trackHeight),
-                    cornerRadius = trackCorner,
-                )
-            }
-
-            // 3. Discrete tick micro-dots when steps > 0
-            if (tickFractions.isNotEmpty()) {
-                val tickRadius = 1.35.dp.toPx()
-                val thumbExclusionPx = (SliderRestThumbRadius.toPx() + 2.dp.toPx())
-                for (tick in tickFractions) {
-                    val tickVisual = if (isRtl) 1f - tick else tick
-                    val tickX = trackStart + trackWidth * tickVisual
-                    if (abs(tickX - thumbX) < thumbExclusionPx) continue
-                    val isTickActive = tick <= normalizedFraction + 0.0005f
-                    drawCircle(
-                        color = if (isTickActive) {
-                            colors.inkPrimary.copy(alpha = 0.72f * disabledAlpha)
-                        } else {
-                            colors.inkTertiary.copy(alpha = 0.55f * disabledAlpha)
-                        },
-                        radius = tickRadius,
-                        center = Offset(tickX, centerY),
-                    )
-                }
-            }
-
-            // 4. Optical ring thumb with drag-expanded halo & precision center eye
-            val thumbCenter = Offset(thumbX, centerY)
-            val thumbRadius = lerpSlider(SliderRestThumbRadius.toPx(), SliderDragThumbRadius.toPx(), emphasis)
-
-            if (!reduceTransparency && enabled && (emphasis > 0.02f || isFocused)) {
-                val haloFactor = maxOf(emphasis, if (isFocused) 0.7f else 0f)
-                val haloRadius = lerpSlider(thumbRadius * 1.2f, SliderThumbHaloRadius.toPx(), haloFactor)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            activeTrackColor.copy(alpha = 0.34f * haloFactor),
-                            activeTrackColor.copy(alpha = 0.10f * haloFactor),
-                            Color.Transparent,
-                        ),
-                        center = thumbCenter,
-                        radius = haloRadius,
-                    ),
-                    radius = haloRadius,
-                    center = thumbCenter,
-                )
-            }
-
-            // Contact shadow for obsidian elevation
-            if (enabled) {
-                drawCircle(
-                    color = colors.canvas.copy(alpha = 0.45f),
-                    radius = thumbRadius + 0.75.dp.toPx(),
-                    center = Offset(thumbX, centerY + 1.dp.toPx()),
-                )
-            }
-
-            // Outer jewel ring body
-            val resolvedThumbFill = if (enabled) thumbColor else colors.inkTertiary.copy(alpha = 0.65f)
-            drawCircle(
-                color = resolvedThumbFill,
-                radius = thumbRadius,
-                center = thumbCenter,
+            drawRavenSliderTrack(
+                layout = layout,
+                palette = drawPalette,
+                normalizedFraction = normalizedFraction,
+                emphasis = emphasis,
+                tickFractions = tickFractions,
+                enabled = enabled,
+                isRtl = isRtl,
+                reduceTransparency = reduceTransparency,
             )
-
-            // Subtle obsidian/crimson precision ring bezel
-            val bezelColor = when {
-                !enabled -> colors.outlineSubtle
-                emphasis > 0.05f || isFocused -> activeTrackColor.copy(alpha = 0.65f + 0.35f * emphasis)
-                else -> colors.canvas.copy(alpha = 0.28f)
-            }
-            drawCircle(
-                color = bezelColor,
-                radius = thumbRadius - 0.75.dp.toPx(),
-                center = thumbCenter,
-                style = Stroke(width = (1.dp + 0.75.dp * emphasis).toPx()),
-            )
-
-            // Inner precision eye dot (crimson core on obsidian-white disc)
-            val coreRadius = lerpSlider(2.2.dp.toPx(), 3.2.dp.toPx(), emphasis)
-            drawCircle(
-                color = activeTrackColor.copy(alpha = if (enabled) 0.92f else 0.45f),
-                radius = coreRadius,
-                center = thumbCenter,
+            drawRavenSliderThumb(
+                layout = layout,
+                palette = drawPalette,
+                emphasis = emphasis,
+                enabled = enabled,
+                isFocused = isFocused,
+                reduceTransparency = reduceTransparency,
             )
         }
     }
+}
+
+private data class SliderDrawColors(
+    val colors: RavenExtendedColors,
+    val activeTrack: Color,
+    val inactiveTrack: Color,
+    val thumb: Color,
+)
+
+private data class SliderTrackLayout(
+    val trackStart: Float,
+    val trackEnd: Float,
+    val trackWidth: Float,
+    val centerY: Float,
+    val thumbX: Float,
+    val trackHeight: Float,
+    val disabledAlpha: Float,
+)
+
+private fun computeSliderTrackLayout(
+    widthPx: Float,
+    heightPx: Float,
+    padPx: Float,
+    trackHeightPx: Float,
+    normalizedFraction: Float,
+    enabled: Boolean,
+    isRtl: Boolean,
+): SliderTrackLayout {
+    val trackStart = padPx
+    val trackEnd = (widthPx - padPx).coerceAtLeast(trackStart + 1f)
+    val trackWidth = trackEnd - trackStart
+    val visualFraction = if (isRtl) 1f - normalizedFraction else normalizedFraction
+    return SliderTrackLayout(
+        trackStart = trackStart,
+        trackEnd = trackEnd,
+        trackWidth = trackWidth,
+        centerY = heightPx * 0.5f,
+        thumbX = trackStart + trackWidth * visualFraction,
+        trackHeight = trackHeightPx,
+        disabledAlpha = if (enabled) 1f else 0.42f,
+    )
+}
+
+private fun Modifier.ravenSliderGestures(
+    enabled: Boolean,
+    interactionSource: MutableInteractionSource,
+    isRtl: Boolean,
+    onInteractingChange: (Boolean) -> Unit,
+    dispatchFractionState: State<(Float) -> Unit>,
+    onFinishedState: State<(() -> Unit)?>,
+): Modifier = if (enabled) {
+    pointerInput(interactionSource, isRtl) {
+        coroutineScope {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val padPx = SliderHorizontalPad.toPx()
+                val usableWidth = (size.width - padPx * 2f).coerceAtLeast(1f)
+
+                fun fractionForX(x: Float): Float {
+                    val raw = ((x - padPx) / usableWidth).coerceIn(0f, 1f)
+                    return if (isRtl) 1f - raw else raw
+                }
+
+                val press = PressInteraction.Press(down.position)
+                onInteractingChange(true)
+                launch { interactionSource.emit(press) }
+
+                val slopDrag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+                    change.consume()
+                }
+
+                if (slopDrag != null) {
+                    val started = DragInteraction.Start()
+                    launch { interactionSource.emit(started) }
+                    dispatchFractionState.value(fractionForX(slopDrag.position.x))
+
+                    val finishedNormally = horizontalDrag(slopDrag.id) { change ->
+                        if (change.positionChange().x != 0f) {
+                            change.consume()
+                            dispatchFractionState.value(fractionForX(change.position.x))
+                        }
+                    }
+
+                    onInteractingChange(false)
+                    if (finishedNormally) {
+                        launch {
+                            interactionSource.emit(DragInteraction.Stop(started))
+                            interactionSource.emit(PressInteraction.Release(press))
+                        }
+                        onFinishedState.value?.invoke()
+                    } else {
+                        launch {
+                            interactionSource.emit(DragInteraction.Cancel(started))
+                            interactionSource.emit(PressInteraction.Cancel(press))
+                        }
+                    }
+                } else {
+                    val lastChange = currentEvent.changes.firstOrNull { it.id == down.id }
+                    val wasCleanTap = lastChange != null && !lastChange.pressed && !lastChange.isConsumed
+                    onInteractingChange(false)
+                    if (wasCleanTap) {
+                        dispatchFractionState.value(fractionForX(down.position.x))
+                        launch { interactionSource.emit(PressInteraction.Release(press)) }
+                        onFinishedState.value?.invoke()
+                    } else {
+                        launch { interactionSource.emit(PressInteraction.Cancel(press)) }
+                    }
+                }
+            }
+        }
+    }
+} else {
+    this
+}
+
+private fun Modifier.ravenSliderKeyboardStepping(
+    enabled: Boolean,
+    isRtl: Boolean,
+    currentValueState: State<Float>,
+    valueRangeState: State<ClosedFloatingPointRange<Float>>,
+    stepsState: State<Int>,
+    onStepCommitState: State<(Float) -> Unit>,
+): Modifier = if (enabled) {
+    onPreviewKeyEvent { keyEvent ->
+        if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        val direction = when (keyEvent.key) {
+            Key.DirectionRight, Key.DirectionUp -> if (isRtl) -1 else 1
+            Key.DirectionLeft, Key.DirectionDown -> if (isRtl) 1 else -1
+            else -> 0
+        }
+        if (direction == 0) {
+            false
+        } else {
+            val current = currentValueState.value
+            val next = computeSliderKeyboardStepValue(current, valueRangeState.value, stepsState.value, direction)
+            if (next != current) {
+                onStepCommitState.value(next)
+            }
+            true
+        }
+    }
+} else {
+    this
+}
+
+private fun DrawScope.drawRavenSliderTrack(
+    layout: SliderTrackLayout,
+    palette: SliderDrawColors,
+    normalizedFraction: Float,
+    emphasis: Float,
+    tickFractions: List<Float>,
+    enabled: Boolean,
+    isRtl: Boolean,
+    reduceTransparency: Boolean,
+) {
+    val trackTop = layout.centerY - layout.trackHeight * 0.5f
+    val trackCorner = CornerRadius(layout.trackHeight * 0.5f, layout.trackHeight * 0.5f)
+    val activeLeft = if (isRtl) layout.thumbX else layout.trackStart
+    val activeRight = if (isRtl) layout.trackEnd else layout.thumbX
+    val activeWidth = (activeRight - activeLeft).coerceAtLeast(0f)
+
+    // 1. Recessed obsidian inactive track groove
+    drawRoundRect(
+        color = palette.inactiveTrack.copy(alpha = layout.disabledAlpha),
+        topLeft = Offset(layout.trackStart, trackTop),
+        size = Size(layout.trackWidth, layout.trackHeight),
+        cornerRadius = trackCorner,
+    )
+    if (!reduceTransparency) {
+        drawRoundRect(
+            color = palette.colors.hairline.copy(alpha = 0.08f * layout.disabledAlpha),
+            topLeft = Offset(layout.trackStart, trackTop),
+            size = Size(layout.trackWidth, layout.trackHeight),
+            cornerRadius = trackCorner,
+            style = Stroke(width = 0.5.dp.toPx()),
+        )
+    }
+
+    // 2. Cinema Crimson luminous active beam + soft aura
+    if (activeWidth > 0.5f) {
+        val activeStartColor = palette.activeTrack.copy(alpha = 0.78f * layout.disabledAlpha)
+        val activeEndColor = palette.activeTrack.copy(alpha = layout.disabledAlpha)
+        val gradientColors = if (isRtl) {
+            listOf(activeEndColor, activeStartColor)
+        } else {
+            listOf(activeStartColor, activeEndColor)
+        }
+        if (!reduceTransparency && enabled) {
+            val glowHeight = layout.trackHeight + 4.dp.toPx() * (0.45f + 0.55f * emphasis)
+            drawRoundRect(
+                color = palette.activeTrack.copy(alpha = 0.16f + 0.10f * emphasis),
+                topLeft = Offset(activeLeft, layout.centerY - glowHeight * 0.5f),
+                size = Size(activeWidth, glowHeight),
+                cornerRadius = CornerRadius(glowHeight * 0.5f, glowHeight * 0.5f),
+            )
+        }
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                colors = gradientColors,
+                startX = activeLeft,
+                endX = activeRight,
+            ),
+            topLeft = Offset(activeLeft, trackTop),
+            size = Size(activeWidth, layout.trackHeight),
+            cornerRadius = trackCorner,
+        )
+    }
+
+    // 3. Discrete tick micro-dots when steps > 0
+    if (tickFractions.isNotEmpty()) {
+        val tickRadius = 1.35.dp.toPx()
+        val thumbExclusionPx = SliderRestThumbRadius.toPx() + 2.dp.toPx()
+        for (tick in tickFractions) {
+            val tickVisual = if (isRtl) 1f - tick else tick
+            val tickX = layout.trackStart + layout.trackWidth * tickVisual
+            if (abs(tickX - layout.thumbX) < thumbExclusionPx) continue
+            val isTickActive = tick <= normalizedFraction + 0.0005f
+            drawCircle(
+                color = if (isTickActive) {
+                    palette.colors.inkPrimary.copy(alpha = 0.72f * layout.disabledAlpha)
+                } else {
+                    palette.colors.inkTertiary.copy(alpha = 0.55f * layout.disabledAlpha)
+                },
+                radius = tickRadius,
+                center = Offset(tickX, layout.centerY),
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawRavenSliderThumb(
+    layout: SliderTrackLayout,
+    palette: SliderDrawColors,
+    emphasis: Float,
+    enabled: Boolean,
+    isFocused: Boolean,
+    reduceTransparency: Boolean,
+) {
+    val thumbCenter = Offset(layout.thumbX, layout.centerY)
+    val thumbRadius = lerpSlider(SliderRestThumbRadius.toPx(), SliderDragThumbRadius.toPx(), emphasis)
+
+    if (!reduceTransparency && enabled && (emphasis > 0.02f || isFocused)) {
+        val haloFactor = maxOf(emphasis, if (isFocused) 0.7f else 0f)
+        val haloRadius = lerpSlider(thumbRadius * 1.2f, SliderThumbHaloRadius.toPx(), haloFactor)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    palette.activeTrack.copy(alpha = 0.34f * haloFactor),
+                    palette.activeTrack.copy(alpha = 0.10f * haloFactor),
+                    Color.Transparent,
+                ),
+                center = thumbCenter,
+                radius = haloRadius,
+            ),
+            radius = haloRadius,
+            center = thumbCenter,
+        )
+    }
+
+    if (enabled) {
+        drawCircle(
+            color = palette.colors.canvas.copy(alpha = 0.45f),
+            radius = thumbRadius + 0.75.dp.toPx(),
+            center = Offset(layout.thumbX, layout.centerY + 1.dp.toPx()),
+        )
+    }
+
+    val resolvedThumbFill = if (enabled) palette.thumb else palette.colors.inkTertiary.copy(alpha = 0.65f)
+    drawCircle(
+        color = resolvedThumbFill,
+        radius = thumbRadius,
+        center = thumbCenter,
+    )
+
+    val bezelColor = when {
+        !enabled -> palette.colors.outlineSubtle
+        emphasis > 0.05f || isFocused -> palette.activeTrack.copy(alpha = 0.65f + 0.35f * emphasis)
+        else -> palette.colors.canvas.copy(alpha = 0.28f)
+    }
+    drawCircle(
+        color = bezelColor,
+        radius = thumbRadius - 0.75.dp.toPx(),
+        center = thumbCenter,
+        style = Stroke(width = (1.dp + 0.75.dp * emphasis).toPx()),
+    )
+
+    val coreRadius = lerpSlider(2.2.dp.toPx(), 3.2.dp.toPx(), emphasis)
+    drawCircle(
+        color = palette.activeTrack.copy(alpha = if (enabled) 0.92f else 0.45f),
+        radius = coreRadius,
+        center = thumbCenter,
+    )
 }
 
 private fun lerpSlider(start: Float, stop: Float, fraction: Float): Float =

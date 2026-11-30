@@ -141,75 +141,14 @@ internal fun SingleSiteResultsBody(
                     }
                 }
                 "directory" -> {
-                    val dirListState = rememberLazyListState()
-                    if (onAtTopChange != null) {
-                        val currentCallback by rememberUpdatedState(onAtTopChange)
-                        LaunchedEffect(dirListState) {
-                            snapshotFlow {
-                                SearchControlsVisibility.isAtAbsoluteTop(
-                                    firstVisibleItemIndex = dirListState.firstVisibleItemIndex,
-                                    firstVisibleItemScrollOffset = dirListState.firstVisibleItemScrollOffset,
-                                )
-                            }
-                                .distinctUntilChanged()
-                                .collect { atTop -> currentCallback(atTop) }
-                        }
-                    }
-                    LaunchedEffect(
-                        dirListState,
-                        uiState.singleSiteHasMore,
-                        uiState.singleSiteLoadingMore,
-                        uiState.singleSitePaginationError,
-                        uiState.singleSiteItems.size,
-                    ) {
-                        snapshotFlow {
-                            val total = dirListState.layoutInfo.totalItemsCount
-                            val lastVisible = dirListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                            total > 0 && lastVisible >= total - 3
-                        }
-                            .distinctUntilChanged()
-                            .filter { it }
-                            .collect {
-                                if (uiState.singleSiteHasMore &&
-                                    !uiState.singleSiteLoadingMore &&
-                                    uiState.singleSitePaginationError == null
-                                ) {
-                                    onLoadMore()
-                                }
-                            }
-                    }
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        LazyColumn(
-                            state = dirListState,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("single_site_directory_results"),
-                        ) {
-                            items(uiState.singleSiteItems, key = { it.compositeKey }) { item ->
-                                DirectoryJumpCard(
-                                    title = item.title,
-                                    subtitle = "${activeSite.displayName} · 目录入口",
-                                    onClick = { navigator.openSearchResultItem(activePlugin, item) },
-                                )
-                            }
-                            item(key = "single_dir_footer") {
-                                BrowsePaginationFooter(
-                                    isLoadingMore = uiState.singleSiteLoadingMore,
-                                    errorMessage = uiState.singleSitePaginationError,
-                                    hasMore = uiState.singleSiteHasMore,
-                                    onRetry = onLoadMore,
-                                )
-                            }
-                        }
-                        RavenScrollToTopButton(
-                            listState = dirListState,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 18.dp, bottom = 22.dp),
-                        )
-                    }
+                    SingleSiteDirectoryResults(
+                        uiState = uiState,
+                        siteDisplayName = activeSite.displayName,
+                        activePlugin = activePlugin,
+                        navigator = navigator,
+                        onLoadMore = onLoadMore,
+                        onAtTopChange = onAtTopChange,
+                    )
                 }
                 "video" -> {
                     val siteWatchMap = remember(uiState.watchProgressMap, activeSite.id) {
@@ -256,6 +195,86 @@ internal fun SingleSiteResultsBody(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SingleSiteDirectoryResults(
+    uiState: SearchUiState,
+    siteDisplayName: String,
+    activePlugin: SitePlugin?,
+    navigator: BrowseNavigator,
+    onLoadMore: () -> Unit,
+    onAtTopChange: ((Boolean) -> Unit)?,
+) {
+    val dirListState = rememberLazyListState()
+    if (onAtTopChange != null) {
+        val currentCallback by rememberUpdatedState(onAtTopChange)
+        LaunchedEffect(dirListState) {
+            snapshotFlow {
+                SearchControlsVisibility.isAtAbsoluteTop(
+                    firstVisibleItemIndex = dirListState.firstVisibleItemIndex,
+                    firstVisibleItemScrollOffset = dirListState.firstVisibleItemScrollOffset,
+                )
+            }
+                .distinctUntilChanged()
+                .collect { atTop -> currentCallback(atTop) }
+        }
+    }
+    LaunchedEffect(
+        dirListState,
+        uiState.singleSiteHasMore,
+        uiState.singleSiteLoadingMore,
+        uiState.singleSitePaginationError,
+        uiState.singleSiteItems.size,
+    ) {
+        snapshotFlow {
+            val total = dirListState.layoutInfo.totalItemsCount
+            val lastVisible = dirListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible >= total - 3
+        }
+            .distinctUntilChanged()
+            .filter { it }
+            .collect {
+                if (uiState.singleSiteHasMore &&
+                    !uiState.singleSiteLoadingMore &&
+                    uiState.singleSitePaginationError == null
+                ) {
+                    onLoadMore()
+                }
+            }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = dirListState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("single_site_directory_results"),
+        ) {
+            items(uiState.singleSiteItems, key = { it.compositeKey }) { item ->
+                DirectoryJumpCard(
+                    title = item.title,
+                    subtitle = "$siteDisplayName · 目录入口",
+                    onClick = { navigator.openSearchResultItem(activePlugin, item) },
+                )
+            }
+            item(key = "single_dir_footer") {
+                BrowsePaginationFooter(
+                    isLoadingMore = uiState.singleSiteLoadingMore,
+                    errorMessage = uiState.singleSitePaginationError,
+                    hasMore = uiState.singleSiteHasMore,
+                    onRetry = onLoadMore,
+                )
+            }
+        }
+        RavenScrollToTopButton(
+            listState = dirListState,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 22.dp),
+        )
     }
 }
 

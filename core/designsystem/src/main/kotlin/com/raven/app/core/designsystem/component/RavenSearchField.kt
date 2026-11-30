@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +72,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -167,59 +169,13 @@ fun RavenSearchField(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .graphicsLayer()
-            .drawWithCache {
-                val unfocusedBorderBrush = if (reduceTransparency) {
-                    SolidColor(colors.outlineSubtle)
-                } else {
-                    Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.hairline))
-                }
-                onDrawWithContent {
-                    if (focused && !reduceTransparency) {
-                        val pulse = if (motionReduced) {
-                            0.5f
-                        } else {
-                            ambientPingPong(focusBreathTime.value, 1.8f) { it }
-                        }
-                        val haloSpread = 2.5.dp.toPx()
-                        drawRoundRect(
-                            color = colors.accentGlow.copy(alpha = 0.16f + 0.12f * pulse),
-                            topLeft = Offset(-haloSpread, -haloSpread),
-                            size = Size(size.width + haloSpread * 2f, size.height + haloSpread * 2f),
-                            cornerRadius = CornerRadius(
-                                size.height * 0.5f + haloSpread,
-                                size.height * 0.5f + haloSpread,
-                            ),
-                        )
-                    }
-                    drawContent()
-                    val strokePx = if (focused) 1.25.dp.toPx() else 0.5.dp.toPx()
-                    val inset = strokePx * 0.5f
-                    val borderSize = Size(size.width - strokePx, size.height - strokePx)
-                    val innerCorner = CornerRadius(borderSize.height * 0.5f, borderSize.height * 0.5f)
-                    if (focused) {
-                        val pulse = if (motionReduced) {
-                            0.6f
-                        } else {
-                            ambientPingPong(focusBreathTime.value, 1.8f) { it }
-                        }
-                        drawRoundRect(
-                            color = colors.crimson.copy(alpha = 0.72f + 0.23f * pulse),
-                            topLeft = Offset(inset, inset),
-                            size = borderSize,
-                            cornerRadius = innerCorner,
-                            style = Stroke(width = strokePx),
-                        )
-                    } else {
-                        drawRoundRect(
-                            brush = unfocusedBorderBrush,
-                            topLeft = Offset(inset, inset),
-                            size = borderSize,
-                            cornerRadius = innerCorner,
-                            style = Stroke(width = strokePx),
-                        )
-                    }
-                }
-            }
+            .ravenSearchFieldBorder(
+                focused = focused,
+                motionReduced = motionReduced,
+                reduceTransparency = reduceTransparency,
+                focusBreathTime = focusBreathTime,
+                colors = colors,
+            )
             .clip(RavenShapes.PillShape)
             .background(capsuleBackground)
             .padding(start = 14.dp, end = 4.dp)
@@ -294,82 +250,156 @@ fun RavenSearchField(
             )
         }
 
-        AnimatedVisibility(
+        RavenSearchClearButton(
             visible = currentText.isNotEmpty() && enabled && !readOnly,
-            enter = if (motionReduced) {
-                fadeIn(snap())
-            } else {
-                fadeIn(
-                    animationSpec = tween(
-                        durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-                        easing = RavenMotion.HarmonyDecelerationEasing,
-                    ),
-                ) + scaleIn(
-                    initialScale = 0.8f,
-                    animationSpec = tween(
-                        durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-                        easing = RavenMotion.HarmonyDecelerationEasing,
-                    ),
-                )
-            },
-            exit = if (motionReduced) {
-                fadeOut(snap())
-            } else {
-                fadeOut(
-                    animationSpec = tween(
-                        durationMillis = 120,
-                        easing = RavenMotion.HarmonyDecelerationEasing,
-                    ),
-                ) + scaleOut(
-                    targetScale = 0.8f,
-                    animationSpec = tween(
-                        durationMillis = 120,
-                        easing = RavenMotion.HarmonyDecelerationEasing,
-                    ),
-                )
-            },
-        ) {
-            val clearInteraction = remember { MutableInteractionSource() }
-            IconButton(
-                onClick = {
-                    feedback.perform(RavenFeedbackEffect.TAP)
-                    textFieldValueState = TextFieldValue(text = "", selection = TextRange.Zero)
-                    pendingDispatched.clear()
-                    if (lastExternalQuery.isNotEmpty()) {
-                        pendingDispatched.addLast("")
-                    }
-                    if (onClear != null) {
-                        onClear()
-                    } else {
-                        onQueryChange("")
-                    }
-                },
-                interactionSource = clearInteraction,
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .ravenSquashPress(interactionSource = clearInteraction)
-                    .testTag("raven_search_clear"),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface3)
-                        .border(0.5.dp, colors.hairline, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.Outlined.Close,
-                        contentDescription = "清除搜索内容",
-                        tint = colors.inkSecondary,
-                        modifier = Modifier.size(14.dp),
-                    )
+            motionReduced = motionReduced,
+            onClick = {
+                feedback.perform(RavenFeedbackEffect.TAP)
+                textFieldValueState = TextFieldValue(text = "", selection = TextRange.Zero)
+                pendingDispatched.clear()
+                if (lastExternalQuery.isNotEmpty()) {
+                    pendingDispatched.addLast("")
                 }
-            }
-        }
+                if (onClear != null) {
+                    onClear()
+                } else {
+                    onQueryChange("")
+                }
+            },
+        )
 
         if (trailingContent != null) {
             trailingContent()
+        }
+    }
+}
+
+private fun Modifier.ravenSearchFieldBorder(
+    focused: Boolean,
+    motionReduced: Boolean,
+    reduceTransparency: Boolean,
+    focusBreathTime: State<Float>,
+    colors: RavenExtendedColors,
+): Modifier = drawWithCache {
+    val unfocusedBorderBrush = if (reduceTransparency) {
+        SolidColor(colors.outlineSubtle)
+    } else {
+        Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.hairline))
+    }
+    onDrawWithContent {
+        if (focused && !reduceTransparency) {
+            val pulse = if (motionReduced) {
+                0.5f
+            } else {
+                ambientPingPong(focusBreathTime.value, 1.8f) { it }
+            }
+            val haloSpread = 2.5.dp.toPx()
+            drawRoundRect(
+                color = colors.accentGlow.copy(alpha = 0.16f + 0.12f * pulse),
+                topLeft = Offset(-haloSpread, -haloSpread),
+                size = Size(size.width + haloSpread * 2f, size.height + haloSpread * 2f),
+                cornerRadius = CornerRadius(
+                    size.height * 0.5f + haloSpread,
+                    size.height * 0.5f + haloSpread,
+                ),
+            )
+        }
+        drawContent()
+        val strokePx = if (focused) 1.25.dp.toPx() else 0.5.dp.toPx()
+        val inset = strokePx * 0.5f
+        val borderSize = Size(size.width - strokePx, size.height - strokePx)
+        val innerCorner = CornerRadius(borderSize.height * 0.5f, borderSize.height * 0.5f)
+        if (focused) {
+            val pulse = if (motionReduced) {
+                0.6f
+            } else {
+                ambientPingPong(focusBreathTime.value, 1.8f) { it }
+            }
+            drawRoundRect(
+                color = colors.crimson.copy(alpha = 0.72f + 0.23f * pulse),
+                topLeft = Offset(inset, inset),
+                size = borderSize,
+                cornerRadius = innerCorner,
+                style = Stroke(width = strokePx),
+            )
+        } else {
+            drawRoundRect(
+                brush = unfocusedBorderBrush,
+                topLeft = Offset(inset, inset),
+                size = borderSize,
+                cornerRadius = innerCorner,
+                style = Stroke(width = strokePx),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RavenSearchClearButton(
+    visible: Boolean,
+    motionReduced: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (motionReduced) {
+            fadeIn(snap())
+        } else {
+            fadeIn(
+                animationSpec = tween(
+                    durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
+                    easing = RavenMotion.HarmonyDecelerationEasing,
+                ),
+            ) + scaleIn(
+                initialScale = 0.8f,
+                animationSpec = tween(
+                    durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
+                    easing = RavenMotion.HarmonyDecelerationEasing,
+                ),
+            )
+        },
+        exit = if (motionReduced) {
+            fadeOut(snap())
+        } else {
+            fadeOut(
+                animationSpec = tween(
+                    durationMillis = 120,
+                    easing = RavenMotion.HarmonyDecelerationEasing,
+                ),
+            ) + scaleOut(
+                targetScale = 0.8f,
+                animationSpec = tween(
+                    durationMillis = 120,
+                    easing = RavenMotion.HarmonyDecelerationEasing,
+                ),
+            )
+        },
+    ) {
+        val clearInteraction = remember { MutableInteractionSource() }
+        IconButton(
+            onClick = onClick,
+            interactionSource = clearInteraction,
+            modifier = Modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .ravenSquashPress(interactionSource = clearInteraction)
+                .testTag("raven_search_clear"),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(colors.surface3)
+                    .border(0.5.dp, colors.hairline, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = RavenIcons.Outlined.Close,
+                    contentDescription = "清除搜索内容",
+                    tint = colors.inkSecondary,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
         }
     }
 }

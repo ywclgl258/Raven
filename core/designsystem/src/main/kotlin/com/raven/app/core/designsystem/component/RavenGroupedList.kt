@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -237,43 +238,13 @@ fun RavenGroupedRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            val iconBadgeGradient = Brush.verticalGradient(
-                colors = listOf(
-                    resolvedIconBg,
-                    if (destructive) colors.error.copy(alpha = 0.08f) else colors.surface1,
-                ),
+            RavenGroupedRowIconBadge(
+                icon = icon,
+                iconTint = resolvedIconTint,
+                iconBg = resolvedIconBg,
+                destructive = destructive,
+                iconScaleState = iconScaleState,
             )
-            val iconBadgeBorder = Brush.verticalGradient(
-                colors = if (destructive) {
-                    listOf(colors.error.copy(alpha = 0.35f), colors.error.copy(alpha = 0.10f))
-                } else {
-                    listOf(colors.lightRimTop, colors.hairline)
-                },
-            )
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .graphicsLayer {
-                        val s = iconScaleState.value
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .clip(RavenShapes.ControlShape)
-                    .background(iconBadgeGradient)
-                    .border(
-                        width = 0.5.dp,
-                        brush = iconBadgeBorder,
-                        shape = RavenShapes.ControlShape,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = resolvedIconTint,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
             Spacer(modifier = Modifier.width(12.dp))
         }
 
@@ -325,6 +296,54 @@ fun RavenGroupedRow(
                 modifier = Modifier.size(20.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun RavenGroupedRowIconBadge(
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    destructive: Boolean,
+    iconScaleState: State<Float>,
+) {
+    val colors = LocalRavenColors.current
+    val iconBadgeGradient = Brush.verticalGradient(
+        colors = listOf(
+            iconBg,
+            if (destructive) colors.error.copy(alpha = 0.08f) else colors.surface1,
+        ),
+    )
+    val iconBadgeBorder = Brush.verticalGradient(
+        colors = if (destructive) {
+            listOf(colors.error.copy(alpha = 0.35f), colors.error.copy(alpha = 0.10f))
+        } else {
+            listOf(colors.lightRimTop, colors.hairline)
+        },
+    )
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .graphicsLayer {
+                val s = iconScaleState.value
+                scaleX = s
+                scaleY = s
+            }
+            .clip(RavenShapes.ControlShape)
+            .background(iconBadgeGradient)
+            .border(
+                width = 0.5.dp,
+                brush = iconBadgeBorder,
+                shape = RavenShapes.ControlShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

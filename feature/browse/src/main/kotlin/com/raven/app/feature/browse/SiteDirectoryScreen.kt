@@ -505,109 +505,130 @@ fun SiteDirectoryScreenContent(
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-            val site = uiState.site
-            val directoryStage = when {
-                site == null -> "no_site"
-                uiState.authGateRequired -> "auth"
-                uiState.isLoading && uiState.entries.isEmpty() -> "loading"
-                uiState.errorMessage != null && uiState.entries.isEmpty() -> "error"
-                uiState.entries.isEmpty() -> "empty"
-                else -> "content"
-            }
-            RavenContentCrossfade(targetState = directoryStage) { stage ->
-                when (stage) {
-                    "no_site" -> {
-                        RavenEmptyState(
-                            title = "站点不可用",
-                            message = "未找到对应站点插件。",
-                        )
-                    }
-                    "auth" -> {
-                        val activeSite = site ?: return@RavenContentCrossfade
-                        BrowseAuthGateCard(
-                            site = activeSite,
-                            detailMessage = uiState.errorMessage,
-                            onOpenAccount = { navigator.openSiteAccount(activeSite.id) },
-                            onRefreshStatus = onRefresh,
-                        )
-                    }
-                    "loading" -> {
-                        RavenLoadingSkeleton(rowCount = 6)
-                    }
-                    "error" -> {
-                        val canVerifyChallenge = site?.let {
-                            com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in it.capabilities
-                        } == true
-                        RavenErrorState(
-                            message = uiState.errorMessage ?: "目录加载失败",
-                            onRetry = onRefresh,
-                            secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else null,
-                            onSecondaryActionClick = if (canVerifyChallenge) {
-                                site?.let { activeSite ->
-                                    {
-                                        val dirTarget = uiState.activeSection.takeIf { it.isNotBlank() }
-                                            ?.let { sec -> "https://${activeSite.defaultHost}/$sec" }
-                                        navigator.openSiteChallenge(activeSite.id, dirTarget)
-                                    }
-                                }
-                            } else null,
-                        )
-                    }
-                    "empty" -> {
-                        RavenEmptyState(
-                            title = if (uiState.filterQuery.isNotBlank()) "未筛选到匹配项" else "目录为空",
-                            message = if (uiState.filterQuery.isNotBlank()) {
-                                "可清除筛选关键词或点击键盘搜索尝试远程查询。"
-                            } else {
-                                "该分类目录下暂无条目。"
-                            },
-                            icon = RavenIcons.Outlined.FolderOpen,
-                            actionLabel = if (uiState.filterQuery.isNotBlank()) "清除筛选" else "重新加载",
-                            onActionClick = if (uiState.filterQuery.isNotBlank()) {
-                                { onFilterQueryChange("") }
-                            } else {
-                                onRefresh
-                            },
-                        )
-                    }
-                    else -> {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            LazyColumn(
-                                state = listState,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag("site_directory_list"),
-                            ) {
-                                items(
-                                    items = uiState.entries,
-                                    key = { "${it.entry.id}_${it.entry.url}" },
-                                ) { item ->
-                                    DirectoryEntryCard(
-                                        item = item,
-                                        onClick = { navigator.openDirectoryEntry(plugin, item.entry) },
-                                        modifier = Modifier.animateItem(),
-                                    )
-                                }
+            SiteDirectoryStageContent(
+                uiState = uiState,
+                plugin = plugin,
+                navigator = navigator,
+                listState = listState,
+                onFilterQueryChange = onFilterQueryChange,
+                onRefresh = onRefresh,
+                onLoadNextPage = onLoadNextPage,
+            )
+        }
+    }
+}
 
-                                item(key = "directory_pagination_footer") {
-                                    BrowsePaginationFooter(
-                                        isLoadingMore = uiState.isLoadingMore,
-                                        errorMessage = uiState.paginationErrorMessage,
-                                        hasMore = uiState.hasMore,
-                                        onRetry = onLoadNextPage,
-                                    )
-                                }
+@Composable
+private fun SiteDirectoryStageContent(
+    uiState: SiteDirectoryUiState,
+    plugin: SitePlugin?,
+    navigator: BrowseNavigator,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onFilterQueryChange: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onLoadNextPage: () -> Unit,
+) {
+    val site = uiState.site
+    val directoryStage = when {
+        site == null -> "no_site"
+        uiState.authGateRequired -> "auth"
+        uiState.isLoading && uiState.entries.isEmpty() -> "loading"
+        uiState.errorMessage != null && uiState.entries.isEmpty() -> "error"
+        uiState.entries.isEmpty() -> "empty"
+        else -> "content"
+    }
+    RavenContentCrossfade(targetState = directoryStage) { stage ->
+        when (stage) {
+            "no_site" -> {
+                RavenEmptyState(
+                    title = "站点不可用",
+                    message = "未找到对应站点插件。",
+                )
+            }
+            "auth" -> {
+                val activeSite = site ?: return@RavenContentCrossfade
+                BrowseAuthGateCard(
+                    site = activeSite,
+                    detailMessage = uiState.errorMessage,
+                    onOpenAccount = { navigator.openSiteAccount(activeSite.id) },
+                    onRefreshStatus = onRefresh,
+                )
+            }
+            "loading" -> {
+                RavenLoadingSkeleton(rowCount = 6)
+            }
+            "error" -> {
+                val canVerifyChallenge = site?.let {
+                    com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in it.capabilities
+                } == true
+                RavenErrorState(
+                    message = uiState.errorMessage ?: "目录加载失败",
+                    onRetry = onRefresh,
+                    secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else null,
+                    onSecondaryActionClick = if (canVerifyChallenge) {
+                        site?.let { activeSite ->
+                            {
+                                val dirTarget = uiState.activeSection.takeIf { it.isNotBlank() }
+                                    ?.let { sec -> "https://${activeSite.defaultHost}/$sec" }
+                                navigator.openSiteChallenge(activeSite.id, dirTarget)
                             }
-                            RavenScrollToTopButton(
-                                listState = listState,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 18.dp, bottom = 22.dp),
+                        }
+                    } else null,
+                )
+            }
+            "empty" -> {
+                RavenEmptyState(
+                    title = if (uiState.filterQuery.isNotBlank()) "未筛选到匹配项" else "目录为空",
+                    message = if (uiState.filterQuery.isNotBlank()) {
+                        "可清除筛选关键词或点击键盘搜索尝试远程查询。"
+                    } else {
+                        "该分类目录下暂无条目。"
+                    },
+                    icon = RavenIcons.Outlined.FolderOpen,
+                    actionLabel = if (uiState.filterQuery.isNotBlank()) "清除筛选" else "重新加载",
+                    onActionClick = if (uiState.filterQuery.isNotBlank()) {
+                        { onFilterQueryChange("") }
+                    } else {
+                        onRefresh
+                    },
+                )
+            }
+            else -> {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("site_directory_list"),
+                    ) {
+                        items(
+                            items = uiState.entries,
+                            key = { "${it.entry.id}_${it.entry.url}" },
+                        ) { item ->
+                            DirectoryEntryCard(
+                                item = item,
+                                onClick = { navigator.openDirectoryEntry(plugin, item.entry) },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+
+                        item(key = "directory_pagination_footer") {
+                            BrowsePaginationFooter(
+                                isLoadingMore = uiState.isLoadingMore,
+                                errorMessage = uiState.paginationErrorMessage,
+                                hasMore = uiState.hasMore,
+                                onRetry = onLoadNextPage,
                             )
                         }
                     }
+                    RavenScrollToTopButton(
+                        listState = listState,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 18.dp, bottom = 22.dp),
+                    )
                 }
             }
         }

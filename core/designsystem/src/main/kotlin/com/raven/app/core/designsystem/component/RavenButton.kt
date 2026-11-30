@@ -63,6 +63,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -292,32 +293,9 @@ fun RavenSecondaryButton(
         )
     }
 
-    val contentColor = when (variant) {
-        RavenSecondaryButtonVariant.Muted -> colors.inkSecondary
-        RavenSecondaryButtonVariant.Crimson, RavenSecondaryButtonVariant.CrimsonTint -> colors.crimson
-        else -> colors.inkPrimary
-    }
-    val baseContainer = when (variant) {
-        RavenSecondaryButtonVariant.Surface1, RavenSecondaryButtonVariant.Crimson -> colors.surface1
-        RavenSecondaryButtonVariant.CrimsonTint -> colors.crimson.copy(alpha = 0.10f)
-        else -> colors.surface2
-    }
-    val hoverContainer = when (variant) {
-        RavenSecondaryButtonVariant.Surface1 -> colors.surface2
-        RavenSecondaryButtonVariant.Crimson -> colors.crimson.copy(alpha = 0.10f)
-        RavenSecondaryButtonVariant.CrimsonTint -> colors.crimson.copy(alpha = 0.16f)
-        else -> colors.surface3
-    }
-    val baseBorderColor = when (variant) {
-        RavenSecondaryButtonVariant.Crimson, RavenSecondaryButtonVariant.CrimsonTint -> colors.crimson.copy(alpha = 0.45f)
-        else -> colors.outlineSubtle
-    }
-    val hoverBorderColor = when (variant) {
-        RavenSecondaryButtonVariant.Crimson, RavenSecondaryButtonVariant.CrimsonTint -> colors.crimson.copy(alpha = 0.72f)
-        else -> colors.rimHighlight
-    }
+    val palette = resolveSecondaryButtonPalette(variant, colors)
     val containerColor by animateColorAsState(
-        targetValue = if (interactive && (isHovered || isFocused)) hoverContainer else baseContainer,
+        targetValue = if (interactive && (isHovered || isFocused)) palette.hoverContainer else palette.baseContainer,
         animationSpec = colorSpec,
         label = "ravenSecondaryButtonContainer",
     )
@@ -325,8 +303,8 @@ fun RavenSecondaryButton(
         targetValue = when {
             !interactive -> colors.hairline
             isFocused -> colors.crimson.copy(alpha = 0.85f)
-            isHovered -> hoverBorderColor
-            else -> baseBorderColor
+            isHovered -> palette.hoverBorderColor
+            else -> palette.baseBorderColor
         },
         animationSpec = colorSpec,
         label = "ravenSecondaryButtonBorder",
@@ -340,20 +318,21 @@ fun RavenSecondaryButton(
         enabled = interactive,
         interactionSource = interactionSource,
         shape = shape,
-        border = if (!isFocused && interactive && !LocalReduceTransparency.current &&
-            variant != RavenSecondaryButtonVariant.Crimson && variant != RavenSecondaryButtonVariant.CrimsonTint
-        ) {
-            BorderStroke(0.75.dp, Brush.verticalGradient(listOf(colors.lightRimTop, borderColor)))
-        } else {
-            BorderStroke(if (isFocused && interactive) 1.25.dp else 0.75.dp, borderColor)
-        },
+        border = resolveSecondaryButtonBorder(
+            variant = variant,
+            isFocused = isFocused,
+            interactive = interactive,
+            reduceTransparency = reduceTransparency,
+            borderColor = borderColor,
+            lightRimTop = colors.lightRimTop,
+        ),
         contentPadding = contentPadding ?: PaddingValues(
             horizontal = size.horizontalPadding,
             vertical = size.verticalPadding,
         ),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = containerColor,
-            contentColor = contentColor,
+            contentColor = palette.contentColor,
             disabledContainerColor = colors.surface1,
             disabledContentColor = colors.inkTertiary,
         ),
@@ -382,13 +361,79 @@ fun RavenSecondaryButton(
                 leadingIcon = leadingIcon,
                 trailingIcon = trailingIcon,
                 iconSize = size.iconSize,
-                indicatorColor = contentColor,
+                indicatorColor = palette.contentColor,
                 fontWeight = FontWeight.Medium,
                 maxLines = maxLines,
             )
         } else {
             content()
         }
+    }
+}
+
+private data class SecondaryButtonPalette(
+    val contentColor: Color,
+    val baseContainer: Color,
+    val hoverContainer: Color,
+    val baseBorderColor: Color,
+    val hoverBorderColor: Color,
+)
+
+private fun resolveSecondaryButtonPalette(
+    variant: RavenSecondaryButtonVariant,
+    colors: RavenExtendedColors,
+): SecondaryButtonPalette = when (variant) {
+    RavenSecondaryButtonVariant.Surface1 -> SecondaryButtonPalette(
+        contentColor = colors.inkPrimary,
+        baseContainer = colors.surface1,
+        hoverContainer = colors.surface2,
+        baseBorderColor = colors.outlineSubtle,
+        hoverBorderColor = colors.rimHighlight,
+    )
+    RavenSecondaryButtonVariant.Surface2 -> SecondaryButtonPalette(
+        contentColor = colors.inkPrimary,
+        baseContainer = colors.surface2,
+        hoverContainer = colors.surface3,
+        baseBorderColor = colors.outlineSubtle,
+        hoverBorderColor = colors.rimHighlight,
+    )
+    RavenSecondaryButtonVariant.Muted -> SecondaryButtonPalette(
+        contentColor = colors.inkSecondary,
+        baseContainer = colors.surface2,
+        hoverContainer = colors.surface3,
+        baseBorderColor = colors.outlineSubtle,
+        hoverBorderColor = colors.rimHighlight,
+    )
+    RavenSecondaryButtonVariant.Crimson -> SecondaryButtonPalette(
+        contentColor = colors.crimson,
+        baseContainer = colors.surface1,
+        hoverContainer = colors.crimson.copy(alpha = 0.10f),
+        baseBorderColor = colors.crimson.copy(alpha = 0.45f),
+        hoverBorderColor = colors.crimson.copy(alpha = 0.72f),
+    )
+    RavenSecondaryButtonVariant.CrimsonTint -> SecondaryButtonPalette(
+        contentColor = colors.crimson,
+        baseContainer = colors.crimson.copy(alpha = 0.10f),
+        hoverContainer = colors.crimson.copy(alpha = 0.16f),
+        baseBorderColor = colors.crimson.copy(alpha = 0.45f),
+        hoverBorderColor = colors.crimson.copy(alpha = 0.72f),
+    )
+}
+
+private fun resolveSecondaryButtonBorder(
+    variant: RavenSecondaryButtonVariant,
+    isFocused: Boolean,
+    interactive: Boolean,
+    reduceTransparency: Boolean,
+    borderColor: Color,
+    lightRimTop: Color,
+): BorderStroke {
+    val isCrimsonVariant = variant == RavenSecondaryButtonVariant.Crimson ||
+        variant == RavenSecondaryButtonVariant.CrimsonTint
+    return if (!isFocused && interactive && !reduceTransparency && !isCrimsonVariant) {
+        BorderStroke(0.75.dp, Brush.verticalGradient(listOf(lightRimTop, borderColor)))
+    } else {
+        BorderStroke(if (isFocused && interactive) 1.25.dp else 0.75.dp, borderColor)
     }
 }
 

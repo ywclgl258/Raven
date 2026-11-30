@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -42,6 +43,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -180,149 +182,175 @@ fun RavenSwitch(
             val rawProgress = progressState.value.coerceIn(0f, 1f)
             val visualProgress = if (isRtl) 1f - rawProgress else rawProgress
             val stretch = pressStretchState.value.coerceIn(0f, 1f)
-            val corner = CornerRadius(size.height * 0.5f, size.height * 0.5f)
-            val disabledAlpha = if (enabled) 1f else 0.44f
+            drawRavenSwitchTrack(
+                colors = colors,
+                rawProgress = rawProgress,
+                enabled = enabled,
+                reduceTransparency = reduceTransparency,
+                isFocused = isFocused,
+            )
+            drawRavenSwitchThumb(
+                colors = colors,
+                rawProgress = rawProgress,
+                visualProgress = visualProgress,
+                stretch = stretch,
+                enabled = enabled,
+                reduceTransparency = reduceTransparency,
+            )
+        }
+    }
+}
 
-            // 1. Track fill: Obsidian recessed channel -> Raven Crimson optical track
-            val uncheckedTop = colors.surface2
-            val uncheckedBottom = colors.surface3
-            val checkedTop = colors.crimson
-            val checkedBottom = colors.crimsonFill
-            val trackTop = lerp(uncheckedTop, checkedTop, rawProgress).copy(alpha = disabledAlpha)
-            val trackBottom = lerp(uncheckedBottom, checkedBottom, rawProgress).copy(alpha = disabledAlpha)
+private fun DrawScope.drawRavenSwitchTrack(
+    colors: RavenExtendedColors,
+    rawProgress: Float,
+    enabled: Boolean,
+    reduceTransparency: Boolean,
+    isFocused: Boolean,
+) {
+    val corner = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+    val disabledAlpha = if (enabled) 1f else 0.44f
 
+    // 1. Track fill: Obsidian recessed channel -> Raven Crimson optical track
+    val trackTop = lerp(colors.surface2, colors.crimson, rawProgress).copy(alpha = disabledAlpha)
+    val trackBottom = lerp(colors.surface3, colors.crimsonFill, rawProgress).copy(alpha = disabledAlpha)
+    drawRoundRect(
+        brush = Brush.verticalGradient(colors = listOf(trackTop, trackBottom)),
+        topLeft = Offset.Zero,
+        size = size,
+        cornerRadius = corner,
+    )
+
+    // 2. Subtle top inner shadow (recessed obsidian channel) or warm Crimson inner glow
+    if (!reduceTransparency && enabled) {
+        if (rawProgress < 0.98f) {
             drawRoundRect(
-                brush = Brush.verticalGradient(colors = listOf(trackTop, trackBottom)),
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        colors.canvas.copy(alpha = 0.34f * (1f - rawProgress)),
+                        Color.Transparent,
+                    ),
+                    startY = 0f,
+                    endY = size.height * 0.55f,
+                ),
                 topLeft = Offset.Zero,
                 size = size,
                 cornerRadius = corner,
             )
-
-            // 2. Subtle top inner shadow (recessed obsidian channel) or warm Crimson inner glow
-            if (!reduceTransparency && enabled) {
-                if (rawProgress < 0.98f) {
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                colors.canvas.copy(alpha = 0.34f * (1f - rawProgress)),
-                                Color.Transparent,
-                            ),
-                            startY = 0f,
-                            endY = size.height * 0.55f,
-                        ),
-                        topLeft = Offset.Zero,
-                        size = size,
-                        cornerRadius = corner,
-                    )
-                }
-                if (rawProgress > 0.02f) {
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                colors.inkPrimary.copy(alpha = 0.14f * rawProgress),
-                                Color.Transparent,
-                            ),
-                            startY = 0f,
-                            endY = size.height * 0.5f,
-                        ),
-                        topLeft = Offset.Zero,
-                        size = size,
-                        cornerRadius = corner,
-                    )
-                }
-            }
-
-            // 3. Crisp 0.5dp optical refraction rim (or focus ring)
-            val rimStrokePx = if (isFocused && enabled) 1.5.dp.toPx() else 0.5.dp.toPx()
-            val halfRim = rimStrokePx * 0.5f
-            val rimSize = Size(size.width - rimStrokePx, size.height - rimStrokePx)
-            val rimCorner = CornerRadius(rimSize.height * 0.5f, rimSize.height * 0.5f)
-            when {
-                isFocused && enabled -> {
-                    drawRoundRect(
-                        color = colors.inkPrimary.copy(alpha = 0.85f),
-                        topLeft = Offset(halfRim, halfRim),
-                        size = rimSize,
-                        cornerRadius = rimCorner,
-                        style = Stroke(width = rimStrokePx),
-                    )
-                }
-                reduceTransparency -> {
-                    val borderColor = lerp(colors.outlineSubtle, colors.crimson, rawProgress)
-                        .copy(alpha = if (enabled) 0.9f else 0.4f)
-                    drawRoundRect(
-                        color = borderColor,
-                        topLeft = Offset(halfRim, halfRim),
-                        size = rimSize,
-                        cornerRadius = rimCorner,
-                        style = Stroke(width = rimStrokePx),
-                    )
-                }
-                else -> {
-                    val topRim = lerp(colors.lightRimTop, colors.inkPrimary.copy(alpha = 0.28f), rawProgress)
-                        .copy(alpha = (if (enabled) 1f else 0.45f) * 0.24f)
-                    val bottomRim = lerp(colors.hairline, colors.crimsonFill.copy(alpha = 0.4f), rawProgress)
-                        .copy(alpha = (if (enabled) 1f else 0.4f) * 0.22f)
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(colors = listOf(topRim, bottomRim)),
-                        topLeft = Offset(halfRim, halfRim),
-                        size = rimSize,
-                        cornerRadius = rimCorner,
-                        style = Stroke(width = rimStrokePx),
-                    )
-                }
-            }
-
-            // 4. Precision circular/stretched thumb with contact shadow and specular bevel
-            val thumb = computeRavenSwitchThumbBounds(
-                trackWidthPx = size.width,
-                trackHeightPx = size.height,
-                insetPx = SwitchThumbInset.toPx(),
-                checkedProgress = visualProgress,
-                pressStretchFraction = stretch,
-                maxExtraWidthPx = SwitchThumbPressExtraWidth.toPx(),
-            )
-            val thumbCorner = CornerRadius(thumb.cornerRadiusPx, thumb.cornerRadiusPx)
-
-            // Contact shadow beneath thumb
-            if (enabled) {
-                drawRoundRect(
-                    color = colors.canvas.copy(alpha = 0.36f),
-                    topLeft = Offset(thumb.leftPx, thumb.topPx + 1.dp.toPx()),
-                    size = Size(thumb.widthPx, thumb.heightPx),
-                    cornerRadius = thumbCorner,
-                )
-            }
-
-            val thumbFill = if (!enabled) {
-                colors.inkTertiary.copy(alpha = 0.72f)
-            } else {
-                lerp(colors.inkSecondary, colors.inkPrimary, 0.35f + 0.65f * rawProgress)
-            }
-            drawRoundRect(
-                color = thumbFill,
-                topLeft = Offset(thumb.leftPx, thumb.topPx),
-                size = Size(thumb.widthPx, thumb.heightPx),
-                cornerRadius = thumbCorner,
-            )
-
-            // Subtle specular top crescent on the thumb for jewel-like Apple HIG finish
-            if (enabled && !reduceTransparency) {
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.32f),
-                            Color.Transparent,
-                        ),
-                        startY = thumb.topPx,
-                        endY = thumb.topPx + thumb.heightPx * 0.55f,
-                    ),
-                    topLeft = Offset(thumb.leftPx, thumb.topPx),
-                    size = Size(thumb.widthPx, thumb.heightPx),
-                    cornerRadius = thumbCorner,
-                )
-            }
         }
+        if (rawProgress > 0.02f) {
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        colors.inkPrimary.copy(alpha = 0.14f * rawProgress),
+                        Color.Transparent,
+                    ),
+                    startY = 0f,
+                    endY = size.height * 0.5f,
+                ),
+                topLeft = Offset.Zero,
+                size = size,
+                cornerRadius = corner,
+            )
+        }
+    }
+
+    // 3. Crisp 0.5dp optical refraction rim (or focus ring)
+    val rimStrokePx = if (isFocused && enabled) 1.5.dp.toPx() else 0.5.dp.toPx()
+    val halfRim = rimStrokePx * 0.5f
+    val rimSize = Size(size.width - rimStrokePx, size.height - rimStrokePx)
+    val rimCorner = CornerRadius(rimSize.height * 0.5f, rimSize.height * 0.5f)
+    when {
+        isFocused && enabled -> {
+            drawRoundRect(
+                color = colors.inkPrimary.copy(alpha = 0.85f),
+                topLeft = Offset(halfRim, halfRim),
+                size = rimSize,
+                cornerRadius = rimCorner,
+                style = Stroke(width = rimStrokePx),
+            )
+        }
+        reduceTransparency -> {
+            val borderColor = lerp(colors.outlineSubtle, colors.crimson, rawProgress)
+                .copy(alpha = if (enabled) 0.9f else 0.4f)
+            drawRoundRect(
+                color = borderColor,
+                topLeft = Offset(halfRim, halfRim),
+                size = rimSize,
+                cornerRadius = rimCorner,
+                style = Stroke(width = rimStrokePx),
+            )
+        }
+        else -> {
+            val topRim = lerp(colors.lightRimTop, colors.inkPrimary.copy(alpha = 0.28f), rawProgress)
+                .copy(alpha = (if (enabled) 1f else 0.45f) * 0.24f)
+            val bottomRim = lerp(colors.hairline, colors.crimsonFill.copy(alpha = 0.4f), rawProgress)
+                .copy(alpha = (if (enabled) 1f else 0.4f) * 0.22f)
+            drawRoundRect(
+                brush = Brush.verticalGradient(colors = listOf(topRim, bottomRim)),
+                topLeft = Offset(halfRim, halfRim),
+                size = rimSize,
+                cornerRadius = rimCorner,
+                style = Stroke(width = rimStrokePx),
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawRavenSwitchThumb(
+    colors: RavenExtendedColors,
+    rawProgress: Float,
+    visualProgress: Float,
+    stretch: Float,
+    enabled: Boolean,
+    reduceTransparency: Boolean,
+) {
+    // 4. Precision circular/stretched thumb with contact shadow and specular bevel
+    val thumb = computeRavenSwitchThumbBounds(
+        trackWidthPx = size.width,
+        trackHeightPx = size.height,
+        insetPx = SwitchThumbInset.toPx(),
+        checkedProgress = visualProgress,
+        pressStretchFraction = stretch,
+        maxExtraWidthPx = SwitchThumbPressExtraWidth.toPx(),
+    )
+    val thumbCorner = CornerRadius(thumb.cornerRadiusPx, thumb.cornerRadiusPx)
+
+    if (enabled) {
+        drawRoundRect(
+            color = colors.canvas.copy(alpha = 0.36f),
+            topLeft = Offset(thumb.leftPx, thumb.topPx + 1.dp.toPx()),
+            size = Size(thumb.widthPx, thumb.heightPx),
+            cornerRadius = thumbCorner,
+        )
+    }
+
+    val thumbFill = if (!enabled) {
+        colors.inkTertiary.copy(alpha = 0.72f)
+    } else {
+        lerp(colors.inkSecondary, colors.inkPrimary, 0.35f + 0.65f * rawProgress)
+    }
+    drawRoundRect(
+        color = thumbFill,
+        topLeft = Offset(thumb.leftPx, thumb.topPx),
+        size = Size(thumb.widthPx, thumb.heightPx),
+        cornerRadius = thumbCorner,
+    )
+
+    if (enabled && !reduceTransparency) {
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.32f),
+                    Color.Transparent,
+                ),
+                startY = thumb.topPx,
+                endY = thumb.topPx + thumb.heightPx * 0.55f,
+            ),
+            topLeft = Offset(thumb.leftPx, thumb.topPx),
+            size = Size(thumb.widthPx, thumb.heightPx),
+            cornerRadius = thumbCorner,
+        )
     }
 }
 
@@ -464,112 +492,142 @@ fun RavenTriStateCheckbox(
                 .size(CheckboxBoxSize)
                 .ravenMotionFrameRate(active = isAnimating),
         ) {
-            val radiusPx = CheckboxCornerRadius.toPx()
-            val corner = CornerRadius(radiusPx, radiusPx)
             val checkProgress = checkProgressState.value.coerceIn(0f, 1f)
             val dashProgress = dashProgressState.value.coerceIn(0f, 1f)
-            val activeProgress = maxOf(checkProgress, dashProgress)
-
-            // Subtle crimson ambient outer aura when active
-            if (activeProgress > 0.05f && enabled && !reduceTransparency) {
-                val auraSpread = 2.dp.toPx() * activeProgress
-                drawRoundRect(
-                    color = colors.accentGlow.copy(alpha = 0.24f * activeProgress),
-                    topLeft = Offset(-auraSpread, -auraSpread),
-                    size = Size(size.width + auraSpread * 2f, size.height + auraSpread * 2f),
-                    cornerRadius = CornerRadius(radiusPx + auraSpread, radiusPx + auraSpread),
-                )
-            }
-
-            // Box body with subtle vertical obsidian/crimson depth
-            if (isActive && enabled) {
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(fillColor, colors.crimsonFill),
-                    ),
-                    topLeft = Offset.Zero,
-                    size = size,
-                    cornerRadius = corner,
-                )
-            } else {
-                drawRoundRect(
-                    color = fillColor,
-                    topLeft = Offset.Zero,
-                    size = size,
-                    cornerRadius = corner,
-                )
-            }
-
-            // 1dp precision border + subtle top optical refraction rim
-            val strokePx = if (isFocused && enabled) 1.5.dp.toPx() else 1.dp.toPx()
-            val inset = strokePx * 0.5f
-            val borderSize = Size(size.width - strokePx, size.height - strokePx)
-            val innerCorner = CornerRadius((radiusPx - inset).coerceAtLeast(0f))
-            drawRoundRect(
-                color = borderColor,
-                topLeft = Offset(inset, inset),
-                size = borderSize,
-                cornerRadius = innerCorner,
-                style = Stroke(width = strokePx),
+            drawRavenCheckboxBox(
+                colors = colors,
+                fillColor = fillColor,
+                borderColor = borderColor,
+                activeProgress = maxOf(checkProgress, dashProgress),
+                isActive = isActive,
+                enabled = enabled,
+                reduceTransparency = reduceTransparency,
+                isFocused = isFocused,
             )
-            if (enabled && !reduceTransparency && !isFocused) {
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            colors.lightRimTop.copy(alpha = if (isActive) 0.26f else 0.16f),
-                            Color.Transparent,
-                        ),
-                        startY = 0f,
-                        endY = size.height * 0.5f,
-                    ),
-                    topLeft = Offset(inset, inset),
-                    size = borderSize,
-                    cornerRadius = innerCorner,
-                    style = Stroke(width = 0.75.dp.toPx()),
-                )
-            }
-
-            val glyphColor = if (enabled) colors.inkPrimary else colors.inkTertiary
-            val glyphStrokePx = 2.dp.toPx()
-
-            // Progressive checkmark path drawn via PathMeasure
-            if (checkProgress > 0.01f) {
-                fullCheckPath.reset()
-                fullCheckPath.moveTo(size.width * 0.24f, size.height * 0.52f)
-                fullCheckPath.lineTo(size.width * 0.43f, size.height * 0.71f)
-                fullCheckPath.lineTo(size.width * 0.77f, size.height * 0.32f)
-
-                pathMeasure.setPath(fullCheckPath, forceClosed = false)
-                drawnCheckPath.reset()
-                pathMeasure.getSegment(
-                    startDistance = 0f,
-                    stopDistance = pathMeasure.length * checkProgress,
-                    destination = drawnCheckPath,
-                    startWithMoveTo = true,
-                )
-                drawPath(
-                    path = drawnCheckPath,
-                    color = glyphColor,
-                    style = Stroke(
-                        width = glyphStrokePx,
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round,
-                    ),
-                )
-            }
-
-            // Precision centered horizontal bar for Indeterminate state
-            if (dashProgress > 0.01f) {
-                val halfLen = size.width * 0.24f * dashProgress
-                drawLine(
-                    color = glyphColor,
-                    start = Offset(center.x - halfLen, center.y),
-                    end = Offset(center.x + halfLen, center.y),
-                    strokeWidth = glyphStrokePx,
-                    cap = StrokeCap.Round,
-                )
-            }
+            drawRavenCheckboxGlyph(
+                glyphColor = if (enabled) colors.inkPrimary else colors.inkTertiary,
+                checkProgress = checkProgress,
+                dashProgress = dashProgress,
+                fullCheckPath = fullCheckPath,
+                drawnCheckPath = drawnCheckPath,
+                pathMeasure = pathMeasure,
+            )
         }
+    }
+}
+
+private fun DrawScope.drawRavenCheckboxBox(
+    colors: RavenExtendedColors,
+    fillColor: Color,
+    borderColor: Color,
+    activeProgress: Float,
+    isActive: Boolean,
+    enabled: Boolean,
+    reduceTransparency: Boolean,
+    isFocused: Boolean,
+) {
+    val radiusPx = CheckboxCornerRadius.toPx()
+    val corner = CornerRadius(radiusPx, radiusPx)
+
+    if (activeProgress > 0.05f && enabled && !reduceTransparency) {
+        val auraSpread = 2.dp.toPx() * activeProgress
+        drawRoundRect(
+            color = colors.accentGlow.copy(alpha = 0.24f * activeProgress),
+            topLeft = Offset(-auraSpread, -auraSpread),
+            size = Size(size.width + auraSpread * 2f, size.height + auraSpread * 2f),
+            cornerRadius = CornerRadius(radiusPx + auraSpread, radiusPx + auraSpread),
+        )
+    }
+
+    if (isActive && enabled) {
+        drawRoundRect(
+            brush = Brush.verticalGradient(colors = listOf(fillColor, colors.crimsonFill)),
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = corner,
+        )
+    } else {
+        drawRoundRect(
+            color = fillColor,
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = corner,
+        )
+    }
+
+    val strokePx = if (isFocused && enabled) 1.5.dp.toPx() else 1.dp.toPx()
+    val inset = strokePx * 0.5f
+    val borderSize = Size(size.width - strokePx, size.height - strokePx)
+    val innerCorner = CornerRadius((radiusPx - inset).coerceAtLeast(0f))
+    drawRoundRect(
+        color = borderColor,
+        topLeft = Offset(inset, inset),
+        size = borderSize,
+        cornerRadius = innerCorner,
+        style = Stroke(width = strokePx),
+    )
+    if (enabled && !reduceTransparency && !isFocused) {
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    colors.lightRimTop.copy(alpha = if (isActive) 0.26f else 0.16f),
+                    Color.Transparent,
+                ),
+                startY = 0f,
+                endY = size.height * 0.5f,
+            ),
+            topLeft = Offset(inset, inset),
+            size = borderSize,
+            cornerRadius = innerCorner,
+            style = Stroke(width = 0.75.dp.toPx()),
+        )
+    }
+}
+
+private fun DrawScope.drawRavenCheckboxGlyph(
+    glyphColor: Color,
+    checkProgress: Float,
+    dashProgress: Float,
+    fullCheckPath: Path,
+    drawnCheckPath: Path,
+    pathMeasure: PathMeasure,
+) {
+    val glyphStrokePx = 2.dp.toPx()
+
+    if (checkProgress > 0.01f) {
+        fullCheckPath.reset()
+        fullCheckPath.moveTo(size.width * 0.24f, size.height * 0.52f)
+        fullCheckPath.lineTo(size.width * 0.43f, size.height * 0.71f)
+        fullCheckPath.lineTo(size.width * 0.77f, size.height * 0.32f)
+
+        pathMeasure.setPath(fullCheckPath, forceClosed = false)
+        drawnCheckPath.reset()
+        pathMeasure.getSegment(
+            startDistance = 0f,
+            stopDistance = pathMeasure.length * checkProgress,
+            destination = drawnCheckPath,
+            startWithMoveTo = true,
+        )
+        drawPath(
+            path = drawnCheckPath,
+            color = glyphColor,
+            style = Stroke(
+                width = glyphStrokePx,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            ),
+        )
+    }
+
+    if (dashProgress > 0.01f) {
+        val halfLen = size.width * 0.24f * dashProgress
+        drawLine(
+            color = glyphColor,
+            start = Offset(center.x - halfLen, center.y),
+            end = Offset(center.x + halfLen, center.y),
+            strokeWidth = glyphStrokePx,
+            cap = StrokeCap.Round,
+        )
     }
 }
 
