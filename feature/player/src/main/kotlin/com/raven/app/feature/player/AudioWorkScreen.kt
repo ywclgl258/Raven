@@ -25,15 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.CollectionsBookmark
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.StopCircle
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenMorphIcon
@@ -70,6 +62,7 @@ import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -125,7 +118,7 @@ fun AudioWorkScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = RavenIcons.AutoMirrored.ArrowBack,
                             contentDescription = "返回",
                             tint = colors.inkSecondary,
                         )
@@ -143,7 +136,11 @@ fun AudioWorkScreen(
                     }
                     IconButton(onClick = { activeSheet = AudioWorkSheet.ShelfPicker }) {
                         Icon(
-                            imageVector = Icons.Rounded.CollectionsBookmark,
+                            imageVector = if (ui.containingShelfIds.isNotEmpty()) {
+                                RavenIcons.Filled.CollectionsBookmark
+                            } else {
+                                RavenIcons.Outlined.CollectionsBookmark
+                            },
                             contentDescription = "加入片单",
                             tint = if (ui.containingShelfIds.isNotEmpty()) colors.crimson else colors.inkPrimary,
                         )
@@ -151,7 +148,7 @@ fun AudioWorkScreen(
                     if (ui.isLoadedWorkActive) {
                         IconButton(onClick = viewModel::stopPlayback) {
                             Icon(
-                                imageVector = Icons.Rounded.StopCircle,
+                                imageVector = RavenIcons.Filled.StopCircle,
                                 contentDescription = "停止音声播放",
                                 tint = colors.inkSecondary,
                             )
@@ -160,7 +157,7 @@ fun AudioWorkScreen(
                     if (ui.tracks.isNotEmpty()) {
                         IconButton(onClick = { activeSheet = AudioWorkSheet.Playlist }) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                imageVector = RavenIcons.AutoMirrored.QueueMusic,
                                 contentDescription = "打开播放列表",
                                 tint = colors.inkPrimary,
                             )
@@ -173,7 +170,7 @@ fun AudioWorkScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator(color = colors.crimson)
+                    RavenCircularProgress(color = colors.crimson)
                 }
                 ui.loadError != null && ui.detail == null -> AudioWorkErrorPane(
                     message = ui.loadError.orEmpty(),
@@ -529,7 +526,7 @@ private fun AudioPrimaryActionBar(
                 enabled = hasStreams || isActive,
                 size = RavenButtonSize.Medium,
                 variant = if (isPlaying) RavenPrimaryButtonVariant.Crimson else RavenPrimaryButtonVariant.Cta,
-                leadingIcon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                leadingIcon = if (isPlaying) RavenIcons.Filled.Pause else RavenIcons.Filled.PlayArrow,
                 modifier = Modifier.weight(1f),
             )
             if (!isActive && savedResume != null && hasStreams) {
@@ -538,7 +535,7 @@ private fun AudioPrimaryActionBar(
                     onClick = onRestartFromBeginning,
                     size = RavenButtonSize.Medium,
                     variant = RavenSecondaryButtonVariant.Surface2,
-                    leadingIcon = Icons.Rounded.RestartAlt,
+                    leadingIcon = RavenIcons.Outlined.RestartAlt,
                 )
             }
         }

@@ -31,23 +31,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ThumbUp
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -94,6 +77,7 @@ import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -273,7 +257,7 @@ internal fun PlayerDetailPane(
                     RavenTextButton(
                         text = "跨站找同作",
                         onClick = { onCrossSiteWorkSearch(crossSiteQuery) },
-                        leadingIcon = Icons.Rounded.Search,
+                        leadingIcon = RavenIcons.Outlined.Search,
                         size = RavenButtonSize.Small,
                     )
                 }
@@ -296,7 +280,7 @@ internal fun PlayerDetailPane(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Person,
+                                    imageVector = RavenIcons.Outlined.Person,
                                     contentDescription = null,
                                     tint = colors.inkSecondary,
                                     modifier = Modifier.size(15.dp),
@@ -384,7 +368,7 @@ internal fun PlayerDetailPane(
                             color = colors.inkPrimary,
                         )
                         Icon(
-                            imageVector = Icons.Rounded.ExpandMore,
+                            imageVector = RavenIcons.Outlined.ExpandMore,
                             contentDescription = if (descriptionExpanded) "收起简介" else "展开简介",
                             tint = colors.inkSecondary,
                             modifier = Modifier
@@ -467,7 +451,7 @@ internal fun PlayerDetailPane(
                         onClick = onOpenAddBookmark,
                         modifier = Modifier.testTag(PlayerTestTags.PLAYER_ADD_BOOKMARK_BUTTON),
                         size = RavenButtonSize.Small,
-                        leadingIcon = Icons.Rounded.Add,
+                        leadingIcon = RavenIcons.Outlined.Add,
                     )
                 }
 
@@ -541,7 +525,7 @@ internal fun PlayerDetailPane(
                                 color = colors.inkSecondary,
                             )
                             Icon(
-                                imageVector = Icons.Rounded.ExpandMore,
+                                imageVector = RavenIcons.Outlined.ExpandMore,
                                 contentDescription = null,
                                 tint = colors.inkSecondary,
                                 modifier = Modifier

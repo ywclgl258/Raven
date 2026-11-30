@@ -21,16 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.ThumbUp
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.CollectionsBookmark
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -145,7 +136,11 @@ internal fun PlayerActionStrip(
         }
         item(key = "shelf") {
             DetailActionButton(
-                icon = Icons.Rounded.CollectionsBookmark,
+                icon = if (hasCustomShelf) {
+                    RavenIcons.Filled.CollectionsBookmark
+                } else {
+                    RavenIcons.Outlined.CollectionsBookmark
+                },
                 label = if (hasCustomShelf) "已入片单" else "加入片单",
                 active = hasCustomShelf,
                 onClick = onOpenShelfPicker,
@@ -154,7 +149,7 @@ internal fun PlayerActionStrip(
         }
         item(key = "like") {
             DetailActionButton(
-                icon = if (uiState.isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                icon = if (uiState.isLiked) RavenIcons.Filled.ThumbUp else RavenIcons.Outlined.ThumbUp,
                 label = if (uiState.isLiked) "已点赞" else "点赞",
                 active = uiState.isLiked,
                 feedbackEffect = if (uiState.isLiked) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
@@ -202,7 +197,7 @@ internal fun PlayerActionStrip(
         if (onCrossSiteWorkSearch != null) {
             item(key = "cross_site_search") {
                 DetailActionButton(
-                    icon = Icons.Rounded.Search,
+                    icon = RavenIcons.Outlined.Search,
                     label = "跨站搜同作",
                     onClick = onCrossSiteWorkSearch,
                     modifier = itemModifier.testTag(PlayerTestTags.PLAYER_ACTION_CROSS_SITE),
@@ -211,7 +206,11 @@ internal fun PlayerActionStrip(
         }
         item(key = "cast") {
             DetailActionButton(
-                icon = Icons.Rounded.Cast,
+                icon = if (uiState.activeCastDevice != null) {
+                    RavenIcons.Filled.CastConnected
+                } else {
+                    RavenIcons.Outlined.Cast
+                },
                 label = if (uiState.activeCastDevice != null) "投屏中" else "投屏",
                 active = uiState.activeCastDevice != null,
                 onClick = onOpenCast,
@@ -220,7 +219,7 @@ internal fun PlayerActionStrip(
         }
         item(key = "share") {
             DetailActionButton(
-                icon = Icons.Rounded.Share,
+                icon = RavenIcons.Outlined.Share,
                 label = "分享",
                 enabled = uiState.url.isNotBlank(),
                 onClick = onShareClick,
@@ -229,7 +228,7 @@ internal fun PlayerActionStrip(
         }
         item(key = "external") {
             DetailActionButton(
-                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                icon = RavenIcons.AutoMirrored.OpenInNew,
                 label = "站外",
                 enabled = uiState.externalPlayers.isNotEmpty() || uiState.url.startsWith("http"),
                 onClick = onOpenExternalPlayers,
@@ -397,14 +396,14 @@ internal fun PlayerTagChip(
     ) {
         if (tagDisplay.isBlocked) {
             Icon(
-                imageVector = Icons.Rounded.Block,
+                imageVector = RavenIcons.Outlined.Block,
                 contentDescription = null,
                 tint = colors.error,
                 modifier = Modifier.size(13.dp),
             )
         } else if (tagDisplay.isSubscribed) {
             Icon(
-                imageVector = Icons.Rounded.NotificationsActive,
+                imageVector = RavenIcons.Filled.NotificationsActive,
                 contentDescription = null,
                 tint = colors.crimson,
                 modifier = Modifier.size(13.dp),

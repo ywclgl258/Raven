@@ -20,15 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
-import androidx.compose.material.icons.rounded.Hd
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -156,7 +148,7 @@ internal fun PlayerTabletopControlDeck(
         ) {
             IconButton(onClick = { onSeekByStep(false) }) {
                 Icon(
-                    imageVector = Icons.Rounded.FastRewind,
+                    imageVector = RavenIcons.Filled.FastRewind,
                     contentDescription = "快退",
                     tint = colors.inkPrimary,
                     modifier = Modifier.size(28.dp),
@@ -185,7 +177,7 @@ internal fun PlayerTabletopControlDeck(
             }
             IconButton(onClick = { onSeekByStep(true) }) {
                 Icon(
-                    imageVector = Icons.Rounded.FastForward,
+                    imageVector = RavenIcons.Filled.FastForward,
                     contentDescription = "快进",
                     tint = colors.inkPrimary,
                     modifier = Modifier.size(28.dp),
@@ -202,7 +194,7 @@ internal fun PlayerTabletopControlDeck(
             uiState.activeSkipPrompt?.let { prompt ->
                 item(key = "tabletop_skip") {
                     TabletopActionChip(
-                        icon = Icons.Rounded.SkipNext,
+                        icon = RavenIcons.Filled.SkipNext,
                         label = prompt.label,
                         highlighted = true,
                         onClick = onExecuteSkipPrompt,
@@ -211,7 +203,7 @@ internal fun PlayerTabletopControlDeck(
             }
             item(key = "tabletop_speed") {
                 TabletopActionChip(
-                    icon = Icons.Rounded.Speed,
+                    icon = RavenIcons.Outlined.Speed,
                     label = uiState.activeSpeedLabel,
                     highlighted = uiState.effectivePlaybackSpeed != 1.0f || uiState.isTemporarySpeedLocked,
                     onClick = onOpenSpeedSheet,
@@ -220,7 +212,7 @@ internal fun PlayerTabletopControlDeck(
             if (uiState.canChooseQuality) {
                 item(key = "tabletop_quality") {
                     TabletopActionChip(
-                        icon = Icons.Rounded.Hd,
+                        icon = RavenIcons.Outlined.Hd,
                         label = uiState.activeQualityLabel,
                         onClick = onOpenQualitySheet,
                     )
@@ -229,7 +221,7 @@ internal fun PlayerTabletopControlDeck(
             uiState.queue?.let { queue ->
                 item(key = "tabletop_queue") {
                     TabletopActionChip(
-                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        icon = RavenIcons.AutoMirrored.QueueMusic,
                         label = "队列 ${queue.currentIndex + 1}/${queue.totalCount}",
                         highlighted = true,
                         onClick = onOpenQueueSheet,
@@ -238,14 +230,14 @@ internal fun PlayerTabletopControlDeck(
             }
             item(key = "tabletop_bookmark") {
                 TabletopActionChip(
-                    icon = Icons.Rounded.BookmarkAdd,
+                    icon = RavenIcons.Outlined.BookmarkAdd,
                     label = "添加书签",
                     onClick = onOpenAddBookmark,
                 )
             }
             item(key = "tabletop_settings") {
                 TabletopActionChip(
-                    icon = Icons.Rounded.Tune,
+                    icon = RavenIcons.Outlined.Tune,
                     label = "更多设置",
                     onClick = onOpenSettingsSheet,
                 )

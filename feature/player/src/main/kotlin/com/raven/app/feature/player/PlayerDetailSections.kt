@@ -17,9 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +39,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
@@ -93,7 +91,7 @@ internal fun SequentialQueueNextCard(
                 modifier = Modifier.size(32.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = RavenIcons.Outlined.Close,
                     contentDescription = "结束队列",
                     tint = colors.inkTertiary,
                     modifier = Modifier.size(18.dp),
@@ -148,7 +146,7 @@ internal fun SequentialQueueNextCard(
                     size = RavenButtonSize.Small,
                     variant = RavenPrimaryButtonVariant.Cta,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    leadingIcon = Icons.Rounded.SkipNext,
+                    leadingIcon = RavenIcons.Filled.SkipNext,
                 )
             }
         }

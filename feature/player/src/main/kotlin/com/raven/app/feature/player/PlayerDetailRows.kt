@@ -8,9 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.model.CommentItem
@@ -93,7 +91,7 @@ internal fun TimeBookmarkRow(
 
         IconButton(onClick = onEdit) {
             Icon(
-                imageVector = Icons.Outlined.Edit,
+                imageVector = RavenIcons.Outlined.Edit,
                 contentDescription = "编辑书签",
                 tint = colors.inkSecondary,
                 modifier = Modifier.size(18.dp),
@@ -101,7 +99,7 @@ internal fun TimeBookmarkRow(
         }
         IconButton(onClick = onDelete) {
             Icon(
-                imageVector = Icons.Outlined.Delete,
+                imageVector = RavenIcons.Outlined.Delete,
                 contentDescription = "删除书签",
                 tint = colors.inkTertiary,
                 modifier = Modifier.size(18.dp),

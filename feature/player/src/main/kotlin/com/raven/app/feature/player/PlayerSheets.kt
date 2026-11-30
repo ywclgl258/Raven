@@ -13,29 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CollectionsBookmark
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.Hd
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Swipe
-import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +37,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -428,7 +406,7 @@ internal fun PlayerSettingsSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     QuickActionTile(
-                        icon = Icons.Rounded.Repeat,
+                        icon = RavenIcons.Outlined.Repeat,
                         label = "A-B 循环",
                         badge = when {
                             uiState.loopRange.isActive -> "已开启"
@@ -440,7 +418,7 @@ internal fun PlayerSettingsSheet(
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
-                        icon = Icons.Rounded.Bedtime,
+                        icon = if (uiState.sleepTimer.isActive) RavenIcons.Filled.Bedtime else RavenIcons.Outlined.Bedtime,
                         label = "睡眠定时",
                         badge = uiState.sleepTimer.formattedRemaining.takeIf { it.isNotEmpty() },
                         highlighted = uiState.sleepTimer.isActive,
@@ -448,13 +426,13 @@ internal fun PlayerSettingsSheet(
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
-                        icon = Icons.Rounded.Lock,
+                        icon = RavenIcons.Outlined.Lock,
                         label = "锁定画面",
                         onClick = onLockScreen,
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
-                        icon = Icons.Rounded.PictureInPictureAlt,
+                        icon = RavenIcons.Outlined.PictureInPictureAlt,
                         label = "画中画",
                         enabled = supportsPip,
                         onClick = onRequestPip,
@@ -467,14 +445,14 @@ internal fun PlayerSettingsSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     QuickActionTile(
-                        icon = Icons.Rounded.BookmarkAdd,
+                        icon = RavenIcons.Outlined.BookmarkAdd,
                         label = "时间书签",
                         badge = uiState.timeBookmarks.size.takeIf { it > 0 }?.toString(),
                         onClick = onOpenAddBookmark,
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
-                        icon = Icons.Rounded.Download,
+                        icon = if (uiState.isOfflineDownloaded) RavenIcons.Filled.Download else RavenIcons.Outlined.Download,
                         label = if (uiState.isOfflineDownloaded) "已离线" else "下载视频",
                         highlighted = uiState.isOfflineDownloaded,
                         enabled = !uiState.isLocal,
@@ -482,14 +460,14 @@ internal fun PlayerSettingsSheet(
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
-                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        icon = RavenIcons.AutoMirrored.OpenInNew,
                         label = "站外播放",
                         enabled = hasExternal,
                         onClick = onOpenExternalPlayers,
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
-                        icon = Icons.Rounded.Hd,
+                        icon = RavenIcons.Outlined.Hd,
                         label = "清晰度",
                         badge = uiState.activeQualityLabel,
                         enabled = uiState.canChooseQuality,
@@ -503,14 +481,14 @@ internal fun PlayerSettingsSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     QuickActionTile(
-                        icon = Icons.Rounded.AspectRatio,
+                        icon = RavenIcons.Outlined.AspectRatio,
                         label = "画面比例",
                         badge = resizeModeLabel,
                         onClick = onOpenPicture,
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
-                        icon = Icons.Rounded.Subtitles,
+                        icon = RavenIcons.Outlined.Subtitles,
                         label = "音轨字幕",
                         badge = (uiState.audioTracks.size + uiState.subtitleTracks.size).takeIf { it > 0 }?.toString(),
                         enabled = uiState.canLoadExternalSubtitle,
@@ -518,13 +496,17 @@ internal fun PlayerSettingsSheet(
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
-                        icon = Icons.Rounded.CollectionsBookmark,
+                        icon = RavenIcons.Outlined.CollectionsBookmark,
                         label = "加入片单",
                         onClick = onOpenShelfPicker,
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
-                        icon = Icons.Rounded.Cast,
+                        icon = if (uiState.activeCastDevice != null) {
+                            RavenIcons.Filled.CastConnected
+                        } else {
+                            RavenIcons.Outlined.Cast
+                        },
                         label = "局域网投屏",
                         highlighted = uiState.activeCastDevice != null,
                         onClick = onOpenCast,
@@ -544,7 +526,7 @@ internal fun PlayerSettingsSheet(
                         }
                     }
                     QuickActionTile(
-                        icon = Icons.Rounded.SkipNext,
+                        icon = RavenIcons.Outlined.SkipNext,
                         label = "跳过片头尾",
                         badge = skipBadge,
                         highlighted = uiState.activeSkipRule != null,
@@ -553,7 +535,7 @@ internal fun PlayerSettingsSheet(
                     )
                     if (uiState.queue != null) {
                         QuickActionTile(
-                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                            icon = RavenIcons.AutoMirrored.QueueMusic,
                             label = "播放队列",
                             badge = "${uiState.queue.currentIndex + 1}/${uiState.queue.totalCount}",
                             highlighted = true,
@@ -577,7 +559,7 @@ internal fun PlayerSettingsSheet(
                         onUpdateVolumeBoostPercent(snapped)
                     },
                     valueLabel = "${uiState.volumeBoostPercent}%",
-                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                    icon = RavenIcons.AutoMirrored.VolumeUp,
                     valueRange = 100f..200f,
                     steps = 9,
                 )
@@ -593,7 +575,7 @@ internal fun PlayerSettingsSheet(
                     value = prefs.defaultSpeed,
                     onValueChange = onUpdateDefaultSpeed,
                     valueLabel = formatSpeedLabel(prefs.defaultSpeed),
-                    icon = Icons.Rounded.Speed,
+                    icon = RavenIcons.Outlined.Speed,
                     valueRange = 0.25f..3.0f,
                     steps = 10,
                 )
@@ -604,7 +586,7 @@ internal fun PlayerSettingsSheet(
                     value = prefs.longPressSpeed,
                     onValueChange = onUpdateLongPressSpeed,
                     valueLabel = formatSpeedLabel(prefs.longPressSpeed),
-                    icon = Icons.Rounded.FastForward,
+                    icon = RavenIcons.Outlined.FastForward,
                     valueRange = 1.5f..4.0f,
                     steps = 4,
                 )
@@ -618,7 +600,7 @@ internal fun PlayerSettingsSheet(
                         onUpdateSeekStepSeconds(snapped)
                     },
                     valueLabel = "${prefs.seekStepSeconds} 秒",
-                    icon = Icons.Rounded.TouchApp,
+                    icon = RavenIcons.Outlined.TouchApp,
                     valueRange = 5f..60f,
                     steps = 10,
                 )
@@ -633,7 +615,7 @@ internal fun PlayerSettingsSheet(
                         onUpdateGestureSensitivitySeconds(snapped)
                     },
                     valueLabel = "${prefs.gestureSensitivitySeconds} 秒",
-                    icon = Icons.Rounded.Swipe,
+                    icon = RavenIcons.Outlined.Swipe,
                     valueRange = 30f..180f,
                     steps = 4,
                 )
@@ -644,13 +626,13 @@ internal fun PlayerSettingsSheet(
                     subtitle = "手动点击播放时按视频方向自动进入全屏（自动播放不自动全屏）",
                     checked = prefs.autoFullscreen,
                     onCheckedChange = onUpdateAutoFullscreen,
-                    icon = Icons.Rounded.Fullscreen,
+                    icon = RavenIcons.Outlined.Fullscreen,
                 )
                 RavenGroupedDivider(insetWithIcon = true)
 
                 RavenGroupedRow(
                     title = "恢复该站点默认播放设置",
-                    icon = Icons.Rounded.RestartAlt,
+                    icon = RavenIcons.Outlined.RestartAlt,
                     destructive = true,
                     onClick = onResetSitePreferences,
                 )
@@ -680,7 +662,7 @@ private fun PlayerPictureSheet(
                     RavenGroupedRow(
                         title = mode.label,
                         trailingContent = if (mode == resizeMode) {
-                            { Icon(Icons.Rounded.Check, contentDescription = "已选中", tint = colors.crimson) }
+                            { Icon(RavenIcons.Outlined.Check, contentDescription = "已选中", tint = colors.crimson) }
                         } else {
                             null
                         },

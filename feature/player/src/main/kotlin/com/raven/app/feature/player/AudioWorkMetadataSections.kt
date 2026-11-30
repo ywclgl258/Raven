@@ -16,9 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
@@ -106,7 +104,7 @@ internal fun AudioCreatorChips(
     ) {
         if (circle != null) {
             AudioCreatorPill(
-                icon = Icons.Rounded.Groups,
+                icon = RavenIcons.Outlined.Groups,
                 prefix = "社团",
                 name = circle,
                 onClick = { onSearchQuery(circle) },
@@ -114,7 +112,7 @@ internal fun AudioCreatorChips(
         }
         voiceActors.forEach { cv ->
             AudioCreatorPill(
-                icon = Icons.Rounded.Mic,
+                icon = RavenIcons.Outlined.Mic,
                 prefix = "CV",
                 name = cv,
                 onClick = { onSearchQuery(cv) },

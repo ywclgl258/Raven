@@ -25,25 +25,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.SubtitlesOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
@@ -72,6 +58,8 @@ import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -170,7 +158,6 @@ internal fun PlayerDownloadSheet(
     onDismiss: () -> Unit,
     onEnqueue: (VideoStream?, String) -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     val candidates = remember(uiState.detail, uiState.availableStreams) {
         uiState.detail?.downloadStreams.orEmpty().ifEmpty { uiState.availableStreams }
     }
@@ -188,21 +175,11 @@ internal fun PlayerDownloadSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedTextField(
+            RavenTextField(
                 value = groupName,
                 onValueChange = { groupName = it },
                 label = { Text("下载分组（可选）") },
                 singleLine = true,
-                shape = RavenShapes.ControlShape,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = colors.crimson,
-                    unfocusedBorderColor = colors.outlineSubtle,
-                    focusedTextColor = colors.inkPrimary,
-                    unfocusedTextColor = colors.inkPrimary,
-                    focusedLabelColor = colors.crimson,
-                    unfocusedLabelColor = colors.inkSecondary,
-                    cursorColor = colors.crimson,
-                ),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -210,7 +187,7 @@ internal fun PlayerDownloadSheet(
                 if (candidates.isEmpty()) {
                     RavenGroupedRow(
                         title = "按默认偏好清晰度加入下载",
-                        icon = Icons.Rounded.Download,
+                        icon = RavenIcons.Outlined.Download,
                         onClick = { onEnqueue(null, groupName) },
                     )
                 } else {
@@ -220,7 +197,7 @@ internal fun PlayerDownloadSheet(
                         RavenGroupedRow(
                             title = label,
                             subtitle = if (stream.isHls) "HLS 流媒体离线缓存" else "MP4 完整缓存（支持进度条缩略图预览）",
-                            icon = Icons.Rounded.Download,
+                            icon = RavenIcons.Outlined.Download,
                             showChevron = true,
                             onClick = { onEnqueue(stream, groupName) },
                         )
@@ -250,7 +227,7 @@ internal fun PlayerExternalPlayersSheet(
                 RavenGroupedRow(
                     title = link.label.ifBlank { link.provider.ifBlank { "站外播放器" } },
                     subtitle = link.provider.takeIf { it.isNotBlank() && it != link.label },
-                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    icon = RavenIcons.AutoMirrored.OpenInNew,
                     showChevron = true,
                     onClick = { onOpenUrl(link.url) },
                 )
@@ -261,7 +238,7 @@ internal fun PlayerExternalPlayersSheet(
                 RavenGroupedRow(
                     title = "在浏览器中打开原网页",
                     subtitle = uiState.url,
-                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    icon = RavenIcons.AutoMirrored.OpenInNew,
                     showChevron = true,
                     onClick = { onOpenUrl(uiState.url) },
                 )
@@ -312,12 +289,12 @@ internal fun PlayerTracksSheet(
                         RavenGroupedRow(
                             title = track.label,
                             subtitle = track.language?.takeIf { it.isNotBlank() },
-                            icon = Icons.Rounded.Audiotrack,
+                            icon = if (track.selected) RavenIcons.Filled.Audiotrack else RavenIcons.Outlined.Audiotrack,
                             iconTint = if (track.selected) colors.crimson else colors.inkPrimary,
                             trailingContent = if (track.selected) {
                                 {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = RavenIcons.Outlined.Check,
                                         contentDescription = "已选中",
                                         tint = colors.crimson,
                                     )
@@ -338,7 +315,7 @@ internal fun PlayerTracksSheet(
                 RavenGroupedRow(
                     title = "加载本地字幕",
                     subtitle = "SRT / VTT / ASS / SSA",
-                    icon = Icons.Rounded.Subtitles,
+                    icon = RavenIcons.Outlined.Subtitles,
                     onClick = onPickSubtitle,
                 )
                 uiState.externalSubtitleLabel?.let { label ->
@@ -346,9 +323,9 @@ internal fun PlayerTracksSheet(
                     RavenGroupedRow(
                         title = label,
                         subtitle = "本地字幕",
-                        icon = Icons.Rounded.Subtitles,
+                        icon = if (uiState.externalSubtitleSelected) RavenIcons.Filled.Subtitles else RavenIcons.Outlined.Subtitles,
                         trailingContent = if (uiState.externalSubtitleSelected) {
-                            { Icon(Icons.Rounded.Check, contentDescription = "已选中", tint = colors.crimson) }
+                            { Icon(RavenIcons.Outlined.Check, contentDescription = "已选中", tint = colors.crimson) }
                         } else {
                             null
                         },
@@ -358,12 +335,12 @@ internal fun PlayerTracksSheet(
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "关闭字幕",
-                    icon = Icons.Rounded.SubtitlesOff,
+                    icon = RavenIcons.Outlined.SubtitlesOff,
                     iconTint = if (!uiState.subtitlesEnabled) colors.crimson else colors.inkPrimary,
                     trailingContent = if (!uiState.subtitlesEnabled) {
                         {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
+                                imageVector = RavenIcons.Outlined.Check,
                                 contentDescription = "已关闭",
                                 tint = colors.crimson,
                             )
@@ -382,12 +359,12 @@ internal fun PlayerTracksSheet(
                     RavenGroupedRow(
                         title = track.label,
                         subtitle = track.language?.takeIf { it.isNotBlank() },
-                        icon = Icons.Rounded.Subtitles,
+                        icon = if (selected) RavenIcons.Filled.Subtitles else RavenIcons.Outlined.Subtitles,
                         iconTint = if (selected) colors.crimson else colors.inkPrimary,
                         trailingContent = if (selected) {
                             {
                                 Icon(
-                                    imageVector = Icons.Rounded.Check,
+                                    imageVector = RavenIcons.Outlined.Check,
                                     contentDescription = "已选中",
                                     tint = colors.crimson,
                                 )
@@ -502,7 +479,7 @@ private fun PlayerSubtitleAppearanceControls(
         RavenGroupedSection {
             RavenGroupedRow(
                 title = "移除本地字幕",
-                icon = Icons.Rounded.DeleteOutline,
+                icon = RavenIcons.Outlined.DeleteOutline,
                 destructive = true,
                 onClick = onRemoveExternalSubtitle,
             )
@@ -537,7 +514,7 @@ internal fun PlayerCastSheet(
                     RavenGroupedRow(
                         title = "断开「${uiState.activeCastDevice.friendlyName}」",
                         subtitle = uiState.activeCastDevice.host,
-                        icon = Icons.Rounded.Close,
+                        icon = RavenIcons.Outlined.Close,
                         destructive = true,
                         onClick = {
                             onStopCast()
@@ -550,14 +527,15 @@ internal fun PlayerCastSheet(
             RavenGroupedSection(title = "DLNA 设备列表") {
                 RavenGroupedRow(
                     title = if (uiState.isScanningCast) "正在扫描局域网设备…" else "重新扫描设备",
-                    icon = Icons.Rounded.Refresh,
+                    icon = RavenIcons.Outlined.Refresh,
                     enabled = !uiState.isScanningCast,
                     trailingContent = if (uiState.isScanningCast) {
                         {
-                            CircularProgressIndicator(
+                            RavenCircularProgress(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
                                 color = colors.crimson,
+                                size = 16.dp,
                             )
                         }
                     } else {
@@ -571,7 +549,7 @@ internal fun PlayerCastSheet(
                     RavenGroupedRow(
                         title = device.friendlyName,
                         subtitle = device.host,
-                        icon = Icons.Rounded.Cast,
+                        icon = if (active) RavenIcons.Filled.CastConnected else RavenIcons.Outlined.Cast,
                         iconTint = if (active) colors.crimson else colors.inkPrimary,
                         onClick = {
                             onCastToDevice(device)
@@ -584,7 +562,7 @@ internal fun PlayerCastSheet(
             RavenGroupedSection(title = "本地系统播放器") {
                 RavenGroupedRow(
                     title = "调用系统 / 第三方播放器打开视频流",
-                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    icon = RavenIcons.AutoMirrored.OpenInNew,
                     showChevron = true,
                     onClick = {
                         onLaunchSystemExternalPlayer()
@@ -635,7 +613,7 @@ internal fun PlayerQueueSheet(
                     subtitle = "当前项结束后等待 5 秒自动播放下一项，默认关闭",
                     checked = queue.autoContinueEnabled,
                     onCheckedChange = onUpdateAutoContinue,
-                    icon = Icons.Rounded.SkipNext,
+                    icon = RavenIcons.Outlined.SkipNext,
                 )
             }
 
@@ -726,7 +704,7 @@ internal fun PlayerQueueSheet(
                         }
                         IconButton(onClick = { onRemoveItem(index) }) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
+                                imageVector = RavenIcons.Outlined.DeleteOutline,
                                 contentDescription = "从队列移除 ${item.title}",
                                 tint = colors.inkTertiary,
                             )
