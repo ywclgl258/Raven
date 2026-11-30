@@ -106,12 +106,13 @@ class ReaderCoreTest {
             val tenMiB = 10L * 1024L * 1024L
             val loadedCalls = mutableListOf<Int>()
 
+            val twentyFourMiB = 24L * 1024L * 1024L
             val buffer = ReaderBuffer(
                 pageNumbers = pages,
                 scope = this,
                 byteSizeOf = { it.bytes },
                 aspectRatioOf = { it.ratio },
-                offscreenBudgetBytes = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES, // 24 MiB
+                offscreenBudgetBytes = twentyFourMiB, // 24 MiB
                 maxConcurrency = 2,
                 loader = { page, _ ->
                     loadedCalls += page
@@ -134,7 +135,7 @@ class ReaderCoreTest {
             assertTrue(4 in state.pages)
             assertFalse(5 in state.pages)
             assertFalse(6 in state.pages)
-            assertTrue(state.offscreenBytes <= ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES)
+            assertTrue(state.offscreenBytes <= twentyFourMiB)
             assertEquals(20L * 1024L * 1024L, state.offscreenBytes)
             // Never loaded outside [2..6]
             assertTrue(loadedCalls.all { it in 2..6 })

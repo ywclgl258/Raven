@@ -22,6 +22,7 @@ import com.raven.app.core.media.reader.GalleryExporter
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.JmcomicBitmapUnscrambler
 import com.raven.app.core.media.storage.DuplicateScanner
+import com.raven.app.core.media.storage.LocalLibraryCleanup
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.network.HostPacer
@@ -54,6 +55,16 @@ val coreMediaModule: Module = module {
             context = androidContext(),
             dispatchers = get(),
             metadataDao = get(),
+        )
+    }
+
+    single {
+        LocalLibraryCleanup(
+            localLibraryImporter = get(),
+            shelfRepository = get(),
+            historyRepository = get(),
+            favoriteRepository = get(),
+            bookmarkRepository = get(),
         )
     }
 
@@ -106,6 +117,7 @@ val coreMediaModule: Module = module {
             transportFactory = get(),
             seekPreviewHttp = get(),
             dispatchers = get(),
+            isIncognito = { siteId -> get<PreferencesRepository>().isIncognitoForSite(siteId) },
         )
     }
 
@@ -134,6 +146,7 @@ val coreMediaModule: Module = module {
             dispatchers = get(),
             hostPacer = get<HostPacer>(),
             errorReporter = getOrNull(),
+            isIncognito = { siteId -> get<PreferencesRepository>().isIncognitoForSite(siteId) },
         )
     }
 
@@ -223,6 +236,7 @@ val coreMediaModule: Module = module {
                     }
                 }
             },
+            readingProgressDao = get(),
         )
     }
 

@@ -2,7 +2,6 @@ package com.raven.app.core.media.reader
 
 import android.app.ActivityManager
 import android.content.Context
-import android.graphics.Bitmap
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.media.storage.DiskSidecarRecord
@@ -25,58 +24,11 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
-
-class GalleryStorageException(
-    message: String,
-    cause: Throwable? = null,
-) : IOException(message, cause)
-
-data class RenderedGalleryPage(
-    val page: GalleryPage,
-    val bitmap: Bitmap,
-    val fromCache: Boolean,
-)
-
-data class OriginalGalleryPage(
-    val page: GalleryPage,
-    val bytes: ByteArray,
-    val fromCache: Boolean,
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is OriginalGalleryPage) return false
-        return page == other.page && bytes.contentEquals(other.bytes) && fromCache == other.fromCache
-    }
-
-    override fun hashCode(): Int {
-        var result = page.hashCode()
-        result = 31 * result + bytes.contentHashCode()
-        result = 31 * result + fromCache.hashCode()
-        return result
-    }
-}
-
-data class GalleryAudit(
-    val totalPages: Int,
-    val validPages: List<Int>,
-    val missingPages: List<Int>,
-    val corruptPages: List<Int>,
-    val totalBytes: Long,
-) {
-    val isComplete: Boolean get() = totalPages > 0 && validPages.size == totalPages
-}
-
-data class OfflineGallerySnapshot(
-    val detail: GalleryDetail,
-    val downloadedPages: List<Int>,
-    val requestedPages: List<Int>,
-    val sourceRoot: String,
-    val isComplete: Boolean,
-)
 
 /**
  * Manages the 256 MiB LRU reading cache, permanent downloaded book storage, atomic `.part` writes,
@@ -95,76 +47,8 @@ class GalleryPageRepository(
     private val requireAndroidImageDecoder: Boolean = true,
     hostPacer: HostPacer? = null,
     errorReporter: SiteErrorReporter? = null,
+    private val isIncognito: (SiteId?) -> Boolean = { false },
 ) {
-    @Serializable
-    internal data class KnownPageLinks(
-        val links: Map<Int, String> = emptyMap(),
-    )
-
-    @Serializable
-    internal data class SelectionManifest(
-        val selected: List<Int> = emptyList(),
-        val completed: List<Int> = emptyList(),
-    )
-
-    internal data class SavedPageFile(
-        val page: GalleryPage,
-        val file: File,
-        val encodedBytes: Long,
-    ) {
-        fun isValid(requireAndroidDecoder: Boolean): Boolean =
-            file.isFile &&
-                file.length() == encodedBytes &&
-                ImageStructureValidator.isValidImageFile(
-                    file = file,
-                    maxBytes = MAX_GALLERY_IMAGE_BYTES,
-                    requireAndroidDecoder = requireAndroidDecoder,
-                )
-    }
-
-    internal class DiskBook(
-        val folder: File,
-        val detail: GalleryDetail,
-        val links: Map<Int, String>,
-        val selection: List<Int>,
-        val hasCompleteMarker: Boolean,
-        private val json: Json,
-        private val requireAndroidDecoder: Boolean,
-    ) {
-        fun page(index: Int): SavedPageFile? = links[index]?.let { url ->
-            readSavedPage(folder, url, expectedIndex = index, json = json)
-        }
-
-        fun isComplete(): Boolean =
-            hasCompleteMarker && (1..detail.pageCount).all { page(it)?.isValid(requireAndroidDecoder) == true }
-
-        fun hasSelection(indices: Collection<Int> = selection): Boolean =
-            indices.isNotEmpty() &&
-                (hasCompleteMarker || selection.toSet().containsAll(indices)) &&
-                indices.all { it in 1..detail.pageCount && page(it)?.isValid(requireAndroidDecoder) == true }
-
-        fun audit(checkActive: () -> Unit = {}): GalleryAudit {
-            val valid = mutableListOf<Int>()
-            val missing = mutableListOf<Int>()
-            val corrupt = mutableListOf<Int>()
-            var bytes = 0L
-            for (index in 1..detail.pageCount) {
-                checkActive()
-                val link = links[index]
-                val saved = page(index)
-                when {
-                    link.isNullOrBlank() -> missing += index
-                    saved == null || !saved.isValid(requireAndroidDecoder) -> corrupt += index
-                    else -> {
-                        valid += index
-                        bytes += saved.file.length()
-                    }
-                }
-            }
-            return GalleryAudit(detail.pageCount, valid, missing, corrupt, bytes)
-        }
-    }
-
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -199,6 +83,9 @@ class GalleryPageRepository(
         legacyBaseDir = legacyReadingCacheBaseDir,
         siteDir = ::readingCacheDir,
     )
+
+    private val incognitoCache = GalleryIncognitoCache()
+    private val thumbnailPermits = Semaphore(THUMBNAIL_CONCURRENCY)
 
     private val imageFetcher = GalleryImageFetcher(
         imageClient = imageClient,
@@ -256,14 +143,29 @@ class GalleryPageRepository(
                 }
             }?.let { layout to it }
         }
-        val best = found.firstOrNull { it.second.isComplete() }?.first
-            ?: found.firstOrNull { it.second.hasSelection() }?.first
+        val best = found.firstOrNull { it.second.hasCompleteManifest() }?.first
+            ?: found.firstOrNull { it.second.hasSelectionManifest() }?.first
             ?: found.firstOrNull()?.first
             ?: active
         return best.root.absolutePath
     }
 
+    /** Fast O(1) manifest & metadata offline check (avoids decoding every image on hot list paths). */
     fun isDownloaded(siteId: SiteId, mediaId: String, sourceRoot: String = ""): Boolean {
+        if (siteId.isLocal) return localLibraryImporter.hasLocalComicManifest(mediaId)
+        val layouts = if (sourceRoot.isBlank()) {
+            storageRootManager.readableLayouts()
+        } else {
+            listOf(storageRootManager.resolveSourceLayout(sourceRoot))
+        }
+        return layouts.any { layout ->
+            val folder = runCatching { bookFolder(siteId, mediaId, layout) }.getOrNull() ?: return@any false
+            readDiskBook(folder, expectedSiteId = siteId, expectedMediaId = mediaId)?.hasCompleteManifest() == true
+        }
+    }
+
+    /** Deep per-page integrity check validating every image payload on disk (for audit/repair). */
+    fun isDownloadedDeep(siteId: SiteId, mediaId: String, sourceRoot: String = ""): Boolean {
         if (siteId.isLocal) return localLibraryImporter.isLocalComicComplete(mediaId)
         val layouts = if (sourceRoot.isBlank()) {
             storageRootManager.readableLayouts()
@@ -340,15 +242,24 @@ class GalleryPageRepository(
             )
         }
 
-        val cacheFile = File(readingCacheDir(siteId), "${StorageRootManager.sha256Hex(url)}.gallery.json")
-        val cachedDetail = readJsonFile(cacheFile, GalleryDetail.serializer(), MAX_BOOK_JSON_BYTES)
+        val incognito = isIncognito(siteId)
+        val cacheFile = if (incognito) null else File(readingCacheDir(siteId), "${StorageRootManager.sha256Hex(url)}.gallery.json")
+        val cachedDetail = if (incognito) {
+            incognitoCache.getDetail(siteId, url)
+        } else {
+            cacheFile?.let { readJsonFile(it, GalleryDetail.serializer(), MAX_BOOK_JSON_BYTES) }
+        }
         val plugin = siteRegistryProvider().require(siteId)
         val gallerySource = plugin.gallerySource
             ?: throw SiteException.Unsupported("站点 ${siteId.value} 不支持图集浏览", siteId = siteId)
 
         try {
             val fresh = gallerySource.loadGalleryDetail(url)
-            runCatching { atomicWriteBytes(cacheFile, json.encodeToString(GalleryDetail.serializer(), fresh).toByteArray()) }
+            if (incognito) {
+                incognitoCache.putDetail(siteId, url, fresh)
+            } else if (cacheFile != null) {
+                runCatching { atomicWriteBytes(cacheFile, json.encodeToString(GalleryDetail.serializer(), fresh).toByteArray()) }
+            }
             val audit = diskBook?.audit()
             OfflineGallerySnapshot(
                 detail = fresh,
@@ -389,6 +300,9 @@ class GalleryPageRepository(
         val folder = runCatching { bookFolder(siteId, mediaId, layout) }.getOrNull()
         val fromDownload = folder?.let { readLinksMap(it)[pageIndex] }?.takeIf { it.isNotBlank() }
         if (fromDownload != null) return fromDownload
+        if (isIncognito(siteId)) {
+            return incognitoCache.getLink(siteId, galleryUrl, pageIndex)
+        }
         val cacheLinksFile = File(readingCacheDir(siteId), "${StorageRootManager.sha256Hex(galleryUrl)}.links.json")
         return readJsonFile(cacheLinksFile, KnownPageLinks.serializer(), MAX_BOOK_JSON_BYTES)
             ?.links?.get(pageIndex)
@@ -398,6 +312,10 @@ class GalleryPageRepository(
     @Synchronized
     fun forgetCachedPageLink(siteId: SiteId, galleryUrl: String, pageIndex: Int, staleUrl: String) {
         if (siteId.isLocal || galleryUrl.isBlank()) return
+        if (isIncognito(siteId)) {
+            incognitoCache.forgetLink(siteId, galleryUrl, pageIndex, staleUrl)
+            return
+        }
         val file = File(readingCacheDir(siteId), "${StorageRootManager.sha256Hex(galleryUrl)}.links.json")
         val existing = readJsonFile(file, KnownPageLinks.serializer(), MAX_BOOK_JSON_BYTES)?.links.orEmpty()
         if (existing[pageIndex] == staleUrl) {
@@ -536,6 +454,10 @@ class GalleryPageRepository(
         } catch (limited: SiteException.RateLimited) {
             // The host asked us to wait. Refreshing the page link would immediately retry it.
             throw limited
+        } catch (auth: SiteException.AuthRequired) {
+            throw auth
+        } catch (quota: SiteException.QuotaExceeded) {
+            throw quota
         } catch (error: Exception) {
             if (!forceReload && (!knownPageUrl.isNullOrBlank() || preparedPage != null)) {
                 knownPageUrl?.let { forgetCachedPageLink(item.siteId, item.url, pageIndex, it) }
@@ -616,6 +538,28 @@ class GalleryPageRepository(
             return@withContext it.renderThumbnail(targetSizePx)
         }
 
+        val original = fetchAndCacheThumbnailOriginal(
+            detail = detail,
+            pageIndex = pageIndex,
+            resolvedRoot = resolvedRoot,
+            knownPageUrl = knownPageUrl,
+            preferOriginal = preferOriginal,
+        )
+        original.renderThumbnail(targetSizePx)
+    }
+
+    internal suspend fun fetchAndCacheThumbnailOriginal(
+        detail: GalleryDetail,
+        pageIndex: Int,
+        resolvedRoot: String = resolveReadingRoot(detail.item.siteId, detail.item.id),
+        knownPageUrl: String? = cachedPageUrl(detail.item.siteId, detail.item.id, detail.item.url, pageIndex, resolvedRoot)
+            ?: detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl,
+        preferOriginal: Boolean = false,
+    ): OriginalGalleryPage = thumbnailPermits.withPermit {
+        val item = detail.item
+        readThumbnailPage(item, resolvedRoot, knownPageUrl, pageIndex, preferOriginal)?.let {
+            return@withPermit it
+        }
         val plugin = siteRegistryProvider().require(item.siteId)
         val gallerySource = plugin.gallerySource
             ?: throw SiteException.Unsupported("站点 ${item.siteId.value} 不支持图集读取", siteId = item.siteId)
@@ -630,6 +574,12 @@ class GalleryPageRepository(
             )
         } catch (ce: CancellationException) {
             throw ce
+        } catch (limited: SiteException.RateLimited) {
+            throw limited
+        } catch (auth: SiteException.AuthRequired) {
+            throw auth
+        } catch (quota: SiteException.QuotaExceeded) {
+            throw quota
         } catch (error: Exception) {
             if (!knownPageUrl.isNullOrBlank()) {
                 forgetCachedPageLink(item.siteId, item.url, pageIndex, knownPageUrl)
@@ -646,26 +596,18 @@ class GalleryPageRepository(
             }
         }
 
-        val (fetchedPage, rawBytes) = imageFetcher.fetchRawImageBytesWithReload(
+        val (fetchedPage, finalBytes) = imageFetcher.fetchAndUnscrambleWithReload(
             siteId = item.siteId,
             initialPage = resolvedPage,
             gallerySource = gallerySource,
+            imageUnscrambler = plugin.imageUnscrambler,
             preferOriginal = preferOriginal,
             refererHint = detail.item.extra["imageReferer"],
         )
-        val stripCount = unscrambler.resolveStripCount(fetchedPage, plugin.imageUnscrambler)
-        val thumb = if (stripCount > 0 && requireAndroidImageDecoder) {
-            unscrambler.decodeUnscrambledThumbnail(
-                bytes = rawBytes,
-                stripCount = stripCount,
-                unscrambler = plugin.imageUnscrambler,
-                targetSizePx = targetSizePx,
-            )
-        } else {
-            decodeThumbnailBitmap(rawBytes, targetSizePx, decodePixelBudget)
-                ?: decodeSampledBitmap(rawBytes, decodePixelBudget)
-        }
-        RenderedGalleryPage(fetchedPage, thumb, fromCache = false)
+        val canonicalPageUrl = knownPageUrl ?: fetchedPage.pageUrl
+        val normalizedPage = fetchedPage.copy(pageUrl = canonicalPageUrl)
+        storeInReadingCache(item.siteId, item.url, normalizedPage, finalBytes, preferOriginal)
+        OriginalGalleryPage(normalizedPage, finalBytes, fromCache = false)
     }
 
     private fun OriginalGalleryPage.renderThumbnail(targetSizePx: Int): RenderedGalleryPage = RenderedGalleryPage(
@@ -685,15 +627,18 @@ class GalleryPageRepository(
     ): OriginalGalleryPage? {
         if (knownPageUrl.isNullOrBlank()) return null
         val layout = storageRootManager.resolveSourceLayout(resolvedRoot)
-        return readStoredThumbnailPage(
+        val incognito = isIncognito(item.siteId)
+        val stored = readStoredThumbnailPage(
             bookDir = bookFolder(item.siteId, item.id, layout),
-            cacheDir = if (offlineOnly) null else File(readingCacheBaseDir, item.siteId.value),
+            cacheDir = if (offlineOnly || incognito) null else File(readingCacheBaseDir, item.siteId.value),
             knownPageUrl = knownPageUrl,
             pageIndex = pageIndex,
             json = json,
             preferOriginal = preferOriginal,
             requireAndroidDecoder = requireAndroidImageDecoder,
         )
+        if (stored != null || offlineOnly || !incognito) return stored
+        return incognitoCache.getPage(item.siteId, readingCacheKey(knownPageUrl, pageIndex, preferOriginal))
     }
 
     private suspend fun loadOnlinePageBytes(
@@ -708,27 +653,40 @@ class GalleryPageRepository(
         forceReload: Boolean,
         preparedPage: GalleryPage? = null,
     ): OriginalGalleryPage {
-        val cacheDir = readingCacheDir(siteId)
+        val incognito = isIncognito(siteId)
+        val cacheDir = if (incognito) null else readingCacheDir(siteId)
         val initialPageUrl = hintPageUrl
         if (!forceReload && !initialPageUrl.isNullOrBlank()) {
-            val cached = readSavedPage(
-                folder = cacheDir,
-                pageUrl = initialPageUrl,
-                expectedIndex = pageIndex,
-                json = json,
-                preferOriginal = preferOriginal,
-            )
-            if (cached != null) {
-                cached.readOriginal(requireAndroidImageDecoder)?.let { original ->
-                    cached.file.setLastModified(System.currentTimeMillis())
-                    rememberCacheLink(siteId, galleryUrl, original.page)
-                    return original
+            if (incognito) {
+                incognitoCache.getPage(siteId, readingCacheKey(initialPageUrl, pageIndex, preferOriginal))
+                    ?.let { cached ->
+                        incognitoCache.putLink(siteId, galleryUrl, cached.page)
+                        return cached
+                    }
+            } else if (cacheDir != null) {
+                val cached = readSavedPage(
+                    folder = cacheDir,
+                    pageUrl = initialPageUrl,
+                    expectedIndex = pageIndex,
+                    json = json,
+                    preferOriginal = preferOriginal,
+                )
+                if (cached != null) {
+                    cached.readOriginal(requireAndroidImageDecoder)?.let { original ->
+                        cached.file.setLastModified(System.currentTimeMillis())
+                        rememberCacheLink(siteId, galleryUrl, original.page)
+                        return original
+                    }
                 }
             }
         }
 
         val previousPage = if (forceReload && !initialPageUrl.isNullOrBlank()) {
-            readSavedPage(cacheDir, initialPageUrl, pageIndex, json, preferOriginal)?.page
+            if (incognito) {
+                incognitoCache.getPage(siteId, readingCacheKey(initialPageUrl, pageIndex, preferOriginal))?.page
+            } else {
+                cacheDir?.let { readSavedPage(it, initialPageUrl, pageIndex, json, preferOriginal)?.page }
+            }
         } else {
             null
         }
@@ -754,13 +712,29 @@ class GalleryPageRepository(
 
         val canonicalPageUrl = initialPageUrl ?: finalPage.pageUrl
         val normalizedPage = finalPage.copy(pageUrl = canonicalPageUrl)
-        val key = readingCacheKey(canonicalPageUrl, normalizedPage.index, preferOriginal)
+        storeInReadingCache(siteId, galleryUrl, normalizedPage, finalBytes, preferOriginal)
+        return OriginalGalleryPage(normalizedPage, finalBytes, fromCache = false)
+    }
+
+    private fun storeInReadingCache(
+        siteId: SiteId,
+        galleryUrl: String,
+        normalizedPage: GalleryPage,
+        bytes: ByteArray,
+        preferOriginal: Boolean,
+    ) {
+        val key = readingCacheKey(normalizedPage.pageUrl, normalizedPage.index, preferOriginal)
+        if (isIncognito(siteId)) {
+            incognitoCache.putPage(siteId, key, OriginalGalleryPage(normalizedPage, bytes, fromCache = true))
+            incognitoCache.putLink(siteId, galleryUrl, normalizedPage)
+            return
+        }
+        val cacheDir = readingCacheDir(siteId)
         runCatching {
-            writeSavedPage(cacheDir, key, normalizedPage, finalBytes, json)
+            writeSavedPage(cacheDir, key, normalizedPage, bytes, json)
             rememberCacheLink(siteId, galleryUrl, normalizedPage)
             readingCache.trim()
         }
-        return OriginalGalleryPage(normalizedPage, finalBytes, fromCache = false)
     }
 
     // ---- Permanent Download Operations (used by GalleryDownloadEngine) ----
@@ -814,9 +788,9 @@ class GalleryPageRepository(
             }
         }
 
-        // Reuse already-cached reading copy if valid.
-        val cacheDir = readingCacheDir(siteId)
-        val cachedPage = existingLink?.let {
+        // Reuse already-cached reading copy if valid (without creating a site cache dir in incognito).
+        val cacheDir = File(readingCacheBaseDir, siteId.value)
+        val cachedPage = existingLink?.takeIf { !isIncognito(siteId) && cacheDir.isDirectory }?.let {
             readSavedPage(
                 folder = cacheDir,
                 pageUrl = it,
@@ -903,7 +877,13 @@ class GalleryPageRepository(
 
     fun clearReadingCache(siteId: SiteId) = readingCache.clearSite(siteId)
 
-    fun clearAllReadingCaches() = readingCache.clearAll()
+    /** Clears all transient in-memory incognito gallery details, page links, and cached pages. */
+    fun clearIncognitoCache() = incognitoCache.clear()
+
+    fun clearAllReadingCaches() {
+        incognitoCache.clear()
+        readingCache.clearAll()
+    }
 
     /** Uses persisted gallery-to-page links so cache eviction can be scoped to finished works. */
     fun clearFinishedReadingCaches(galleryUrls: Map<SiteId, Set<String>>, cutoffMs: Long) {
@@ -940,6 +920,7 @@ class GalleryPageRepository(
         const val MAX_GALLERY_IMAGE_BYTES: Long = ImageStructureValidator.DEFAULT_MAX_GALLERY_IMAGE_BYTES
         const val DEFAULT_IMAGE_CONCURRENCY: Int = 3
         const val MAX_IMAGE_CONCURRENCY: Int = 3
+        const val THUMBNAIL_CONCURRENCY: Int = 3
         private const val STRICT_IMAGE_INTERVAL_THRESHOLD_MS: Long = 300L
         private const val STRICT_PAGE_INTERVAL_THRESHOLD_MS: Long = 1_000L
         internal const val MAX_PAGE_NUMBER: Int = 100_000

@@ -39,15 +39,18 @@ internal class PlayerMediaSourceAssembler(
         seekCacheEnabled: Boolean,
         title: String,
         artworkUrl: String,
+        incognito: Boolean = false,
     ): MediaSource {
         close()
+        val effectiveStreamCache = streamCacheEnabled && !incognito
+        val effectiveSeekCache = seekCacheEnabled && !incognito
         val mimeHint = transport.resolveMimeTypeHint(siteId, stream.url, stream.mimeTypeHint)
         val mediaItem = mediaItem(siteId, mediaId, stream.url.toUri(), title, artworkUrl)
             .setCustomCacheKey(cacheKey)
             .setMimeType(mimeHint)
             .build()
         if (stream.isHls || mimeHint == MimeTypes.APPLICATION_M3U8) {
-            val hlsSeek = if (seekCacheEnabled) {
+            val hlsSeek = if (effectiveSeekCache) {
                 caches.openHlsSeekSession().also { hlsSeekSession = it }
             } else {
                 null
@@ -56,9 +59,10 @@ internal class PlayerMediaSourceAssembler(
                 offline = false,
                 siteId = siteId,
                 hlsKey = cacheKey,
-                cacheStreaming = streamCacheEnabled,
+                cacheStreaming = effectiveStreamCache,
                 hlsSeek = hlsSeek,
                 extraHeaders = stream.headers,
+                incognito = incognito,
             )
             return HlsMediaSource.Factory(factory).apply {
                 setAllowChunklessPreparation(true)
@@ -68,9 +72,10 @@ internal class PlayerMediaSourceAssembler(
         val factory = caches.createPlaybackDataSourceFactory(
             offline = false,
             siteId = siteId,
-            cacheStreaming = streamCacheEnabled,
-            sessionKey = if (seekCacheEnabled) seekSessionKey(cacheKey, stream.url) else null,
+            cacheStreaming = effectiveStreamCache,
+            sessionKey = if (effectiveSeekCache) seekSessionKey(cacheKey, stream.url) else null,
             extraHeaders = stream.headers,
+            incognito = incognito,
         )
         return DefaultMediaSourceFactory(factory).createMediaSource(mediaItem)
     }

@@ -106,31 +106,41 @@ object ReaderGeometry {
     )
 
     /**
-     * Groups 1-based [pages] into single-page or 2-page spread sheets respecting [combineCover].
+     * Groups 1-based [pages] into single-page or 2-page spread sheets respecting [combineCover]
+     * and one-tap spread offset correction [shiftByOne].
      *
      * When `spread == 2` and `combineCover == false` and page `1` is present at index `0`,
      * cover page `1` stands alone as `[1]` and subsequent pages pair `[2, 3]`, `[4, 5]`, ...
+     * Setting `shiftByOne = true` toggles whether the first page stands alone, shifting every
+     * subsequent pair by 1 page to fix misaligned double-page spreads.
      */
     fun computeSpreadPairs(
         pages: List<Int>,
         spread: Int = 2,
         combineCover: Boolean = false,
+        shiftByOne: Boolean = false,
     ): List<List<Int>> {
         require(pages.isNotEmpty()) { "pages must not be empty" }
         require(spread in 1..2) { "spread must be 1 or 2, got $spread" }
-        if (spread == 1 || combineCover || pages.first() != 1) {
+        if (spread == 1) {
+            return pages.chunked(1)
+        }
+        val baseSoloFirst = !combineCover && pages.first() == 1
+        val soloFirst = baseSoloFirst xor shiftByOne
+        if (!soloFirst) {
             return pages.chunked(spread)
         }
-        return listOf(listOf(1)) + pages.drop(1).chunked(spread)
+        return listOf(listOf(pages.first())) + pages.drop(1).chunked(spread)
     }
 
     fun computeSpreadPairs(
         pageCount: Int,
         spread: Int = 2,
         combineCover: Boolean = false,
+        shiftByOne: Boolean = false,
     ): List<List<Int>> {
         require(pageCount > 0) { "pageCount must be positive" }
-        return computeSpreadPairs((1..pageCount).toList(), spread, combineCover)
+        return computeSpreadPairs((1..pageCount).toList(), spread, combineCover, shiftByOne)
     }
 }
 
@@ -141,8 +151,9 @@ data class SpreadNavigator(
     val pages: List<Int>,
     val spread: Int,
     val combineCover: Boolean,
+    val shiftByOne: Boolean = false,
 ) {
-    val sheets: List<List<Int>> = ReaderGeometry.computeSpreadPairs(pages, spread, combineCover)
+    val sheets: List<List<Int>> = ReaderGeometry.computeSpreadPairs(pages, spread, combineCover, shiftByOne)
 
     fun sheetIndex(page: Int): Int = sheets.indexOfFirst { page in it }.coerceAtLeast(0)
 

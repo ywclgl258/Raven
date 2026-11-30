@@ -67,10 +67,16 @@ internal class GalleryReadingCacheStore(
     private fun imagesIn(dir: File): List<File> =
         dir.listFiles().orEmpty().filter { it.isFile && (it.extension == "image" || it.extension == "strips") }
 
-    fun trim() {
+    fun trim(nowMs: Long = System.currentTimeMillis()) {
         synchronized(trimLock) {
-            val files = baseDir.listFiles().orEmpty()
-                .filter { it.isDirectory }
+            val siteDirs = baseDir.listFiles().orEmpty().filter { it.isDirectory }
+            val orphanCutoff = nowMs - ORPHAN_PART_AGE_MS
+            for (dir in siteDirs) {
+                dir.listFiles().orEmpty()
+                    .filter { it.isFile && it.name.endsWith(".part") && it.lastModified() in 1 until orphanCutoff }
+                    .forEach { it.delete() }
+            }
+            val files = siteDirs
                 .flatMap(::imagesIn)
                 .sortedBy { it.lastModified() }
             var total = files.sumOf(File::length)
@@ -85,5 +91,9 @@ internal class GalleryReadingCacheStore(
                 }
             }
         }
+    }
+
+    private companion object {
+        const val ORPHAN_PART_AGE_MS: Long = 60L * 60L * 1_000L
     }
 }

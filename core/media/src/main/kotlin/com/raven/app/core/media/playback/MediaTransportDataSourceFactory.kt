@@ -27,7 +27,6 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.UnknownHostException
-import java.util.concurrent.TimeUnit
 import okhttp3.Authenticator
 import okhttp3.Call
 import okhttp3.CookieJar
@@ -98,18 +97,23 @@ class MediaTransportDataSourceFactory(
         )
     }
 
-    private val lanCastClient: OkHttpClient by lazy {
-        // HLS manifests and CDN redirects can select additional origins. Resolve only public
+    internal val lanCastClient: OkHttpClient by lazy {
+        // Derive from the injected shared mediaClient so we reuse the single global ConnectionPool
+        // and Dispatcher while stripping site-session interceptors, cookies, proxies, and credentials.
+        // HLS manifests and CDN redirects can select additional origins; resolve only public
         // addresses at connection time so a name cannot change from a public host to a LAN host.
-        OkHttpClient.Builder()
+        mediaClient.newBuilder()
+            .apply {
+                interceptors().clear()
+                networkInterceptors().clear()
+            }
             .dns(object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> =
                     mediaClient.dns.lookup(hostname).filter(::isPublicCastAddress).ifEmpty {
                         throw UnknownHostException("No public media address")
                     }
             })
-            .connectTimeout(mediaClient.connectTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(mediaClient.readTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+            .cache(null)
             .proxy(Proxy.NO_PROXY)
             .cookieJar(CookieJar.NO_COOKIES)
             .authenticator(Authenticator.NONE)

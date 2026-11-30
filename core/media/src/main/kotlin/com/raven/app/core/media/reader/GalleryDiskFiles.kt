@@ -8,7 +8,85 @@ import com.raven.app.core.model.SiteId
 import java.io.DataInputStream
 import java.io.File
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+
+@Serializable
+internal data class KnownPageLinks(
+    val links: Map<Int, String> = emptyMap(),
+)
+
+@Serializable
+internal data class SelectionManifest(
+    val selected: List<Int> = emptyList(),
+    val completed: List<Int> = emptyList(),
+)
+
+internal data class SavedPageFile(
+    val page: GalleryPage,
+    val file: File,
+    val encodedBytes: Long,
+) {
+    fun isValid(requireAndroidDecoder: Boolean): Boolean =
+        file.isFile &&
+            file.length() == encodedBytes &&
+            ImageStructureValidator.isValidImageFile(
+                file = file,
+                maxBytes = GalleryPageRepository.MAX_GALLERY_IMAGE_BYTES,
+                requireAndroidDecoder = requireAndroidDecoder,
+            )
+}
+
+internal class DiskBook(
+    val folder: File,
+    val detail: GalleryDetail,
+    val links: Map<Int, String>,
+    val selection: List<Int>,
+    val hasCompleteMarker: Boolean,
+    private val json: Json,
+    private val requireAndroidDecoder: Boolean,
+) {
+    fun page(index: Int): SavedPageFile? = links[index]?.let { url ->
+        readSavedPage(folder, url, expectedIndex = index, json = json)
+    }
+
+    fun hasCompleteManifest(): Boolean =
+        hasCompleteMarker && detail.pageCount > 0 && links.size >= detail.pageCount
+
+    fun hasSelectionManifest(indices: Collection<Int> = selection): Boolean =
+        indices.isNotEmpty() &&
+            (hasCompleteMarker || selection.toSet().containsAll(indices)) &&
+            indices.all { it in 1..detail.pageCount && !links[it].isNullOrBlank() }
+
+    fun isComplete(): Boolean =
+        hasCompleteMarker && (1..detail.pageCount).all { page(it)?.isValid(requireAndroidDecoder) == true }
+
+    fun hasSelection(indices: Collection<Int> = selection): Boolean =
+        indices.isNotEmpty() &&
+            (hasCompleteMarker || selection.toSet().containsAll(indices)) &&
+            indices.all { it in 1..detail.pageCount && page(it)?.isValid(requireAndroidDecoder) == true }
+
+    fun audit(checkActive: () -> Unit = {}): GalleryAudit {
+        val valid = mutableListOf<Int>()
+        val missing = mutableListOf<Int>()
+        val corrupt = mutableListOf<Int>()
+        var bytes = 0L
+        for (index in 1..detail.pageCount) {
+            checkActive()
+            val link = links[index]
+            val saved = page(index)
+            when {
+                link.isNullOrBlank() -> missing += index
+                saved == null || !saved.isValid(requireAndroidDecoder) -> corrupt += index
+                else -> {
+                    valid += index
+                    bytes += saved.file.length()
+                }
+            }
+        }
+        return GalleryAudit(detail.pageCount, valid, missing, corrupt, bytes)
+    }
+}
 
 /**
  * On-disk book files for gallery downloads and the reading cache: JSON reads, atomic publishes,
@@ -24,7 +102,7 @@ internal fun readBookDisk(
     expectedMediaId: String? = null,
     json: Json,
     requireAndroidDecoder: Boolean,
-): GalleryPageRepository.DiskBook? {
+): DiskBook? {
     val detail = GalleryPageRepository.readJsonFile(
         File(folder, "book.json"),
         GalleryDetail.serializer(),
@@ -38,7 +116,7 @@ internal fun readBookDisk(
 
     val selection = GalleryPageRepository.readJsonFile(
         File(folder, "selection.json"),
-        GalleryPageRepository.SelectionManifest.serializer(),
+        SelectionManifest.serializer(),
         GalleryPageRepository.MAX_BOOK_JSON_BYTES,
         json,
     )?.selected.orEmpty().distinct().sorted()
@@ -51,7 +129,7 @@ internal fun readBookDisk(
         }
     }.getOrNull()
 
-    return GalleryPageRepository.DiskBook(
+    return DiskBook(
         folder = folder,
         detail = detail,
         links = readKnownLinks(folder, json),
@@ -65,7 +143,7 @@ internal fun readBookDisk(
 internal fun readKnownLinks(folder: File, json: Json): Map<Int, String> =
     GalleryPageRepository.readJsonFile(
         File(folder, "links.json"),
-        GalleryPageRepository.KnownPageLinks.serializer(),
+        KnownPageLinks.serializer(),
         GalleryPageRepository.MAX_BOOK_JSON_BYTES,
         json,
     )?.links.orEmpty()
@@ -77,8 +155,8 @@ internal fun appendDownloadLink(folder: File, page: GalleryPage, json: Json) {
         writeBytesAtomic(
             file,
             json.encodeToString(
-                GalleryPageRepository.KnownPageLinks.serializer(),
-                GalleryPageRepository.KnownPageLinks(current + (page.index to page.pageUrl)),
+                KnownPageLinks.serializer(),
+                KnownPageLinks(current + (page.index to page.pageUrl)),
             ).toByteArray(),
         )
     }
@@ -87,7 +165,7 @@ internal fun appendDownloadLink(folder: File, page: GalleryPage, json: Json) {
 internal fun appendCacheLink(file: File, page: GalleryPage, json: Json) {
     val current = GalleryPageRepository.readJsonFile(
         file,
-        GalleryPageRepository.KnownPageLinks.serializer(),
+        KnownPageLinks.serializer(),
         GalleryPageRepository.MAX_BOOK_JSON_BYTES,
         json,
     )?.links.orEmpty()
@@ -95,8 +173,8 @@ internal fun appendCacheLink(file: File, page: GalleryPage, json: Json) {
         writeBytesAtomic(
             file,
             json.encodeToString(
-                GalleryPageRepository.KnownPageLinks.serializer(),
-                GalleryPageRepository.KnownPageLinks(current + (page.index to page.pageUrl)),
+                KnownPageLinks.serializer(),
+                KnownPageLinks(current + (page.index to page.pageUrl)),
             ).toByteArray(),
         )
     }

@@ -24,6 +24,7 @@ internal class PlayerEngineListener(
     private val fallback: (String) -> Boolean,
     private val repeatLoopAtEnd: () -> Boolean,
     private val fallbackFromSubtitleMerge: () -> Boolean,
+    private val onAudioSessionChanged: (Int) -> Unit = {},
 ) : Player.Listener {
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState == Player.STATE_ENDED && repeatLoopAtEnd()) return
@@ -84,6 +85,10 @@ internal class PlayerEngineListener(
 
     override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
         state.update { it.copy(playbackSpeed = playbackParameters.speed) }
+    }
+
+    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+        onAudioSessionChanged(audioSessionId)
     }
 
     override fun onPlayerError(error: PlaybackException) {

@@ -153,6 +153,7 @@ class StorageRootManager(
     )
 
     private val lock = Any()
+    private val sidecarLock = Any()
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -428,64 +429,74 @@ class StorageRootManager(
         File(layout.comicsDir, "${safeFileName("${siteId.value}|$mediaId")}.json")
 
     fun writeVideoSidecar(record: DiskSidecarRecord, layout: StorageLayout? = null) {
-        val target = layout ?: ensure()
-        val normalized = record.copy(
-            kind = DownloadKind.VIDEO,
-            cacheKey = record.cacheKey.ifBlank { "${record.siteId.value}:${record.mediaId}:${record.quality}" },
-            updatedAt = record.updatedAt.takeIf { it > 0L } ?: clockMs(),
-            versionCode = record.versionCode.takeIf { it > 0 } ?: currentVersionCode(),
-        )
-        atomicWriteText(
-            videoSidecarFile(normalized.siteId, normalized.mediaId, normalized.quality, target),
-            json.encodeToString(DiskSidecarRecord.serializer(), normalized),
-        )
-        _sidecarRevision.update { it + 1 }
+        synchronized(sidecarLock) {
+            val target = layout ?: ensure()
+            val normalized = record.copy(
+                kind = DownloadKind.VIDEO,
+                cacheKey = record.cacheKey.ifBlank { "${record.siteId.value}:${record.mediaId}:${record.quality}" },
+                updatedAt = record.updatedAt.takeIf { it > 0L } ?: clockMs(),
+                versionCode = record.versionCode.takeIf { it > 0 } ?: currentVersionCode(),
+            )
+            atomicWriteText(
+                videoSidecarFile(normalized.siteId, normalized.mediaId, normalized.quality, target),
+                json.encodeToString(DiskSidecarRecord.serializer(), normalized),
+            )
+            _sidecarRevision.update { it + 1 }
+        }
     }
 
-    @Synchronized
     fun removeVideoSidecar(siteId: SiteId, mediaId: String, quality: String) {
-        readableLayouts().forEach { layout ->
-            videoSidecarFile(siteId, mediaId, quality, layout).delete()
+        synchronized(sidecarLock) {
+            readableLayouts().forEach { layout ->
+                val file = videoSidecarFile(siteId, mediaId, quality, layout)
+                if (file.exists() && !file.delete()) {
+                    throw IOException("无法删除视频索引：${file.name}")
+                }
+            }
+            _sidecarRevision.update { it + 1 }
         }
-        _sidecarRevision.update { it + 1 }
     }
 
     fun writeComicSidecar(record: DiskSidecarRecord, layout: StorageLayout? = null) {
-        val target = layout ?: ensure()
-        val normalized = record.copy(
-            updatedAt = record.updatedAt.takeIf { it > 0L } ?: clockMs(),
-            versionCode = record.versionCode.takeIf { it > 0 } ?: currentVersionCode(),
-        )
-        if (target.location == StorageLocation.SHARED) {
-            noteSharedGallery("${normalized.siteId.value}/${sha256Hex(normalized.mediaId)}")
-        }
-        atomicWriteText(
-            comicSidecarFile(normalized.siteId, normalized.mediaId, target),
-            json.encodeToString(DiskSidecarRecord.serializer(), normalized),
-        )
-        _sidecarRevision.update { it + 1 }
-    }
-
-    @Synchronized
-    fun removeComicSidecar(siteId: SiteId, mediaId: String, sourceRoot: String = "") {
-        val targets = if (sourceRoot.isBlank()) {
-            readableLayouts().map { comicSidecarFile(siteId, mediaId, it) }
-        } else {
-            listOf(comicSidecarFile(siteId, mediaId, resolveSourceLayout(sourceRoot)))
-        }
-        targets.forEach { file ->
-            if (file.exists() && !file.delete()) {
-                throw IOException("无法删除图集索引：${file.name}")
+        synchronized(sidecarLock) {
+            val target = layout ?: ensure()
+            val normalized = record.copy(
+                updatedAt = record.updatedAt.takeIf { it > 0L } ?: clockMs(),
+                versionCode = record.versionCode.takeIf { it > 0 } ?: currentVersionCode(),
+            )
+            if (target.location == StorageLocation.SHARED) {
+                noteSharedGallery("${normalized.siteId.value}/${sha256Hex(normalized.mediaId)}")
             }
+            atomicWriteText(
+                comicSidecarFile(normalized.siteId, normalized.mediaId, target),
+                json.encodeToString(DiskSidecarRecord.serializer(), normalized),
+            )
+            _sidecarRevision.update { it + 1 }
         }
-        _sidecarRevision.update { it + 1 }
     }
 
-    @Synchronized
-    fun readSidecar(file: File): DiskSidecarRecord? = runCatching {
-        if (!file.isFile || file.length() !in 1L..MAX_SIDECAR_BYTES) return null
-        json.decodeFromString(DiskSidecarRecord.serializer(), file.readText())
-    }.getOrNull()
+    fun removeComicSidecar(siteId: SiteId, mediaId: String, sourceRoot: String = "") {
+        synchronized(sidecarLock) {
+            val targets = if (sourceRoot.isBlank()) {
+                readableLayouts().map { comicSidecarFile(siteId, mediaId, it) }
+            } else {
+                listOf(comicSidecarFile(siteId, mediaId, resolveSourceLayout(sourceRoot)))
+            }
+            targets.forEach { file ->
+                if (file.exists() && !file.delete()) {
+                    throw IOException("无法删除图集索引：${file.name}")
+                }
+            }
+            _sidecarRevision.update { it + 1 }
+        }
+    }
+
+    fun readSidecar(file: File): DiskSidecarRecord? = synchronized(sidecarLock) {
+        runCatching {
+            if (!file.isFile || file.length() !in 1L..MAX_SIDECAR_BYTES) return@synchronized null
+            json.decodeFromString(DiskSidecarRecord.serializer(), file.readText())
+        }.getOrNull()
+    }
 
     /**
      * Scans all readable storage roots for video sidecars and gallery book folders, validating
@@ -773,20 +784,21 @@ class StorageRootManager(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode.toInt() else info.versionCode
     }.getOrDefault(0)
 
-    @Synchronized
     internal fun atomicWriteText(
         target: File,
         text: String,
         renameFile: (from: File, to: File) -> Boolean = { from, to -> from.renameTo(to) },
     ) {
-        if (runCatching { target.isFile && target.readText() == text }.getOrDefault(false)) return
-        // renameTo maps to an atomic replacement on Android/Linux. When the platform refuses it,
-        // AtomicFiles moves the previous valid sidecar aside and restores it on failure instead of
-        // deleting the destination first (which would lose the only recoverable copy).
-        try {
-            AtomicFiles.writeText(target, text, renameFile)
-        } catch (e: IOException) {
-            throw IOException("无法写入下载索引：${target.name}", e)
+        synchronized(sidecarLock) {
+            if (runCatching { target.isFile && target.readText() == text }.getOrDefault(false)) return
+            // renameTo maps to an atomic replacement on Android/Linux. When the platform refuses it,
+            // AtomicFiles moves the previous valid sidecar aside and restores it on failure instead of
+            // deleting the destination first (which would lose the only recoverable copy).
+            try {
+                AtomicFiles.writeText(target, text, renameFile)
+            } catch (e: IOException) {
+                throw IOException("无法写入下载索引：${target.name}", e)
+            }
         }
     }
 
