@@ -312,14 +312,19 @@ internal fun GalleryMasonryHome(
                         GalleryMasonrySkeleton()
                     }
                     HomeStreamStage.ERROR -> {
+                        val canVerifyChallenge = com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in activeSite.capabilities
                         RavenErrorState(
                             message = uiState.errorMessage.orEmpty(),
                             onRetry = onRefresh,
-                            secondaryActionLabel = if (activeSite.networkProfile.requiresAuthGate) "前往登录" else null,
-                            onSecondaryActionClick = if (activeSite.networkProfile.requiresAuthGate) {
-                                { navigator.openSiteAccount(activeSite.id) }
-                            } else {
-                                null
+                            secondaryActionLabel = when {
+                                canVerifyChallenge -> "打开安全验证"
+                                activeSite.networkProfile.requiresAuthGate -> "前往登录"
+                                else -> null
+                            },
+                            onSecondaryActionClick = when {
+                                canVerifyChallenge -> { { navigator.openSiteChallenge(activeSite.id) } }
+                                activeSite.networkProfile.requiresAuthGate -> { { navigator.openSiteAccount(activeSite.id) } }
+                                else -> null
                             },
                         )
                     }

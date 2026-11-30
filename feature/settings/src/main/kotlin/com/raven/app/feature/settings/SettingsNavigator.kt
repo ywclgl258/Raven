@@ -36,6 +36,9 @@ interface SettingsNavigator {
 
     fun launchWebViewAuth(siteId: SiteId)
 
+    /** Strategy C1: opens visible human challenge verification for sites declaring `CHALLENGE_VERIFICATION`. */
+    fun launchChallengeVerification(siteId: SiteId, targetUrl: String? = null) {}
+
     fun openAppUpdateInstaller(apkFile: File)
 
     fun navigateBack()

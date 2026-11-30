@@ -58,7 +58,7 @@ class CosersloveSitePlugin(
                 followRedirects = false,
                 allowCookies = false,
                 allowRetry = false,
-                sessionScope = RequestSessionScope.ISOLATED,
+                sessionScope = RequestSessionScope.SITE,
             ),
         )
         val body = response.bodyText()
@@ -162,7 +162,11 @@ class CosersloveSitePlugin(
             shortName = "CosersLove",
             primaryKind = MediaKind.PHOTO,
             defaultHost = CosersloveParser.HOST,
-            capabilities = setOf(SiteCapability.FEED, SiteCapability.EXPLORE),
+            capabilities = setOf(
+                SiteCapability.FEED,
+                SiteCapability.EXPLORE,
+                SiteCapability.CHALLENGE_VERIFICATION,
+            ),
             sections = listOf(LATEST_SECTION, SiteSectionSpec(GAMES, "发现精选", mediaKind = MediaKind.PHOTO)),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.RAVEN_API_UA,

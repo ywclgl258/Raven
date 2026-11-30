@@ -136,6 +136,7 @@ val coreNetworkModule: Module = module {
             context = androidContext(),
             imageOkHttpClient = get(NetworkQualifiers.IMAGE),
             siteRegistryProvider = { get<SiteRegistry>() },
+            sessionStoreProvider = { get<SiteSessionStore>() },
         )
     }
 

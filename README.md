@@ -14,11 +14,11 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 |---|---|---|
 | **[AGENTS.md](AGENTS.md)** | 仓库协作与发布红线（Agent / IDE / CI 必读） | 核心工程不变量、正式版统一打包与签名一致性红线、锁定 SHA-256 指纹、Debug/Release 边界、交付前 `apksigner` 强制验签清单 |
 | **[docs/SIGNING.md](docs/SIGNING.md)** | 正式发布签名与覆盖安装操作指南 | 签名一致性原因、外部 `RAVEN_SIGNING_HOME/signing.properties` 占位模板、密钥备份清单、多机与 GitHub Actions CI 注入、`validateReleaseSigning` + `RavenUpdater` 双重校验与 `apksigner` 验签步骤 |
-| **[docs/ONBOARDING.md](docs/ONBOARDING.md)** | 新开发者接手与日常开发指南 | 5 分钟环境配置、Windows `kotlin.incremental=false` / AGP 9 / API 37 红线、18 模块全景地图、常用命令速查、8 条代码红线（含 ICU `PatternNative` 正则与自动播放不自动全屏）、新增页面/Feature 7 步 SOP、Git 与 Release 签名规范 |
-| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 18 模块依赖 DAG、Koin 13 模块装配约定、设计令牌、31 个 `RavenRoute` 类型（30 个已注册目的地 + `ReaderParent` 导航参数）、Room 25 表与 DataStore 46 个固定 Key + 2 类动态站点 Key、加密备份线协议与 14 条站点协议不变量 |
-| **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 站点插件架构、24 站维护与新站接入 | 组合式 `SitePlugin` SPI 与 10 项可选能力、`SiteKit` 9 个协议工具、24 站维护总表与排障手册、从零接入新站的实战骨架与契约测试 |
-| **[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)** | 设计系统与 UI 架构手册 | 品牌与自适应图标（`0.68` 安全区缩放）、色板/排版(`tnum`)/圆角/动效磨砂令牌、`:core:designsystem` 全量组件目录、3-Activity 拓扑与 30 个已注册目的地、Feature Navigator 解耦、无障碍与 `testTag` 规范 |
-| **[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)** | 数据、网络、媒体内核与安全备份手册 | Room 25 表与版本迁移、5 类 OkHttp 客户端与单例 Coil 3、Media3 播放与 4 级缓存、阅读器预读与反混淆、双引擎下载/双存储根迁移、`SessionVault` / `SiteAuthActivity` / `RVNBK01` 备份与签名更新器 |
+| **[docs/ONBOARDING.md](docs/ONBOARDING.md)** | 新开发者接手与日常开发指南 | 5 分钟环境配置、Windows `kotlin.incremental=false` / AGP 9 / API 37 红线、19 模块全景地图、常用命令速查、8 条代码红线（含 ICU `PatternNative` 正则与自动播放不自动全屏）、新增页面/Feature 7 步 SOP、Git 与 Release 签名规范 |
+| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 19 模块依赖 DAG、Koin 14 模块装配约定、设计令牌、32 个 `RavenRoute` 类型（31 个已注册目的地 + `ReaderParent` 导航参数）、Room 27 表与 DataStore 57 个固定 Key + 2 类动态站点 Key、加密备份线协议与 14 条站点协议不变量 |
+| **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 站点插件架构、25 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、`SiteKit` 协议工具、25 站维护总表与排障手册、从零接入新站的实战骨架与契约测试 |
+| **[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)** | 设计系统与 UI 架构手册 | 品牌与自适应图标（`0.68` 安全区缩放）、色板/排版(`tnum`)/圆角/动效磨砂令牌、`:core:designsystem` 全量组件目录、3-Activity 拓扑与 31 个已注册目的地、Feature Navigator 解耦、无障碍与 `testTag` 规范 |
+| **[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)** | 数据、网络、媒体内核与安全备份手册 | Room 27 表与版本迁移、5 类 OkHttp 客户端与单例 Coil 3、Media3 播放与 4 级缓存、阅读器预读与反混淆、双引擎下载/双存储根迁移、`SessionVault` / `SiteAuthActivity` / `RVNBK01` 备份与签名更新器 |
 | **[docs/ROADMAP_AND_OPTIMIZATION_PLAN.md](docs/ROADMAP_AND_OPTIMIZATION_PLAN.md)** | 项目调研、新功能、路线图与优化方案 | `v0.9.6` 全仓基线与短板盘点、12 项新功能详细设计（LAN 代理投屏/真后台音频/阅读器增强/后台同步闭环/FTS/镜像热更新等）、四大热点拆分与百处按钮收口、性能/CI/文档治理与四阶段演进路线图 |
 | **[docs/audit-env.md](docs/audit-env.md)** | 历史审计：构建环境与工具链基线 | JDK 17、Android SDK API 36、Gradle 缓存、Windows 增量编译与 API 37 依赖断层实测依据 |
 | **[docs/audit-app-ux.md](docs/audit-app-ux.md)** | 历史审计：应用架构与 UX 重构输入 | 旧版 R34V 功能盘点与 Raven 现代化重构对比基线 |
@@ -60,7 +60,7 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 | | `:sites:gallery` | 5 个写真/图集站点插件（共享 `WordPressPhotoEngine`） |
 | **Core Engine** | `:core:media` | Media3 播放控制器、4 级缓存、`RouPngDataSource`、局域网投屏、图集页缓存与 JMComic 反混淆渲染、统一视频/图集下载引擎、存储迁移与去重扫描 |
 | | `:core:designsystem` | Dark Obsidian × Apple HIG × Netflix Cinema 令牌、等宽数字排版、`RavenAdaptiveScaffold`（支持 `>= 1200dp` Drawer）、影院/图集卡片、分组列表与底部表单 |
-| | `:core:database` | Room 26 表数据库（Schema v10，含资料库 FTS4 搜索索引）、Preferences DataStore（46 个固定 Key + 2 类动态站点 Key）与 14 个领域仓储 |
+| | `:core:database` | Room 27 表数据库（Schema v11，含资料库 FTS4 搜索索引与片头跳过规则）、Preferences DataStore（57 个固定 Key + 2 类动态站点 Key）与 16 个领域仓储 |
 | | `:core:network` | 共享 OkHttp 连接池、IPv4 优先 DNS、系统代理监听、`HostPacer` 协程限速、302 媒体重定向缓存、加密 CookieJar、单实例分站 Coil 3 `ImageLoader` |
 | | `:core:security` | `SessionVault`、`PrivacyLockStore`、`WebDavCredentialStore`（AndroidKeyStore AES-256-GCM）、`BackupCodec`（`RVNBK01` + `R34VBK01` import）、`BackupValidator` |
 | **Pure JVM SPI** | `:core:site-spi` | 组合式 `SitePlugin` SPI、不可变 `SiteRegistry`、9 个站点协议工具（`Base62Packer`、`RouPngProtocol`、`CossoraAesProtocol`、`JmcomicStripMath`、`MirrorLeaseRouter` 等） |

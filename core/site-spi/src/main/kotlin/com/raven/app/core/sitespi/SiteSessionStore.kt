@@ -3,6 +3,25 @@ package com.raven.app.core.sitespi
 import com.raven.app.core.model.SiteId
 
 /**
+ * Isolated non-account anti-bot challenge session (Strategy C1).
+ *
+ * Stored separately from account cookies/tokens in encrypted storage and NEVER exported to backups.
+ * Only the single non-identity [COOKIE_NAME] (`cf_clearance`) cookie and matching WebView [userAgent]
+ * may be attached to sites declaring `SiteCapability.CHALLENGE_VERIFICATION`.
+ */
+data class ChallengeSession(
+    val clearanceCookie: String,
+    val userAgent: String,
+    val updatedAt: Long = 0L,
+) {
+    fun isValid(): Boolean = clearanceCookie.isNotBlank() && userAgent.isNotBlank()
+
+    companion object {
+        const val COOKIE_NAME: String = "cf_clearance"
+    }
+}
+
+/**
  * Per-site encrypted credential & session store contract.
  * Implemented by `:core:security`'s `SessionVault` (AndroidKeyStore AES-256-GCM) in production
  * and by [InMemorySiteSessionStore] in pure-JVM tests.
@@ -113,6 +132,18 @@ interface SiteSessionStore {
     /** True when [siteId] holds any cookie or bearer token, i.e. requests may be user-specific. */
     fun hasSession(siteId: SiteId): Boolean =
         getCookies(siteId).isNotEmpty() || !getBearerToken(siteId).isNullOrBlank()
+
+    /** Returns the encrypted non-account challenge session for [siteId], if any. */
+    fun getChallengeSession(siteId: SiteId): ChallengeSession? = null
+
+    /** Persists an isolated non-account [ChallengeSession] for [siteId]. */
+    fun saveChallengeSession(siteId: SiteId, session: ChallengeSession) {}
+
+    /** Removes any stored [ChallengeSession] for [siteId] without affecting account credentials. */
+    fun clearChallengeSession(siteId: SiteId) {}
+
+    /** Lists all [SiteId]s that currently hold an active [ChallengeSession]. */
+    fun listChallengeSiteIds(): Set<SiteId> = emptySet()
 }
 
 /**
@@ -129,6 +160,7 @@ class InMemorySiteSessionStore : SiteSessionStore {
 
     private val lock = Any()
     private val buckets = HashMap<SiteId, SiteBucket>()
+    private val challengeSessions = HashMap<SiteId, ChallengeSession>()
 
     // All keys normalize to accountId so EH/EX share one bucket and one epoch, exactly like SessionVault.
     private fun bucket(siteId: SiteId): SiteBucket = buckets.getOrPut(siteId.accountId) { SiteBucket() }
@@ -211,6 +243,30 @@ class InMemorySiteSessionStore : SiteSessionStore {
 
     override fun authEpoch(siteId: SiteId): Long = synchronized(lock) {
         buckets[siteId.accountId]?.epoch ?: 0L
+    }
+
+    override fun getChallengeSession(siteId: SiteId): ChallengeSession? = synchronized(lock) {
+        challengeSessions[siteId]?.takeIf { it.isValid() }
+    }
+
+    override fun saveChallengeSession(siteId: SiteId, session: ChallengeSession) {
+        synchronized(lock) {
+            if (session.isValid()) {
+                challengeSessions[siteId] = session
+            } else {
+                challengeSessions.remove(siteId)
+            }
+        }
+    }
+
+    override fun clearChallengeSession(siteId: SiteId) {
+        synchronized(lock) {
+            challengeSessions.remove(siteId)
+        }
+    }
+
+    override fun listChallengeSiteIds(): Set<SiteId> = synchronized(lock) {
+        challengeSessions.filterValues { it.isValid() }.keys.toSet()
     }
 
     /**

@@ -146,6 +146,7 @@ interface MainActivityHostActions {
     val fileProviderAuthority: String
     fun launchPlayer(args: PlayerLaunchArgs)
     fun launchWebViewAuth(siteId: SiteId)
+    fun launchChallengeVerification(siteId: SiteId, targetUrl: String? = null) {}
     fun setSystemBarsVisible(visible: Boolean)
     fun setReaderBrightness(value: Float)
     fun setKeepScreenOn(enabled: Boolean)

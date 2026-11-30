@@ -110,6 +110,10 @@ internal fun rememberRavenBrowseNavigator(
                 }
             }
 
+            override fun openSiteChallenge(siteId: SiteId, targetUrl: String?) {
+                hostActions.launchChallengeVerification(siteId, targetUrl)
+            }
+
             override fun openBlockedTerms(siteId: SiteId) {
                 navController.navigate(RavenRoute.BlockedTerms(siteId = siteId.value)) {
                     launchSingleTop = true
@@ -256,6 +260,10 @@ internal fun rememberRavenLibraryNavigator(
                 navController.navigate(RavenRoute.SiteAccount(siteId = siteId.value)) {
                     launchSingleTop = true
                 }
+            }
+
+            override fun openSiteChallenge(siteId: SiteId, targetUrl: String?) {
+                hostActions.launchChallengeVerification(siteId, targetUrl)
             }
 
             override fun openBlockedTerms(siteId: SiteId) {

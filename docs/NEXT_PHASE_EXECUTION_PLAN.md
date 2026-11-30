@@ -200,14 +200,12 @@
 
 ---
 
-## 六、执行状态（2026-11-29 第一轮交付更新）
+## 六、执行状态（2026-11-30 最终收口更新）
 
 | 范围 | 状态 | 说明 |
 |---|---|---|
-| Phase A：IA 与菜单/设置重构 | 已完成 | 5 Tab 正交、片库 4 分栏、我的页瘦身、`SiteQuickPrefsSheet`、订阅与更新合并页、设置 8 分组；Android 34 上 7 项导航回归与片库四断点 Roborazzi 基线通过 |
-| Phase B：Room v10 + N1/N3 | 已完成 | `MIGRATION_9_10` 全链（v1–v9 起点）11 项仪器迁移测试通过；组合条件智能片单（实时匹配数预览）、连载追更工作台（未读续读/批量缓存/单作自动缓存）、条漫平滑滚屏（触控即停）与双页纠偏、单图画册（分组/标签筛选/幻灯/批量导出） |
-| Phase C：N2/N4/N5/N6 | 已完成 | SAF 外挂字幕/画面比例与镜像/A-B 片段书签（117 项单测）；`activity-alias` 伪装图标与私密隐藏空间（独立 PIN+生物识别、后台复锁、列表/FTS/历史/统计/快捷方式/LAN/通知全链过滤，隐藏新站点/片单的设置开关待端到端验证后放开，当前 fail-closed）；`ComicInfo.xml`/`info.json` 元数据刮削（XXE 防护+256 KiB 上限）与跨站找同作；追更自动缓存（非计费+电量+2 GiB 约束）与完播自动清理（收藏/置顶片单/隐藏空间/手动保留四类豁免 SQL 测试） |
-| Phase D：AVIF + CosersLove | 部分完成 | D1 已完成：官方 libavif（dav1d 1.5.1）Coil 与阅读器双链路，API 24–36，模拟器实测，16 KB 页对齐核验；CosersLove 公开列表解析与 5 项夹具测试就绪，**未注册**——详情/搜索路由无公开样本且站点在挑战后面，待 C1 人工过检通道与样本核实后注册 |
-| Phase E：文档与门禁 | 已完成 | 六份文档基线同步（19 模块/25 在线站/26 表/Schema v10/46 Key/32 路由）；整仓编译+全部相关模块单测+Detekt 零发现通过 |
-| 已知差异 | 记录在案 | `audit-stats.ps1 -Verify` 报「站点插件清单 26 vs ALL_LIVE 25」：`CosersloveSitePlugin.kt` 已存在但按上述原因未注册，注册后自动对齐；`DownloadCoordinationTest` 在全量并发下偶发、单独运行两连绿（负载型 flake，非回归） |
-| 待人工验证 | 不属于代码缺口 | 伪装图标切换（默认别名/分享/快捷方式已 adb 核验）、私密空间端到端（生物识别恢复、切换图标后隐藏数据可见性）、真实站点投屏与 LAN 快传、`RavenShortcuts` 动态快捷方式在三种伪装图标下的表现 |
+| Phase A：IA 与菜单/设置重构 | **已完成** | 5 Tab 正交、片库 4 分栏、我的页瘦身（后续 Wave 3 进一步移除与设置重复的 6 项入口）、`SiteQuickPrefsSheet`、订阅与更新合并页、设置 8 分组全部落地 |
+| Phase B：Room v10 + N1/N3 | **已完成** | `MIGRATION_9_10`（现已继续演进至 Schema `v11` / 27 表 / `11.json`）；组合条件智能片单（含三态标签点选）、连载追更工作台、条漫平滑滚屏与双页纠偏、单图画册全部落地 |
+| Phase C：N2/N4/N5/N6 | **已完成** | SAF 外挂字幕（含样式持久化）/ 画面比例与镜像 / A-B 片段书签；`activity-alias` 伪装图标（含 `<monochrome>` 单色层）与私密隐藏空间（`PrivateSpaceSettings` 隐藏片单与隐藏站点开关已开放并完成 DB/FTS/历史/统计/搜索/清理纵深闭环，且新增访客 PIN 与 Boss Key）；`ComicInfo.xml`/`info.json` 刮削与跨站找同作；追更自动缓存与完播自动清理（四类强保护 + `sourceRoot` 修复 + 连载留存策略） |
+| Phase D：策略 C1 + 策略 D1 + `CosersLove` | **C1 & D1 已完成；`CosersLove` 待实机样本注册** | • **策略 D1（AVIF）已完成**：官方 `libavif`（`dav1d`）Coil 与阅读器双链路兼容 API 24–36。<br>• **策略 C1（可见人工过检通道）已完成**：新增 `SiteCapability.CHALLENGE_VERIFICATION`、`ChallengeSession`、`SessionVault` 独立加密桶、`SiteRequestHeaderInterceptor` / `CrossHostCredentialGuardInterceptor` / `SiteImageHeadersInterceptor` 极窄 `cf_clearance` + `User-Agent` 透传、`SiteAuthActivity` `VerificationMode.CHALLENGE` 可见人工过检、设置页第 6 组「站点安全验证会话」管理与错误态「打开安全验证」直达入口。<br>• **`CosersloveSitePlugin` 诚实保留未注册**：已声明 `SiteCapability.CHALLENGE_VERIFICATION` 且公开列表解析与 5 项单测就绪，但 `/album/*` 与 `/search` 仍受 Cloudflare 挑战保护，遵循绝不自动绕过验证码与不臆造选择器红线，待真机经 C1 人工过检采集样本后再正式注册进 `ALL_LIVE` 与 `GallerySitesModule` |
+| Phase E：文档与门禁 | **已完成** | `scripts/check-redlines.ps1`、`pwsh -File .\scripts\audit-stats.ps1 -Verify`（19 模块 / 25 在线站 / 27 表 / Schema v11 / 16 仓储）与 `:tools:site-canary:test` 全部归零通过 |

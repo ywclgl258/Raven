@@ -200,7 +200,14 @@ internal class GalleryImageFetcher(
                 }
                 val error = when (res.code) {
                     401 -> SiteException.AuthRequired("图片需要登录访问 (HTTP 401)", siteId = siteId)
-                    403 -> SiteException.Forbidden(isChallenge = false, message = "图片访问被拒绝 (HTTP 403)", siteId = siteId)
+                    403 -> {
+                        val challenged = res.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true
+                        SiteException.Forbidden(
+                            isChallenge = challenged,
+                            message = if (challenged) "图片触发站点安全验证 (HTTP 403)" else "图片访问被拒绝 (HTTP 403)",
+                            siteId = siteId,
+                        )
+                    }
                     404, 410 -> SiteException.NotFound("图片已被移除 (HTTP ${res.code})", siteId = siteId)
                     429, 503 -> SiteException.RateLimited(
                         retryAfterSeconds = retryAfter,

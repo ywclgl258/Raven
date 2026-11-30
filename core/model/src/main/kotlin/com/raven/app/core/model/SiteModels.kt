@@ -156,6 +156,7 @@ enum class SiteCapability {
     RELATED,
     AUTH,
     COOKIE_IMPORT,
+    CHALLENGE_VERIFICATION,
     MIRRORS,
     LANGUAGE_FILTER,
     ORIGINAL_IMAGES,

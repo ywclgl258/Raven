@@ -602,6 +602,12 @@ fun SettingsScreenContent(
                     }
 
                     RavenGroupedDivider(insetWithIcon = true)
+                    ChallengeSessionSettingsRow(
+                        onLaunchChallenge = { siteId -> navigator.launchChallengeVerification(siteId) },
+                        snackbarHostState = snackbarHost,
+                    )
+
+                    RavenGroupedDivider(insetWithIcon = true)
                     RavenGroupedRow(
                         title = "站点屏蔽词",
                         subtitle = activeSite?.let { "管理 ${it.displayName} 的标签与关键词屏蔽规则" }

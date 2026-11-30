@@ -130,6 +130,7 @@ class SitePartitionedStringKeyer(
  */
 class SiteImageHeadersInterceptor(
     private val siteRegistryProvider: () -> SiteRegistry,
+    private val sessionStoreProvider: () -> com.raven.app.core.sitespi.SiteSessionStore? = { null },
 ) : Interceptor {
 
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
@@ -229,6 +230,19 @@ class SiteImageHeadersInterceptor(
                 }
                 setIfMissing(name, value)
             }
+            if (com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in descriptor.capabilities &&
+                host.isNotEmpty() &&
+                descriptor.matchesMediaHost(host)
+            ) {
+                val challenge = sessionStoreProvider()?.getChallengeSession(plugin.id)?.takeIf { it.isValid() }
+                if (challenge != null) {
+                    headersBuilder.set("User-Agent", challenge.userAgent)
+                    headersBuilder.set(
+                        "Cookie",
+                        "${com.raven.app.core.sitespi.ChallengeSession.COOKIE_NAME}=${challenge.clearanceCookie}",
+                    )
+                }
+            }
         }
 
         val updatedRequest = request.newBuilder()
@@ -283,6 +297,7 @@ class RavenImageLoaderFactory(
     private val context: Context,
     private val imageOkHttpClient: OkHttpClient,
     private val siteRegistryProvider: () -> SiteRegistry,
+    private val sessionStoreProvider: () -> com.raven.app.core.sitespi.SiteSessionStore? = { null },
     private val memoryCacheBytes: Long = DEFAULT_MEMORY_CACHE_BYTES,
     private val diskCacheBytes: Long = DEFAULT_DISK_CACHE_BYTES,
 ) {
@@ -302,7 +317,7 @@ class RavenImageLoaderFactory(
                     .build()
             }
             .components {
-                add(SiteImageHeadersInterceptor(siteRegistryProvider))
+                add(SiteImageHeadersInterceptor(siteRegistryProvider, sessionStoreProvider))
                 add(SitePartitionedUriKeyer(siteRegistryProvider), Uri::class)
                 add(SitePartitionedStringKeyer(siteRegistryProvider), String::class)
                 add(OkHttpNetworkFetcherFactory(callFactory = { SiteTagBridgingCallFactory(imageOkHttpClient) }))

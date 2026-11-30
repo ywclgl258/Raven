@@ -68,6 +68,10 @@ internal fun rememberSettingsNavigator(
                 hostActions.launchWebViewAuth(siteId)
             }
 
+            override fun launchChallengeVerification(siteId: SiteId, targetUrl: String?) {
+                hostActions.launchChallengeVerification(siteId, targetUrl)
+            }
+
             override fun openAppUpdateInstaller(apkFile: File) {
                 hostActions.openAppUpdateInstaller(apkFile)
             }

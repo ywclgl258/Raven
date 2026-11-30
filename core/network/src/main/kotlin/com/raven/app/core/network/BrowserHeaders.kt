@@ -153,6 +153,7 @@ internal object BrowserHeaders {
 internal class SiteRequestHeaderInterceptor(
     private val defaultKind: SiteRequestKind,
     private val siteRegistryProvider: () -> SiteRegistry,
+    private val sessionStoreProvider: () -> com.raven.app.core.sitespi.SiteSessionStore? = { null },
 ) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -233,11 +234,63 @@ internal class SiteRequestHeaderInterceptor(
             }
 
             BrowserHeaders.applyBrowserShape(builder, original, descriptor, effectiveKind)
+            applyChallengeSessionHeaders(
+                builder = builder,
+                original = original,
+                descriptor = descriptor,
+                host = host,
+                effectiveKind = effectiveKind,
+                isolated = isolated,
+                sessionStore = sessionStoreProvider(),
+            )
         } else if (effectiveKind == SiteRequestKind.MEDIA) {
             BrowserHeaders.applyMediaShape(builder, sameOrigin = false)
         }
 
         return chain.proceed(builder.build())
+    }
+
+    /**
+     * Strategy C1 controlled challenge passthrough:
+     * Only for sites explicitly declaring [com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION],
+     * attaches ONLY the single non-identity `cf_clearance` cookie and matching WebView `User-Agent`
+     * to that site's `allHosts` (PAGE/API) or `mediaDomains` (IMAGE/MEDIA). Account credentials are
+     * never touched or leaked.
+     */
+    private fun applyChallengeSessionHeaders(
+        builder: Request.Builder,
+        original: Request,
+        descriptor: SiteDescriptor,
+        host: String,
+        effectiveKind: SiteRequestKind,
+        isolated: Boolean,
+        sessionStore: com.raven.app.core.sitespi.SiteSessionStore?,
+    ) {
+        if (isolated || effectiveKind == SiteRequestKind.PROBE || sessionStore == null) return
+        if (com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION !in descriptor.capabilities) return
+        val hostAllowed = when (effectiveKind) {
+            SiteRequestKind.PAGE, SiteRequestKind.API -> descriptor.matchesRequestHost(host)
+            SiteRequestKind.IMAGE, SiteRequestKind.MEDIA -> descriptor.matchesMediaHost(host)
+            SiteRequestKind.PROBE -> false
+        }
+        if (!hostAllowed) return
+        val session = sessionStore.getChallengeSession(descriptor.id)?.takeIf { it.isValid() } ?: return
+        builder.header("User-Agent", session.userAgent)
+        val clearancePair = "${com.raven.app.core.sitespi.ChallengeSession.COOKIE_NAME}=${session.clearanceCookie}"
+        if (effectiveKind == SiteRequestKind.IMAGE || effectiveKind == SiteRequestKind.MEDIA) {
+            builder.header("Cookie", clearancePair)
+        } else {
+            val existingCookie = original.header("Cookie").orEmpty()
+            val merged = mergeSingleCookiePair(existingCookie, com.raven.app.core.sitespi.ChallengeSession.COOKIE_NAME, session.clearanceCookie)
+            builder.header("Cookie", merged)
+        }
+    }
+
+    private fun mergeSingleCookiePair(existing: String, name: String, value: String): String {
+        val parts = existing.split(';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("$name=", ignoreCase = true) }
+        return (parts + "$name=$value").joinToString("; ")
     }
 
     /**
@@ -319,12 +372,44 @@ internal class CrossHostCredentialGuardInterceptor(
         if (!stripCredentials) {
             return chain.proceed(request)
         }
+        val descriptor = taggedSiteId?.let { registry.get(it)?.descriptor }
+        val allowChallengeCookieOnMediaHost = descriptor != null &&
+            com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in descriptor.capabilities &&
+            descriptor.matchesMediaHost(hopHost)
+        val preservedClearance = if (allowChallengeCookieOnMediaHost) {
+            extractSingleCookieValue(
+                request.header("Cookie"),
+                com.raven.app.core.sitespi.ChallengeSession.COOKIE_NAME,
+            )
+        } else {
+            null
+        }
         val sanitized = request.newBuilder().apply {
             for (header in CREDENTIAL_HEADERS) {
                 removeHeader(header)
             }
+            if (!preservedClearance.isNullOrBlank()) {
+                header(
+                    "Cookie",
+                    "${com.raven.app.core.sitespi.ChallengeSession.COOKIE_NAME}=$preservedClearance",
+                )
+            }
         }.build()
         return chain.proceed(sanitized)
+    }
+
+    private fun extractSingleCookieValue(cookieHeader: String?, targetName: String): String? {
+        if (cookieHeader.isNullOrBlank()) return null
+        for (segment in cookieHeader.split(';')) {
+            val trimmed = segment.trim()
+            val eq = trimmed.indexOf('=')
+            if (eq <= 0) continue
+            val name = trimmed.substring(0, eq).trim()
+            if (name.equals(targetName, ignoreCase = true)) {
+                return trimmed.substring(eq + 1).trim().takeIf { it.isNotEmpty() }
+            }
+        }
+        return null
     }
 
     private fun hasCredentialHeaders(request: Request): Boolean =

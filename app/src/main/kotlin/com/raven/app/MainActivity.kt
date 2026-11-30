@@ -418,15 +418,24 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
 
     override fun launchWebViewAuth(siteId: SiteId) {
         val authIntent = SiteAuthActivity.createIntent(this, siteId)
+        startAuthOrChallengeActivity(authIntent)
+    }
+
+    override fun launchChallengeVerification(siteId: SiteId, targetUrl: String?) {
+        val challengeIntent = SiteAuthActivity.createChallengeIntent(this, siteId, targetUrl)
+        startAuthOrChallengeActivity(challengeIntent)
+    }
+
+    private fun startAuthOrChallengeActivity(intent: Intent) {
         if (DisplayRefreshRateController.isSystemMotionReduced(this)) {
-            startActivity(authIntent)
+            startActivity(intent)
         } else {
             val options = ActivityOptions.makeCustomAnimation(
                 this,
                 R.anim.raven_player_enter,
                 R.anim.raven_host_hold,
             )
-            startActivity(authIntent, options.toBundle())
+            startActivity(intent, options.toBundle())
         }
     }
 

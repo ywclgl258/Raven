@@ -98,7 +98,7 @@ internal class CanaryRunner(
             val source = plugin.searchSource ?: throw SiteException.Unsupported("No search source", plugin.id)
             val scope = SearchScope.ALL.takeIf(source.supportedScopes::contains) ?: source.supportedScopes.first()
             val query = when (descriptor.primaryKind) {
-                MediaKind.VIDEO, MediaKind.COMIC -> "a"
+                MediaKind.VIDEO, MediaKind.COMIC, MediaKind.AUDIO -> "a"
                 MediaKind.SERIAL_COMIC -> "我"
                 MediaKind.PHOTO -> "cosplay"
             }
@@ -109,7 +109,7 @@ internal class CanaryRunner(
             page.items
         }
         val candidates = sequenceOf(home.value.orEmpty(), search.value.orEmpty()).flatten().filter {
-            val supported = if (it.kind.isVideo) plugin.videoSource != null else plugin.gallerySource != null
+            val supported = if (it.kind.isVideo || it.kind.isAudio) plugin.videoSource != null else plugin.gallerySource != null
             supported && it.siteId == plugin.id && it.url.isNotBlank()
         }
         val sample = candidates.firstOrNull { it.kind == descriptor.primaryKind } ?: candidates.firstOrNull()
@@ -122,8 +122,8 @@ internal class CanaryRunner(
     }
 
     private suspend fun loadDetail(plugin: SitePlugin, sample: MediaItem) {
-        val item = if (sample.kind.isVideo) {
-            val source = plugin.videoSource ?: throw SiteException.Unsupported("No video detail source", plugin.id)
+        val item = if (sample.kind.isVideo || sample.kind.isAudio) {
+            val source = plugin.videoSource ?: throw SiteException.Unsupported("No video/audio detail source", plugin.id)
             source.loadVideoDetail(sample.url).item
         } else {
             val source = plugin.gallerySource ?: throw SiteException.Unsupported("No gallery detail source", plugin.id)

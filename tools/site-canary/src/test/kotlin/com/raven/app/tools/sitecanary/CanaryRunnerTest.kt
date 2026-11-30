@@ -17,7 +17,7 @@ import org.junit.Test
 
 class CanaryRunnerTest {
     @Test
-    fun `production modules register all 24 plugins and honor the anonymous auth gate`() = runTest {
+    fun `production modules register all live plugins and honor the anonymous auth gate`() = runTest {
         val registry = productionRegistry(FixtureHttp { error("A gated site requested a page") })
         assertEquals(SiteId.ALL_LIVE, registry.allPlugins().map { it.id })
 

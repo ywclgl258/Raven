@@ -54,7 +54,7 @@ class CosersloveSitePluginTest {
             assertEquals(SiteHttpMethod.GET, request.method)
             assertEquals(SiteRequestKind.PAGE, request.kind)
             assertEquals(mapOf("User-Agent" to SiteNetworkProfile.RAVEN_API_UA), request.headers)
-            assertEquals(RequestSessionScope.ISOLATED, request.sessionScope)
+            assertEquals(RequestSessionScope.SITE, request.sessionScope)
             assertFalse(request.allowCookies)
             assertFalse(request.allowRetry)
             assertFalse(request.followRedirects)
@@ -86,7 +86,10 @@ class CosersloveSitePluginTest {
         val http = FakeHttpClientAdapter()
         val plugin = CosersloveSitePlugin(http)
         assertEquals(AuthMode.None, plugin.authProvider.mode)
-        assertEquals(setOf(SiteCapability.FEED, SiteCapability.EXPLORE), plugin.descriptor.capabilities)
+        assertEquals(
+            setOf(SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.CHALLENGE_VERIFICATION),
+            plugin.descriptor.capabilities,
+        )
         assertNull(plugin.gallerySource)
         assertNull(plugin.searchSource)
         assertNull(plugin.directorySource)

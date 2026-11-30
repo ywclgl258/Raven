@@ -44,9 +44,9 @@ All versions in [libs.versions.toml](../gradle/libs.versions.toml) are verified 
 
 ---
 
-## 2. 20-Module Architecture, Dependency Graph & Ownership
+## 2. 19-Module Architecture, Dependency Graph & Ownership
 
-> Raven consists of **20 Gradle modules**: **19 included subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 4 `:sites:*`, 5 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **25 live site plugins** (`SiteId.ALL_LIVE`).
+> Raven consists of **19 included Gradle subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 4 `:sites:*`, 5 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **25 live site plugins** (`SiteId.ALL_LIVE`).
 
 ### 2.1 Module Dependency DAG
 
@@ -109,7 +109,7 @@ All four `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | Composable `SitePlugin` SPI, `SitePacingPolicy`, `HttpClientAdapter`, immutable `SiteRegistry`, pure-Kotlin `SiteKit` utilities | **LOCKED by Foundation Lead** |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `SessionVault`, `PrivacyLockStore` (monotonic lockout + Decoy/Guest PIN), `WebDavCredentialStore`, `LanSyncCrypto`, `BackupCodec` (`RVNBK01` + `R34VBK01` import) | Core Infra Builder |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | Shared `RavenOkHttpPool` (8 primary clients: `page`/`api`/`image`/`media`/`probe`/`lan` + isolated `externalApi`/`externalDownload`), coroutine `HostPacer` (driven by `SitePacingPolicy`), `Ipv4FirstDns`, `SystemProxySelector`, `MediaRedirectCache`, encrypted `SiteCookieJar`, `SiteHttpClient`, single Coil3 `ImageLoader` | Core Infra Builder |
-| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, **27 Room entities (Schema v11)** incl. `local_media_metadata`, `series_skip_rules` & FTS4 `library_search_fts`, **16 repositories** + `PrivateLibraryAccess`, `SettingsDataStore` (**57 fixed keys** + 2 dynamic per-site key families) with DB-layer incognito write guards | Core Infra Builder |
+| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 27 Room entities (schema v11) incl. `local_media_metadata`, `series_skip_rules` & FTS4 `library_search_fts`, 16 repositories + `PrivateLibraryAccess`, `SettingsDataStore` (57 fixed keys + 2 dynamic per-site key families) with DB-layer incognito write guards | Core Infra Builder |
 | 7 | `:core:designsystem` | Android Lib + Compose | `com.raven.app.core.designsystem` | Raven Obsidian × Apple HIG × Netflix Cinema tokens (incl. AA `CrimsonFill`/`ErrorFill`/`InkTertiary`), V2 adaptive shell (`>= 1200dp` permanent Drawer + incognito `consumeWindowInsets`), `LocalSafeCoverMode` (Boss Key), `RavenFloatingToolbar`, `Modifier.ravenDragMultiSelect`, `extractAmbientCoverColor`, sheets & HUD | Design System Builder |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `StreamSelection`, 4-tier caches, `RouPngDataSource`, `GalleryPageRepository` (with in-memory incognito cache), JMComic unscrambler, `DownloadCoordinator`, `OfflineAutoCleanup` (`pinnedKeep` + `sourceRoot` + series retention), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 7 video plugins: `hanime1`, `r34v`, `iwara` (dual-media), `missav`, `jable`, `rouvideo`, `pornhub` + JVM fixture tests | Video Sites Builder |

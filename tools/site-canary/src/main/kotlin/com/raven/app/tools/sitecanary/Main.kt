@@ -6,6 +6,7 @@ import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.gallerySitesModule
 import com.raven.app.sites.video.videoSitesModule
@@ -51,6 +52,7 @@ internal fun productionRegistry(http: HttpClientAdapter): SiteRegistry {
             videoSitesModule,
             comicSitesModule,
             gallerySitesModule,
+            audioSitesModule,
         )
     }
     try {

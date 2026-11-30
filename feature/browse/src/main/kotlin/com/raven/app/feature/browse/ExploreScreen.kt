@@ -513,11 +513,22 @@ fun ExploreScreenContent(
                         ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO)
                     }
                     "error" -> {
+                        val canVerifyChallenge = activeSite?.let {
+                            com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in it.capabilities
+                        } == true
                         RavenErrorState(
                             message = uiState.errorMessage ?: "加载失败",
                             onRetry = onRefresh,
-                            secondaryActionLabel = if (uiState.hasActiveFilter) "重置筛选" else null,
-                            onSecondaryActionClick = if (uiState.hasActiveFilter) onClearFilters else null,
+                            secondaryActionLabel = when {
+                                canVerifyChallenge -> "打开安全验证"
+                                uiState.hasActiveFilter -> "重置筛选"
+                                else -> null
+                            },
+                            onSecondaryActionClick = when {
+                                canVerifyChallenge -> activeSite?.let { site -> { navigator.openSiteChallenge(site.id) } }
+                                uiState.hasActiveFilter -> onClearFilters
+                                else -> null
+                            },
                         )
                     }
                     "empty" -> {
