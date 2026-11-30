@@ -1,13 +1,16 @@
 package com.raven.app.feature.library
 
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,11 +21,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.OfflinePin
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -30,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
@@ -56,12 +64,33 @@ import kotlin.math.roundToInt
 
 /** 下载条目卡片层：海报卡与列表卡及其详情文案。 */
 @Composable
+private fun RetryCountdownText(retryAtEpochMs: Long?) {
+    val colors = LocalRavenColors.current
+    val nowMs by produceState(initialValue = System.currentTimeMillis(), key1 = retryAtEpochMs) {
+        val target = retryAtEpochMs ?: return@produceState
+        while (value < target) {
+            delay(1_000L)
+            value = System.currentTimeMillis()
+        }
+    }
+    Text(
+        text = formatRetryCountdown(retryAtEpochMs, nowMs),
+        style = MaterialTheme.typography.labelSmall.tabular(),
+        color = colors.warning,
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 internal fun DownloadPosterCard(
     item: DownloadItem,
     siteLabel: String,
     onPrimaryClick: () -> Unit,
     onMenuClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val tone = when (item.status) {
@@ -71,15 +100,21 @@ internal fun DownloadPosterCard(
         DownloadStatus.FAILED, DownloadStatus.CANCELLED -> RavenStatusTone.ERROR
     }
     val detailLine = remember(item) { downloadDetailLine(item) }
+    val borderColor = if (selected) colors.crimson else colors.hairline
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .background(if (selected) colors.crimson.copy(alpha = 0.08f) else colors.surface1)
+            .border(if (selected) 1.dp else 0.5.dp, borderColor, RavenShapes.CardShape)
             .ravenSpringPress()
-            .clickable(role = Role.Button, onClickLabel = item.primaryActionLabel(), onClick = onPrimaryClick)
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = if (selectionMode) "切换选中" else item.primaryActionLabel(),
+                onClick = onPrimaryClick,
+                onLongClick = onLongClick,
+            )
             .testTag("download_card_${item.id}"),
     ) {
         Box(
@@ -109,6 +144,44 @@ internal fun DownloadPosterCard(
                         .align(Alignment.TopStart)
                         .padding(7.dp),
                 )
+                if (selectionMode) {
+                    Icon(
+                        imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                        contentDescription = if (selected) "已选中" else "未选中",
+                        tint = if (selected) colors.crimson else colors.inkPrimary,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(7.dp)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(colors.canvas.copy(alpha = 0.72f)),
+                    )
+                } else if (item.pinnedKeep) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(7.dp)
+                            .clip(RavenShapes.PillShape)
+                            .background(colors.canvas.copy(alpha = 0.78f))
+                            .border(0.5.dp, colors.crimson.copy(alpha = 0.45f), RavenShapes.PillShape)
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                            .testTag("download_pinned_badge_${item.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = "已标记保留",
+                            tint = colors.crimson,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = "保留",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.inkPrimary,
+                        )
+                    }
+                }
                 if (item.status != DownloadStatus.COMPLETED) {
                     if (item.progressFraction > 0f) {
                         RavenCrimsonProgressBar(
@@ -160,11 +233,7 @@ internal fun DownloadPosterCard(
                 )
             }
             if (item.status == DownloadStatus.RETRY_WAIT) {
-                Text(
-                    text = formatRetryCountdown(item.retryAtEpochMs),
-                    style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = colors.warning,
-                )
+                RetryCountdownText(item.retryAtEpochMs)
             } else if (item.status == DownloadStatus.FAILED || (item.status == DownloadStatus.COMPLETED && !item.errorMessage.isNullOrBlank())) {
                 val errText = buildString {
                     item.errorCategory?.let { append("${it.displayLabel()}：") }
@@ -186,38 +255,40 @@ internal fun DownloadPosterCard(
                     RavenStatusPill(text = item.groupName)
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                IconButton(
-                    onClick = onPrimaryClick,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface2),
-                ) {
-                    Icon(
-                        imageVector = when (item.status) {
-                            DownloadStatus.COMPLETED -> Icons.Outlined.OfflinePin
-                            DownloadStatus.DOWNLOADING,
-                            DownloadStatus.QUEUED,
-                            DownloadStatus.RETRY_WAIT -> Icons.Outlined.Pause
-                            DownloadStatus.PAUSED -> Icons.Outlined.PlayArrow
-                            DownloadStatus.FAILED,
-                            DownloadStatus.CANCELLED -> Icons.Outlined.Refresh
-                        },
-                        contentDescription = item.primaryActionLabel(),
-                        tint = if (item.status == DownloadStatus.COMPLETED) colors.success else colors.inkPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onMenuClick,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.MoreVert,
-                        contentDescription = "更多选项",
-                        tint = colors.inkSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                if (!selectionMode) {
+                    IconButton(
+                        onClick = onPrimaryClick,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(colors.surface2),
+                    ) {
+                        Icon(
+                            imageVector = when (item.status) {
+                                DownloadStatus.COMPLETED -> Icons.Outlined.OfflinePin
+                                DownloadStatus.DOWNLOADING,
+                                DownloadStatus.QUEUED,
+                                DownloadStatus.RETRY_WAIT -> Icons.Outlined.Pause
+                                DownloadStatus.PAUSED -> Icons.Outlined.PlayArrow
+                                DownloadStatus.FAILED,
+                                DownloadStatus.CANCELLED -> Icons.Outlined.Refresh
+                            },
+                            contentDescription = item.primaryActionLabel(),
+                            tint = if (item.status == DownloadStatus.COMPLETED) colors.success else colors.inkPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onMenuClick,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreVert,
+                            contentDescription = "更多选项",
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }
@@ -252,6 +323,7 @@ internal fun downloadDetailLine(item: DownloadItem): String = buildList {
         if (sizeBytes > 0L) add(RavenFormatters.formatByteSize(sizeBytes))
     }
 }.joinToString(" · ")
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun DownloadItemCard(
     item: DownloadItem,
@@ -259,6 +331,9 @@ internal fun DownloadItemCard(
     onPrimaryClick: () -> Unit,
     onMenuClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val tone = when (item.status) {
@@ -267,15 +342,21 @@ internal fun DownloadItemCard(
         DownloadStatus.QUEUED, DownloadStatus.PAUSED, DownloadStatus.RETRY_WAIT -> RavenStatusTone.WARNING
         DownloadStatus.FAILED, DownloadStatus.CANCELLED -> RavenStatusTone.ERROR
     }
+    val borderColor = if (selected) colors.crimson else colors.hairline
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .background(if (selected) colors.crimson.copy(alpha = 0.08f) else colors.surface1)
+            .border(if (selected) 1.dp else 0.5.dp, borderColor, RavenShapes.CardShape)
             .ravenSpringPress()
-            .clickable(role = Role.Button, onClickLabel = item.primaryActionLabel(), onClick = onPrimaryClick)
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = if (selectionMode) "切换选中" else item.primaryActionLabel(),
+                onClick = onPrimaryClick,
+                onLongClick = onLongClick,
+            )
             .padding(12.dp)
             .testTag("download_card_${item.id}"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -285,6 +366,14 @@ internal fun DownloadItemCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (selectionMode) {
+                Icon(
+                    imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                    contentDescription = if (selected) "已选中" else "未选中",
+                    tint = if (selected) colors.crimson else colors.inkSecondary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
             Box(
                 modifier = Modifier
                     .width(if (item.kind == DownloadKind.VIDEO) 96.dp else 62.dp)
@@ -314,11 +403,18 @@ internal fun DownloadItemCard(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     RavenStatusPill(text = item.status.displayLabel(), tone = tone)
+                    if (item.pinnedKeep) {
+                        RavenStatusPill(
+                            text = "保留",
+                            tone = RavenStatusTone.ACCENT,
+                            modifier = Modifier.testTag("download_pinned_badge_${item.id}"),
+                        )
+                    }
                     RavenStatusPill(text = "$siteLabel · ${item.kind.displayLabel()}")
                     if (item.groupName.isNotBlank()) {
                         RavenStatusPill(text = item.groupName)
@@ -338,11 +434,7 @@ internal fun DownloadItemCard(
                 }
 
                 if (item.status == DownloadStatus.RETRY_WAIT) {
-                    Text(
-                        text = formatRetryCountdown(item.retryAtEpochMs),
-                        style = MaterialTheme.typography.labelSmall.tabular(),
-                        color = colors.warning,
-                    )
+                    RetryCountdownText(item.retryAtEpochMs)
                 } else if (item.status == DownloadStatus.FAILED || (item.status == DownloadStatus.COMPLETED && !item.errorMessage.isNullOrBlank())) {
                     val errText = buildString {
                         item.errorCategory?.let { append("${it.displayLabel()}：") }
@@ -358,42 +450,44 @@ internal fun DownloadItemCard(
                 }
             }
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                IconButton(
-                    onClick = onPrimaryClick,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface2),
+            if (!selectionMode) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Icon(
-                        imageVector = when (item.status) {
-                            DownloadStatus.COMPLETED -> Icons.Outlined.OfflinePin
-                            DownloadStatus.DOWNLOADING,
-                            DownloadStatus.QUEUED,
-                            DownloadStatus.RETRY_WAIT -> Icons.Outlined.Pause
-                            DownloadStatus.PAUSED -> Icons.Outlined.PlayArrow
-                            DownloadStatus.FAILED,
-                            DownloadStatus.CANCELLED -> Icons.Outlined.Refresh
-                        },
-                        contentDescription = item.primaryActionLabel(),
-                        tint = if (item.status == DownloadStatus.COMPLETED) colors.success else colors.inkPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onMenuClick,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.MoreVert,
-                        contentDescription = "更多选项",
-                        tint = colors.inkSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    IconButton(
+                        onClick = onPrimaryClick,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(colors.surface2),
+                    ) {
+                        Icon(
+                            imageVector = when (item.status) {
+                                DownloadStatus.COMPLETED -> Icons.Outlined.OfflinePin
+                                DownloadStatus.DOWNLOADING,
+                                DownloadStatus.QUEUED,
+                                DownloadStatus.RETRY_WAIT -> Icons.Outlined.Pause
+                                DownloadStatus.PAUSED -> Icons.Outlined.PlayArrow
+                                DownloadStatus.FAILED,
+                                DownloadStatus.CANCELLED -> Icons.Outlined.Refresh
+                            },
+                            contentDescription = item.primaryActionLabel(),
+                            tint = if (item.status == DownloadStatus.COMPLETED) colors.success else colors.inkPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onMenuClick,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreVert,
+                            contentDescription = "更多选项",
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }

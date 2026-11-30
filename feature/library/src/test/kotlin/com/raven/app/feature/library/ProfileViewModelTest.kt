@@ -233,21 +233,71 @@ class ProfileViewModelTest {
 
             assertFalse(state.isLoading)
             assertEquals(1, state.unreadInboxCount)
-            assertEquals(1, state.activeDownloadCount)
-            assertEquals(1, state.completedDownloadCount)
-            assertEquals(1, state.pausedDownloadCount)
-            assertEquals(2, state.attentionDownloadCount)
-            assertEquals(5, state.totalDownloadCount)
-            assertEquals(
-                "2 项需处理 · 1 项已暂停 · 1 项进行中 · 1 项已完成",
-                state.downloadSummary,
-            )
-            assertEquals(1, state.savedSearches.size)
-            assertNotNull(state.savedSearches.firstOrNull { it.id == "ss-1" })
-            assertEquals(1, state.totalFavoriteCount)
-            assertEquals(1, state.imageFavoriteCount)
             assertEquals(1, state.tagSubscriptionCount)
-            assertEquals(1, state.localContentCount)
+            assertFalse(state.webDavHasConflict)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `hero deduplicates continue shelf and supports audio media filter`() = runTest {
+        val audioSite = SiteId.of("asmr")
+        val audioPlugin = FakeLibrarySitePlugin(
+            descriptor = com.raven.app.core.model.SiteDescriptor(
+                id = audioSite,
+                displayName = "ASMR ONE",
+                shortName = "ASMR",
+                primaryKind = MediaKind.AUDIO,
+                defaultHost = "asmr.one",
+            ),
+        )
+        val harness = LibraryTestHarness(
+            dispatcher = mainRule.dispatcher,
+            localRootDir = tempFolder.newFolder("prof-dedup"),
+            plugins = defaultTestPlugins() + audioPlugin,
+        )
+        harness.historyRepository.saveWatchProgress(
+            WatchProgress(
+                siteId = SiteId.R34V,
+                mediaId = "v-top",
+                url = "https://rule34video.com/video/v-top/",
+                title = "Top Video",
+                positionMs = 30_000L,
+                durationMs = 600_000L,
+                updatedAt = 3_000L,
+            ),
+        )
+        harness.historyRepository.saveWatchProgress(
+            WatchProgress(
+                siteId = audioSite,
+                mediaId = "a-second",
+                url = "https://asmr.one/work/RJ123456",
+                title = "Audio Drama",
+                positionMs = 45_000L,
+                durationMs = 900_000L,
+                updatedAt = 2_000L,
+            ),
+        )
+
+        val vm = harness.profileViewModel()
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            val allState = expectMostRecentItem()
+            assertEquals("v-top", allState.heroItem?.mediaId)
+            assertEquals(ProfileHeroSource.CONTINUE_ACTIVITY, allState.heroItem?.source)
+            assertEquals(listOf("v-top", "a-second"), allState.continueItems.map { it.mediaId })
+            // Hero displays continueItems[0], so shelfContinueItems drops it to prevent duplicate card
+            assertEquals(listOf("a-second"), allState.shelfContinueItems.map { it.mediaId })
+            assertEquals(MediaKind.AUDIO, allState.shelfContinueItems.single().kind)
+
+            // Filtering by AUDIO surfaces only the audio work as Hero, with empty shelfContinueItems
+            vm.selectFilter(LibraryMediaFilter.AUDIO)
+            advanceUntilIdle()
+            val audioState = expectMostRecentItem()
+            assertEquals("a-second", audioState.heroItem?.mediaId)
+            assertEquals(MediaKind.AUDIO, audioState.heroItem?.kind)
+            assertTrue(audioState.shelfContinueItems.isEmpty())
             cancelAndIgnoreRemainingEvents()
         }
     }

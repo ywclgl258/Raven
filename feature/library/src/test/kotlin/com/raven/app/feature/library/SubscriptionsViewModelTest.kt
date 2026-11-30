@@ -766,7 +766,8 @@ class SubscriptionsViewModelTest {
         assertEquals(1, firstPass.baselinedSourceCount)
         assertEquals(0, firstPass.newlyDiscoveredCount)
 
-        // Second check sees new item -> discovers 1 unread entry
+        // Second check after cadence window sees new item -> discovers 1 unread entry
+        harness.nowMs += 24L * 60L * 60L * 1000L
         feed += sampleMedia(SiteId.R34V, "new-1", title = "Fresh Hit")
         val secondPass = runner.syncAll()
         assertEquals(0, secondPass.baselinedSourceCount)
@@ -934,6 +935,7 @@ class SubscriptionsViewModelTest {
                 siteFilter: SiteId?,
                 onSourceStarted: (String) -> Unit,
                 onSourceFinished: (String, SourceCheckOutcome) -> Unit,
+                forceRefresh: Boolean,
             ): SubscriptionSyncSummary {
                 if (shouldFail) throw IllegalStateException("offline")
                 return SubscriptionSyncSummary()
@@ -975,6 +977,240 @@ class SubscriptionsViewModelTest {
         }
     }
 
+    @Test
+    fun `persistent baseline survives fresh SubscriptionSyncRunner instance after empty first sync`() = runTest {
+        val feed = mutableListOf<MediaItem>()
+        val plugin = FakeLibrarySitePlugin(
+            descriptor = SiteDescriptor(
+                id = SiteId.R34V,
+                displayName = "Rule34Video",
+                shortName = "R34V",
+                primaryKind = MediaKind.VIDEO,
+                defaultHost = "rule34video.com",
+            ),
+            searchHandler = { FeedPage(items = feed.toList()) },
+        )
+        val harness = LibraryTestHarness(
+            dispatcher = mainRule.dispatcher,
+            localRootDir = tempFolder.newFolder("sub-persistent-baseline"),
+            plugins = listOf(plugin),
+        )
+        harness.subscriptionRepository.subscribe(
+            TagSubscription(
+                siteId = SiteId.R34V,
+                slug = "fresh_tag",
+                label = "新标签",
+                url = "",
+                scope = SearchScope.TAG,
+            ),
+        )
+
+        val firstRunner = SubscriptionSyncRunner(
+            subscriptionRepository = harness.subscriptionRepository,
+            blockedTermsRepository = harness.blockedTermsRepository,
+            preferencesRepository = harness.preferencesRepository,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+            clockMs = harness.clock,
+        )
+        val pass1 = firstRunner.syncAll(forceRefresh = true)
+        assertEquals(1, pass1.baselinedSourceCount)
+        assertEquals(0, pass1.newlyDiscoveredCount)
+
+        // Simulate app restart with a brand new runner instance (empty memory)
+        harness.nowMs += 24L * 60L * 60L * 1000L
+        feed += sampleMedia(SiteId.R34V, "post-restart-1", title = "After Restart Hit")
+        val restartedRunner = SubscriptionSyncRunner(
+            subscriptionRepository = harness.subscriptionRepository,
+            blockedTermsRepository = harness.blockedTermsRepository,
+            preferencesRepository = harness.preferencesRepository,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+            clockMs = harness.clock,
+        )
+        val pass2 = restartedRunner.syncAll(forceRefresh = true)
+        assertEquals(0, pass2.baselinedSourceCount)
+        assertEquals(1, pass2.newlyDiscoveredCount)
+        assertEquals(1, harness.subscriptionRepository.observeUnreadInbox().first().size)
+    }
+
+    @Test
+    fun `smart update cadence skips not-due and unread sources in background sync while manual forceRefresh runs all`() = runTest {
+        var tagCalls = 0
+        var seriesCalls = 0
+        val tagItems = mutableListOf(sampleMedia(SiteId.R34V, "v1", title = "V1"))
+        val r34vPlugin = FakeLibrarySitePlugin(
+            descriptor = SiteDescriptor(
+                id = SiteId.R34V,
+                displayName = "Rule34Video",
+                shortName = "R34V",
+                primaryKind = MediaKind.VIDEO,
+                defaultHost = "rule34video.com",
+            ),
+            searchHandler = {
+                tagCalls += 1
+                FeedPage(items = tagItems.toList())
+            },
+        )
+        val seriesChapters = mutableListOf(sampleMedia(SiteId.MANGACOPY, "ser:1", MediaKind.SERIAL_COMIC))
+        val mangaPlugin = FakeLibrarySitePlugin(
+            descriptor = SiteDescriptor(
+                id = SiteId.MANGACOPY,
+                displayName = "MangaCopy",
+                shortName = "MangaCopy",
+                primaryKind = MediaKind.SERIAL_COMIC,
+                defaultHost = "mangacopy.example",
+            ),
+            seriesSource = object : SeriesSource {
+                override suspend fun loadChapters(seriesId: String): List<MediaItem> {
+                    seriesCalls += 1
+                    return seriesChapters.toList()
+                }
+            },
+        )
+        val harness = LibraryTestHarness(
+            dispatcher = mainRule.dispatcher,
+            localRootDir = tempFolder.newFolder("sub-smart-cadence"),
+            plugins = listOf(r34vPlugin, mangaPlugin),
+        )
+        harness.subscriptionRepository.subscribe(
+            TagSubscription(
+                siteId = SiteId.R34V,
+                slug = "smart",
+                label = "智能节奏",
+                url = "",
+                scope = SearchScope.TAG,
+            ),
+        )
+        harness.subscriptionRepository.followSeries(
+            SeriesFollow(
+                siteId = SiteId.MANGACOPY,
+                seriesId = "ser-ongoing",
+                title = "连载作品",
+                url = "https://mangacopy.example/comic/ser-ongoing",
+            ),
+            chapters = seriesChapters,
+        )
+        harness.subscriptionRepository.followSeries(
+            SeriesFollow(
+                siteId = SiteId.MANGACOPY,
+                seriesId = "ser-done",
+                title = "已完结作品 [完结]",
+                url = "https://mangacopy.example/comic/ser-done",
+            ),
+            chapters = seriesChapters,
+        )
+
+        val seriesRunner = SeriesFollowSyncRunner(
+            subscriptionRepository = harness.subscriptionRepository,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+            clockMs = harness.clock,
+        )
+        val runner = SubscriptionSyncRunner(
+            subscriptionRepository = harness.subscriptionRepository,
+            blockedTermsRepository = harness.blockedTermsRepository,
+            preferencesRepository = harness.preferencesRepository,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+            clockMs = harness.clock,
+            seriesFollowRunner = seriesRunner,
+        )
+
+        // First background pass establishes baseline & schedules nextCheckAfterMs; completed series is skipped
+        val firstSummary = runner.syncAll(includeSeries = true, forceRefresh = false)
+        assertEquals(1, tagCalls)
+        assertEquals(1, seriesCalls)
+        assertEquals(1, firstSummary.skippedSourceCount)
+
+        // Immediate second background pass skips both due to nextCheckAfterMs window (and completed series)
+        harness.nowMs += 60_000L
+        val skippedSummary = runner.syncAll(includeSeries = true, forceRefresh = false)
+        assertEquals(1, tagCalls)
+        assertEquals(1, seriesCalls)
+        assertTrue(skippedSummary.skippedSourceCount >= 3)
+
+        // Manual refresh (forceRefresh = true) bypasses smart skip and checks everything
+        tagItems.add(0, sampleMedia(SiteId.R34V, "v2", title = "V2"))
+        val forcedSummary = runner.syncAll(includeSeries = true, forceRefresh = true)
+        assertEquals(2, tagCalls)
+        assertEquals(3, seriesCalls)
+        assertEquals(0, forcedSummary.skippedSourceCount)
+        assertEquals(1, forcedSummary.newlyDiscoveredCount)
+
+        // Even after advancing far past nextCheckAfterMs, unread inbox item skips tag source in background sync
+        harness.nowMs += 10L * 24L * 60L * 60L * 1000L
+        val skippedForUnread = runner.syncAll(includeSavedSearches = false, includeSeries = false, forceRefresh = false)
+        assertEquals(2, tagCalls)
+        assertEquals(1, skippedForUnread.skippedSourceCount)
+    }
+
+    @Test
+    fun `SubscriptionsViewModel respects PrivateLibraryAccess visibility and deletes saved searches`() = runTest {
+        val harness = LibraryTestHarness(
+            dispatcher = mainRule.dispatcher,
+            localRootDir = tempFolder.newFolder("sub-private-saved"),
+            plugins = eligibleSubscriptionPlugins(),
+        )
+        val privateDao = InMemoryPrivateLibraryDao()
+        val privateAccess = com.raven.app.core.database.PrivateLibraryAccess(
+            settings = harness.settingsDataStore,
+            dao = privateDao,
+            scope = backgroundScope,
+        )
+        harness.preferencesRepository.setSiteHidden(SiteId.NHENTAI, true)
+        harness.subscriptionRepository.subscribe(
+            TagSubscription(siteId = SiteId.R34V, slug = "pub", label = "公开", url = ""),
+        )
+        harness.subscriptionRepository.subscribe(
+            TagSubscription(siteId = SiteId.NHENTAI, slug = "priv", label = "私密", url = ""),
+        )
+        harness.subscriptionRepository.upsertInboxItems(
+            listOf(
+                tagInboxEntry(tagSourceId(SiteId.R34V, "pub"), SiteId.R34V, "pub-1"),
+                tagInboxEntry(tagSourceId(SiteId.NHENTAI, "priv"), SiteId.NHENTAI, "priv-1"),
+            ),
+        )
+        val saved = SavedSearch(
+            id = "ss-del",
+            name = "待删除搜索",
+            query = "3d",
+            siteIds = listOf(SiteId.R34V),
+            createdAt = 1L,
+        )
+        harness.subscriptionRepository.saveSavedSearch(saved)
+
+        val vm = SubscriptionsViewModel(
+            initialSiteId = null,
+            subscriptionRepository = harness.subscriptionRepository,
+            blockedTermsRepository = harness.blockedTermsRepository,
+            preferencesRepository = harness.preferencesRepository,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+            clockMs = harness.clock,
+            privateLibrary = privateAccess,
+        )
+
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            val locked = expectMostRecentItem()
+            assertEquals(listOf("pub"), locked.subscriptionGroups.map { it.slug })
+            assertEquals(listOf("pub-1"), locked.inboxItems.map { it.item.id })
+            assertEquals(1, locked.savedSearches.size)
+
+            vm.deleteSavedSearch(saved)
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().savedSearches.isEmpty())
+
+            privateAccess.unlock()
+            advanceUntilIdle()
+            val unlocked = expectMostRecentItem()
+            assertEquals(setOf("pub", "priv"), unlocked.subscriptionGroups.map { it.slug }.toSet())
+            assertEquals(setOf("pub-1", "priv-1"), unlocked.inboxItems.map { it.item.id }.toSet())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
 
 private fun tagSourceId(

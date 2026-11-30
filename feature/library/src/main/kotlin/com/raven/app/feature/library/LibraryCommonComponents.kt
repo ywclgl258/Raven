@@ -336,13 +336,13 @@ internal fun LibraryFeedbackBanner(
         if (onDismiss != null) {
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "关闭提示",
                     tint = colors.inkSecondary,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }

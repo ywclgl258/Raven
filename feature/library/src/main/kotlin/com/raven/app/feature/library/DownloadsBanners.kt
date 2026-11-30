@@ -53,6 +53,7 @@ internal fun DownloadsNetworkPolicyBanners(
 internal fun DownloadsBatchProgressBanner(
     progress: BatchEnqueueProgress,
     onCancel: () -> Unit,
+    onDismiss: (() -> Unit)? = null,
     horizontalPadding: Dp = 16.dp,
 ) {
     val colors = LocalRavenColors.current
@@ -79,6 +80,7 @@ internal fun DownloadsBatchProgressBanner(
                 },
                 style = MaterialTheme.typography.labelLarge.tabular(),
                 color = colors.inkPrimary,
+                modifier = Modifier.weight(1f),
             )
             if (progress.isRunning) {
                 RavenTextButton(
@@ -86,6 +88,13 @@ internal fun DownloadsBatchProgressBanner(
                     onClick = onCancel,
                     size = RavenButtonSize.Small,
                     tone = RavenTextButtonTone.Error,
+                )
+            } else if (onDismiss != null) {
+                RavenTextButton(
+                    text = "关闭",
+                    onClick = onDismiss,
+                    size = RavenButtonSize.Small,
+                    tone = RavenTextButtonTone.Neutral,
                 )
             }
         }

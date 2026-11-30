@@ -204,10 +204,26 @@ class SubscriptionsViewModel(
         repoDataFlow,
         controls,
         preferencesRepository.settings,
-    ) { repo, ctrl, appSettings ->
-        val allSubs = repo.subscriptions
-        val savedSearches = repo.savedSearches
-        val allInbox = filterInboxEntries(repo.inbox, repo.blockedBySite, repo.cachedTagsByKey)
+        visibilityFlow,
+    ) { repo, ctrl, appSettings, policy ->
+        val allSubs = if (policy == null) {
+            repo.subscriptions
+        } else {
+            repo.subscriptions.filter { policy.allowsSite(it.siteId) }
+        }
+        val savedSearches = if (policy == null) {
+            repo.savedSearches
+        } else {
+            repo.savedSearches.filter { saved ->
+                saved.siteIds.isEmpty() || saved.siteIds.any { policy.allowsSite(it) }
+            }
+        }
+        val visibleInbox = if (policy == null) {
+            repo.inbox
+        } else {
+            repo.inbox.filter { policy.allowsMedia(it.item.siteId, it.item.id) }
+        }
+        val allInbox = filterInboxEntries(visibleInbox, repo.blockedBySite, repo.cachedTagsByKey)
         val sortedSubs = allSubs.sortedWith(
             compareBy<TagSubscription> { it.siteId.value }.thenBy { it.sortOrder },
         )
@@ -248,10 +264,11 @@ class SubscriptionsViewModel(
         val allPresentSites = buildList {
             allSubs.forEach { add(it.siteId) }
             allInbox.forEach { add(it.item.siteId) }
+            savedSearches.forEach { search -> search.siteIds.forEach { add(it) } }
             if (activeSiteFilter != null) add(activeSiteFilter)
         }
 
-        val visibleTagSites = visibleOnlineTagSearchSites()
+        val visibleTagSites = visibleOnlineTagSearchSites(policy)
         SubscriptionsUiState(
             selectedTab = ctrl.selectedTab,
             selectedSiteId = activeSiteFilter,
@@ -411,13 +428,23 @@ class SubscriptionsViewModel(
         }
     }
 
+    fun deleteSavedSearch(saved: SavedSearch) {
+        viewModelScope.launch(dispatchers.io) {
+            runCatching { subscriptionRepository.deleteSavedSearch(saved.id) }
+                .onSuccess { controls.update { it.copy(message = "已删除保存的搜索「${saved.name}」") } }
+                .onFailure { error ->
+                    controls.update { it.copy(message = "删除保存的搜索失败：${error.message ?: "请重试"}") }
+                }
+        }
+    }
+
     fun checkSubscriptionGroup(group: SubscriptionGroup) {
         val sourceIds = group.sourceIds
         if (sourceIds.isEmpty()) return
         viewModelScope.launch(dispatchers.io) {
             controls.update { it.copy(checkingSourceIds = it.checkingSourceIds + sourceIds) }
             try {
-                val summary = syncRunner.syncTags(group.subscriptions)
+                val summary = syncRunner.syncTags(group.subscriptions, forceRefresh = true)
                 controls.update { it.copy(message = groupCheckMessage(group.label, summary)) }
             } catch (ce: CancellationException) {
                 throw ce
@@ -610,6 +637,7 @@ class SubscriptionsViewModel(
                     onSourceFinished = { sourceId, outcome ->
                         recordProgressTick(sourceId, outcome)
                     },
+                    forceRefresh = true,
                 )
                 controls.update {
                     it.copy(

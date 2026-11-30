@@ -33,10 +33,12 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,10 +65,13 @@ import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
+import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenFloatingToolbar
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
+import com.raven.app.core.designsystem.component.RavenToolbarAction
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusPill
@@ -86,6 +91,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -97,6 +103,7 @@ enum class FavoriteKindFilter(val label: String, val kind: FavoriteKind?) {
     VIDEO("视频", FavoriteKind.VIDEO),
     COMIC("漫画", FavoriteKind.COMIC),
     PHOTO("写真", FavoriteKind.PHOTO),
+    AUDIO("音声", FavoriteKind.AUDIO),
 }
 
 data class FavoritesUiState(
@@ -170,7 +177,7 @@ class FavoritesViewModel(
             selectedKeys = ctrl.selectedKeys.intersect(validKeys),
             message = ctrl.message,
         )
-    }.stateIn(
+    }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = FavoritesUiState(),
@@ -207,6 +214,13 @@ class FavoritesViewModel(
                 current.selectedKeys + item.compositeKey
             }
             current.copy(selectionMode = true, selectedKeys = next)
+        }
+    }
+
+    fun selectRange(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        controls.update { current ->
+            current.copy(selectionMode = true, selectedKeys = current.selectedKeys + keys)
         }
     }
 
@@ -328,96 +342,130 @@ fun FavoritesScreen(
 
     var shelfPickerTargets by remember { mutableStateOf<List<FavoriteItem>?>(null) }
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
+    var showBulkRemoveConfirm by rememberSaveable { mutableStateOf(false) }
+    var standaloneLayout by rememberSaveable(collectionLayout) { mutableStateOf(collectionLayout) }
+    val activeLayout = if (embedded) collectionLayout else standaloneLayout
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
             .testTag("favorites_screen"),
     ) {
-        if (!embedded) RavenTopBar(
-            title = "我的收藏",
-            subtitle = "共 ${uiState.items.size} / ${uiState.totalCount} 项",
-            navigationIcon = {
-                IconButton(onClick = navigator::navigateBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-            actions = {
-                IconButton(
-                    onClick = { viewModel.toggleSelectionMode() },
-                    modifier = Modifier.testTag("favorites_multiselect_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.CheckBox,
-                        contentDescription = "批量管理",
-                        tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
-                    )
-                }
-                if (uiState.siteFilter != null && uiState.items.isNotEmpty()) {
-                    IconButton(
-                        onClick = { showClearConfirm = true },
-                        modifier = Modifier.testTag("favorites_clear_site_button"),
-                    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (!embedded) RavenTopBar(
+                title = "我的收藏",
+                subtitle = "共 ${uiState.items.size} / ${uiState.totalCount} 项",
+                navigationIcon = {
+                    IconButton(onClick = navigator::navigateBack) {
                         Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = "清空当前站点收藏",
-                            tint = colors.inkSecondary,
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "返回",
+                            tint = colors.inkPrimary,
                         )
                     }
-                }
+                },
+                actions = {
+                    LibraryCollectionLayoutButton(
+                        layout = activeLayout,
+                        onToggle = { standaloneLayout = activeLayout.toggled() },
+                    )
+                    IconButton(
+                        onClick = { viewModel.toggleSelectionMode() },
+                        modifier = Modifier.testTag("favorites_multiselect_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckBox,
+                            contentDescription = "批量管理",
+                            tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
+                        )
+                    }
+                    if (uiState.siteFilter != null && uiState.items.isNotEmpty()) {
+                        IconButton(
+                            onClick = { showClearConfirm = true },
+                            modifier = Modifier.testTag("favorites_clear_site_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "清空当前站点收藏",
+                                tint = colors.inkSecondary,
+                            )
+                        }
+                    }
+                },
+            )
+
+            if (activeLayout == LibraryCollectionLayout.WATERFALL) {
+                FavoritesWaterfallContent(
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    navigator = navigator,
+                    onAddToShelf = { shelfPickerTargets = listOf(it) },
+                )
+            } else {
+                FavoritesListContent(
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    navigator = navigator,
+                    onAddToShelf = { shelfPickerTargets = listOf(it) },
+                )
+            }
+        }
+
+        if (uiState.selectionMode) {
+            val selectedItems = uiState.items.filter { it.compositeKey in uiState.selectedKeys }
+            RavenFloatingToolbar(
+                selectedCount = selectedItems.size,
+                onClearSelection = viewModel::clearSelection,
+                actions = listOf(
+                    RavenToolbarAction(
+                        id = "select_all",
+                        label = "全选",
+                        icon = Icons.Outlined.SelectAll,
+                        enabled = uiState.items.isNotEmpty(),
+                        onClick = viewModel::selectAllVisible,
+                    ),
+                    RavenToolbarAction(
+                        id = "add_shelf",
+                        label = "加入片单",
+                        icon = Icons.Outlined.BookmarkBorder,
+                        enabled = selectedItems.isNotEmpty(),
+                        onClick = {
+                            if (selectedItems.isNotEmpty()) shelfPickerTargets = selectedItems
+                        },
+                    ),
+                    RavenToolbarAction(
+                        id = "remove",
+                        label = "移除",
+                        icon = Icons.Outlined.DeleteOutline,
+                        destructive = true,
+                        enabled = selectedItems.isNotEmpty(),
+                        onClick = {
+                            if (selectedItems.isNotEmpty()) showBulkRemoveConfirm = true
+                        },
+                    ),
+                ),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .testTag("favorites_floating_toolbar"),
+            )
+        }
+    }
+
+    if (showBulkRemoveConfirm) {
+        val count = uiState.selectedKeys.size
+        RavenConfirmDialog(
+            onDismissRequest = { showBulkRemoveConfirm = false },
+            title = "批量移除 $count 项收藏？",
+            message = "将从收藏列表中移除所选作品，历史记录、片单与本地下载不受影响。",
+            confirmLabel = "确认移除",
+            destructive = true,
+            onConfirm = {
+                showBulkRemoveConfirm = false
+                viewModel.removeSelected()
             },
         )
-
-        if (collectionLayout == LibraryCollectionLayout.WATERFALL) {
-            FavoritesWaterfallContent(
-                uiState = uiState,
-                viewModel = viewModel,
-                navigator = navigator,
-                onAddToShelf = { shelfPickerTargets = listOf(it) },
-            )
-        } else {
-            FavoritesListContent(
-                uiState = uiState,
-                viewModel = viewModel,
-                navigator = navigator,
-                onAddToShelf = { shelfPickerTargets = listOf(it) },
-            )
-        }
-
-        val motionReduced = com.raven.app.core.designsystem.theme.LocalMotionReduced.current
-        AnimatedVisibility(
-            visible = uiState.selectionMode,
-            enter = if (motionReduced) {
-                EnterTransition.None
-            } else {
-                expandVertically(tween(200, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                    fadeIn(tween(160))
-            },
-            exit = if (motionReduced) {
-                ExitTransition.None
-            } else {
-                shrinkVertically(tween(170, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                    fadeOut(tween(120))
-            },
-        ) {
-            val selectedItems = uiState.items.filter { it.compositeKey in uiState.selectedKeys }
-            LibrarySelectionActionBar(
-                selectedCount = selectedItems.size,
-                onSelectAll = viewModel::selectAllVisible,
-                onClearSelection = viewModel::clearSelection,
-                onAddToShelf = {
-                    if (selectedItems.isNotEmpty()) shelfPickerTargets = selectedItems
-                },
-                onDeleteSelected = {
-                    if (selectedItems.isNotEmpty()) viewModel.removeSelected()
-                },
-            )
-        }
     }
 
     shelfPickerTargets?.let { targets ->
@@ -434,12 +482,16 @@ fun FavoritesScreen(
     if (showClearConfirm && uiState.siteFilter != null) {
         val siteId = uiState.siteFilter!!
         val label = uiState.siteLabels[siteId] ?: siteId.value
-        LibraryConfirmBottomSheet(
+        RavenConfirmDialog(
+            onDismissRequest = { showClearConfirm = false },
             title = "清空「$label」的全部收藏？",
             message = "该站点的所有收藏条目将被移除，此操作不可撤销。",
             confirmLabel = "确认清空",
-            onConfirm = { viewModel.clearSiteFavorites(siteId) },
-            onDismiss = { showClearConfirm = false },
+            destructive = true,
+            onConfirm = {
+                showClearConfirm = false
+                viewModel.clearSiteFavorites(siteId)
+            },
         )
     }
 }
@@ -453,11 +505,18 @@ private fun ColumnScope.FavoritesListContent(
 ) {
     val colors = LocalRavenColors.current
     val listState = rememberLazyListState()
+    val orderedKeys = remember(uiState.items) { uiState.items.map { it.compositeKey } }
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .libraryListDragSelect(
+                    listState = listState,
+                    orderedKeys = orderedKeys,
+                    onSelectKeys = viewModel::selectRange,
+                ),
+            contentPadding = PaddingValues(top = 10.dp, bottom = if (uiState.selectionMode) 96.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
         if (!uiState.message.isNullOrBlank()) {
@@ -532,24 +591,24 @@ private fun ColumnScope.FavoritesListContent(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
                                         onClick = { onAddToShelf(fav) },
-                                        modifier = Modifier.size(36.dp),
+                                        modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.BookmarkAdd,
                                             contentDescription = "加入片单",
                                             tint = colors.inkSecondary,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(20.dp),
                                         )
                                     }
                                     IconButton(
                                         onClick = { viewModel.removeFavorite(fav) },
-                                        modifier = Modifier.size(36.dp),
+                                        modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.DeleteOutline,
                                             contentDescription = "取消收藏",
                                             tint = colors.inkTertiary,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(20.dp),
                                         )
                                     }
                                 }
@@ -628,13 +687,13 @@ private fun ColumnScope.FavoritesListContent(
                         } else {
                             IconButton(
                                 onClick = { viewModel.removeFavorite(fav) },
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.DeleteOutline,
                                     contentDescription = "取消收藏",
                                     tint = colors.inkTertiary,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
@@ -660,6 +719,7 @@ private fun ColumnScope.FavoritesWaterfallContent(
     onAddToShelf: (FavoriteItem) -> Unit,
 ) {
     val gridState = rememberLazyStaggeredGridState()
+    val orderedKeys = remember(uiState.items) { uiState.items.map { it.compositeKey } }
     BoxWithConstraints(
         modifier = Modifier
             .weight(1f)
@@ -671,8 +731,18 @@ private fun ColumnScope.FavoritesWaterfallContent(
             columns = StaggeredGridCells.Fixed(columns),
             modifier = Modifier
                 .fillMaxSize()
+                .libraryStaggeredDragSelect(
+                    staggeredGridState = gridState,
+                    orderedKeys = orderedKeys,
+                    onSelectKeys = viewModel::selectRange,
+                )
                 .testTag("favorites_waterfall_grid"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 10.dp,
+                bottom = if (uiState.selectionMode) 96.dp else 24.dp,
+            ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalItemSpacing = 10.dp,
         ) {
@@ -842,27 +912,27 @@ private fun FavoriteMediaWaterfallCard(
                 IconButton(
                     onClick = onAddToShelf,
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .testTag("favorites_waterfall_shelf_${fav.compositeKey}"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.BookmarkAdd,
                         contentDescription = "加入片单",
                         tint = colors.inkSecondary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 IconButton(
                     onClick = onRemove,
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .testTag("favorites_waterfall_delete_${fav.compositeKey}"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = "取消收藏",
                         tint = colors.inkTertiary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -942,13 +1012,13 @@ private fun FavoriteShortWaterfallCard(
         } else {
             IconButton(
                 onClick = onRemove,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Outlined.DeleteOutline,
                     contentDescription = "取消收藏",
                     tint = colors.inkTertiary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

@@ -2,6 +2,7 @@ package com.raven.app.feature.library
 
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.filterLibraryMedia
+import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.download.BatchEnqueueProgress
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.DownloadNetworkPolicy
@@ -30,6 +31,9 @@ interface LibraryDownloadGateway {
     fun cancelBatch()
     suspend fun pause(id: String)
     suspend fun resume(id: String)
+    suspend fun cancelQueued(id: String) {
+        pause(id)
+    }
     suspend fun pauseAll()
     suspend fun resumeAll()
     suspend fun retryFailed(id: String): Boolean
@@ -54,10 +58,14 @@ interface LibraryDownloadGateway {
 class DownloadCoordinatorGateway(
     private val coordinator: DownloadCoordinator,
     private val privateLibrary: PrivateLibraryAccess? = null,
+    private val downloadStateRepository: DownloadStateRepository? = null,
 ) : LibraryDownloadGateway {
     override val downloads: Flow<List<DownloadItem>> =
-        coordinator.downloads.filterLibraryMedia(privateLibrary, DownloadItem::siteId, DownloadItem::mediaId)
-    override val completedCount: Flow<Int> = downloads.map { items -> items.count { it.status == DownloadStatus.COMPLETED } }
+        downloadStateRepository?.observeVisibleAll()
+            ?: coordinator.downloads.filterLibraryMedia(privateLibrary, DownloadItem::siteId, DownloadItem::mediaId)
+    override val completedCount: Flow<Int> =
+        downloadStateRepository?.observeVisibleCompletedCount()
+            ?: downloads.map { items -> items.count { it.status == DownloadStatus.COMPLETED } }
     override val networkPolicy: StateFlow<DownloadNetworkPolicy> get() = coordinator.networkPolicy
     override val batchProgress: StateFlow<BatchEnqueueProgress> get() = coordinator.batchProgress
 
@@ -69,6 +77,11 @@ class DownloadCoordinatorGateway(
     override suspend fun pause(id: String) = coordinator.pause(id)
 
     override suspend fun resume(id: String) = coordinator.resume(id)
+
+    override suspend fun cancelQueued(id: String) {
+        coordinator.pause(id)
+        downloadStateRepository?.updateStatus(id = id, status = DownloadStatus.CANCELLED)
+    }
 
     override suspend fun pauseAll() = coordinator.pauseAll()
 

@@ -149,6 +149,8 @@ class HistoryViewModel(
     ) { watches, readings, shelves, ctrl ->
         val merged = buildList {
             watches.forEach { w ->
+                val resolvedKind = siteRegistry.resolveWatchMediaKind(w.siteId)
+                val watchMedia = w.toMediaItem().copy(kind = resolvedKind)
                 add(
                     HistoryEntryUi(
                         siteId = w.siteId,
@@ -156,7 +158,7 @@ class HistoryViewModel(
                         workId = w.mediaId,
                         mediaId = w.mediaId,
                         url = w.url,
-                        kind = MediaKind.VIDEO,
+                        kind = resolvedKind,
                         title = w.title,
                         coverUrl = w.coverUrl,
                         progressFraction = w.progressFraction,
@@ -164,8 +166,8 @@ class HistoryViewModel(
                         updatedAt = w.updatedAt,
                         completed = CompletionPolicy.isWatchCompleted(w),
                         resumePage = 1,
-                        mediaItem = w.toMediaItem(),
-                        shelfMediaItem = w.toMediaItem(),
+                        mediaItem = watchMedia,
+                        shelfMediaItem = watchMedia,
                     ),
                 )
             }
@@ -291,7 +293,7 @@ class HistoryViewModel(
     private val undoTokenGenerator = java.util.concurrent.atomic.AtomicLong(0L)
 
     private suspend fun captureForUndo(entry: HistoryEntryUi): PendingUndo =
-        if (entry.kind.isVideo) {
+        if (entry.kind.isVideo || entry.kind.isAudio) {
             PendingUndo(watches = listOfNotNull(historyRepository.getWatchProgress(entry.siteId, entry.mediaId)))
         } else {
             PendingUndo(
@@ -319,7 +321,7 @@ class HistoryViewModel(
     }
 
     private suspend fun deleteEntry(entry: HistoryEntryUi) {
-        if (entry.kind.isVideo) {
+        if (entry.kind.isVideo || entry.kind.isAudio) {
             historyRepository.removeWatchProgress(entry.siteId, entry.mediaId)
         } else {
             historyRepository.removeReadingHistory(entry.siteId, entry.workId)
@@ -586,10 +588,31 @@ fun HistoryScreen(
                         onClick = {
                             if (uiState.selectionMode) {
                                 viewModel.toggleSelectEntry(entry)
+                            } else if (entry.kind.isAudio) {
+                                navigator.openAudioWork(
+                                    siteId = entry.siteId,
+                                    mediaId = entry.mediaId,
+                                    url = entry.url,
+                                    title = entry.title,
+                                    coverUrl = entry.coverUrl,
+                                )
                             } else if (entry.kind.isVideo) {
-                                navigator.openVideo(siteId = entry.siteId, mediaId = entry.mediaId, url = entry.url, title = entry.title, coverUrl = entry.coverUrl)
+                                navigator.openVideo(
+                                    siteId = entry.siteId,
+                                    mediaId = entry.mediaId,
+                                    url = entry.url,
+                                    title = entry.title,
+                                    coverUrl = entry.coverUrl,
+                                    offlineOnly = entry.siteId.isLocal,
+                                )
                             } else {
-                                navigator.openReader(siteId = entry.siteId, mediaId = entry.mediaId, url = entry.url, startPage = entry.resumePage, offlineOnly = entry.siteId.isLocal)
+                                navigator.openReader(
+                                    siteId = entry.siteId,
+                                    mediaId = entry.mediaId,
+                                    url = entry.url,
+                                    startPage = entry.resumePage,
+                                    offlineOnly = entry.siteId.isLocal,
+                                )
                             }
                         },
                         onLongClick = { viewModel.toggleSelectEntry(entry) },
@@ -607,24 +630,24 @@ fun HistoryScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
                                         onClick = { shelfPickerTargets = listOf(entry) },
-                                        modifier = Modifier.size(36.dp),
+                                        modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.BookmarkAdd,
                                             contentDescription = "加入片单",
                                             tint = colors.inkSecondary,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(20.dp),
                                         )
                                     }
                                     IconButton(
                                         onClick = { viewModel.removeEntry(entry) },
-                                        modifier = Modifier.size(36.dp),
+                                        modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.DeleteOutline,
                                             contentDescription = "删除历史",
                                             tint = colors.inkTertiary,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(20.dp),
                                         )
                                     }
                                 }
@@ -725,12 +748,16 @@ fun HistoryScreen(
         val siteLabel = targetSite?.let { sid ->
             uiState.siteOptions.firstOrNull { it.siteId == sid }?.label ?: sid.value
         }
-        LibraryConfirmBottomSheet(
+        RavenConfirmDialog(
+            onDismissRequest = { showClearConfirm = false },
             title = if (siteLabel != null) "清空「$siteLabel」历史记录？" else "清空全部历史记录？",
             message = "观看与阅读进度记录将被永久清除，片单与收藏不受影响。",
             confirmLabel = "确认清空",
-            onConfirm = { viewModel.clearHistory(targetSite) },
-            onDismiss = { showClearConfirm = false },
+            destructive = true,
+            onConfirm = {
+                showClearConfirm = false
+                viewModel.clearHistory(targetSite)
+            },
         )
     }
 }

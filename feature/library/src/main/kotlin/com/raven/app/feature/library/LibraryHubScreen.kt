@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,12 +39,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
+import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
 import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.component.RavenGalleryCard
@@ -96,19 +100,20 @@ fun LibraryHubScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    var tab by rememberSaveable(initialTab, siteId?.value) {
-        mutableStateOf(when (initialTab) {
+    LaunchedEffect(initialTab, siteId?.value) {
+        val resolved = when (initialTab) {
             "downloads" -> LibraryHubTab.DOWNLOADS
             "local" -> LibraryHubTab.LOCAL
             "images" -> LibraryHubTab.IMAGE_FAVORITES
             else -> LibraryHubTab.SHELVES
-        })
+        }
+        viewModel.selectTab(resolved)
     }
 
     LibraryHubScreenContent(
-        uiState = uiState.copy(selectedTab = tab),
+        uiState = uiState,
         navigator = navigator,
-        onSelectTab = { tab = it },
+        onSelectTab = viewModel::selectTab,
         openFavorites = initialTab == "favorites",
         siteId = siteId,
         onCreateShelf = viewModel::createShelf,
@@ -120,7 +125,8 @@ fun LibraryHubScreen(
         onDismissMessage = viewModel::clearMessage,
         onCompleteTutorial = viewModel::completeLibraryTutorial,
         onSkipAllTutorials = viewModel::skipAllTutorials,
-        librarySearch = { LibrarySearchEntry(navigator) },
+        librarySearch = null,
+        topBarSearchAction = { LibrarySearchIconButton(navigator) },
         localLibrary = { LocalLibraryScreen(navigator, embedded = true) },
         downloadsViewModel = downloadsViewModel,
         favoritesViewModel = favoritesViewModel,
@@ -155,6 +161,7 @@ fun LibraryHubScreenContent(
     openFavorites: Boolean = false,
     siteId: SiteId? = null,
     librarySearch: (@Composable () -> Unit)? = null,
+    topBarSearchAction: (@Composable () -> Unit)? = null,
     localLibrary: @Composable () -> Unit = {},
     /** 由 [LibraryHubScreen] 注入；预览 / 截图直调内容函数时可保持 null（嵌入式分栏不渲染）。 */
     downloadsViewModel: DownloadsViewModel? = null,
@@ -182,6 +189,7 @@ fun LibraryHubScreenContent(
         siteId = siteId,
         modifier = modifier,
         librarySearch = librarySearch,
+        topBarSearchAction = topBarSearchAction,
         localLibrary = localLibrary,
         downloadsViewModel = downloadsViewModel,
         favoritesViewModel = favoritesViewModel,
@@ -380,6 +388,7 @@ private fun LibraryHubLayout(
     siteId: SiteId?,
     modifier: Modifier,
     librarySearch: (@Composable () -> Unit)?,
+    topBarSearchAction: (@Composable () -> Unit)?,
     localLibrary: @Composable () -> Unit,
     downloadsViewModel: DownloadsViewModel?,
     favoritesViewModel: FavoritesViewModel?,
@@ -396,6 +405,7 @@ private fun LibraryHubLayout(
         RavenTopBar(
             title = "鸦巢",
             actions = {
+                topBarSearchAction?.invoke()
                 if ((selectedTab == LibraryHubTab.SHELVES && favoritesSelected) || selectedTab == LibraryHubTab.DOWNLOADS) {
                     LibraryCollectionLayoutButton(
                         layout = collectionLayout,
@@ -442,22 +452,40 @@ private fun LibraryHubLayout(
         ) { expanded ->
             Column(Modifier.fillMaxSize()) {
                 if (!expanded) {
+                    val maxTabHeight = if (LocalDensity.current.fontScale > 1.2f) 60.dp else 48.dp
                     RavenSegmentedTabs(
                         items = LibraryHubTab.entries,
                         selectedItem = selectedTab,
                         labelProvider = LibraryHubTab::label,
                         onItemSelected = onSelectTab,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("library_hub_tabs"),
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .heightIn(max = maxTabHeight)
+                            .testTag("library_hub_tabs"),
                     )
                 }
                 if (selectedTab == LibraryHubTab.SHELVES) {
-                    RavenSegmentedTabs(
-                        items = ShelvesPane.entries,
-                        selectedItem = if (favoritesSelected) ShelvesPane.ALL_FAVORITES else ShelvesPane.SHELF_MANAGER,
-                        labelProvider = ShelvesPane::label,
-                        onItemSelected = { onSelectFavorites(it == ShelvesPane.ALL_FAVORITES) },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("library_shelves_pane_tabs"),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 2.dp)
+                            .testTag("library_shelves_pane_tabs"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ShelvesPane.entries.forEach { pane ->
+                            val isSelected = if (favoritesSelected) {
+                                pane == ShelvesPane.ALL_FAVORITES
+                            } else {
+                                pane == ShelvesPane.SHELF_MANAGER
+                            }
+                            RavenFilterChip(
+                                label = pane.label,
+                                selected = isSelected,
+                                onClick = { onSelectFavorites(pane == ShelvesPane.ALL_FAVORITES) },
+                            )
+                        }
+                    }
                 }
                 Box(Modifier.weight(1f)) {
                     when (selectedTab) {

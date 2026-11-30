@@ -304,6 +304,7 @@ internal fun DownloadsExtraFiltersPanel(
                 onSelectNamespace = viewModel::selectTagNamespace,
                 onToggleMatchAll = viewModel::toggleTagMatchAll,
                 onClearTags = viewModel::clearTagFilters,
+                horizontalPadding = horizontalPadding,
             )
             if (uiState.activeExtraFilterCount > 0 || uiState.searchQuery.isNotBlank()) {
                 Row(
@@ -334,16 +335,17 @@ internal fun DownloadsEmptyState(
             .fillMaxWidth()
             .testTag("downloads_empty_state"),
     ) {
+        val noDownloadsAtAll = uiState.allItems.isEmpty()
         RavenEmptyState(
-            title = if (uiState.allCount == 0) "还没有下载任务" else "当前分类下暂无下载项",
-            message = if (uiState.allCount == 0) {
+            title = if (noDownloadsAtAll) "还没有下载任务" else "当前分类下暂无下载项",
+            message = if (noDownloadsAtAll) {
                 "在视频详情页、漫画详情页或片单「离线准备」中可以将作品缓存到本地离线观看。"
             } else {
                 "切换上方状态标签或清除筛选条件即可查看其他下载任务。"
             },
             icon = Icons.Outlined.Download,
-            actionLabel = if (uiState.allCount == 0) "去搜索作品" else "清除筛选",
-            onActionClick = if (uiState.allCount == 0) onSearch else onResetFilters,
+            actionLabel = if (noDownloadsAtAll) "去搜索作品" else "清除筛选",
+            onActionClick = if (noDownloadsAtAll) onSearch else onResetFilters,
         )
     }
 }

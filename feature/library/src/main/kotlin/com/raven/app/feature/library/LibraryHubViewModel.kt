@@ -97,23 +97,8 @@ data class LibraryHubUiState(
     val message: String? = null,
 )
 
-private data class LibraryMetricCounts(
-    val historyCount: Int,
-    val favoriteCount: Int,
-    val completedDownloadCount: Int,
-    val completedDownloadBytes: Long,
-    val activeDownloadCount: Int,
-    val unreadInboxCount: Int,
-)
-
-private data class LibrarySecondaryCounts(
-    val imageFavoriteCount: Int,
-    val subscriptionCount: Int,
-    val savedSearchCount: Int,
-    val watchLaterItems: List<ShelfItem>,
-)
-
 private data class LibraryShelfData(
+    val watchLaterItems: List<ShelfItem>,
     val shelves: List<ShelfWithSummary>,
     val smartShelves: List<SmartShelf>,
     val catalog: List<SmartShelfEntry>,
@@ -139,47 +124,17 @@ class LibraryHubViewModel(
     private val transientMessage = MutableStateFlow<String?>(null)
 
     private val settingsFlow = preferencesRepository?.settings ?: flowOf(null)
+    private val visibilityFlow = privateLibrary?.observe(includeUnlocked = true) ?: flowOf(null)
 
-    private val metricCountsFlow = combine(
-        historyRepository.observeAllWatchProgress(),
-        historyRepository.observeReadingHistory(),
-        favoriteRepository.observeMediaFavorites(),
-        downloadGateway.downloads,
-        subscriptionRepository.observeUnreadCount(),
-    ) { watches, readings, favorites, downloads, unreadCount ->
-        val completedDownloads = downloads.filter { it.status == DownloadStatus.COMPLETED }
-        LibraryMetricCounts(
-            historyCount = watches.size + readings.size,
-            favoriteCount = favorites.size,
-            completedDownloadCount = completedDownloads.size,
-            completedDownloadBytes = completedDownloads.sumOf { item ->
-                item.downloadedBytes.takeIf { it > 0L } ?: item.totalBytes ?: 0L
-            },
-            activeDownloadCount = downloads.count { it.status.isActiveTransfer() },
-            unreadInboxCount = unreadCount,
-        )
-    }
-
-    private val secondaryCountsFlow = combine(
-        bookmarkRepository.observeImageFavorites(),
-        subscriptionRepository.observeAllSubscriptions(),
-        subscriptionRepository.observeSavedSearches(),
-        shelfRepository.observeShelfItems(Shelf.WATCH_LATER_ID),
-    ) { imageFavorites, subscriptions, savedSearches, watchLater ->
-        LibrarySecondaryCounts(
-            imageFavoriteCount = imageFavorites.size,
-            subscriptionCount = subscriptions.size,
-            savedSearchCount = savedSearches.size,
-            watchLaterItems = watchLater.sortedByDescending { it.addedAt },
-        )
-    }
-
+    // Only subscribe to streams actively rendered by LibraryHubScreen; child tabs own their own VMs.
     private val shelfDataFlow = combine(
+        shelfRepository.observeShelfItems(Shelf.WATCH_LATER_ID),
         shelfRepository.observeShelvesWithSummary(),
         shelfRepository.observeSmartShelves(),
         shelfRepository.observeCatalog(),
-    ) { shelves, smartShelves, catalog ->
+    ) { watchLater, shelves, smartShelves, catalog ->
         LibraryShelfData(
+            watchLaterItems = watchLater.sortedByDescending { it.addedAt },
             shelves = shelves,
             smartShelves = smartShelves,
             catalog = catalog,
@@ -191,25 +146,13 @@ class LibraryHubViewModel(
         includeAllRegistered = true,
     )
 
-    private val controlsFlow = combine(
+    private val contentFlow = combine(
+        shelfDataFlow,
         importState,
         transientMessage,
-        localLibraryImporter.books.filterLibraryMedia(privateLibrary, { SiteId.LOCAL }, { it.id }),
-    ) { importing, message, books ->
-        HubControlsSnapshot(
-            importState = importing,
-            message = message,
-            localBooks = books,
-        )
-    }
-
-    private val contentFlow = combine(
-        metricCountsFlow,
-        secondaryCountsFlow,
-        shelfDataFlow,
-        controlsFlow,
         settingsFlow,
-    ) { metrics, secondary, shelfData, controls, appSettings ->
+        visibilityFlow,
+    ) { shelfData, importing, message, appSettings, policy ->
         val now = clockMs()
         val sortedShelves = shelfData.shelves.sortedWith(
             compareByDescending<ShelfWithSummary> { it.shelf.id == Shelf.WATCH_LATER_ID }
@@ -231,35 +174,20 @@ class LibraryHubViewModel(
                 )
             }
 
-        val localItemMap = controls.localBooks.associate { book ->
-            book.id to localLibraryImporter.toMediaItem(book)
-        }
         val siteLabels = buildMap {
-            secondary.watchLaterItems.forEach { put(it.siteId, siteRegistry.displayNameFor(it.siteId)) }
+            shelfData.watchLaterItems.forEach { put(it.siteId, siteRegistry.displayNameFor(it.siteId)) }
         }
 
-        val policy = privateLibrary?.snapshot(includeUnlocked = true)
         val visibleSiteOptions = allSiteOptions.filter { policy?.allowsSite(it.siteId) != false }
         LibraryHubUiState(
-            historyCount = metrics.historyCount,
-            favoriteCount = metrics.favoriteCount,
-            completedDownloadCount = metrics.completedDownloadCount,
-            completedDownloadBytes = metrics.completedDownloadBytes,
-            activeDownloadCount = metrics.activeDownloadCount,
-            unreadInboxCount = metrics.unreadInboxCount,
-            imageFavoriteCount = secondary.imageFavoriteCount,
-            subscriptionCount = secondary.subscriptionCount,
-            savedSearchCount = secondary.savedSearchCount,
-            watchLaterItems = secondary.watchLaterItems,
+            watchLaterItems = shelfData.watchLaterItems,
             shelves = sortedShelves,
             smartShelves = smartSummaries,
-            localBooks = controls.localBooks,
-            localBookItems = localItemMap,
             siteLabels = siteLabels,
             allSiteOptions = visibleSiteOptions,
-            importState = controls.importState,
+            importState = importing,
             showLibraryTutorial = appSettings != null && !appSettings.hasSeenTutorial(FeatureTutorialIds.LIBRARY_HUB),
-            message = controls.message,
+            message = message,
         )
     }.flowOn(dispatchers.default)
 
@@ -493,9 +421,11 @@ class LibraryHubViewModel(
                     localLibraryImporter = localLibraryImporter,
                     shelfRepository = shelfRepository,
                     historyRepository = historyRepository,
+                    favoriteRepository = favoriteRepository,
+                    bookmarkRepository = bookmarkRepository,
                 )
             }.onSuccess {
-                transientMessage.value = "已移除本地内容，并清理关联片单与历史记录"
+                transientMessage.value = "已移除本地内容，并清理关联片单、收藏、书签与历史记录"
             }.onFailure { error ->
                 transientMessage.value = error.message ?: "移除本地内容失败"
             }
@@ -558,10 +488,4 @@ class LibraryHubViewModel(
         val action = retryImportAction ?: return
         runLocalImport(startLabel = "正在重试导入…", action = action)
     }
-
-    private data class HubControlsSnapshot(
-        val importState: LocalImportState,
-        val message: String?,
-        val localBooks: List<LocalBook>,
-    )
 }

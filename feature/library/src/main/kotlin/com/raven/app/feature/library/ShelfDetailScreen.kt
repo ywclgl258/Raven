@@ -493,7 +493,8 @@ internal fun ShelfDetailScreenBody(
     }
 
     if (showDeleteConfirm) {
-        LibraryConfirmBottomSheet(
+        com.raven.app.core.designsystem.component.RavenConfirmDialog(
+            onDismissRequest = { showDeleteConfirm = false },
             title = "删除「${uiState.title}」？",
             message = if (uiState.isSmartShelf) {
                 "仅删除该智能片单规则，不影响任何作品数据。"
@@ -501,12 +502,16 @@ internal fun ShelfDetailScreenBody(
                 "片单分组将被删除，历史记录、收藏与离线下载均会保留。"
             },
             confirmLabel = "确认删除",
-            onConfirm = onDeleteShelf,
-            onDismiss = { showDeleteConfirm = false },
+            destructive = true,
+            onConfirm = {
+                showDeleteConfirm = false
+                onDeleteShelf()
+            },
         )
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ShelfHeaderActionsCard(
     uiState: ShelfDetailUiState,
@@ -516,6 +521,9 @@ private fun ShelfHeaderActionsCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
+    val siteLabelMap = remember(uiState.allSiteOptions) {
+        uiState.allSiteOptions.associate { it.siteId to it.label }
+    }
 
     Column(
         modifier = modifier
@@ -535,15 +543,19 @@ private fun ShelfHeaderActionsCard(
         }
 
         uiState.smartShelf?.let { smart ->
-            Row(
+            val badges = remember(smart, siteLabelMap) {
+                buildSmartShelfRuleBadges(smart = smart, siteLabels = siteLabelMap)
+            }
+            androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.testTag("shelf_smart_rule_badges"),
             ) {
-                RavenStatusPill(text = smart.rule.displayLabel(), tone = RavenStatusTone.ACCENT)
-                smart.mediaKindFilter?.let { RavenStatusPill(text = it.displayLabel()) }
-                smart.siteIdFilter?.let { sid ->
-                    val label = uiState.allSiteOptions.firstOrNull { it.siteId == sid }?.label ?: sid.value
-                    RavenStatusPill(text = label)
+                badges.forEach { badge ->
+                    RavenStatusPill(
+                        text = badge.text,
+                        tone = if (badge.accent) RavenStatusTone.ACCENT else RavenStatusTone.NEUTRAL,
+                    )
                 }
             }
         }
@@ -662,42 +674,40 @@ private fun ShelfEntryRow(
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (canMoveUp || canMoveDown) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(
-                            onClick = onMoveUp,
-                            enabled = canMoveUp,
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.KeyboardArrowUp,
-                                contentDescription = "上移",
-                                tint = if (canMoveUp) colors.inkSecondary else colors.inkTertiary.copy(alpha = 0.35f),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = onMoveDown,
-                            enabled = canMoveDown,
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.KeyboardArrowDown,
-                                contentDescription = "下移",
-                                tint = if (canMoveDown) colors.inkSecondary else colors.inkTertiary.copy(alpha = 0.35f),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                    IconButton(
+                        onClick = onMoveUp,
+                        enabled = canMoveUp,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowUp,
+                            contentDescription = "上移",
+                            tint = if (canMoveUp) colors.inkSecondary else colors.inkTertiary.copy(alpha = 0.35f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onMoveDown,
+                        enabled = canMoveDown,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = "下移",
+                            tint = if (canMoveDown) colors.inkSecondary else colors.inkTertiary.copy(alpha = 0.35f),
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
                 IconButton(
                     onClick = onMenuClick,
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.MoreVert,
                         contentDescription = "更多操作",
                         tint = colors.inkSecondary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }

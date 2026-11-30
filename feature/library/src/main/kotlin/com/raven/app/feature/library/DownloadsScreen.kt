@@ -41,6 +41,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
@@ -48,11 +51,13 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.OfflinePin
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.VerticalAlignTop
@@ -81,9 +86,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenFloatingToolbar
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
+import com.raven.app.core.designsystem.component.RavenToolbarAction
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
@@ -133,72 +141,157 @@ fun DownloadsScreen(
     var groupEditTarget by remember { mutableStateOf<DownloadItem?>(null) }
     var deleteConfirmTarget by remember { mutableStateOf<DownloadItem?>(null) }
     var showCleanCompletedConfirm by rememberSaveable { mutableStateOf(false) }
+    var includePinnedInClean by rememberSaveable { mutableStateOf(false) }
+    var showBatchGroupSheet by rememberSaveable { mutableStateOf(false) }
+    var showBatchDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    var includePinnedInBatchDelete by rememberSaveable { mutableStateOf(false) }
     var showLayoutSheet by rememberSaveable { mutableStateOf(false) }
     var showGroupManager by rememberSaveable { mutableStateOf(false) }
     var showGroupCreator by rememberSaveable { mutableStateOf(false) }
     var renameGroupTarget by remember { mutableStateOf<DownloadGroupSummary?>(null) }
     var clearGroupTarget by remember { mutableStateOf<DownloadGroupSummary?>(null) }
+    var standaloneLayout by rememberSaveable(collectionLayout) { mutableStateOf(collectionLayout) }
+    val activeLayout = if (embedded) collectionLayout else standaloneLayout
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
             .testTag("downloads_screen"),
     ) {
-        if (!embedded) RavenTopBar(
-            title = "下载与收藏",
-            subtitle = "已完成 ${uiState.completedCount} 项 · ${RavenFormatters.formatByteSize(uiState.totalCompletedBytes)}",
-            navigationIcon = {
-                IconButton(onClick = navigator::navigateBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-            actions = {
-                IconButton(
-                    onClick = viewModel::syncFromDisk,
-                    enabled = !uiState.isSyncingDisk,
-                    modifier = Modifier.testTag("downloads_sync_disk_button"),
-                ) {
-                    if (uiState.isSyncingDisk) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.crimson,
-                        )
-                    } else {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (!embedded) RavenTopBar(
+                title = "离线下载",
+                subtitle = "已完成 ${uiState.completedCount} 项 · ${RavenFormatters.formatByteSize(uiState.totalCompletedBytes)}",
+                navigationIcon = {
+                    IconButton(onClick = navigator::navigateBack) {
                         Icon(
-                            imageVector = Icons.Outlined.Sync,
-                            contentDescription = "同步磁盘离线记录",
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "返回",
                             tint = colors.inkPrimary,
                         )
                     }
-                }
-            },
-        )
-
-        if (collectionLayout == LibraryCollectionLayout.WATERFALL) {
-            DownloadsWaterfallContent(
-                uiState = uiState,
-                viewModel = viewModel,
-                navigator = navigator,
-                onMenuTarget = { activeMenuTarget = it },
-                onOpenLayoutSheet = { showLayoutSheet = true },
-                onOpenGroupManager = { showGroupManager = true },
-                onCleanCompleted = { showCleanCompletedConfirm = true },
+                },
+                actions = {
+                    LibraryCollectionLayoutButton(
+                        layout = activeLayout,
+                        onToggle = { standaloneLayout = activeLayout.toggled() },
+                    )
+                    if (uiState.items.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                if (uiState.selectionMode) {
+                                    viewModel.clearSelection()
+                                } else {
+                                    viewModel.selectAllVisible()
+                                }
+                            },
+                            modifier = Modifier.testTag("downloads_multi_select_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Checklist,
+                                contentDescription = if (uiState.selectionMode) "退出多选" else "批量整理",
+                                tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = viewModel::syncFromDisk,
+                        enabled = !uiState.isSyncingDisk,
+                        modifier = Modifier.testTag("downloads_sync_disk_button"),
+                    ) {
+                        if (uiState.isSyncingDisk) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.crimson,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Sync,
+                                contentDescription = "同步磁盘离线记录",
+                                tint = colors.inkPrimary,
+                            )
+                        }
+                    }
+                },
             )
-        } else {
-            DownloadsListContent(
-                uiState = uiState,
-                viewModel = viewModel,
-                navigator = navigator,
-                onMenuTarget = { activeMenuTarget = it },
-                onOpenLayoutSheet = { showLayoutSheet = true },
-                onOpenGroupManager = { showGroupManager = true },
-                onCleanCompleted = { showCleanCompletedConfirm = true },
+
+            if (activeLayout == LibraryCollectionLayout.WATERFALL) {
+                DownloadsWaterfallContent(
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    navigator = navigator,
+                    onMenuTarget = { activeMenuTarget = it },
+                    onOpenLayoutSheet = { showLayoutSheet = true },
+                    onOpenGroupManager = { showGroupManager = true },
+                    onCleanCompleted = {
+                        includePinnedInClean = false
+                        showCleanCompletedConfirm = true
+                    },
+                )
+            } else {
+                DownloadsListContent(
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    navigator = navigator,
+                    onMenuTarget = { activeMenuTarget = it },
+                    onOpenLayoutSheet = { showLayoutSheet = true },
+                    onOpenGroupManager = { showGroupManager = true },
+                    onCleanCompleted = {
+                        includePinnedInClean = false
+                        showCleanCompletedConfirm = true
+                    },
+                )
+            }
+        }
+
+        if (uiState.selectionMode) {
+            val selectedItems = remember(uiState.items, uiState.selectedIds) {
+                uiState.items.filter { it.id in uiState.selectedIds }
+            }
+            val allSelectedPinned = selectedItems.isNotEmpty() && selectedItems.all { it.pinnedKeep }
+            RavenFloatingToolbar(
+                selectedCount = uiState.selectedIds.size,
+                onClearSelection = viewModel::clearSelection,
+                actions = listOf(
+                    RavenToolbarAction(
+                        id = "select_all",
+                        label = "全选",
+                        icon = Icons.Outlined.SelectAll,
+                        enabled = uiState.items.isNotEmpty(),
+                        onClick = viewModel::selectAllVisible,
+                    ),
+                    RavenToolbarAction(
+                        id = "group",
+                        label = "分组",
+                        icon = Icons.Outlined.Folder,
+                        enabled = uiState.selectedIds.isNotEmpty(),
+                        onClick = { showBatchGroupSheet = true },
+                    ),
+                    RavenToolbarAction(
+                        id = "pin",
+                        label = if (allSelectedPinned) "取消保留" else "保留",
+                        icon = Icons.Outlined.Lock,
+                        enabled = uiState.selectedIds.isNotEmpty(),
+                        onClick = { viewModel.batchSetPinnedKeep(!allSelectedPinned) },
+                    ),
+                    RavenToolbarAction(
+                        id = "delete",
+                        label = "删除",
+                        icon = Icons.Outlined.DeleteOutline,
+                        destructive = true,
+                        enabled = uiState.selectedIds.isNotEmpty(),
+                        onClick = {
+                            includePinnedInBatchDelete = false
+                            showBatchDeleteConfirm = true
+                        },
+                    ),
+                ),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .testTag("downloads_floating_toolbar"),
             )
         }
     }
@@ -319,7 +412,56 @@ fun DownloadsScreen(
             },
             onDelete = { deleteConfirmTarget = item },
             onTogglePinnedKeep = { viewModel.togglePinnedKeep(item) },
+            onCancelQueued = if (item.status.isInProgressBucket()) {
+                { viewModel.cancelQueued(item) }
+            } else {
+                null
+            },
             onDismiss = { activeMenuTarget = null },
+        )
+    }
+
+    if (showBatchGroupSheet) {
+        DownloadBatchGroupEditorSheet(
+            selectedCount = uiState.selectedIds.size,
+            existingGroups = uiState.availableGroups,
+            onSave = viewModel::batchSetGroup,
+            onDismiss = { showBatchGroupSheet = false },
+        )
+    }
+
+    if (showBatchDeleteConfirm) {
+        val selected = uiState.items.filter { it.id in uiState.selectedIds }
+        val pinnedCount = selected.count { it.pinnedKeep }
+        val deletableCount = if (includePinnedInBatchDelete) selected.size else (selected.size - pinnedCount)
+        RavenConfirmDialog(
+            onDismissRequest = { showBatchDeleteConfirm = false },
+            title = "删除选中的下载？",
+            message = buildString {
+                if (pinnedCount > 0 && !includePinnedInBatchDelete) {
+                    append("将删除 $deletableCount 项下载及本地缓存文件，已跳过 $pinnedCount 项标记保留的下载。")
+                } else {
+                    append("将删除 $deletableCount 项下载记录及其对应的本地缓存文件。")
+                }
+            },
+            confirmLabel = "确认删除 ($deletableCount)",
+            destructive = true,
+            confirmEnabled = deletableCount > 0,
+            onConfirm = {
+                showBatchDeleteConfirm = false
+                viewModel.batchDeleteSelected(includePinned = includePinnedInBatchDelete)
+            },
+            extraContent = if (pinnedCount > 0) {
+                {
+                    IncludePinnedToggleRow(
+                        checked = includePinnedInBatchDelete,
+                        pinnedCount = pinnedCount,
+                        onToggle = { includePinnedInBatchDelete = !includePinnedInBatchDelete },
+                    )
+                }
+            } else {
+                null
+            },
         )
     }
 
@@ -344,30 +486,95 @@ fun DownloadsScreen(
 
     // Delete Confirmation Sheet
     deleteConfirmTarget?.let { item ->
-        LibraryConfirmBottomSheet(
+        RavenConfirmDialog(
+            onDismissRequest = { deleteConfirmTarget = null },
             title = "删除下载「${item.title}」？",
-            message = "将移除下载记录并清理对应的本地缓存文件。",
+            message = if (item.pinnedKeep) {
+                "该下载已标记为「保留」。确认后将移除下载记录并清理对应的本地缓存文件。"
+            } else {
+                "将移除下载记录并清理对应的本地缓存文件。"
+            },
             confirmLabel = "确认删除",
-            onConfirm = { viewModel.delete(item) },
-            onDismiss = { deleteConfirmTarget = null },
+            destructive = true,
+            onConfirm = {
+                deleteConfirmTarget = null
+                viewModel.delete(item)
+            },
         )
     }
 
     // Clean Completed Confirmation
     if (showCleanCompletedConfirm) {
         val scopeName = uiState.siteFilter?.let { uiState.siteLabels[it] ?: it.value }
-        LibraryConfirmBottomSheet(
-            title = "清理 ${uiState.completedCount} 个已完成下载？",
+        val targetCount = if (includePinnedInClean) uiState.completedCount else uiState.cleanableCompletedCount
+        val targetBytes = if (includePinnedInClean) uiState.totalCompletedBytes else uiState.cleanableCompletedBytes
+        RavenConfirmDialog(
+            onDismissRequest = { showCleanCompletedConfirm = false },
+            title = if (targetCount > 0) "清理 $targetCount 个已完成下载？" else "已标记保留全部已完成下载",
             message = buildString {
-                append("将删除")
-                append(scopeName?.let { "「$it」" } ?: "全部站点")
-                append("的已完成下载记录及其本地缓存文件，预计释放 ")
-                append(RavenFormatters.formatByteSize(uiState.totalCompletedBytes))
-                append("。进行中、已暂停与需处理的任务不受影响。")
+                if (targetCount > 0) {
+                    append("将删除")
+                    append(scopeName?.let { "「$it」" } ?: "全部站点")
+                    append("的 $targetCount 个已完成下载记录及其本地缓存文件，预计释放 ")
+                    append(RavenFormatters.formatByteSize(targetBytes))
+                    append("。")
+                }
+                if (uiState.pinnedCompletedCount > 0 && !includePinnedInClean) {
+                    append("已跳过 ${uiState.pinnedCompletedCount} 项标记保留的下载。")
+                }
+                append("进行中、已暂停与需处理的任务不受影响。")
             },
-            confirmLabel = "清理已完成",
-            onConfirm = { viewModel.deleteCompletedDownloads() },
-            onDismiss = { showCleanCompletedConfirm = false },
+            confirmLabel = if (targetCount > 0) "清理已完成 ($targetCount)" else "无可清理项",
+            destructive = true,
+            confirmEnabled = targetCount > 0,
+            onConfirm = {
+                showCleanCompletedConfirm = false
+                viewModel.deleteCompletedDownloads(includePinned = includePinnedInClean)
+            },
+            extraContent = if (uiState.pinnedCompletedCount > 0) {
+                {
+                    IncludePinnedToggleRow(
+                        checked = includePinnedInClean,
+                        pinnedCount = uiState.pinnedCompletedCount,
+                        onToggle = { includePinnedInClean = !includePinnedInClean },
+                    )
+                }
+            } else {
+                null
+            },
+        )
+    }
+}
+
+@Composable
+private fun IncludePinnedToggleRow(
+    checked: Boolean,
+    pinnedCount: Int,
+    onToggle: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RavenShapes.ControlShape)
+            .background(colors.surface1)
+            .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
+            .clickable(role = Role.Checkbox, onClick = onToggle)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (checked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+            contentDescription = null,
+            tint = if (checked) colors.crimson else colors.inkSecondary,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = "同时清理已标记保留的下载（$pinnedCount 项）",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkPrimary,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -383,11 +590,28 @@ private fun DownloadsListContent(
     onCleanCompleted: () -> Unit,
 ) {
     val listState = rememberLazyListState()
+    val orderedItemIds = remember(uiState.sections) {
+        uiState.sections
+            .filterNot { it.isCollapsed }
+            .flatMap { it.items }
+            .map { it.id }
+            .distinct()
+    }
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .libraryListDragSelect(
+                    listState = listState,
+                    orderedKeys = orderedItemIds,
+                    keyResolver = { key ->
+                        val str = key as? String ?: return@libraryListDragSelect null
+                        if (str.startsWith("dl_item:")) str.substringAfterLast(':') else null
+                    },
+                    onSelectKeys = viewModel::selectRange,
+                ),
+            contentPadding = PaddingValues(top = 10.dp, bottom = if (uiState.selectionMode) 96.dp else 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
         if (!uiState.networkPolicy.isConnected) {
@@ -400,11 +624,12 @@ private fun DownloadsListContent(
             }
         }
 
-        if (uiState.batchProgress.isRunning || uiState.batchProgress.errors.isNotEmpty()) {
+        if (uiState.showBatchBanner) {
             item(key = "dl_batch_banner") {
                 DownloadsBatchProgressBanner(
                     progress = uiState.batchProgress,
                     onCancel = viewModel::cancelBatchEnqueue,
+                    onDismiss = viewModel::dismissBatchErrors,
                 )
             }
         }
@@ -476,12 +701,21 @@ private fun DownloadsListContent(
                 if (!section.isCollapsed) {
                     items(
                         items = section.items,
-                        key = { "${section.key}:${it.id}" },
+                        key = { "dl_item:${section.key}:${it.id}" },
                     ) { item ->
                         DownloadItemCard(
                             item = item,
                             siteLabel = uiState.siteLabels[item.siteId] ?: item.siteId.value,
-                            onPrimaryClick = { handleDownloadPrimaryAction(navigator, viewModel, item) },
+                            selectionMode = uiState.selectionMode,
+                            selected = item.id in uiState.selectedIds,
+                            onPrimaryClick = {
+                                if (uiState.selectionMode) {
+                                    viewModel.toggleSelection(item.id)
+                                } else {
+                                    handleDownloadPrimaryAction(navigator, viewModel, item)
+                                }
+                            },
+                            onLongClick = { viewModel.enterSelection(item.id) },
                             onMenuClick = { onMenuTarget(item) },
                             modifier = Modifier
                                 .animateItem()
@@ -512,6 +746,13 @@ private fun DownloadsWaterfallContent(
     onCleanCompleted: () -> Unit,
 ) {
     val gridState = rememberLazyStaggeredGridState()
+    val orderedItemIds = remember(uiState.sections) {
+        uiState.sections
+            .filterNot { it.isCollapsed }
+            .flatMap { it.items }
+            .map { it.id }
+            .distinct()
+    }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val columns = computeCollectionWaterfallColumns(maxWidth.value.toInt())
 
@@ -520,8 +761,22 @@ private fun DownloadsWaterfallContent(
             columns = StaggeredGridCells.Fixed(columns),
             modifier = Modifier
                 .fillMaxSize()
+                .libraryStaggeredDragSelect(
+                    staggeredGridState = gridState,
+                    orderedKeys = orderedItemIds,
+                    keyResolver = { key ->
+                        val str = key as? String ?: return@libraryStaggeredDragSelect null
+                        if (str.startsWith("dl_item:")) str.substringAfterLast(':') else null
+                    },
+                    onSelectKeys = viewModel::selectRange,
+                )
                 .testTag("downloads_waterfall_grid"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 10.dp,
+                bottom = if (uiState.selectionMode) 96.dp else 28.dp,
+            ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalItemSpacing = 10.dp,
         ) {
@@ -535,11 +790,12 @@ private fun DownloadsWaterfallContent(
                 }
             }
 
-            if (uiState.batchProgress.isRunning || uiState.batchProgress.errors.isNotEmpty()) {
+            if (uiState.showBatchBanner) {
                 item(key = "dl_batch_banner", span = StaggeredGridItemSpan.FullLine) {
                     DownloadsBatchProgressBanner(
                         progress = uiState.batchProgress,
                         onCancel = viewModel::cancelBatchEnqueue,
+                        onDismiss = viewModel::dismissBatchErrors,
                         horizontalPadding = 0.dp,
                     )
                 }
@@ -611,18 +867,28 @@ private fun DownloadsWaterfallContent(
                             DownloadSectionHeader(
                                 section = section,
                                 onToggle = { viewModel.toggleSection(section.key) },
+                                horizontalPadding = 0.dp,
                             )
                         }
                     }
                     if (!section.isCollapsed) {
                         staggeredItems(
                             items = section.items,
-                            key = { "${section.key}:${it.id}" },
+                            key = { "dl_item:${section.key}:${it.id}" },
                         ) { item ->
                             DownloadPosterCard(
                                 item = item,
                                 siteLabel = uiState.siteLabels[item.siteId] ?: item.siteId.value,
-                                onPrimaryClick = { handleDownloadPrimaryAction(navigator, viewModel, item) },
+                                selectionMode = uiState.selectionMode,
+                                selected = item.id in uiState.selectedIds,
+                                onPrimaryClick = {
+                                    if (uiState.selectionMode) {
+                                        viewModel.toggleSelection(item.id)
+                                    } else {
+                                        handleDownloadPrimaryAction(navigator, viewModel, item)
+                                    }
+                                },
+                                onLongClick = { viewModel.enterSelection(item.id) },
                                 onMenuClick = { onMenuTarget(item) },
                             )
                         }

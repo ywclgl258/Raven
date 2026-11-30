@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.OfflinePin
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -67,6 +69,7 @@ internal fun DownloadItemActionSheet(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
     onTogglePinnedKeep: () -> Unit,
+    onCancelQueued: (() -> Unit)? = null,
 ) {
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -191,13 +194,25 @@ internal fun DownloadItemActionSheet(
             RavenGroupedSection {
                 RavenGroupedRow(
                     title = if (item.pinnedKeep) "取消保留" else "保留此下载",
-                    subtitle = "自动清理时跳过已标记保留的下载",
-                    icon = Icons.Outlined.OfflinePin,
+                    subtitle = "批量清理与自动清理时默认跳过已标记保留的下载",
+                    icon = Icons.Outlined.Lock,
                     onClick = {
                         onDismiss()
                         onTogglePinnedKeep()
                     },
                 )
+                if (onCancelQueued != null) {
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedRow(
+                        title = "取消排队",
+                        subtitle = "移出进行中队列，保留已下载缓存以便后续重试",
+                        icon = Icons.Outlined.Cancel,
+                        onClick = {
+                            onDismiss()
+                            onCancelQueued()
+                        },
+                    )
+                }
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "删除下载与缓存文件",
@@ -356,6 +371,64 @@ internal fun GalleryIntegrityAuditSheet(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun DownloadBatchGroupEditorSheet(
+    selectedCount: Int,
+    existingGroups: List<String>,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var groupName by rememberSaveable { mutableStateOf("") }
+
+    RavenBottomSheet(
+        onDismissRequest = onDismiss,
+        title = "批量设置分组",
+        subtitle = "将已选 $selectedCount 项归入同一分组，留空则清除分组",
+        modifier = Modifier.testTag("download_batch_group_sheet"),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LibraryTextInputField(
+                value = groupName,
+                onValueChange = { groupName = it.take(40) },
+                placeholder = "留空则清除分组，例如：长途离线、合集",
+            )
+            if (existingGroups.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    existingGroups.forEach { existing ->
+                        RavenFilterChip(
+                            label = existing,
+                            selected = groupName.trim() == existing,
+                            onClick = { groupName = existing },
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                RavenSecondaryButton(
+                    text = "取消",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                )
+                RavenPrimaryButton(
+                    text = "应用分组",
+                    onClick = {
+                        onSave(groupName.trim())
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1f),
+                    variant = RavenPrimaryButtonVariant.Cta,
+                    maxLines = 2,
+                )
             }
         }
     }

@@ -6,8 +6,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FolderZip
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +31,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,11 +42,15 @@ import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.LibraryFtsDao
 import com.raven.app.core.database.dao.LibrarySearchHit
 import com.raven.app.core.database.repository.DownloadStateRepository
+import com.raven.app.core.database.repository.LibrarySearchRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenGroupedDivider
+import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
-import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
@@ -62,6 +81,7 @@ internal class LibrarySearchViewModel(
     private val dispatchers: AppDispatchers,
     private val privateLibrary: PrivateLibraryAccess,
     private val shelfRepository: ShelfRepository? = null,
+    private val searchRepository: LibrarySearchRepository? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(LibrarySearchState())
     val state = _state.asStateFlow()
@@ -97,15 +117,20 @@ internal class LibrarySearchViewModel(
                             .toList()
                     }
                     _state.value = try {
-                        val visibleSmartIds = shelfRepository?.observeSmartShelves()?.first()
-                            ?.mapTo(hashSetOf()) { it.id }
-                        val hits = searchDao.search(
-                            query = query,
-                            hiddenSites = policy.hiddenSiteIds.map { it.value },
-                            revealPrivate = policy.revealPrivate,
-                        ).filter { hit ->
-                            hit.source != "smart_shelves" || visibleSmartIds == null || hit.targetId in visibleSmartIds
-                        }.map { hit ->
+                        val rawHits = if (searchRepository != null) {
+                            searchRepository.search(query = query, limit = 50, includeUnlocked = true)
+                        } else {
+                            val visibleSmartIds = shelfRepository?.observeSmartShelves()?.first()
+                                ?.mapTo(hashSetOf()) { it.id }
+                            searchDao.search(
+                                query = query,
+                                hiddenSites = policy.hiddenSiteIds.map { it.value },
+                                revealPrivate = policy.revealPrivate,
+                            ).filter { hit ->
+                                hit.source != "smart_shelves" || visibleSmartIds == null || hit.targetId in visibleSmartIds
+                            }
+                        }
+                        val hits = rawHits.map { hit ->
                             if (hit.title.isBlank() && hit.source == "local_media_metadata") {
                                 val fallback = bookTitleById[hit.mediaId] ?: hit.subtitle.ifBlank { "本地作品" }
                                 hit.copy(title = fallback)
@@ -176,6 +201,26 @@ internal class LibrarySearchViewModel(
 }
 
 @Composable
+internal fun LibrarySearchIconButton(navigator: LibraryNavigator) {
+    val colors = LocalRavenColors.current
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    IconButton(
+        onClick = { isOpen = true },
+        modifier = Modifier.testTag("library_search_icon_button"),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = "搜索资料库",
+            tint = colors.inkPrimary,
+        )
+    }
+    if (isOpen) {
+        val viewModel: LibrarySearchViewModel = koinViewModel()
+        LibrarySearchSheet(navigator, viewModel) { isOpen = false }
+    }
+}
+
+@Composable
 internal fun LibrarySearchEntry(navigator: LibraryNavigator) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     RavenSecondaryButton(
@@ -196,62 +241,117 @@ private fun LibrarySearchSheet(
     viewModel: LibrarySearchViewModel,
     onDismiss: () -> Unit,
 ) {
+    val colors = LocalRavenColors.current
     var query by rememberSaveable { mutableStateOf("") }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { viewModel.search(query) }
     RavenBottomSheet(title = "搜索资料库", onDismissRequest = onDismiss) {
-        RavenSearchField(
-            query = query,
-            onQueryChange = {
-                query = it.take(200)
-                viewModel.search(query)
-            },
-            placeholder = "作品、作者、片单、书签、标签",
+        Column(
             modifier = Modifier.fillMaxWidth(),
-        )
-        val status = when {
-            query.isBlank() -> null
-            state.pending -> "搜索中…"
-            state.failed -> "资料库索引暂不可用"
-            state.indexed.isEmpty() && state.imported.isEmpty() -> "没有匹配的资料"
-            else -> null
-        }
-        status?.let { Text(it, modifier = Modifier.padding(vertical = 12.dp)) }
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(state.imported, key = { "imported:${it.id}" }) { item ->
-                ResultRow(item.title, "本地导入") {
-                    scope.launch {
-                        viewModel.openImportedResult(navigator, item)
-                        onDismiss()
-                    }
-                }
+            RavenSearchField(
+                query = query,
+                onQueryChange = {
+                    query = it.take(200)
+                    viewModel.search(query)
+                },
+                placeholder = "作品、作者、片单、书签、标签",
+                modifier = Modifier.fillMaxWidth(),
+            )
+            val status = when {
+                query.isBlank() -> null
+                state.pending -> "搜索中…"
+                state.failed -> "资料库索引暂不可用"
+                state.indexed.isEmpty() && state.imported.isEmpty() -> "没有匹配的资料"
+                else -> null
             }
-            items(state.indexed, key = { "indexed:${it.rowId}" }) { hit ->
-                val open: (() -> Unit)? = if (hit.source == "tag_translations") null else {
-                    {
-                        scope.launch {
-                            viewModel.openResult(navigator, hit)
-                            onDismiss()
+            status?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.failed) colors.error else colors.inkSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                )
+            }
+            if (state.imported.isNotEmpty() || state.indexed.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (state.imported.isNotEmpty()) {
+                        item(key = "section_imported") {
+                            RavenGroupedSection(title = "本地导入 (${state.imported.size})") {
+                                state.imported.forEachIndexed { index, item ->
+                                    RavenGroupedRow(
+                                        title = item.title,
+                                        subtitle = "本地导入 · ${item.kind.displayLabel()}",
+                                        icon = Icons.Outlined.FolderZip,
+                                        showChevron = true,
+                                        onClick = {
+                                            scope.launch {
+                                                viewModel.openImportedResult(navigator, item)
+                                                onDismiss()
+                                            }
+                                        },
+                                    )
+                                    if (index < state.imported.lastIndex) {
+                                        RavenGroupedDivider(insetWithIcon = true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (state.indexed.isNotEmpty()) {
+                        item(key = "section_indexed") {
+                            RavenGroupedSection(title = "资料库结果 (${state.indexed.size})") {
+                                state.indexed.forEachIndexed { index, hit ->
+                                    val open: (() -> Unit)? = if (hit.source == "tag_translations") null else {
+                                        {
+                                            scope.launch {
+                                                viewModel.openResult(navigator, hit)
+                                                onDismiss()
+                                            }
+                                        }
+                                    }
+                                    val subtitle = listOf(hit.sourceLabel(), hit.subtitle)
+                                        .filter(String::isNotBlank)
+                                        .joinToString(" · ")
+                                    RavenGroupedRow(
+                                        title = hit.title,
+                                        subtitle = subtitle.takeIf(String::isNotBlank),
+                                        icon = hit.sourceIcon(),
+                                        showChevron = open != null,
+                                        onClick = open,
+                                    )
+                                    if (index < state.indexed.lastIndex) {
+                                        RavenGroupedDivider(insetWithIcon = true)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                ResultRow(hit.title, listOf(hit.sourceLabel(), hit.subtitle).filter(String::isNotBlank).joinToString(" · "), open)
             }
         }
     }
 }
 
-@Composable
-private fun ResultRow(title: String, subtitle: String, onOpen: (() -> Unit)?) {
-    Column(Modifier.fillMaxWidth()) {
-        if (onOpen == null) Text(title, style = MaterialTheme.typography.titleSmall)
-        else RavenTextButton(text = title, onClick = onOpen, maxLines = 2)
-        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall)
-    }
+private fun LibrarySearchHit.sourceIcon(): ImageVector = when (source) {
+    "favorites", "media_likes" -> Icons.Outlined.FavoriteBorder
+    "smart_shelves" -> Icons.Outlined.AutoAwesome
+    "shelves", "shelf_items" -> Icons.Outlined.Collections
+    "watch_progress", "reading_progress" -> Icons.Outlined.History
+    "time_bookmarks", "page_bookmarks" -> Icons.Outlined.BookmarkBorder
+    "image_favorites" -> Icons.Outlined.Image
+    "download_items" -> Icons.Outlined.Download
+    "series_follows" -> Icons.Outlined.NotificationsActive
+    "local_media_metadata" -> Icons.Outlined.FolderZip
+    "tag_translations" -> Icons.Outlined.Translate
+    else -> Icons.Outlined.BookmarkBorder
 }
 
 private fun LibrarySearchHit.sourceLabel(): String = when (source) {

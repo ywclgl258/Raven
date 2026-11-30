@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -92,43 +93,20 @@ data class ProfileUiState(
     val activeSite: SiteDescriptor? = null,
     val activeSiteSupportsAccount: Boolean = false,
     val isIncognito: Boolean = false,
+    val webDavLastSyncAt: Long = 0L,
+    val webDavHasConflict: Boolean = false,
     val heroItem: ProfileHeroItem? = null,
     val continueItems: List<ProfileContinueItem> = emptyList(),
+    val shelfContinueItems: List<ProfileContinueItem> = emptyList(),
     val watchLaterItems: List<ShelfItem> = emptyList(),
-    val savedSearches: List<SavedSearch> = emptyList(),
     val unfinishedSmartShelfId: String? = null,
     val unreadInboxCount: Int = 0,
-    val activeDownloadCount: Int = 0,
-    val completedDownloadCount: Int = 0,
-    val pausedDownloadCount: Int = 0,
-    val attentionDownloadCount: Int = 0,
-    val totalDownloadCount: Int = 0,
     val totalHistoryCount: Int = 0,
-    val totalFavoriteCount: Int = 0,
-    val imageFavoriteCount: Int = 0,
     val tagSubscriptionCount: Int = 0,
-    val localContentCount: Int = 0,
     val siteLabels: Map<SiteId, String> = emptyMap(),
 ) {
     val hasAnyContent: Boolean
-        get() = heroItem != null || continueItems.isNotEmpty() || watchLaterItems.isNotEmpty() || savedSearches.isNotEmpty()
-
-    /**
-     * Surfaces attention states first (failed/cancelled), then paused, active transfer, and completed
-     * so the hub never hides a failed or stalled download behind a green completion count.
-     */
-    val downloadSummary: String
-        get() {
-            val segments = buildList {
-                if (attentionDownloadCount > 0) add("$attentionDownloadCount 项需处理")
-                if (pausedDownloadCount > 0) add("$pausedDownloadCount 项已暂停")
-                if (activeDownloadCount > 0) add("$activeDownloadCount 项进行中")
-                if (completedDownloadCount > 0) add("$completedDownloadCount 项已完成")
-            }
-            return segments.joinToString(" · ").ifEmpty {
-                if (totalDownloadCount > 0) "$totalDownloadCount 项" else "暂无下载"
-            }
-        }
+        get() = heroItem != null || continueItems.isNotEmpty() || watchLaterItems.isNotEmpty()
 }
 
 private data class ProfileActivitySnapshot(
@@ -137,21 +115,9 @@ private data class ProfileActivitySnapshot(
     val watchLater: List<ShelfItem>,
 )
 
-private data class ProfileStatsSnapshot(
-    val savedSearches: List<SavedSearch>,
+private data class ProfileMetaSnapshot(
     val unreadInboxCount: Int,
-    val activeDownloadCount: Int,
-    val completedDownloadCount: Int,
-    val pausedDownloadCount: Int,
-    val attentionDownloadCount: Int,
-    val totalDownloadCount: Int,
-    val favoriteCount: Int,
-)
-
-private data class ProfileContentSnapshot(
     val tagSubscriptionCount: Int,
-    val imageFavoriteCount: Int,
-    val localContentCount: Int,
     val unfinishedSmartShelfId: String?,
 )
 
@@ -159,10 +125,10 @@ class ProfileViewModel(
     private val historyRepository: HistoryRepository,
     private val shelfRepository: ShelfRepository,
     private val subscriptionRepository: SubscriptionRepository,
-    private val favoriteRepository: FavoriteRepository,
-    private val bookmarkRepository: BookmarkRepository,
-    private val localLibraryImporter: LocalLibraryImporter,
-    private val downloadGateway: LibraryDownloadGateway,
+    private val favoriteRepository: FavoriteRepository? = null,
+    private val bookmarkRepository: BookmarkRepository? = null,
+    private val localLibraryImporter: LocalLibraryImporter? = null,
+    private val downloadGateway: LibraryDownloadGateway? = null,
     private val preferencesRepository: PreferencesRepository,
     private val siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
@@ -183,34 +149,14 @@ class ProfileViewModel(
         )
     }
 
-    private val statsFlow = combine(
-        subscriptionRepository.observeSavedSearches(),
+    private val metaFlow = combine(
         subscriptionRepository.observeUnreadCount(),
-        downloadGateway.downloads,
-        favoriteRepository.observeMediaFavorites(),
-    ) { savedSearches, unreadCount, downloads, favorites ->
-        ProfileStatsSnapshot(
-            savedSearches = savedSearches,
-            unreadInboxCount = unreadCount,
-            activeDownloadCount = downloads.count { it.status.isActiveTransfer() },
-            completedDownloadCount = downloads.count { it.status == DownloadStatus.COMPLETED },
-            pausedDownloadCount = downloads.count { it.status == DownloadStatus.PAUSED },
-            attentionDownloadCount = downloads.count { it.status.needsAttention() },
-            totalDownloadCount = downloads.size,
-            favoriteCount = favorites.size,
-        )
-    }
-
-    private val contentFlow = combine(
         subscriptionRepository.observeAllSubscriptions(),
-        bookmarkRepository.observeImageFavorites(),
-        localLibraryImporter.books.filterLibraryMedia(privateLibrary, { SiteId.LOCAL }, { it.id }),
         shelfRepository.observeSmartShelves(),
-    ) { subscriptions, imageFavorites, localBooks, smartShelves ->
-        ProfileContentSnapshot(
+    ) { unreadCount, subscriptions, smartShelves ->
+        ProfileMetaSnapshot(
+            unreadInboxCount = unreadCount,
             tagSubscriptionCount = subscriptions.size,
-            imageFavoriteCount = imageFavorites.size,
-            localContentCount = localBooks.size,
             unfinishedSmartShelfId = smartShelves
                 .asSequence()
                 .filter { it.rule == SmartShelfRule.UNFINISHED }
@@ -223,19 +169,19 @@ class ProfileViewModel(
     val uiState: StateFlow<ProfileUiState> = combine(
         selectedFilter,
         activityFlow,
-        statsFlow,
-        contentFlow,
+        metaFlow,
         preferencesRepository.settings,
-    ) { filter, activity, stats, content, settings ->
+    ) { filter, activity, meta, settings ->
         buildUiState(
             filter = filter,
             activity = activity,
-            stats = stats,
-            content = content,
+            meta = meta,
             activeSiteId = settings.activeSiteId,
             isIncognito = settings.incognitoMode,
+            webDavLastSyncAt = settings.webDavLastSyncAt,
+            webDavHasConflict = settings.webDavAutoSync.hasConflict,
         )
-    }.stateIn(
+    }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = ProfileUiState(isLoading = true),
@@ -260,10 +206,11 @@ class ProfileViewModel(
     private fun buildUiState(
         filter: LibraryMediaFilter,
         activity: ProfileActivitySnapshot,
-        stats: ProfileStatsSnapshot,
-        content: ProfileContentSnapshot,
+        meta: ProfileMetaSnapshot,
         activeSiteId: SiteId,
         isIncognito: Boolean,
+        webDavLastSyncAt: Long,
+        webDavHasConflict: Boolean,
     ): ProfileUiState {
         val kindFilter = filter.mediaKind
 
@@ -271,20 +218,21 @@ class ProfileViewModel(
             .asSequence()
             .filter { CompletionPolicy.isWatchStarted(it) && !CompletionPolicy.isWatchCompleted(it) }
             .map { watch ->
+                val resolvedKind = siteRegistry.resolveWatchMediaKind(watch.siteId)
                 ProfileContinueItem(
                     siteId = watch.siteId,
                     siteLabel = siteRegistry.displayNameFor(watch.siteId),
                     workId = watch.mediaId,
                     mediaId = watch.mediaId,
                     url = watch.url,
-                    kind = MediaKind.VIDEO,
+                    kind = resolvedKind,
                     title = watch.title,
                     coverUrl = watch.coverUrl,
                     progressFraction = watch.progressFraction,
                     resumeLabel = watch.resumeCaption(),
                     updatedAt = watch.updatedAt,
                     resumePage = 1,
-                    mediaItem = watch.toMediaItem(),
+                    mediaItem = watch.toMediaItem().copy(kind = resolvedKind),
                 )
             }
 
@@ -322,13 +270,15 @@ class ProfileViewModel(
             continueItems = allContinue,
             watchLaterItems = filteredWatchLater,
         )
+        val shelfContinueItems = if (heroItem?.source == ProfileHeroSource.CONTINUE_ACTIVITY) {
+            allContinue.drop(1)
+        } else {
+            allContinue
+        }
 
         val siteLabels = buildMap {
             allContinue.forEach { put(it.siteId, it.siteLabel) }
             filteredWatchLater.forEach { put(it.siteId, siteRegistry.displayNameFor(it.siteId)) }
-            stats.savedSearches.forEach { search ->
-                search.siteIds.forEach { id -> put(id, siteRegistry.displayNameFor(id)) }
-            }
         }
 
         val activePlugin = siteRegistry.get(activeSiteId)
@@ -341,22 +291,16 @@ class ProfileViewModel(
             activeSite = activePlugin?.descriptor,
             activeSiteSupportsAccount = activeSiteSupportsAccount,
             isIncognito = isIncognito,
+            webDavLastSyncAt = webDavLastSyncAt,
+            webDavHasConflict = webDavHasConflict,
             heroItem = heroItem,
             continueItems = allContinue,
+            shelfContinueItems = shelfContinueItems,
             watchLaterItems = filteredWatchLater,
-            savedSearches = stats.savedSearches,
-            unfinishedSmartShelfId = content.unfinishedSmartShelfId,
-            unreadInboxCount = stats.unreadInboxCount,
-            activeDownloadCount = stats.activeDownloadCount,
-            completedDownloadCount = stats.completedDownloadCount,
-            pausedDownloadCount = stats.pausedDownloadCount,
-            attentionDownloadCount = stats.attentionDownloadCount,
-            totalDownloadCount = stats.totalDownloadCount,
+            unfinishedSmartShelfId = meta.unfinishedSmartShelfId,
+            unreadInboxCount = meta.unreadInboxCount,
             totalHistoryCount = activity.watches.size + activity.readings.size,
-            totalFavoriteCount = stats.favoriteCount,
-            imageFavoriteCount = content.imageFavoriteCount,
-            tagSubscriptionCount = content.tagSubscriptionCount,
-            localContentCount = content.localContentCount,
+            tagSubscriptionCount = meta.tagSubscriptionCount,
             siteLabels = siteLabels,
         )
     }
@@ -367,6 +311,11 @@ class ProfileViewModel(
     ): ProfileHeroItem? {
         val topContinue = continueItems.firstOrNull()
         if (topContinue != null) {
+            val actionLabel = when {
+                topContinue.kind.isAudio -> "继续收听"
+                topContinue.kind.isVideo -> "继续观看"
+                else -> "继续阅读"
+            }
             return ProfileHeroItem(
                 source = ProfileHeroSource.CONTINUE_ACTIVITY,
                 siteId = topContinue.siteId,
@@ -377,9 +326,9 @@ class ProfileViewModel(
                 title = topContinue.title,
                 coverUrl = topContinue.coverUrl,
                 progressFraction = topContinue.progressFraction.takeIf { it > 0f },
-                statusBadge = if (topContinue.kind.isVideo) "继续观看" else "继续阅读",
+                statusBadge = actionLabel,
                 resumeCaption = "${topContinue.siteLabel} · ${topContinue.resumeLabel}",
-                ctaLabel = if (topContinue.kind.isVideo) "继续观看" else "继续阅读",
+                ctaLabel = actionLabel,
                 resumePage = topContinue.resumePage,
                 mediaItem = topContinue.mediaItem,
             )
@@ -388,6 +337,11 @@ class ProfileViewModel(
         val fallback = watchLaterItems.firstOrNull { !it.completed } ?: watchLaterItems.firstOrNull()
         if (fallback != null) {
             val siteLabel = siteRegistry.displayNameFor(fallback.siteId)
+            val actionLabel = when {
+                fallback.kind.isAudio -> "开始收听"
+                fallback.kind.isVideo -> "开始观看"
+                else -> "开始阅读"
+            }
             return ProfileHeroItem(
                 source = ProfileHeroSource.WATCH_LATER_FALLBACK,
                 siteId = fallback.siteId,
@@ -400,7 +354,7 @@ class ProfileViewModel(
                 progressFraction = null,
                 statusBadge = "稍后看推荐",
                 resumeCaption = "$siteLabel · ${fallback.kind.displayLabel()}",
-                ctaLabel = if (fallback.kind.isVideo) "开始观看" else "开始阅读",
+                ctaLabel = actionLabel,
                 resumePage = 1,
                 mediaItem = fallback.toMediaItem(),
             )

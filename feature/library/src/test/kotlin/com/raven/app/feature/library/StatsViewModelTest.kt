@@ -428,6 +428,188 @@ class StatsViewModelTest {
         }
     }
 
+    @Test
+    fun `private library access hides hidden sites from totals breakdowns and cached top tags until unlocked`() = runTest {
+        val now = 1_700_000_000_000L
+        val harness = LibraryTestHarness(
+            dispatcher = mainRule.dispatcher,
+            localRootDir = tempFolder.newFolder("stats_private"),
+            nowMs = now,
+        )
+        val privateDao = InMemoryPrivateLibraryDao()
+        val privateAccess = com.raven.app.core.database.PrivateLibraryAccess(
+            settings = harness.settingsDataStore,
+            dao = privateDao,
+            scope = backgroundScope,
+        )
+        harness.preferencesRepository.setSiteHidden(SiteId.NHENTAI, true)
+
+        harness.historyRepository.saveWatchProgress(
+            WatchProgress(
+                siteId = SiteId.R34V,
+                mediaId = "pub-v1",
+                url = "https://rule34video.com/video/pub-v1/",
+                title = "Public Video",
+                positionMs = 60_000L,
+                durationMs = 120_000L,
+                updatedAt = now - 1_000L,
+            ),
+        )
+        harness.historyRepository.saveReadingProgress(
+            ReadingProgress(
+                siteId = SiteId.NHENTAI,
+                mediaId = "sec-c1",
+                url = "https://nhentai.net/g/sec-c1/",
+                title = "Secret Comic",
+                kind = MediaKind.COMIC,
+                currentPage = 42,
+                totalPages = 50,
+                updatedAt = now - 2_000L,
+            ),
+        )
+        harness.mediaTagCacheRepository.upsertTags(
+            siteId = SiteId.R34V,
+            mediaId = "pub-v1",
+            tags = listOf(TagRef(slug = "public_tag", label = "公开标签")),
+        )
+        harness.mediaTagCacheRepository.upsertTags(
+            siteId = SiteId.NHENTAI,
+            mediaId = "sec-c1",
+            tags = listOf(TagRef(slug = "secret_tag", label = "秘密标签")),
+        )
+
+        val vm = StatsViewModel(
+            historyRepository = harness.historyRepository,
+            favoriteRepository = harness.favoriteRepository,
+            shelfRepository = harness.shelfRepository,
+            downloadGateway = harness.downloadGateway,
+            mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            siteRegistry = harness.siteRegistry,
+            clock = harness.clock,
+            dispatchers = harness.dispatchers,
+            privateLibrary = privateAccess,
+        )
+
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            val locked = expectMostRecentItem()
+            assertEquals(1, locked.totalWatchedCount)
+            assertEquals(0, locked.totalReadCount)
+            assertEquals(0, locked.totalReadPages)
+            assertEquals(listOf(SiteId.R34V), locked.siteBreakdowns.map { it.siteId })
+            assertTrue(locked.topTags.any { it.slug == "public_tag" })
+            assertFalse(locked.topTags.any { it.slug == "secret_tag" })
+
+            privateAccess.unlock()
+            advanceUntilIdle()
+            val unlocked = expectMostRecentItem()
+            assertEquals(1, unlocked.totalReadCount)
+            assertEquals(42, unlocked.totalReadPages)
+            assertTrue(unlocked.topTags.any { it.slug == "secret_tag" })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `computes mediaKindShares and dailyActivity buckets across ranges`() = runTest {
+        val now = 1_700_000_000_000L
+        val day = 24L * 60L * 60L * 1000L
+        val audioSite = SiteId.of("asmr")
+        val audioPlugin = FakeLibrarySitePlugin(
+            descriptor = com.raven.app.core.model.SiteDescriptor(
+                id = audioSite,
+                displayName = "ASMR ONE",
+                shortName = "ASMR",
+                primaryKind = MediaKind.AUDIO,
+                defaultHost = "asmr.one",
+            ),
+        )
+        val harness = LibraryTestHarness(
+            dispatcher = mainRule.dispatcher,
+            localRootDir = tempFolder.newFolder("stats_charts"),
+            nowMs = now,
+            plugins = defaultTestPlugins() + audioPlugin,
+        )
+        harness.historyRepository.saveWatchProgress(
+            WatchProgress(
+                siteId = SiteId.R34V,
+                mediaId = "v1",
+                url = "https://rule34video.com/video/v1/",
+                title = "V1",
+                positionMs = 60_000L,
+                durationMs = 120_000L,
+                updatedAt = now,
+            ),
+        )
+        harness.historyRepository.saveWatchProgress(
+            WatchProgress(
+                siteId = audioSite,
+                mediaId = "a1",
+                url = "https://asmr.one/work/a1",
+                title = "Audio 1",
+                positionMs = 90_000L,
+                durationMs = 180_000L,
+                updatedAt = now - day,
+            ),
+        )
+        harness.historyRepository.saveReadingProgress(
+            ReadingProgress(
+                siteId = SiteId.NHENTAI,
+                mediaId = "c1",
+                url = "https://nhentai.net/g/c1/",
+                title = "Comic 1",
+                kind = MediaKind.COMIC,
+                currentPage = 10,
+                totalPages = 20,
+                updatedAt = now - 2L * day,
+            ),
+        )
+        harness.favoriteRepository.add(
+            FavoriteItem(
+                siteId = SiteId.EVERIA,
+                targetId = "p1",
+                kind = FavoriteKind.PHOTO,
+                title = "Photo 1",
+                url = "https://everia.club/p1/",
+                addedAt = now - 10L * day,
+            ),
+        )
+
+        val vm = statsViewModel(harness)
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            val all = expectMostRecentItem()
+            assertEquals(4, all.mediaKindShares.size)
+            assertEquals(
+                mapOf(
+                    MediaKind.VIDEO to 1,
+                    MediaKind.COMIC to 1,
+                    MediaKind.PHOTO to 1,
+                    MediaKind.AUDIO to 1,
+                ),
+                all.mediaKindShares.associate { it.kind to it.count },
+            )
+            assertEquals(14, all.dailyActivity.size)
+            assertEquals(4, all.dailyActivity.sumOf { it.count })
+
+            vm.selectRange(StatsTimeRange.LAST_7_DAYS)
+            advanceUntilIdle()
+            val week = expectMostRecentItem()
+            assertEquals(7, week.dailyActivity.size)
+            assertEquals(3, week.dailyActivity.sumOf { it.count })
+            assertEquals(3, week.mediaKindShares.size)
+
+            vm.selectRange(StatsTimeRange.LAST_30_DAYS)
+            advanceUntilIdle()
+            val month = expectMostRecentItem()
+            assertEquals(30, month.dailyActivity.size)
+            assertEquals(4, month.dailyActivity.sumOf { it.count })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private fun statsViewModel(harness: LibraryTestHarness): StatsViewModel = StatsViewModel(
         historyRepository = harness.historyRepository,
         favoriteRepository = harness.favoriteRepository,
@@ -436,5 +618,6 @@ class StatsViewModelTest {
         mediaTagCacheRepository = harness.mediaTagCacheRepository,
         siteRegistry = harness.siteRegistry,
         clock = harness.clock,
+        dispatchers = harness.dispatchers,
     )
 }

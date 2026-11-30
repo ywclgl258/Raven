@@ -1,9 +1,11 @@
 package com.raven.app.feature.library
 
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -163,6 +165,7 @@ internal fun LocalImportPanel(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LocalBookGridCard(
     book: LocalBook,
@@ -171,6 +174,7 @@ internal fun LocalBookGridCard(
     onRemoveClick: () -> Unit,
     modifier: Modifier = Modifier,
     selected: Boolean? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
 
@@ -184,7 +188,11 @@ internal fun LocalBookGridCard(
                 shape = RavenShapes.CardShape,
             )
             .ravenSpringPress()
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .testTag("local_book_card_${book.id}"),
     ) {
         Box(
@@ -238,19 +246,24 @@ internal fun LocalBookGridCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(colors.badgeBackdrop)
+                        .size(48.dp)
                         .clickable(role = Role.Button, onClick = onRemoveClick),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.MoreVert,
-                        contentDescription = "更多操作",
-                        tint = colors.inkPrimary,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(colors.badgeBackdrop),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreVert,
+                            contentDescription = "更多操作",
+                            tint = colors.inkPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
         }

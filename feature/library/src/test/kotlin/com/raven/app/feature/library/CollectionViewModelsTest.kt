@@ -301,7 +301,7 @@ class CollectionViewModelsTest {
             assertEquals(0, afterDelete.totalCount)
             assertEquals(false, afterDelete.selectionMode)
             assertTrue(afterDelete.selectedIds.isEmpty())
-            assertEquals("已删除 2 项本地内容，并清理关联片单与历史记录", afterDelete.message)
+            assertEquals("已删除 2 项本地内容，并清理关联片单、收藏、书签与历史记录", afterDelete.message)
             assertTrue(harness.shelfRepository.observeShelfItems(shelf.id).first().isEmpty())
             cancelAndIgnoreRemainingEvents()
         }

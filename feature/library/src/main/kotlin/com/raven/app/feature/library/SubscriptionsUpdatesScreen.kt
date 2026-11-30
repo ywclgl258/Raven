@@ -42,14 +42,12 @@ fun SubscriptionsUpdatesScreen(
     initialPane: SubscriptionsUpdatesPane = SubscriptionsUpdatesPane.INBOX,
     modifier: Modifier = Modifier,
     initialSiteId: SiteId? = null,
-    inboxViewModel: SubscriptionsViewModel = koinViewModel(
-        key = "global_inbox",
-        parameters = { parametersOf(SubscriptionsParams(null)) },
-    ),
-    subscriptionsViewModel: SubscriptionsViewModel = koinViewModel(
-        key = "subscriptions_${initialSiteId?.value ?: "all"}",
+    sharedViewModel: SubscriptionsViewModel = koinViewModel(
+        key = "subscriptions_updates_${initialSiteId?.value ?: "all"}",
         parameters = { parametersOf(SubscriptionsParams(initialSiteId)) },
     ),
+    inboxViewModel: SubscriptionsViewModel = sharedViewModel,
+    subscriptionsViewModel: SubscriptionsViewModel = sharedViewModel,
 ) {
     val colors = LocalRavenColors.current
     var pane by rememberSaveable(initialPane) { mutableStateOf(initialPane) }

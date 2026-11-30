@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,12 +25,16 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,9 +61,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
+import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
+import com.raven.app.core.designsystem.component.RavenGroupedDivider
+import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
@@ -69,6 +79,7 @@ import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import org.koin.androidx.compose.koinViewModel
@@ -96,6 +107,7 @@ internal fun SubscriptionsScreen(
     var editorOpen by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf<SubscriptionGroup?>(null) }
     var deleteTarget by remember { mutableStateOf<SubscriptionGroup?>(null) }
+    var deleteSavedSearchTarget by remember { mutableStateOf<SavedSearch?>(null) }
     // The sheet closes only after the write actually succeeded; failures stay editable.
     LaunchedEffect(uiState.groupSaveToken) {
         if (uiState.groupSaveToken > 0) {
@@ -129,6 +141,15 @@ internal fun SubscriptionsScreen(
             } ?: follows
             seriesFollowWorkbench(filteredFollows, followMessage, navigator, workbench)
 
+            val filteredSavedSearches = uiState.selectedSiteId?.let { siteId ->
+                uiState.savedSearches.filter { siteId in it.siteIds }
+            } ?: uiState.savedSearches
+            savedSearchesManagementSection(
+                savedSearches = filteredSavedSearches,
+                siteLabels = uiState.siteLabels,
+                navigator = navigator,
+                onDelete = { deleteSavedSearchTarget = it },
+            )
         }
     }
 
@@ -168,12 +189,30 @@ internal fun SubscriptionsScreen(
     }
 
     deleteTarget?.let { group ->
-        LibraryConfirmBottomSheet(
+        RavenConfirmDialog(
+            onDismissRequest = { deleteTarget = null },
             title = "删除订阅「${group.label}」？",
             message = "将从 ${group.siteCount} 个站点取消订阅，并清除对应的标签更新记录。",
             confirmLabel = "删除订阅",
-            onConfirm = { viewModel.deleteSubscriptionGroup(group) },
-            onDismiss = { deleteTarget = null },
+            destructive = true,
+            onConfirm = {
+                deleteTarget = null
+                viewModel.deleteSubscriptionGroup(group)
+            },
+        )
+    }
+
+    deleteSavedSearchTarget?.let { saved ->
+        RavenConfirmDialog(
+            onDismissRequest = { deleteSavedSearchTarget = null },
+            title = "删除保存的搜索「${saved.name}」？",
+            message = "将移除该保存的搜索条件及其对应的收件箱更新记录。",
+            confirmLabel = "删除",
+            destructive = true,
+            onConfirm = {
+                deleteSavedSearchTarget = null
+                viewModel.deleteSavedSearch(saved)
+            },
         )
     }
 
@@ -326,6 +365,96 @@ private fun LazyListScope.subscriptionManagementItems(
         }
 }
 
+private fun LazyListScope.savedSearchesManagementSection(
+    savedSearches: List<SavedSearch>,
+    siteLabels: Map<SiteId, String>,
+    navigator: LibraryNavigator,
+    onDelete: (SavedSearch) -> Unit,
+) {
+    item(key = "saved_searches_section") {
+        val colors = LocalRavenColors.current
+        RavenGroupedSection(
+            title = "保存的搜索 (${savedSearches.size})",
+            modifier = Modifier
+                .padding(horizontal = 16.dp)
+                .testTag("subscriptions_saved_searches_section"),
+        ) {
+            if (savedSearches.isEmpty()) {
+                RavenGroupedRow(
+                    title = "暂无保存的搜索",
+                    subtitle = "在搜索页点击「保存搜索」即可在此统一管理与追踪更新。",
+                    icon = Icons.Outlined.Search,
+                )
+            } else {
+                savedSearches.forEachIndexed { index, saved ->
+                    val siteSummary = saved.siteIds.joinToString(" · ") { siteLabels[it] ?: it.value }
+                    val subtitle = buildList {
+                        if (saved.query.isNotBlank()) add("关键词：${saved.query}")
+                        if (siteSummary.isNotBlank()) add(siteSummary)
+                    }.joinToString(" · ")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button) {
+                                navigator.openSearch(
+                                    initialQuery = saved.query.takeIf(String::isNotBlank),
+                                    crossSite = saved.siteIds.size > 1,
+                                    sourceSiteId = saved.siteIds.firstOrNull(),
+                                )
+                            }
+                            .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
+                            .testTag("saved_search_row_${saved.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = saved.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (subtitle.isNotBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.inkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { onDelete(saved) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("delete_saved_search_${saved.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "删除保存的搜索",
+                                tint = colors.error,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    if (index < savedSearches.lastIndex) {
+                        RavenGroupedDivider(insetWithIcon = true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SubscriptionGroupRow(
     group: SubscriptionGroup,
@@ -340,6 +469,7 @@ private fun SubscriptionGroupRow(
     val siteNames = group.subscriptions
         .map { siteLabels[it.siteId] ?: it.siteId.value }
         .joinToString(" · ")
+    var menuExpanded by remember(group.key) { mutableStateOf(false) }
 
     Row(
         modifier = modifier
@@ -380,9 +510,9 @@ private fun SubscriptionGroupRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 RavenStatusPill(text = group.coverage.label, tone = RavenStatusTone.ACCENT)
                 RavenStatusPill(text = "${group.siteCount} 站点")
@@ -409,11 +539,11 @@ private fun SubscriptionGroupRow(
             IconButton(
                 onClick = onCheck,
                 enabled = !isChecking,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 if (isChecking) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
                         color = colors.crimson,
                     )
@@ -422,31 +552,48 @@ private fun SubscriptionGroupRow(
                         imageVector = Icons.Outlined.Refresh,
                         contentDescription = "检查整组更新",
                         tint = colors.inkSecondary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
-            IconButton(
-                onClick = onEdit,
-                modifier = Modifier.size(34.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Edit,
-                    contentDescription = "修改订阅",
-                    tint = colors.inkSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.size(34.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = "删除订阅",
-                    tint = colors.inkTertiary,
-                    modifier = Modifier.size(18.dp),
-                )
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = "订阅更多操作",
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = colors.surface2,
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("修改订阅", color = colors.inkPrimary) },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Edit, contentDescription = null, tint = colors.inkSecondary)
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onEdit()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("删除订阅", color = colors.error) },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error)
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        },
+                    )
+                }
             }
         }
     }
