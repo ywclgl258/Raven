@@ -383,10 +383,24 @@ class Asmr100SitePluginTest {
             url = "${Asmr100SitePlugin.API_BASE}/api/works?order=dl_count&sort=desc&page=1&pageSize=24",
             body = worksPayload(taggedWork, cleanWork),
         )
+        http.onMatching(
+            predicate = { request ->
+                request.url == "${Asmr100SitePlugin.API_BASE}/api/search/" &&
+                    request.body?.toString(Charsets.UTF_8).orEmpty().contains("\$-tag:舔耳\$")
+            },
+            responder = { request ->
+                com.raven.app.core.sitespi.SiteHttpResponse(
+                    code = 200,
+                    finalUrl = request.url,
+                    // Intentionally return both works to verify local ContentFilter defense-in-depth too.
+                    body = worksPayload(taggedWork, cleanWork).toByteArray(),
+                )
+            },
+        )
         val plugin = pluginFor(http)
         assertTrue(plugin.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.LISTING_TAGS))
-        assertTrue(!plugin.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.SERVER_EXCLUDE_TAGS))
-        assertTrue(!plugin.searchSource.supportsExcludeTags)
+        assertTrue(plugin.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.SERVER_EXCLUDE_TAGS))
+        assertTrue(plugin.searchSource.supportsExcludeTags)
 
         val homeAll = plugin.feedSource.loadHome()
         val parsedTags = homeAll.primaryFeedPage!!.items.first { it.id == "RJ50001" }.tags
@@ -395,6 +409,12 @@ class Asmr100SitePluginTest {
 
         val homeFiltered = plugin.feedSource.loadHome(excludeTags = listOf("舔耳"))
         assertEquals(listOf("RJ50002"), homeFiltered.primaryFeedPage!!.items.map { it.id })
+        assertTrue(
+            http.requests.any {
+                it.url == "${Asmr100SitePlugin.API_BASE}/api/search/" &&
+                    it.body?.toString(Charsets.UTF_8).orEmpty().contains("\$-tag:舔耳\$")
+            },
+        )
 
         // CancellationException thrown in popular branch must propagate instead of being swallowed
         val cancelHttp = FakeHttpClientAdapter()
