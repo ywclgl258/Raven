@@ -19,29 +19,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DoneAll
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Subscriptions
-import androidx.compose.material.icons.outlined.Tag
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
@@ -60,19 +41,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenCheckbox
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
+import com.raven.app.core.designsystem.component.RavenDropdownMenu
+import com.raven.app.core.designsystem.component.RavenDropdownMenuItem
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenRadioButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextField
 import com.raven.app.core.designsystem.component.RavenTutorialStep
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -224,13 +213,13 @@ internal fun SubscriptionsScreen(
                     badge = "订阅专用于标签",
                     title = "长按任意作品标签快速订阅",
                     description = "「订阅」只针对标签更新（作品请使用「收藏」）。除了在此手动添加，在任意作品详情页长按标签也能一键订阅或取消订阅。",
-                    icon = Icons.Outlined.Subscriptions,
+                    icon = RavenIcons.Outlined.Subscriptions,
                 ),
                 RavenTutorialStep(
                     badge = "多站聚合更新",
                     title = "一键检查全部订阅动态",
                     description = "同一标签可在多个站点聚合成一条订阅，点击右上角刷新按钮即可自动拉取各站最新作品并汇总到订阅收件箱。",
-                    icon = Icons.Outlined.NotificationsActive,
+                    icon = RavenIcons.Outlined.NotificationsActive,
                 ),
             ),
             onComplete = viewModel::completeSubscriptionsTutorial,
@@ -249,14 +238,14 @@ private fun SubscriptionsToolbar(uiState: SubscriptionsUiState, viewModel: Subsc
     ) {
         Text("${uiState.visibleSubscriptionGroups.size} 个标签订阅", modifier = Modifier.weight(1f), color = colors.inkSecondary)
         IconButton(onClick = onAdd, modifier = Modifier.testTag("subscriptions_add_button")) {
-            Icon(Icons.Outlined.Add, contentDescription = "添加订阅", tint = colors.inkPrimary)
+            Icon(RavenIcons.Outlined.Add, contentDescription = "添加订阅", tint = colors.inkPrimary)
         }
         IconButton(
             onClick = { viewModel.refreshAllUpdates() },
             enabled = !uiState.refreshProgress.isRefreshing,
             modifier = Modifier.testTag("subscriptions_refresh_button"),
         ) {
-            Icon(Icons.Outlined.Refresh, contentDescription = "检查更新", tint = colors.inkPrimary)
+            Icon(RavenIcons.Outlined.Refresh, contentDescription = "检查更新", tint = colors.inkPrimary)
         }
     }
 }
@@ -288,7 +277,7 @@ private fun LazyListScope.subscriptionManagementItems(
                     color = colors.inkPrimary,
                 )
                 if (p.totalSources > 0) {
-                    LinearProgressIndicator(
+                    RavenLinearProgress(
                         progress = {
                             (p.completedSources.toFloat() / p.totalSources.toFloat()).coerceIn(0f, 1f)
                         },
@@ -326,7 +315,7 @@ private fun LazyListScope.subscriptionManagementItems(
                 RavenEmptyState(
                     title = if (uiState.selectedSiteId == null) "暂无订阅设置" else "当前站点暂无订阅",
                     message = "添加标签 Slug 并选择单站点、多站点或全站点范围，即可在多个站点聚合成一条逻辑订阅。",
-                    icon = Icons.Outlined.Subscriptions,
+                    icon = RavenIcons.Outlined.Subscriptions,
                     actionLabel = "添加订阅",
                     onActionClick = onAdd,
                 )
@@ -336,7 +325,7 @@ private fun LazyListScope.subscriptionManagementItems(
                 RavenPrimaryButton(
                     text = "添加标签订阅",
                     onClick = onAdd,
-                    leadingIcon = Icons.Outlined.Add,
+                    leadingIcon = RavenIcons.Outlined.Add,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
@@ -383,7 +372,7 @@ private fun LazyListScope.savedSearchesManagementSection(
                 RavenGroupedRow(
                     title = "暂无保存的搜索",
                     subtitle = "在搜索页点击「保存搜索」即可在此统一管理与追踪更新。",
-                    icon = Icons.Outlined.Search,
+                    icon = RavenIcons.Outlined.Search,
                 )
             } else {
                 savedSearches.forEachIndexed { index, saved ->
@@ -408,7 +397,7 @@ private fun LazyListScope.savedSearchesManagementSection(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Search,
+                            imageVector = RavenIcons.Outlined.Search,
                             contentDescription = null,
                             tint = colors.inkSecondary,
                             modifier = Modifier.size(20.dp),
@@ -438,7 +427,7 @@ private fun LazyListScope.savedSearchesManagementSection(
                                 .testTag("delete_saved_search_${saved.id}"),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
+                                imageVector = RavenIcons.Outlined.DeleteOutline,
                                 contentDescription = "删除保存的搜索",
                                 tint = colors.error,
                                 modifier = Modifier.size(20.dp),
@@ -492,7 +481,7 @@ private fun SubscriptionGroupRow(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Outlined.Tag,
+                imageVector = RavenIcons.Outlined.Tag,
                 contentDescription = null,
                 tint = colors.crimson,
                 modifier = Modifier.size(18.dp),
@@ -542,14 +531,14 @@ private fun SubscriptionGroupRow(
                 modifier = Modifier.size(48.dp),
             ) {
                 if (isChecking) {
-                    CircularProgressIndicator(
+                    RavenCircularProgress(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
                         color = colors.crimson,
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Outlined.Refresh,
+                        imageVector = RavenIcons.Outlined.Refresh,
                         contentDescription = "检查整组更新",
                         tint = colors.inkSecondary,
                         modifier = Modifier.size(20.dp),
@@ -562,32 +551,28 @@ private fun SubscriptionGroupRow(
                     modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.MoreVert,
+                        imageVector = RavenIcons.Outlined.MoreVert,
                         contentDescription = "订阅更多操作",
                         tint = colors.inkSecondary,
                         modifier = Modifier.size(20.dp),
                     )
                 }
-                DropdownMenu(
+                RavenDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    containerColor = colors.surface2,
                 ) {
-                    DropdownMenuItem(
-                        text = { Text("修改订阅", color = colors.inkPrimary) },
-                        leadingIcon = {
-                            Icon(Icons.Outlined.Edit, contentDescription = null, tint = colors.inkSecondary)
-                        },
+                    RavenDropdownMenuItem(
+                        text = "修改订阅",
+                        leadingIcon = RavenIcons.Outlined.Edit,
                         onClick = {
                             menuExpanded = false
                             onEdit()
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text("删除订阅", color = colors.error) },
-                        leadingIcon = {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error)
-                        },
+                    RavenDropdownMenuItem(
+                        text = "删除订阅",
+                        leadingIcon = RavenIcons.Outlined.DeleteOutline,
+                        destructive = true,
                         onClick = {
                             menuExpanded = false
                             onDelete()
@@ -653,7 +638,7 @@ private fun SubscriptionEditorSheet(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedTextField(
+            RavenTextField(
                 value = slug,
                 onValueChange = { if (initialGroup == null) slug = it },
                 label = { Text("标签 Slug") },
@@ -666,38 +651,17 @@ private fun SubscriptionEditorSheet(
                 } else {
                     null
                 },
-                shape = RavenShapes.ControlShape,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = colors.inkPrimary,
-                    unfocusedTextColor = colors.inkPrimary,
-                    disabledTextColor = colors.inkTertiary,
-                    focusedContainerColor = colors.surface1,
-                    unfocusedContainerColor = colors.surface1,
-                    cursorColor = colors.crimson,
-                    focusedBorderColor = colors.crimson,
-                    unfocusedBorderColor = colors.outlineSubtle,
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("subscription_slug_field"),
             )
 
-            OutlinedTextField(
+            RavenTextField(
                 value = label,
                 onValueChange = { label = it.take(80) },
                 label = { Text("显示名称") },
                 placeholder = { Text("留空则使用 Slug") },
                 singleLine = true,
-                shape = RavenShapes.ControlShape,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = colors.inkPrimary,
-                    unfocusedTextColor = colors.inkPrimary,
-                    focusedContainerColor = colors.surface1,
-                    unfocusedContainerColor = colors.surface1,
-                    cursorColor = colors.crimson,
-                    focusedBorderColor = colors.crimson,
-                    unfocusedBorderColor = colors.outlineSubtle,
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("subscription_label_field"),
@@ -813,16 +777,17 @@ private fun SubscriptionEditorSheet(
                                             maxLines = 1,
                                         )
                                     }
-                                    Icon(
-                                        imageVector = if (selected) {
-                                            Icons.Outlined.CheckCircle
-                                        } else {
-                                            Icons.Outlined.RadioButtonUnchecked
-                                        },
-                                        contentDescription = null,
-                                        tint = if (selected) colors.crimson else colors.inkTertiary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
+                                    if (coverage == SubscriptionCoverage.SINGLE) {
+                                        RavenRadioButton(
+                                            selected = selected,
+                                            onClick = null,
+                                        )
+                                    } else {
+                                        RavenCheckbox(
+                                            checked = selected,
+                                            onCheckedChange = null,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -863,7 +828,7 @@ private fun SubscriptionEditorSheet(
                     },
                     enabled = canSave && !isSaving,
                     loading = isSaving,
-                    leadingIcon = if (initialGroup == null) Icons.Outlined.Add else Icons.Outlined.Edit,
+                    leadingIcon = if (initialGroup == null) RavenIcons.Outlined.Add else RavenIcons.Outlined.Edit,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("subscription_save_button"),

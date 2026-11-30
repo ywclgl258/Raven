@@ -11,14 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,10 +35,12 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenRadioButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
@@ -91,7 +86,7 @@ internal fun ShelfPickerBottomSheet(
                         title = summary.shelf.name,
                         subtitle = summary.shelf.note.takeIf { it.isNotBlank() },
                         value = "${summary.itemCount} 项",
-                        icon = if (summary.shelf.isPinned) Icons.Outlined.PushPin else Icons.Outlined.BookmarkBorder,
+                        icon = if (summary.shelf.isPinned) RavenIcons.Filled.PushPin else RavenIcons.Outlined.BookmarkBorder,
                         iconTint = if (summary.shelf.id == Shelf.WATCH_LATER_ID) colors.crimson else colors.inkPrimary,
                         showChevron = true,
                         onClick = {
@@ -108,7 +103,7 @@ internal fun ShelfPickerBottomSheet(
                     onClick = { creatingNew = true },
                     modifier = Modifier.fillMaxWidth(),
                     variant = RavenSecondaryButtonVariant.Surface1,
-                    leadingIcon = Icons.Outlined.Add,
+                    leadingIcon = RavenIcons.Outlined.Add,
                 )
             } else {
                 RavenGroupedSection(title = "新建片单") {
@@ -230,7 +225,7 @@ internal fun ShelfEditorBottomSheet(
                     RavenGroupedRow(
                         title = "删除片单",
                         subtitle = "仅删除片单分组，不会删除已下载或收藏记录",
-                        icon = Icons.Outlined.DeleteOutline,
+                        icon = RavenIcons.Outlined.DeleteOutline,
                         destructive = true,
                         onClick = onDelete,
                     )
@@ -413,7 +408,7 @@ internal fun SmartShelfEditorBottomSheet(
                 RavenGroupedSection {
                     RavenGroupedRow(
                         title = "删除智能片单",
-                        icon = Icons.Outlined.DeleteOutline,
+                        icon = RavenIcons.Outlined.DeleteOutline,
                         destructive = true,
                         onClick = onDelete,
                     )
@@ -479,14 +474,10 @@ private fun LegacySmartShelfFilters(
                 subtitle = rule.description(),
                 onClick = { onSelectRule(rule) },
                 trailingContent = {
-                    if (selected) {
-                        Icon(
-                            imageVector = Icons.Outlined.CheckCircle,
-                            contentDescription = "已选中",
-                            tint = colors.crimson,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    RavenRadioButton(
+                        selected = selected,
+                        onClick = null,
+                    )
                 },
             )
         }

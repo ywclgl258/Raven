@@ -17,13 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.Collections
-import androidx.compose.material.icons.outlined.FolderZip
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.WatchLater
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
@@ -56,6 +50,7 @@ import com.raven.app.core.designsystem.component.RavenListDetailLayout
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -296,19 +291,19 @@ fun LibraryHubScreenContent(
                     badge = "收藏与片单",
                     title = "待看、片单与全部收藏",
                     description = "「稍后观看」收纳待看作品，自定义片单与智能片单支持新建和编辑；「全部收藏」提供按站点筛选的完整收藏列表。",
-                    icon = Icons.Outlined.WatchLater,
+                    icon = RavenIcons.Outlined.WatchLater,
                 ),
                 RavenTutorialStep(
                     badge = "离线下载",
                     title = "离线内容统一管理",
                     description = "进行中、已完成与磁盘同步的下载全部集中在这里，顶部可切换瀑布流 / 列表视图并同步磁盘记录。",
-                    icon = Icons.Outlined.Collections,
+                    icon = RavenIcons.Outlined.Collections,
                 ),
                 RavenTutorialStep(
                     badge = "本地导入与单图收藏",
                     title = "本地内容与高光画面",
                     description = "本地导入 CBZ/ZIP、图片目录与本地视频离线观看；阅读器收藏的单页高光集中在「单图收藏」。",
-                    icon = Icons.Outlined.FolderZip,
+                    icon = RavenIcons.Outlined.FolderZip,
                 ),
             ),
             onComplete = onCompleteTutorial,
@@ -328,14 +323,14 @@ private fun DownloadsSyncButton(viewModel: DownloadsViewModel) {
         modifier = Modifier.testTag("downloads_sync_disk_button"),
     ) {
         if (state.isSyncingDisk) {
-            CircularProgressIndicator(
+            RavenCircularProgress(
                 modifier = Modifier.size(18.dp),
                 strokeWidth = 2.dp,
                 color = colors.crimson,
             )
         } else {
             Icon(
-                imageVector = Icons.Outlined.Sync,
+                imageVector = RavenIcons.Outlined.Sync,
                 contentDescription = "同步磁盘离线记录",
                 tint = colors.inkPrimary,
             )
@@ -419,7 +414,7 @@ private fun LibraryHubLayout(
                         modifier = Modifier.testTag("favorites_multiselect_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.CheckBox,
+                            imageVector = if (favoritesState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
                             contentDescription = "批量管理",
                             tint = if (favoritesState.selectionMode) colors.crimson else colors.inkPrimary,
                         )

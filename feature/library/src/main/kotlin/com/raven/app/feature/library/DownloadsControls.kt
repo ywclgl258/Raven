@@ -24,14 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +47,7 @@ import com.raven.app.core.designsystem.component.RavenDangerButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 
 /** 下载页筛选与批量控制层：搜索/展示行、状态标签、批量控制、高级筛选面板与空状态。 */
@@ -96,7 +89,7 @@ internal fun DownloadsSearchAndPresentationRow(
                 .testTag("downloads_filter_toggle_button"),
         ) {
             Icon(
-                imageVector = Icons.Outlined.FilterList,
+                imageVector = RavenIcons.Outlined.FilterList,
                 contentDescription = "筛选，已启用 ${uiState.activeExtraFilterCount} 项",
                 tint = if (uiState.activeExtraFilterCount > 0) colors.crimson else colors.inkPrimary,
             )
@@ -111,7 +104,7 @@ internal fun DownloadsSearchAndPresentationRow(
                 .testTag("downloads_layout_button"),
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.Sort,
+                imageVector = RavenIcons.AutoMirrored.Sort,
                 contentDescription = "排列与分组",
                 tint = if (uiState.sort != DownloadSort.RECENT || uiState.groupMode != DownloadGroupMode.NONE) {
                     colors.crimson
@@ -164,7 +157,7 @@ internal fun DownloadsBatchControls(
                 size = RavenButtonSize.Small,
                 variant = RavenSecondaryButtonVariant.Surface1,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                leadingIcon = Icons.Outlined.Pause,
+                leadingIcon = RavenIcons.Outlined.Pause,
             )
         }
         if (uiState.pausedCount > 0) {
@@ -175,7 +168,7 @@ internal fun DownloadsBatchControls(
                 size = RavenButtonSize.Small,
                 variant = RavenSecondaryButtonVariant.Surface1,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                leadingIcon = Icons.Outlined.PlayArrow,
+                leadingIcon = RavenIcons.Outlined.PlayArrow,
             )
         }
         if (uiState.attentionCount > 0) {
@@ -186,7 +179,7 @@ internal fun DownloadsBatchControls(
                 size = RavenButtonSize.Small,
                 variant = RavenSecondaryButtonVariant.CrimsonTint,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                leadingIcon = Icons.Outlined.Refresh,
+                leadingIcon = RavenIcons.Outlined.Refresh,
                 maxLines = 2,
             )
         }
@@ -203,7 +196,7 @@ internal fun DownloadsBatchControls(
                 size = RavenButtonSize.Small,
                 outlined = true,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                leadingIcon = Icons.Outlined.DeleteSweep,
+                leadingIcon = RavenIcons.Outlined.DeleteSweep,
                 maxLines = 2,
             )
         }
@@ -343,7 +336,7 @@ internal fun DownloadsEmptyState(
             } else {
                 "切换上方状态标签或清除筛选条件即可查看其他下载任务。"
             },
-            icon = Icons.Outlined.Download,
+            icon = RavenIcons.Outlined.Download,
             actionLabel = if (noDownloadsAtAll) "去搜索作品" else "清除筛选",
             onActionClick = if (noDownloadsAtAll) onSearch else onResetFilters,
         )

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenTextButton
@@ -99,7 +99,7 @@ internal fun DownloadsBatchProgressBanner(
             }
         }
         if (progress.total > 0) {
-            LinearProgressIndicator(
+            RavenLinearProgress(
                 progress = { (progress.processed.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f) },
                 color = colors.crimson,
                 trackColor = colors.surface3,

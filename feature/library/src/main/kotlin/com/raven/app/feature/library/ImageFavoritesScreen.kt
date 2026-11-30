@@ -34,18 +34,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
-import androidx.compose.material.icons.outlined.Collections
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -92,6 +80,8 @@ import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCheckbox
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenDangerButton
 import com.raven.app.core.designsystem.component.RavenEmptyState
@@ -105,6 +95,7 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenToolbarAction
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -425,7 +416,7 @@ fun ImageFavoritesScreen(
                     subtitle = "共 ${uiState.items.size} / ${uiState.totalCount} 张",
                     navigationIcon = {
                         IconButton(onClick = navigator::navigateBack) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = colors.inkPrimary)
+                            Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回", tint = colors.inkPrimary)
                         }
                     },
                     actions = {
@@ -453,14 +444,14 @@ fun ImageFavoritesScreen(
                     RavenToolbarAction(
                         id = "select_all",
                         label = "全选",
-                        icon = Icons.Outlined.SelectAll,
+                        icon = RavenIcons.Outlined.SelectAll,
                         enabled = !exporting && uiState.items.isNotEmpty(),
                         onClick = viewModel::selectAllVisible,
                     ),
                     RavenToolbarAction(
                         id = "export",
                         label = uiState.selection.exportProgress ?: "导出相册",
-                        icon = Icons.Outlined.Download,
+                        icon = RavenIcons.Outlined.Download,
                         enabled = !exporting && uiState.selection.ids.isNotEmpty(),
                         onClick = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || ContextCompat.checkSelfPermission(
@@ -476,7 +467,7 @@ fun ImageFavoritesScreen(
                     RavenToolbarAction(
                         id = "delete",
                         label = "取消收藏",
-                        icon = Icons.Outlined.DeleteOutline,
+                        icon = RavenIcons.Outlined.DeleteOutline,
                         destructive = true,
                         enabled = !exporting && uiState.selection.ids.isNotEmpty(),
                         onClick = { showBatchDeleteConfirm = true },
@@ -575,10 +566,9 @@ fun ImageFavoritesScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = if (clearAllInsteadOfFiltered) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                            contentDescription = null,
-                            tint = if (clearAllInsteadOfFiltered) colors.crimson else colors.inkSecondary,
+                        RavenCheckbox(
+                            checked = clearAllInsteadOfFiltered,
+                            onCheckedChange = null,
                         )
                         Text(
                             text = "改为清空全部 ${uiState.totalCount} 张单图收藏",
@@ -671,7 +661,7 @@ private fun ImageFavoritesGrid(
                         title = if (uiState.totalCount == 0) "暂无单图收藏" else "没有匹配的单图",
                         message = if (uiState.totalCount == 0) "在漫画或写真阅读器中收藏喜欢的单页图片。"
                         else "尝试清除关键词、站点或标签筛选。",
-                        icon = Icons.Outlined.Collections,
+                        icon = RavenIcons.Outlined.Collections,
                     )
                 }
             }
@@ -698,7 +688,7 @@ private fun ImageFavoritesGrid(
 @Composable
 private fun ImageFavoritesClearButton(onClick: () -> Unit, enabled: Boolean) {
     IconButton(onClick, enabled = enabled, modifier = Modifier.testTag("image_favorites_clear_button")) {
-        Icon(Icons.Outlined.DeleteOutline, contentDescription = "清空单图收藏")
+        Icon(RavenIcons.Outlined.DeleteOutline, contentDescription = "清空单图收藏")
     }
 }
 
@@ -716,7 +706,7 @@ private fun ImageFavoritesAlbumControls(
                     text = "幻灯片",
                     onClick = onPlay,
                     enabled = uiState.items.isNotEmpty(),
-                    leadingIcon = Icons.Outlined.PlayArrow,
+                    leadingIcon = RavenIcons.Outlined.PlayArrow,
                 )
             }
             item { RavenTextButton("多选", viewModel::enterSelection, enabled = uiState.items.isNotEmpty()) }
@@ -730,7 +720,7 @@ private fun ImageFavoritesAlbumControls(
                     label = uiState.selectedTag?.label ?: "标签筛选",
                     selected = uiState.selectedTag != null,
                     onClick = onFilterTags,
-                    leadingIcon = Icons.Outlined.FilterList,
+                    leadingIcon = RavenIcons.Outlined.FilterList,
                 )
             }
         }
@@ -802,7 +792,7 @@ private fun ImageFavoriteCard(
             }
             if (selected) {
                 Icon(
-                    imageVector = Icons.Outlined.Check,
+                    imageVector = RavenIcons.Outlined.Check,
                     contentDescription = null,
                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
                         .clip(RavenShapes.BadgeShape).background(colors.badgeBackdrop).padding(4.dp),
@@ -908,7 +898,7 @@ private fun ImageFavoritePreview(
                 modifier = Modifier.fillMaxWidth().aspectRatio(0.85f).clip(RavenShapes.CardShape)
                     .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
             )
-            RavenTextButton("从此页播放幻灯片", onPlay, leadingIcon = Icons.Outlined.PlayArrow)
+            RavenTextButton("从此页播放幻灯片", onPlay, leadingIcon = RavenIcons.Outlined.PlayArrow)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 RavenDangerButton("取消收藏", onDelete, Modifier.weight(1f), outlined = true, maxLines = 2)
                 RavenPrimaryButton(
@@ -997,7 +987,7 @@ private fun ImageFavoritesSlideshow(
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit,
                     )
-                    loading -> CircularProgressIndicator(color = slideColors.crimson)
+                    loading -> RavenCircularProgress(color = slideColors.crimson)
                     else -> Text(
                         text = "无法加载图片（点击退出）",
                         style = MaterialTheme.typography.bodyMedium,

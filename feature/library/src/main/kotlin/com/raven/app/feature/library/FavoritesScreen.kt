@@ -30,16 +30,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -77,6 +67,7 @@ import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -359,7 +350,7 @@ fun FavoritesScreen(
                 navigationIcon = {
                     IconButton(onClick = navigator::navigateBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = RavenIcons.AutoMirrored.ArrowBack,
                             contentDescription = "返回",
                             tint = colors.inkPrimary,
                         )
@@ -375,7 +366,7 @@ fun FavoritesScreen(
                         modifier = Modifier.testTag("favorites_multiselect_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.CheckBox,
+                            imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
                             contentDescription = "批量管理",
                             tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
                         )
@@ -386,7 +377,7 @@ fun FavoritesScreen(
                             modifier = Modifier.testTag("favorites_clear_site_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
+                                imageVector = RavenIcons.Outlined.DeleteOutline,
                                 contentDescription = "清空当前站点收藏",
                                 tint = colors.inkSecondary,
                             )
@@ -421,14 +412,14 @@ fun FavoritesScreen(
                     RavenToolbarAction(
                         id = "select_all",
                         label = "全选",
-                        icon = Icons.Outlined.SelectAll,
+                        icon = RavenIcons.Outlined.SelectAll,
                         enabled = uiState.items.isNotEmpty(),
                         onClick = viewModel::selectAllVisible,
                     ),
                     RavenToolbarAction(
                         id = "add_shelf",
                         label = "加入片单",
-                        icon = Icons.Outlined.BookmarkBorder,
+                        icon = RavenIcons.Outlined.BookmarkBorder,
                         enabled = selectedItems.isNotEmpty(),
                         onClick = {
                             if (selectedItems.isNotEmpty()) shelfPickerTargets = selectedItems
@@ -437,7 +428,7 @@ fun FavoritesScreen(
                     RavenToolbarAction(
                         id = "remove",
                         label = "移除",
-                        icon = Icons.Outlined.DeleteOutline,
+                        icon = RavenIcons.Outlined.DeleteOutline,
                         destructive = true,
                         enabled = selectedItems.isNotEmpty(),
                         onClick = {
@@ -594,7 +585,7 @@ private fun ColumnScope.FavoritesListContent(
                                         modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.BookmarkAdd,
+                                            imageVector = RavenIcons.Outlined.BookmarkAdd,
                                             contentDescription = "加入片单",
                                             tint = colors.inkSecondary,
                                             modifier = Modifier.size(20.dp),
@@ -605,7 +596,7 @@ private fun ColumnScope.FavoritesListContent(
                                         modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            imageVector = RavenIcons.Outlined.DeleteOutline,
                                             contentDescription = "取消收藏",
                                             tint = colors.inkTertiary,
                                             modifier = Modifier.size(20.dp),
@@ -648,9 +639,9 @@ private fun ColumnScope.FavoritesListContent(
                         ) {
                             Icon(
                                 imageVector = if (fav.kind == FavoriteKind.AUTHOR) {
-                                    Icons.Outlined.Person
+                                    RavenIcons.Outlined.Person
                                 } else {
-                                    Icons.Outlined.Tag
+                                    RavenIcons.Outlined.Tag
                                 },
                                 contentDescription = null,
                                 tint = colors.crimson,
@@ -690,7 +681,7 @@ private fun ColumnScope.FavoritesListContent(
                                 modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    imageVector = RavenIcons.Outlined.DeleteOutline,
                                     contentDescription = "取消收藏",
                                     tint = colors.inkTertiary,
                                     modifier = Modifier.size(20.dp),
@@ -854,7 +845,7 @@ private fun FavoritesEmptyState(uiState: FavoritesUiState) {
         } else {
             "尝试清除关键词或切换类型与站点筛选。"
         },
-        icon = Icons.Outlined.FavoriteBorder,
+        icon = RavenIcons.Outlined.FavoriteBorder,
     )
 }
 
@@ -916,7 +907,7 @@ private fun FavoriteMediaWaterfallCard(
                         .testTag("favorites_waterfall_shelf_${fav.compositeKey}"),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.BookmarkAdd,
+                        imageVector = RavenIcons.Outlined.BookmarkAdd,
                         contentDescription = "加入片单",
                         tint = colors.inkSecondary,
                         modifier = Modifier.size(20.dp),
@@ -929,7 +920,7 @@ private fun FavoriteMediaWaterfallCard(
                         .testTag("favorites_waterfall_delete_${fav.compositeKey}"),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
+                        imageVector = RavenIcons.Outlined.DeleteOutline,
                         contentDescription = "取消收藏",
                         tint = colors.inkTertiary,
                         modifier = Modifier.size(20.dp),
@@ -973,9 +964,9 @@ private fun FavoriteShortWaterfallCard(
         ) {
             Icon(
                 imageVector = if (fav.kind == FavoriteKind.AUTHOR) {
-                    Icons.Outlined.Person
+                    RavenIcons.Outlined.Person
                 } else {
-                    Icons.Outlined.Tag
+                    RavenIcons.Outlined.Tag
                 },
                 contentDescription = null,
                 tint = colors.crimson,
@@ -1015,7 +1006,7 @@ private fun FavoriteShortWaterfallCard(
                 modifier = Modifier.size(48.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
+                    imageVector = RavenIcons.Outlined.DeleteOutline,
                     contentDescription = "取消收藏",
                     tint = colors.inkTertiary,
                     modifier = Modifier.size(20.dp),

@@ -16,10 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +41,7 @@ import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.computeDragSelectRange
 import com.raven.app.core.designsystem.component.ravenDragMultiSelect
 import com.raven.app.core.designsystem.component.ravenSquashPress
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
@@ -205,7 +202,7 @@ internal fun LibrarySelectionActionBar(
                 size = RavenButtonSize.Small,
                 outlined = true,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                leadingIcon = Icons.Outlined.DeleteOutline,
+                leadingIcon = RavenIcons.Outlined.DeleteOutline,
             )
         }
         RavenPrimaryButton(
@@ -215,11 +212,11 @@ internal fun LibrarySelectionActionBar(
             size = RavenButtonSize.Small,
             variant = RavenPrimaryButtonVariant.Cta,
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            leadingIcon = Icons.Outlined.BookmarkBorder,
+            leadingIcon = RavenIcons.Outlined.BookmarkBorder,
         )
         IconButton(onClick = onClearSelection) {
             Icon(
-                imageVector = Icons.Rounded.Close,
+                imageVector = RavenIcons.Outlined.Close,
                 contentDescription = "退出多选",
                 tint = colors.inkSecondary,
             )

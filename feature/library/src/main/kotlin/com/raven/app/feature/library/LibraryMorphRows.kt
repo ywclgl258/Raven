@@ -24,12 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,7 +44,9 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
+import com.raven.app.core.designsystem.component.RavenSwitch
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphGlyph
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -83,7 +81,7 @@ internal fun SelectCheckBadge(
     ) {
         if (selected) {
             Icon(
-                imageVector = Icons.Rounded.Check,
+                imageVector = RavenIcons.Outlined.Check,
                 contentDescription = "已选中",
                 tint = colors.inkPrimary,
                 modifier = Modifier.size(15.dp),
@@ -198,19 +196,10 @@ internal fun LibraryMorphPinSwitchRow(
                 burstColor = colors.crimson,
             ),
         ) {
-            Switch(
+            RavenSwitch(
                 checked = checked,
                 onCheckedChange = null,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = colors.inkPrimary,
-                    checkedTrackColor = colors.crimson,
-                    checkedBorderColor = Color.Transparent,
-                    uncheckedThumbColor = colors.inkSecondary,
-                    uncheckedTrackColor = colors.surface3,
-                    uncheckedBorderColor = colors.outlineSubtle,
-                    disabledCheckedTrackColor = colors.crimson.copy(alpha = 0.4f),
-                    disabledUncheckedTrackColor = colors.surface2,
-                ),
+                interactionSource = interactionSource,
             )
         }
     }

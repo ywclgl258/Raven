@@ -19,16 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.FolderZip
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenAnimatedCounter
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
@@ -66,6 +57,7 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.ravenSquashPress
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -103,7 +95,7 @@ internal fun LocalImportPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                CircularProgressIndicator(
+                RavenCircularProgress(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
                     color = colors.crimson,
@@ -135,7 +127,7 @@ internal fun LocalImportPanel(
             RavenGroupedRow(
                 title = "导入 CBZ / ZIP 漫画包",
                 subtitle = "自动自然排序并按内容去重",
-                icon = Icons.Outlined.FolderZip,
+                icon = RavenIcons.Outlined.FolderZip,
                 enabled = !importState.isImporting,
                 showChevron = true,
                 onClick = onImportArchive,
@@ -145,7 +137,7 @@ internal fun LocalImportPanel(
             RavenGroupedRow(
                 title = "导入图片目录",
                 subtitle = "选择包含漫画或写真图页的文件夹",
-                icon = Icons.Outlined.FolderOpen,
+                icon = RavenIcons.Outlined.FolderOpen,
                 enabled = !importState.isImporting,
                 showChevron = true,
                 onClick = onImportFolder,
@@ -155,7 +147,7 @@ internal fun LocalImportPanel(
             RavenGroupedRow(
                 title = "导入本地视频",
                 subtitle = "支持 MP4 / MKV / WebM / MOV 等常见格式",
-                icon = Icons.Outlined.Movie,
+                icon = RavenIcons.Outlined.Movie,
                 enabled = !importState.isImporting,
                 showChevron = true,
                 onClick = onImportVideo,
@@ -211,7 +203,7 @@ internal fun LocalBookGridCard(
                 )
             } else {
                 Icon(
-                    imageVector = if (book.kind == MediaKind.VIDEO) Icons.Outlined.Movie else Icons.Outlined.PhotoLibrary,
+                    imageVector = if (book.kind == MediaKind.VIDEO) RavenIcons.Outlined.Movie else RavenIcons.Outlined.PhotoLibrary,
                     contentDescription = null,
                     tint = colors.inkTertiary,
                     modifier = Modifier
@@ -258,7 +250,7 @@ internal fun LocalBookGridCard(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.MoreVert,
+                            imageVector = RavenIcons.Outlined.MoreVert,
                             contentDescription = "更多操作",
                             tint = colors.inkPrimary,
                             modifier = Modifier.size(16.dp),
@@ -411,7 +403,7 @@ internal fun LibraryDownloadsFavoritesCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Download,
+                    imageVector = RavenIcons.Outlined.Download,
                     contentDescription = null,
                     tint = colors.crimson,
                     modifier = Modifier.size(24.dp),
@@ -447,7 +439,7 @@ internal fun LibraryDownloadsFavoritesCard(
             DownloadsFavoritesEntryButton(
                 title = "下载",
                 count = completedDownloads,
-                icon = Icons.Outlined.Download,
+                icon = RavenIcons.Outlined.Download,
                 filled = true,
                 onClick = onOpenDownloads,
                 modifier = Modifier
@@ -457,7 +449,7 @@ internal fun LibraryDownloadsFavoritesCard(
             DownloadsFavoritesEntryButton(
                 title = "收藏",
                 count = favorites,
-                icon = Icons.Outlined.FavoriteBorder,
+                icon = RavenIcons.Outlined.FavoriteBorder,
                 filled = false,
                 onClick = onOpenFavorites,
                 modifier = Modifier

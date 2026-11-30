@@ -14,15 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,10 +33,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.ShelfWithSummary
+import com.raven.app.core.designsystem.component.RavenDropdownMenu
+import com.raven.app.core.designsystem.component.RavenDropdownMenuItem
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -97,7 +91,7 @@ internal fun ShelfSummaryCard(
                 )
             } else {
                 Icon(
-                    imageVector = Icons.Outlined.BookmarkBorder,
+                    imageVector = RavenIcons.Outlined.BookmarkBorder,
                     contentDescription = null,
                     tint = if (isWatchLater) colors.crimson else colors.inkSecondary,
                     modifier = Modifier.size(26.dp),
@@ -125,7 +119,7 @@ internal fun ShelfSummaryCard(
                     RavenStatusPill(
                         text = "置顶",
                         tone = RavenStatusTone.ACCENT,
-                        icon = Icons.Outlined.PushPin,
+                        icon = RavenIcons.Filled.PushPin,
                     )
                 } else if (isWatchLater) {
                     RavenStatusPill(
@@ -167,60 +161,38 @@ internal fun ShelfSummaryCard(
                     .testTag("shelf_card_more_${shelf.id}"),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.MoreVert,
+                    imageVector = RavenIcons.Outlined.MoreVert,
                     contentDescription = "片单更多操作",
                     tint = colors.inkSecondary,
                     modifier = Modifier.size(20.dp),
                 )
             }
-            DropdownMenu(
+            RavenDropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                containerColor = colors.surface2,
             ) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = if (shelf.isPinned) "取消置顶" else "置顶片单",
-                            color = colors.inkPrimary,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.PushPin,
-                            contentDescription = null,
-                            tint = if (shelf.isPinned) colors.crimson else colors.inkSecondary,
-                        )
-                    },
+                RavenDropdownMenuItem(
+                    text = if (shelf.isPinned) "取消置顶" else "置顶片单",
+                    leadingIcon = if (shelf.isPinned) RavenIcons.Filled.PushPin else RavenIcons.Outlined.PushPin,
+                    iconTint = if (shelf.isPinned) colors.crimson else colors.inkSecondary,
                     onClick = {
                         menuExpanded = false
                         onTogglePinClick()
                     },
                 )
-                DropdownMenuItem(
-                    text = { Text(text = "编辑片单", color = colors.inkPrimary) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = null,
-                            tint = colors.inkSecondary,
-                        )
-                    },
+                RavenDropdownMenuItem(
+                    text = "编辑片单",
+                    leadingIcon = RavenIcons.Outlined.Edit,
                     onClick = {
                         menuExpanded = false
                         onEditClick()
                     },
                 )
                 if (onDeleteClick != null) {
-                    DropdownMenuItem(
-                        text = { Text(text = "删除片单", color = colors.error) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
-                                contentDescription = null,
-                                tint = colors.error,
-                            )
-                        },
+                    RavenDropdownMenuItem(
+                        text = "删除片单",
+                        leadingIcon = RavenIcons.Outlined.DeleteOutline,
+                        destructive = true,
                         onClick = {
                             menuExpanded = false
                             onDeleteClick()
@@ -269,7 +241,7 @@ internal fun SmartShelfSummaryCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Outlined.AutoAwesome,
+                imageVector = RavenIcons.Filled.AutoAwesome,
                 contentDescription = null,
                 tint = colors.crimson,
                 modifier = Modifier.size(24.dp),
@@ -325,40 +297,28 @@ internal fun SmartShelfSummaryCard(
                     .testTag("smart_shelf_card_more_${smart.id}"),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.MoreVert,
+                    imageVector = RavenIcons.Outlined.MoreVert,
                     contentDescription = "智能片单更多操作",
                     tint = colors.inkSecondary,
                     modifier = Modifier.size(20.dp),
                 )
             }
-            DropdownMenu(
+            RavenDropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                containerColor = colors.surface2,
             ) {
-                DropdownMenuItem(
-                    text = { Text(text = "编辑规则", color = colors.inkPrimary) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = null,
-                            tint = colors.inkSecondary,
-                        )
-                    },
+                RavenDropdownMenuItem(
+                    text = "编辑规则",
+                    leadingIcon = RavenIcons.Outlined.Edit,
                     onClick = {
                         menuExpanded = false
                         onEditClick()
                     },
                 )
-                DropdownMenuItem(
-                    text = { Text(text = "删除智能片单", color = colors.error) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = null,
-                            tint = colors.error,
-                        )
-                    },
+                RavenDropdownMenuItem(
+                    text = "删除智能片单",
+                    leadingIcon = RavenIcons.Outlined.DeleteOutline,
+                    destructive = true,
                     onClick = {
                         menuExpanded = false
                         onDeleteClick()

@@ -21,12 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -61,6 +55,7 @@ import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.ReadingProgress
@@ -476,7 +471,7 @@ fun HistoryScreen(
             navigationIcon = {
                 IconButton(onClick = navigator::navigateBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -488,7 +483,7 @@ fun HistoryScreen(
                     modifier = Modifier.testTag("history_multiselect_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.CheckBox,
+                        imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
                         contentDescription = "批量管理",
                         tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
                     )
@@ -499,7 +494,7 @@ fun HistoryScreen(
                         modifier = Modifier.testTag("history_clear_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
+                            imageVector = RavenIcons.Outlined.DeleteOutline,
                             contentDescription = "清空历史",
                             tint = colors.inkSecondary,
                         )
@@ -574,7 +569,7 @@ fun HistoryScreen(
                         } else {
                             "尝试更换关键词或清除筛选条件。"
                         },
-                        icon = Icons.Outlined.History,
+                        icon = RavenIcons.Outlined.History,
                     )
                 }
             } else {
@@ -633,7 +628,7 @@ fun HistoryScreen(
                                         modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.BookmarkAdd,
+                                            imageVector = RavenIcons.Outlined.BookmarkAdd,
                                             contentDescription = "加入片单",
                                             tint = colors.inkSecondary,
                                             modifier = Modifier.size(20.dp),
@@ -644,7 +639,7 @@ fun HistoryScreen(
                                         modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            imageVector = RavenIcons.Outlined.DeleteOutline,
                                             contentDescription = "删除历史",
                                             tint = colors.inkTertiary,
                                             modifier = Modifier.size(20.dp),

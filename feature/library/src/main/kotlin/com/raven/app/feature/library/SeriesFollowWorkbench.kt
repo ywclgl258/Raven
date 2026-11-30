@@ -5,9 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +23,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.UpdateInboxItem
@@ -165,7 +163,7 @@ private fun SeriesFollowCard(
                 } else {
                     "进入作品详情与完整章节目录"
                 },
-                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                icon = RavenIcons.AutoMirrored.MenuBook,
                 showChevron = true,
                 onClick = {
                     navigator.openGallery(
@@ -184,7 +182,7 @@ private fun SeriesFollowCard(
             RavenGroupedDivider()
             RavenGroupedRow(
                 title = "取消追更",
-                icon = Icons.Outlined.DeleteOutline,
+                icon = RavenIcons.Outlined.DeleteOutline,
                 destructive = true,
                 onClick = { confirmUnfollow = true },
             )
