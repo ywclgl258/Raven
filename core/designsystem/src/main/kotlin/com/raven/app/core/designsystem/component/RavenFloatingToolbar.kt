@@ -1,5 +1,9 @@
 package com.raven.app.core.designsystem.component
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,10 +27,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -35,6 +41,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
@@ -164,9 +172,17 @@ fun RavenFloatingToolbar(
     }
 }
 
+private const val FloatingToolbarEnterDamping = 0.76f
+private const val FloatingToolbarEnterStiffness = 460f
+private const val FloatingToolbarResizeDamping = 0.84f
+private const val FloatingToolbarResizeStiffness = 420f
+
 /**
  * Slot-based floating frosted pill toolbar built on [RavenFrostedBox] with [RavenShapes.PillShape]
  * and [com.raven.app.core.designsystem.theme.RavenColors.LightRimTop] specular rim.
+ *
+ * Uses buoyant spring entrance and spring-driven [animateContentSize] when selection badges or
+ * action sets change, honoring [LocalMotionReduced] with instant transitions.
  */
 @Composable
 fun RavenFloatingToolbar(
@@ -175,9 +191,36 @@ fun RavenFloatingToolbar(
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
+    val motionReduced = LocalMotionReduced.current
+    val enterProgress = remember(motionReduced) { Animatable(if (motionReduced) 1f else 0f) }
+
+    LaunchedEffect(motionReduced) {
+        if (motionReduced) {
+            enterProgress.snapTo(1f)
+        } else {
+            enterProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = FloatingToolbarEnterDamping,
+                    stiffness = FloatingToolbarEnterStiffness,
+                    visibilityThreshold = 0.001f,
+                ),
+            )
+        }
+    }
 
     RavenFrostedBox(
-        modifier = modifier.testTag("raven_floating_toolbar"),
+        modifier = modifier
+            .testTag("raven_floating_toolbar")
+            .ravenMotionFrameRate(active = !motionReduced && enterProgress.isRunning, withLayer = false)
+            .graphicsLayer {
+                val p = enterProgress.value
+                alpha = p.coerceIn(0f, 1f)
+                val scale = 0.90f + 0.10f * p
+                scaleX = scale
+                scaleY = scale
+                translationY = (1f - p) * 14.dp.toPx()
+            },
         shape = RavenShapes.PillShape,
         reduceTransparency = reduceTransparency,
         borderColor = colors.lightRimTop,
@@ -187,6 +230,16 @@ fun RavenFloatingToolbar(
     ) {
         Row(
             modifier = Modifier
+                .animateContentSize(
+                    animationSpec = if (motionReduced) {
+                        snap()
+                    } else {
+                        spring(
+                            dampingRatio = FloatingToolbarResizeDamping,
+                            stiffness = FloatingToolbarResizeStiffness,
+                        )
+                    },
+                )
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

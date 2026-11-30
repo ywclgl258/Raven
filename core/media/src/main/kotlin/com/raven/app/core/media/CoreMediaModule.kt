@@ -18,6 +18,7 @@ import com.raven.app.core.media.playback.LinkSpeedEstimator
 import com.raven.app.core.media.playback.MediaBandwidthProber
 import com.raven.app.core.media.playback.MediaTransportDataSourceFactory
 import com.raven.app.core.media.playback.PlayerSessionController
+import com.raven.app.core.media.playback.RavenMediaBitmapLoader
 import com.raven.app.core.media.reader.GalleryExporter
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.JmcomicBitmapUnscrambler
@@ -122,6 +123,14 @@ val coreMediaModule: Module = module {
     }
 
     single {
+        RavenMediaBitmapLoader(
+            imageClient = get(NetworkQualifiers.IMAGE),
+            siteRegistryProvider = { get<SiteRegistry>() },
+            dispatchers = get(),
+        )
+    }
+
+    single {
         AudioPlaybackController(
             context = androidContext(),
             transportFactory = get(),
@@ -129,6 +138,7 @@ val coreMediaModule: Module = module {
             dispatchers = get(),
             privateLibrary = get(),
             onStartingPlayback = { get<PlayerSessionController>().stopForAudio() },
+            artworkBitmapLoader = get<RavenMediaBitmapLoader>(),
         )
     }
 

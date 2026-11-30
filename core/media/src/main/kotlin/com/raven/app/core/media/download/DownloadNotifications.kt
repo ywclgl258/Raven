@@ -2,13 +2,19 @@ package com.raven.app.core.media.download
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.os.Build
+import androidx.annotation.DrawableRes
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -22,14 +28,204 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Shared notification channel management, pure progress-formatting helpers, and completion/failure
- * notification emitters for both video ([VideoDownloadService]) and gallery ([GalleryDownloadService])
- * offline downloads.
+ * Pure-Kotlin representation of an Android 16 [Notification.ProgressStyle.Segment].
+ * Every segment produced by [DownloadNotifications.buildProgressSegments] has [length] > 0.
+ */
+data class ProgressSegmentSpec(
+    val length: Int,
+    val color: Int,
+)
+
+/**
+ * Pure-Kotlin decision model for rendering an ongoing download notification across API 24–36.
+ */
+data class DownloadProgressNotificationSpec(
+    val useProgressStyle: Boolean,
+    val progress: Int,
+    val max: Int,
+    val indeterminate: Boolean,
+    val accentColor: Int?,
+    val segments: List<ProgressSegmentSpec>,
+    val showPauseAction: Boolean,
+)
+
+/**
+ * Pure-Kotlin presentation spec for download completion/failure event notifications.
+ */
+data class DownloadEventNotificationContent(
+    val title: String,
+    val body: String,
+    val accentColor: Int?,
+    val visibilitySecret: Boolean,
+)
+
+/**
+ * Parameter bundle for [DownloadNotifications.buildOngoingDownloadNotification].
+ */
+data class OngoingDownloadNotificationRequest(
+    val channelId: String,
+    val title: String,
+    val contentText: String,
+    val contentIntent: PendingIntent?,
+    val progress: Int,
+    val max: Int,
+    val indeterminate: Boolean,
+    val privacySensitive: Boolean,
+    val pausePendingIntent: PendingIntent? = null,
+    val pauseActionLabel: String = DownloadNotifications.LABEL_PAUSE_ACTION,
+    @DrawableRes val smallIconRes: Int = R.drawable.ic_raven_notification_download,
+)
+
+/**
+ * Shared notification channel management, pure progress-formatting helpers, Android 16
+ * [Notification.ProgressStyle] builder, and completion/failure notification emitters for both
+ * video ([VideoDownloadService]) and gallery ([GalleryDownloadService]) offline downloads.
  */
 object DownloadNotifications {
     const val CHANNEL_VIDEO_PROGRESS: String = VideoDownloadService.NOTIFICATION_CHANNEL_ID
     const val CHANNEL_GALLERY_PROGRESS: String = GalleryDownloadService.NOTIFICATION_CHANNEL_ID
     const val CHANNEL_DOWNLOAD_EVENTS: String = "raven-download-events"
+
+    /** Raven Crimson brand accent for native Android notifications (never used in Compose). */
+    const val BRAND_ACCENT_COLOR: Int = 0xFFFF4D58.toInt()
+
+    /** Error accent for failed download event notifications in non-private mode. */
+    const val ERROR_ACCENT_COLOR: Int = 0xFFEF4444.toInt()
+
+    /** Muted dark-zinc track color for the remaining portion of Android 16 ProgressStyle bars. */
+    const val PROGRESS_REMAINING_SEGMENT_COLOR: Int = 0xFF3F3F46.toInt()
+
+    /** Matches [Build.VERSION_CODES.BAKLAVA] (Android 16) for pure-JVM testability. */
+    const val ANDROID_16_API_LEVEL: Int = 36
+
+    const val ACTION_PAUSE_ALL_VIDEO_DOWNLOADS: String = "com.raven.app.action.PAUSE_ALL_VIDEO_DOWNLOADS"
+    const val ACTION_PAUSE_ALL_GALLERY_DOWNLOADS: String = "com.raven.app.action.PAUSE_ALL_GALLERY_DOWNLOADS"
+    const val LABEL_PAUSE_ACTION: String = "暂停"
+    const val PAUSE_ACTION_REQUEST_CODE_OFFSET: Int = 1_000
+    private const val LAUNCHER_DEFAULT_CLASS_NAME: String = "com.raven.app.LauncherDefault"
+
+    /**
+     * Combines explicit lock/incognito/private-library posture with desktop launcher disguise
+     * so notifications never leak brand Crimson or media titles when disguised.
+     */
+    fun isEffectiveNotificationPrivacySensitive(
+        privacySensitive: Boolean,
+        launcherDisguised: Boolean,
+    ): Boolean = privacySensitive || launcherDisguised
+
+    /**
+     * Checks whether the default Raven launcher alias is disabled (i.e. app icon is disguised as
+     * Notes / Calculator / Reader). Falls back safely to `false` on any PackageManager error.
+     */
+    fun isLauncherDisguised(context: Context?): Boolean {
+        val appContext = context?.applicationContext ?: return false
+        return runCatching {
+            val defaultLauncher = ComponentName(appContext.packageName, LAUNCHER_DEFAULT_CLASS_NAME)
+            appContext.packageManager.getComponentEnabledSetting(defaultLauncher) ==
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Resolves the native notification tint color. Returns `null` in privacy-sensitive/disguised
+     * posture so the system applies a neutral monochrome tint instead of leaking brand Crimson.
+     */
+    fun resolveNotificationAccentColor(
+        privacySensitive: Boolean,
+        isError: Boolean = false,
+    ): Int? = when {
+        privacySensitive -> null
+        isError -> ERROR_ACCENT_COLOR
+        else -> BRAND_ACCENT_COLOR
+    }
+
+    /**
+     * Partitions a determinate progress range `[0, max]` into valid positive-length segments for
+     * Android 16 [Notification.ProgressStyle].
+     */
+    fun buildProgressSegments(
+        progress: Int,
+        max: Int,
+        completedColor: Int = BRAND_ACCENT_COLOR,
+        remainingColor: Int = PROGRESS_REMAINING_SEGMENT_COLOR,
+    ): List<ProgressSegmentSpec> {
+        if (max <= 0) return emptyList()
+        val clamped = progress.coerceIn(0, max)
+        val remaining = max - clamped
+        return buildList(2) {
+            if (clamped > 0) add(ProgressSegmentSpec(length = clamped, color = completedColor))
+            if (remaining > 0) add(ProgressSegmentSpec(length = remaining, color = remainingColor))
+        }
+    }
+
+    /**
+     * Computes whether Android 16 [Notification.ProgressStyle] should be activated and normalizes
+     * progress values, segment layout, accent color, and pause-action visibility.
+     */
+    fun resolveProgressNotificationSpec(
+        sdkInt: Int,
+        progress: Int,
+        max: Int,
+        indeterminate: Boolean,
+        privacySensitive: Boolean,
+        allowPauseAction: Boolean = true,
+    ): DownloadProgressNotificationSpec {
+        val effectiveIndeterminate = privacySensitive || indeterminate || max <= 0
+        val normalizedMax = if (effectiveIndeterminate) 0 else max.coerceAtLeast(1)
+        val normalizedProgress = if (effectiveIndeterminate) 0 else progress.coerceIn(0, normalizedMax)
+        val useProgressStyle = sdkInt >= ANDROID_16_API_LEVEL && !privacySensitive && !effectiveIndeterminate
+        val accentColor = resolveNotificationAccentColor(privacySensitive = privacySensitive, isError = false)
+        val segments = if (useProgressStyle) {
+            buildProgressSegments(progress = normalizedProgress, max = normalizedMax)
+        } else {
+            emptyList()
+        }
+        return DownloadProgressNotificationSpec(
+            useProgressStyle = useProgressStyle,
+            progress = normalizedProgress,
+            max = normalizedMax,
+            indeterminate = effectiveIndeterminate,
+            accentColor = accentColor,
+            segments = segments,
+            showPauseAction = allowPauseAction,
+        )
+    }
+
+    fun shouldAttachPauseAction(
+        activeCount: Int,
+        hasBlockingError: Boolean = false,
+    ): Boolean = activeCount > 0 && !hasBlockingError
+
+    fun formatEventNotificationContent(
+        isCompleted: Boolean,
+        isVideo: Boolean,
+        title: String,
+        detail: String?,
+        privacySensitive: Boolean,
+    ): DownloadEventNotificationContent {
+        if (privacySensitive) {
+            return DownloadEventNotificationContent(
+                title = if (isCompleted) "离线下载已完成" else "离线下载失败",
+                body = if (isCompleted) "内容已保存到离线下载" else "下载失败，请打开应用查看详情",
+                accentColor = null,
+                visibilitySecret = true,
+            )
+        }
+        val kindLabel = when {
+            isCompleted && isVideo -> "视频离线下载完成"
+            isCompleted -> "图集离线下载完成"
+            isVideo -> "视频离线下载失败"
+            else -> "图集离线下载失败"
+        }
+        val cleanTitle = title.ifBlank { if (isVideo) "离线视频" else "离线图集" }
+        val body = if (!detail.isNullOrBlank()) "$cleanTitle · $detail" else cleanTitle
+        return DownloadEventNotificationContent(
+            title = kindLabel,
+            body = body,
+            accentColor = resolveNotificationAccentColor(privacySensitive = false, isError = !isCompleted),
+            visibilitySecret = false,
+        )
+    }
 
     fun formatBytes(bytes: Long): String {
         val safe = bytes.coerceAtLeast(0L)
@@ -163,6 +359,116 @@ object DownloadNotifications {
         )
     }
 
+    fun buildPauseServicePendingIntent(
+        context: Context,
+        serviceClass: Class<out Service>,
+        action: String,
+        requestCode: Int,
+    ): PendingIntent? {
+        if (action.isBlank()) return null
+        val pauseIntent = Intent(context, serviceClass).setAction(action)
+        return PendingIntent.getService(
+            context,
+            requestCode,
+            pauseIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    /**
+     * Builds a foreground download notification that upgrades to Android 16 (API 36)
+     * [Notification.ProgressStyle] for non-private determinate progress, and falls back to
+     * [NotificationCompat.Builder.setProgress] on API < 36, indeterminate progress, or privacy mode.
+     */
+    fun buildOngoingDownloadNotification(
+        context: Context,
+        request: OngoingDownloadNotificationRequest,
+    ): Notification {
+        val effectivePrivacySensitive = isEffectiveNotificationPrivacySensitive(
+            privacySensitive = request.privacySensitive,
+            launcherDisguised = isLauncherDisguised(context),
+        )
+        val spec = resolveProgressNotificationSpec(
+            sdkInt = Build.VERSION.SDK_INT,
+            progress = request.progress,
+            max = request.max,
+            indeterminate = request.indeterminate,
+            privacySensitive = effectivePrivacySensitive,
+            allowPauseAction = request.pausePendingIntent != null,
+        )
+        if (spec.useProgressStyle && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            return buildApi36ProgressNotification(
+                context = context,
+                request = request,
+                spec = spec,
+                effectivePrivacySensitive = effectivePrivacySensitive,
+            )
+        }
+        val builder = NotificationCompat.Builder(context, request.channelId)
+            .setSmallIcon(request.smallIconRes)
+            .setContentTitle(request.title)
+            .setContentText(request.contentText)
+            .setContentIntent(request.contentIntent)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setSilent(true)
+            .setProgress(spec.max, spec.progress, spec.indeterminate)
+        spec.accentColor?.let(builder::setColor)
+        if (effectivePrivacySensitive) {
+            builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
+        }
+        if (spec.showPauseAction && request.pausePendingIntent != null) {
+            builder.addAction(
+                android.R.drawable.ic_media_pause,
+                request.pauseActionLabel,
+                request.pausePendingIntent,
+            )
+        }
+        return builder.build()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun buildApi36ProgressNotification(
+        context: Context,
+        request: OngoingDownloadNotificationRequest,
+        spec: DownloadProgressNotificationSpec,
+        effectivePrivacySensitive: Boolean,
+    ): Notification {
+        val progressStyle = Notification.ProgressStyle()
+            .setStyledByProgress(true)
+            .setProgressIndeterminate(false)
+            .setProgress(spec.progress)
+            .setProgressSegments(
+                spec.segments.map { segment ->
+                    Notification.ProgressStyle.Segment(segment.length)
+                        .setColor(segment.color)
+                },
+            )
+        val builder = Notification.Builder(context, request.channelId)
+            .setSmallIcon(request.smallIconRes)
+            .setContentTitle(request.title)
+            .setContentText(request.contentText)
+            .setContentIntent(request.contentIntent)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setStyle(progressStyle)
+        spec.accentColor?.let(builder::setColor)
+        if (effectivePrivacySensitive) {
+            builder.setVisibility(Notification.VISIBILITY_SECRET)
+        }
+        if (spec.showPauseAction && request.pausePendingIntent != null) {
+            val pauseAction = Notification.Action.Builder(
+                Icon.createWithResource(context, android.R.drawable.ic_media_pause),
+                request.pauseActionLabel,
+                request.pausePendingIntent,
+            ).build()
+            builder.addAction(pauseAction)
+        }
+        return builder.build()
+    }
+
     @SuppressLint("MissingPermission")
     fun notifyDownloadCompleted(
         context: Context?,
@@ -176,20 +482,25 @@ object DownloadNotifications {
         if (!canPostNotifications(appContext)) return
         ensureChannels(appContext)
         val notificationId = stableEventNotificationId(downloadId)
-        val kindLabel = if (isVideo) "视频离线下载完成" else "图集离线下载完成"
-        val cleanTitle = title.ifBlank { if (isVideo) "离线视频" else "离线图集" }
-        val body = when {
-            privacySensitive -> if (isVideo) "视频已保存到离线下载" else "图集已保存到离线下载"
-            !detail.isNullOrBlank() -> "$cleanTitle · $detail"
-            else -> cleanTitle
-        }
+        val effectivePrivacySensitive = isEffectiveNotificationPrivacySensitive(
+            privacySensitive = privacySensitive,
+            launcherDisguised = isLauncherDisguised(appContext),
+        )
+        val content = formatEventNotificationContent(
+            isCompleted = true,
+            isVideo = isVideo,
+            title = title,
+            detail = detail,
+            privacySensitive = effectivePrivacySensitive,
+        )
         val builder = NotificationCompat.Builder(appContext, CHANNEL_DOWNLOAD_EVENTS)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(kindLabel)
-            .setContentText(body)
+            .setSmallIcon(R.drawable.ic_raven_notification_download_done)
+            .setContentTitle(content.title)
+            .setContentText(content.body)
             .setContentIntent(buildOpenDownloadsPendingIntent(appContext, notificationId))
             .setAutoCancel(true)
-        if (privacySensitive) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
+        content.accentColor?.let(builder::setColor)
+        if (content.visibilitySecret) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
         runCatching {
             NotificationManagerCompat.from(appContext).notify(notificationId, builder.build())
         }
@@ -208,20 +519,25 @@ object DownloadNotifications {
         if (!canPostNotifications(appContext)) return
         ensureChannels(appContext)
         val notificationId = stableEventNotificationId(downloadId)
-        val kindLabel = if (isVideo) "视频离线下载失败" else "图集离线下载失败"
-        val cleanTitle = title.ifBlank { if (isVideo) "离线视频" else "离线图集" }
-        val body = when {
-            privacySensitive -> "下载失败，请打开应用查看详情"
-            !errorDetail.isNullOrBlank() -> "$cleanTitle · $errorDetail"
-            else -> cleanTitle
-        }
+        val effectivePrivacySensitive = isEffectiveNotificationPrivacySensitive(
+            privacySensitive = privacySensitive,
+            launcherDisguised = isLauncherDisguised(appContext),
+        )
+        val content = formatEventNotificationContent(
+            isCompleted = false,
+            isVideo = isVideo,
+            title = title,
+            detail = errorDetail,
+            privacySensitive = effectivePrivacySensitive,
+        )
         val builder = NotificationCompat.Builder(appContext, CHANNEL_DOWNLOAD_EVENTS)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle(kindLabel)
-            .setContentText(body)
+            .setSmallIcon(R.drawable.ic_raven_notification_error)
+            .setContentTitle(content.title)
+            .setContentText(content.body)
             .setContentIntent(buildOpenDownloadsPendingIntent(appContext, notificationId))
             .setAutoCancel(true)
-        if (privacySensitive) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
+        content.accentColor?.let(builder::setColor)
+        if (content.visibilitySecret) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
         runCatching {
             NotificationManagerCompat.from(appContext).notify(notificationId, builder.build())
         }

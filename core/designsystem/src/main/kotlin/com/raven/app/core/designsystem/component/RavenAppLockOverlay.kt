@@ -3,13 +3,14 @@ package com.raven.app.core.designsystem.component
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -59,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -69,6 +73,93 @@ import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import kotlinx.coroutines.launch
+
+private const val PIN_SHAKE_INITIAL_VELOCITY_DP_PER_SEC: Float = 960f
+private const val PIN_SHAKE_DAMPING_RATIO: Float = 0.24f
+private const val PIN_SHAKE_STIFFNESS: Float = 2200f
+private const val PIN_SHAKE_VISIBILITY_THRESHOLD_PX: Float = 0.5f
+
+private const val PIN_DOT_FILLED_SCALE: Float = 1.15f
+private const val PIN_DOT_EMPTY_SCALE: Float = 0.88f
+private const val PIN_DOT_ERROR_SCALE: Float = 0.94f
+private const val PIN_PAD_PRESSED_SCALE: Float = 0.935f
+
+private val PinDotFillSpring = spring(
+    dampingRatio = 0.52f,
+    stiffness = 700f,
+    visibilityThreshold = 0.002f,
+)
+private val PinDotClearSpring = spring(
+    dampingRatio = 0.78f,
+    stiffness = 560f,
+    visibilityThreshold = 0.002f,
+)
+
+/**
+ * Physical damped-spring specification for PIN entry error rejection shake.
+ * Uses a high-stiffness, low-damping spring kicked by [initialVelocityDpPerSec] back to `0f`,
+ * or disables motion completely when [active] is false under reduced motion.
+ */
+@Immutable
+data class PinErrorShakeSpec(
+    val active: Boolean,
+    val initialVelocityDpPerSec: Float,
+    val dampingRatio: Float,
+    val stiffness: Float,
+    val visibilityThresholdPx: Float,
+)
+
+/** Resolves the damped-spring error shake spec while honoring [motionReduced]. */
+fun resolvePinErrorShakeSpec(motionReduced: Boolean): PinErrorShakeSpec =
+    if (motionReduced) {
+        PinErrorShakeSpec(
+            active = false,
+            initialVelocityDpPerSec = 0f,
+            dampingRatio = 1f,
+            stiffness = 1f,
+            visibilityThresholdPx = PIN_SHAKE_VISIBILITY_THRESHOLD_PX,
+        )
+    } else {
+        PinErrorShakeSpec(
+            active = true,
+            initialVelocityDpPerSec = PIN_SHAKE_INITIAL_VELOCITY_DP_PER_SEC,
+            dampingRatio = PIN_SHAKE_DAMPING_RATIO,
+            stiffness = PIN_SHAKE_STIFFNESS,
+            visibilityThresholdPx = PIN_SHAKE_VISIBILITY_THRESHOLD_PX,
+        )
+    }
+
+/** Resolves the target scale for an individual PIN indicator dot. */
+fun resolvePinDotScaleTarget(
+    filled: Boolean,
+    hasError: Boolean,
+): Float = when {
+    filled -> PIN_DOT_FILLED_SCALE
+    hasError -> PIN_DOT_ERROR_SCALE
+    else -> PIN_DOT_EMPTY_SCALE
+}
+
+/** Computes how many PIN indicator dot slots should be displayed for the current input length. */
+fun computePinDotSlotCount(
+    pinLength: Int,
+    minPinLength: Int,
+    maxPinLength: Int,
+): Int {
+    val safeMin = minPinLength.coerceAtLeast(1)
+    val safeMax = maxPinLength.coerceAtLeast(safeMin)
+    return maxOf(safeMin, pinLength.coerceAtLeast(0)).coerceAtMost(safeMax)
+}
+
+/** Validates whether a PIN candidate length is within the inclusive `[minPinLength, maxPinLength]` range. */
+fun isValidPinLength(
+    pinLength: Int,
+    minPinLength: Int,
+    maxPinLength: Int,
+): Boolean {
+    val safeMin = minPinLength.coerceAtLeast(1)
+    val safeMax = maxPinLength.coerceAtLeast(safeMin)
+    return pinLength in safeMin..safeMax
+}
 
 /**
  * Full-screen Dark Obsidian PIN lock overlay preventing underlying app content from appearing
@@ -111,22 +202,26 @@ fun RavenAppLockOverlay(
 
     LaunchedEffect(errorShakeTrigger) {
         if (errorShakeTrigger <= 0) return@LaunchedEffect
-        if (motionReduced) {
+        val shakeSpec = resolvePinErrorShakeSpec(motionReduced = motionReduced)
+        if (!shakeSpec.active) {
             shakeOffsetPx.snapTo(0f)
             return@LaunchedEffect
         }
-        val amp = with(density) { 12.dp.toPx() }
-        val steps = listOf(amp, -amp, amp * 0.72f, -amp * 0.56f, amp * 0.28f, 0f)
-        for (target in steps) {
-            shakeOffsetPx.animateTo(
-                targetValue = target,
-                animationSpec = tween(durationMillis = 42),
-            )
-        }
+        val velocityPx = with(density) { shakeSpec.initialVelocityDpPerSec.dp.toPx() }
+        shakeOffsetPx.snapTo(0f)
+        shakeOffsetPx.animateTo(
+            targetValue = 0f,
+            animationSpec = spring(
+                dampingRatio = shakeSpec.dampingRatio,
+                stiffness = shakeSpec.stiffness,
+                visibilityThreshold = shakeSpec.visibilityThresholdPx,
+            ),
+            initialVelocity = velocityPx,
+        )
     }
 
     fun attemptUnlock(candidate: String) {
-        if (lockedOut || isSubmitting || candidate.length < minPinLength) return
+        if (lockedOut || isSubmitting || !isValidPinLength(candidate.length, minPinLength, maxPinLength)) return
         if (onSubmitPinAsync != null) {
             isSubmitting = true
             scope.launch {
@@ -168,16 +263,26 @@ fun RavenAppLockOverlay(
                 indication = null,
                 onClick = {},
             )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 20.dp)
             .testTag("raven_app_lock_overlay"),
         contentAlignment = Alignment.Center,
     ) {
+        RavenAmbientBackdrop(
+            modifier = Modifier.matchParentSize(),
+            style = RavenAmbientBackdropStyle(
+                starDensity = 0.85f,
+                glowCenter = Offset(0.5f, 0.24f),
+                glowAlpha = 0.13f,
+                seed = 19L,
+            ),
+            glowColor = if (displayError != null) colors.error else colors.crimson,
+        )
         Column(
             modifier = Modifier
                 .widthIn(max = 360.dp)
                 .fillMaxWidth()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 20.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -185,6 +290,7 @@ fun RavenAppLockOverlay(
             Box(
                 modifier = Modifier
                     .size(56.dp)
+                    .ravenMotionFrameRate(active = shakeOffsetPx.isRunning, withLayer = false)
                     .graphicsLayer { translationX = shakeOffsetPx.value }
                     .clip(CircleShape)
                     .background(colors.surface2)
@@ -228,6 +334,7 @@ fun RavenAppLockOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .padding(vertical = 8.dp)
+                    .ravenMotionFrameRate(active = shakeOffsetPx.isRunning, withLayer = false)
                     .graphicsLayer { translationX = shakeOffsetPx.value }
                     .animateContentSize(
                         animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
@@ -236,43 +343,17 @@ fun RavenAppLockOverlay(
                         contentDescription = "已输入 ${pin.length} 位密码，共 $minPinLength 至 $maxPinLength 位"
                     },
             ) {
-                val dotSlots = maxOf(minPinLength, pin.length).coerceAtMost(maxPinLength)
+                val dotSlots = computePinDotSlotCount(
+                    pinLength = pin.length,
+                    minPinLength = minPinLength,
+                    maxPinLength = maxPinLength,
+                )
+                val showEmptyError = displayError != null && pin.isEmpty()
                 repeat(dotSlots) { idx ->
-                    val filled = idx < pin.length
-                    val dotScaleState = animateFloatAsState(
-                        targetValue = if (filled) 1.15f else 0.92f,
-                        animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
-                        label = "lockPinDotScale",
-                    )
-                    val dotFill by animateColorAsState(
-                        targetValue = when {
-                            displayError != null && pin.isEmpty() -> colors.error.copy(alpha = 0.35f)
-                            filled -> colors.crimson
-                            else -> colors.surface2
-                        },
-                        animationSpec = if (motionReduced) snap() else tween(durationMillis = 120),
-                        label = "lockPinDotFill",
-                    )
-                    val dotBorder by animateColorAsState(
-                        targetValue = when {
-                            displayError != null && pin.isEmpty() -> colors.error.copy(alpha = 0.75f)
-                            filled -> colors.crimson
-                            else -> colors.hairline
-                        },
-                        animationSpec = if (motionReduced) snap() else tween(durationMillis = 120),
-                        label = "lockPinDotBorder",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .graphicsLayer {
-                                val s = dotScaleState.value
-                                scaleX = s
-                                scaleY = s
-                            }
-                            .clip(CircleShape)
-                            .background(dotFill)
-                            .border(0.5.dp, dotBorder, CircleShape),
+                    PinIndicatorDot(
+                        filled = idx < pin.length,
+                        hasError = showEmptyError,
+                        motionReduced = motionReduced,
                     )
                 }
             }
@@ -337,6 +418,58 @@ fun RavenAppLockOverlay(
 }
 
 @Composable
+private fun PinIndicatorDot(
+    filled: Boolean,
+    hasError: Boolean,
+    motionReduced: Boolean,
+) {
+    val colors = LocalRavenColors.current
+    val targetScale = resolvePinDotScaleTarget(filled = filled, hasError = hasError)
+    val dotScale = remember { Animatable(targetScale) }
+    LaunchedEffect(targetScale, filled, motionReduced) {
+        if (motionReduced) {
+            dotScale.snapTo(targetScale)
+        } else {
+            dotScale.animateTo(
+                targetValue = targetScale,
+                animationSpec = if (filled) PinDotFillSpring else PinDotClearSpring,
+            )
+        }
+    }
+    val dotFill by animateColorAsState(
+        targetValue = when {
+            hasError -> colors.error.copy(alpha = 0.35f)
+            filled -> colors.crimson
+            else -> colors.surface2
+        },
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = 120),
+        label = "lockPinDotFill",
+    )
+    val dotBorder by animateColorAsState(
+        targetValue = when {
+            hasError -> colors.error.copy(alpha = 0.75f)
+            filled -> colors.crimson
+            else -> colors.hairline
+        },
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = 120),
+        label = "lockPinDotBorder",
+    )
+    Box(
+        modifier = Modifier
+            .size(12.dp)
+            .ravenMotionFrameRate(active = dotScale.isRunning, withLayer = false)
+            .graphicsLayer {
+                val s = dotScale.value
+                scaleX = s
+                scaleY = s
+            }
+            .clip(CircleShape)
+            .background(dotFill)
+            .border(0.5.dp, dotBorder, CircleShape),
+    )
+}
+
+@Composable
 private fun PinPadButton(
     label: String,
     enabled: Boolean,
@@ -346,13 +479,17 @@ private fun PinPadButton(
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val colorAnimDuration = if (isPressed) 60 else 150
     val bg by animateColorAsState(
         targetValue = when {
             !enabled -> colors.surface1
+            accent && isPressed -> colors.crimson.copy(alpha = 0.28f)
             accent -> colors.crimson.copy(alpha = 0.16f)
+            isPressed -> colors.surface3
             else -> colors.surface2
         },
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = 120),
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = colorAnimDuration),
         label = "pinPadBg",
     )
     val fg by animateColorAsState(
@@ -364,20 +501,36 @@ private fun PinPadButton(
         animationSpec = if (motionReduced) snap() else tween(durationMillis = 120),
         label = "pinPadFg",
     )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> colors.hairline
+            accent && isPressed -> colors.crimson.copy(alpha = 0.72f)
+            accent -> colors.crimson.copy(alpha = 0.35f)
+            isPressed -> colors.rimHighlight
+            else -> colors.hairline
+        },
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = colorAnimDuration),
+        label = "pinPadBorder",
+    )
     Box(
         modifier = Modifier
             .defaultMinSize(minWidth = 64.dp, minHeight = 64.dp)
             .size(68.dp)
-            .ravenSpringPress(interactionSource = interactionSource, enabled = enabled)
+            .ravenMotionFrameRate(active = isPressed && !motionReduced)
+            .ravenSpringPress(
+                interactionSource = interactionSource,
+                pressedScale = PIN_PAD_PRESSED_SCALE,
+                enabled = enabled,
+            )
             .clip(CircleShape)
             .background(bg)
             .ravenInteractiveLight(
                 interactionSource = interactionSource,
                 shape = CircleShape,
                 enabled = enabled,
-                glowColor = colors.interactiveGlow,
+                glowColor = if (accent) colors.accentGlow else colors.interactiveGlow,
             )
-            .border(0.5.dp, colors.hairline, CircleShape)
+            .border(0.5.dp, borderColor, CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

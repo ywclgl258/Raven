@@ -133,6 +133,7 @@ RavenTheme(
 
 **等宽数字强制规范（`RAVEN_TABULAR_FONT_FEATURE = "tnum"`）**：
 - 凡涉及动态刷新或纵向对齐的数字——**视频时长（`12:34`）、阅读页码（`14 / 120`）、观看/收藏数、字节大小（`1.5 MB`）、下载进度、倍速/音量/亮度 HUD、未读角标、Top 10 排名**——**必须**使用 `RavenTabularTextStyle` 或对任意样式调用 `.tabular()`（即 `copy(fontFeatureSettings = "tnum")`）。
+- **可变字体与光学行高（`RavenTypography.kt`）**：全站统一接入 `RavenLineHeightStyle`（光学居中不裁切）；提供 `RavenVariableFontSpec` 与带量化缓存的 `rememberRavenInterpolatedTextStyle` / `rememberRavenEmphasisTextStyle`（API 26+ 绑定系统可变字重/字宽轴，API < 26 或异常 ROM 优雅回退 `FontFamily.SansSerif`），已用于顶栏折叠标题、分段 Tab 与双栏选中项强调。
 
 ### 2.4 形状几何（`RavenShapes.kt`）
 
@@ -157,10 +158,18 @@ RavenTheme(
 | `RavenMotion.HarmonyDecelerationEasing` | HarmonyOS 官方 Friction 曲线 `CubicBezierEasing(0.2f, 0.0f, 0.1f, 1.0f)`，用于页面 push/pop、Tab、Sheet/Dialog 转场（旧别名 `AppleDecelerationEasing` 已 `@Deprecated` 并委托至此） | `LocalMotionReduced.current == true` 时统一 `snap()` |
 | `responsiveSpringSpec` / `interactiveSpringSpec` / `gentleSpatialSpringSpec` | 三组物理重力弹簧，用于手势跟手、按压回弹与可中断切换 | 减弱动效时退化为 `snap()` |
 | `Modifier.ravenSpringPress(interactionSource, pressedScale = 0.968f, enabled)` | 弹簧按压缩放 `1.0f -> 0.968f`，传 `interactionSource` 时与 `clickable` 联动 | `LocalMotionReduced.current == true` 时降级为 `snap()`；Disabled 无缩放 |
+| `Modifier.ravenSpringTilt(interactionSource, maxTiltDegrees = 3.0f, enabled)` | 3D 触点起源弹簧微倾（仅改 `rotationX`/`rotationY`/`cameraDistance`，与 `ravenSpringPress` 正交叠加），已接入 `RavenVideoCard` / `RavenGalleryCard` | `LocalMotionReduced` 时归零；角度强制钳制 `<= 8°` |
 | `Modifier.ravenInteractiveLight(interactionSource, shape, enabled, glowColor)` | HarmonyOS 指针起源径向互动光 + 顶部高光描边，同时响应 **Press / Mouse Hover / Keyboard Focus** | Disabled 无光效；`LocalMotionReduced` 时直接切换 |
+| `RavenAmbientBackdrop`（`RavenAmbientBackdrop.kt` + `motion/RavenAgslShaders.kt` + `motion/RavenStardust.kt`） | 确定性星尘（上升视差漂移 + 闪烁）与 7 秒 Crimson 呼吸光晕；API 33+ 且非降低透明度时升级为 **AGSL `RuntimeShader` 弥散流体光晕 + 细微胶片颗粒噪点**，独立图层 + ~30fps 节流，已接入 `RavenAppLockOverlay` 与 `RavenEmptyState` | 光晕 alpha 钳制 `<= 0.18f`；API < 33 或 `LocalReduceTransparency` 回退径向渐变；`LocalMotionReduced` 时定格零循环 |
+| `RavenWindowBlurEffect`（`RavenWindowBlur.kt`） | API 31+ 跨进程窗口背景模糊（`Window.setBackgroundBlurRadius` + `FLAG_BLUR_BEHIND` + `WindowManager.isCrossWindowBlurEnabled` 动态监听），已接入 `RavenDialog` 与 `RavenBottomSheet`（含宽屏居中面板） | API < 31、系统关闭跨窗模糊或 `LocalReduceTransparency` 时自动退回暗色遮罩，dispose 时还原窗口属性 |
+| `RavenHapticComposer`（`RavenFeedback.kt`） | Android 11+ (API 30+/31+) `VibrationEffect.Composition` 精密硬件触感编码（按效应探测 `areAllPrimitivesSupported`，编排 `THUD`/`LOW_TICK`/`CLICK`/`TICK`/`QUICK_RISE` 多段曲线；需 `VIBRATE` 权限） | API < 30、无权限或硬件不支持对应 LRA 原语时优雅降级至 `HapticFeedback` |
+| `RavenShimmerText` / `RavenSlidingText`（`RavenTextEffects.kt`） | 周期性扫光文字（间歇期零帧回调，已接入 `RavenStatusPill(pulsing = true)` 与搜索进行中横条）与逐字错峰滑入滑出（已接入 Hero 稍后看/已加入 CTA） | 减弱动效时退化为静态文本；无障碍始终暴露最新文案 |
+| `RavenHighlightContainer` + `Modifier.ravenHighlightTarget`（`RavenSharedHighlight.kt`） | 共享弹簧滑块原语（对相对位移差 `delta` 做弹簧动画，列表滚动零拖尾、切换可打断接力），已内置于 `RavenFilterChipRow` | 仅滑动期间投票高刷；减弱动效时直接切换胶囊底色 |
+| `RavenAnimatedCounter`（`RavenStates.kt`） | 逐位滚动里程表计数器（按右对齐位槽驱动，仅变动位沿增减方向弹簧滚动） | `LocalMotionReduced` 时直显终态；无障碍仅读最新完整值 |
+| `RavenAppLockOverlay`（`RavenAppLockOverlay.kt`） | PIN 输错采用**高刚度低阻尼物理弹簧衰减抖动**（带初速度冲量回弹归零，`resolvePinErrorShakeSpec`），配合圆点填入/清除微弹与键帽按压微交互 | `LocalMotionReduced` 时瞬时归位；仅在弹簧运行与按压期间投票高刷 |
 | `Modifier.ravenFrostedSurface` / `RavenFrostedBox` | 五档光学毛玻璃（`ULTRA_THIN` -> `ULTRA_THICK`）+ 顶部高光折射边，不模糊前景文字与图标 | `API < 31` 或 `reduceTransparency = true` 时降级为 `FrostedFallbackScrim`（`#121216 @ 92%`）+ `Hairline` |
 | `Modifier.ambientHeroGlow(tint = Crimson, alpha = 0.14f)` | 在 Hero/详情顶栏绘制偏右上角 `(0.68w, 0.18h)` 径向微光 | 经 `RavenMotion.clampAmbientGlowAlpha(alpha)` **强制钳制在 `0f..0.18f`**，绝不污染全局主题色 |
-| `extractAmbientCoverColor(bitmap, fallback = Crimson)`（`RavenAmbientColor.kt`） | 零第三方依赖纯 Kotlin 16×16 网格采样封面主色（含纯 JVM 可测内核 `extractAmbientCoverColorFromArgb`），输出低饱和度中明度环境色（`S: 0.22..0.48`, `L: 0.38..0.56`） | 空图/回收/纯灰图自动回退 `fallback`；仅驱动 Hero/详情 `ambientHeroGlow`，绝不改写 `MaterialTheme.colorScheme.primary` |
+| `extractAmbientCoverColor(bitmap, fallback = Crimson)`（`RavenAmbientColor.kt`） | 零第三方依赖纯 Kotlin 16×16 网格采样封面主色，结合 **HCT 感知亮度（Tone `46..60`）与 WCAG 对比度约束**（`harmonizeAmbientTintForObsidian` / `ensureMinimumContrastOnObsidian`） | 空图/回收/纯灰图自动回退 `fallback`；仅驱动 Hero/详情 `ambientHeroGlow`，绝不改写 `MaterialTheme.colorScheme.primary` |
 
 ### 2.6 纯 Kotlin 格式化工具（`RavenFormatters.kt`）
 
@@ -190,6 +199,38 @@ RavenTheme(
 4. 系统减弱动效开启时，状态文字和入场分区直接呈现终态。
 
 实现位置：`:core:designsystem` 的 `RavenStateMotion.kt`（`RavenAnimatedLabel`、`rememberStaggeredRevealModifier`、`RavenStaggeredReveal`）与 `theme/RavenMotion.kt`（令牌与 `listStaggerDelayMs`），回归测试见 `RavenMotionRhythmTest`。
+
+### 2.8 高刷与 LTPO 帧率策略
+
+窗口级（`:app` 的 `DisplayRefreshRateController` + `RefreshRateEnvironmentObserver`）：
+
+| 策略 | 触发条件 | 行为 |
+|---|---|---|
+| `ADAPTIVE_VOTING` | API 36+ 且 `Display.hasArrSupport()` | 不钉死显示模式，由图层按需投票；空闲时面板可降频 |
+| `LOCKED_PEAK` | 其他高刷面板 | 锁定同分辨率、不超过系统峰值的最高模式 |
+| `SYSTEM_DEFAULT` | 省电模式、系统峰值 ≤ 60Hz、纯视频播放 | 清除窗口偏好，交给系统与 Media3 帧率匹配 |
+
+省电模式切换与 `peak_refresh_rate` 变化会在前台实时重新应用，不依赖 `onResume`。
+
+组件级（`motion/RavenFrameRate.kt`）：
+
+1. **交互与转场动效**用 `Modifier.ravenMotionFrameRate(active)` 投票 `FrameRateCategory.High`（API 35+；更低版本为空操作）。图层只在内容或属性变化的帧投票，静止时不拉高刷新率。已接入：`RavenMorphIcon` 形变、Bloub 情绪形变与点按回弹、Hero 翻页、共享滑块（`RavenHighlightContainer` / `RavenFilterChipRow`）、`RavenSegmentedTabs`、`RavenExpandableSection`、`RavenFloatingToolbar`、`RavenScrollToTopButton`、`RavenVisualHud`、`RavenAppLockOverlay` 弹簧抖动/圆点/键帽、`RavenAdaptiveScaffold` / `RavenListDetailLayout` 分栏过渡、导航转场（`rememberRavenMotionBoost` 在路由变化后保持 520ms）、阅读器条漫自动滚动。
+2. **常驻装饰动效**（呼吸点、Bloub 待机、骨架屏流光、星尘与 AGSL 呼吸光晕背景、周期扫光文字）用 `runAmbientFrameLoop` / `runAmbientFrameLoopFor` / `rememberRavenAmbientTime` 按 vsync 整数分频推进：120Hz 下约 60fps，144Hz 下约 72fps，60/90Hz 不分频；数 dp 的点缀与星尘/AGSL 背景用 30fps，扫光文字间歇期不请求帧。这类动效放在独立 `graphicsLayer` 中，逐帧重绘不会重录父图层。
+3. **长时间线性进度**（如 Hero 6 秒自动轮播进度条）用 `runSteppedProgress` 定时离散步进（默认 96 步），不要用逐帧 `tween`。
+4. 新增无限循环动效时，不要直接用 `rememberInfiniteTransition` 或 `withInfiniteAnimationFrameNanos`，应使用上述工具。动画值只在 `graphicsLayer {}` 或 draw lambda 中读取，避免逐帧重组。
+
+回归测试见 `RavenFrameRateTest` 与 `DisplayRefreshRateSelectorTest`。
+
+### 2.9 Android 12–16 原生窗口、通知与媒体体验升级
+
+| 能力域 | 实现位置 | 核心行为与红线 |
+|---|---|---|
+| **原生 Splash 无缝退出** | `app/src/main/res/values-v31/themes.xml`、`WindowExperienceController` | Android 12+（API 31+）通过 `SplashScreen.setOnExitAnimationListener` 执行图标缩放 + 淡出无缝衔接首页；不覆写启动图标以兼容伪装 alias；严格遵循系统减弱动效 |
+| **广色域（Display P3）与按需 HDR** | `WindowColorModeController`（`MainActivity` / `PlayerActivity`） | API 26+ 在广色域屏幕启用 `COLOR_MODE_WIDE_COLOR_GAMUT`；播放器窗口仅在前台播放、未锁屏、非 PiP、非 `safeCoverMode` 且设备具备有效 HDR 余量（API 34+ `hdrSdrRatio >= 1.05f`）时启用 `COLOR_MODE_HDR` |
+| **无缝画中画（PiP）与大屏自适应** | `PlayerActivity`、`WindowExperienceController`、`RavenAdaptiveScaffold`、`RavenListDetailLayout`、`RavenNavHost`、`RavenTutorialOverlay` | API 31+ 补齐 `setAutoEnterEnabled` / `setSeamlessResizeEnabled` / 视口裁剪 `sourceRectHint`（**自动播放绝不自动全屏**）；大屏/自由窗口启用 `resizeableActivity="true"` + `LookaheadScope`/`Modifier.animateBounds` 平滑分栏 + Edge-to-Edge 柔边渐隐；API 34+ 预测性返回（`ravenPredictivePopExitTransition` / `OnBackAnimationCallback`）；搜索与表单页接入 `imeNestedScroll` 键盘手势联动 |
+| **原生通知体系与 API 36 `ProgressStyle`** | `DownloadNotifications`、`VideoDownloadService`、`GalleryDownloadService`、`RavenUpdateNotifications` | 统一 24dp 纯白单色矢量小图标与品牌强调色（隐私/伪装态中性化防泄密）；Android 16（API 36）下载通知启用 `Notification.ProgressStyle` 分段实时进度并附带“暂停”快捷 Action，低版本/隐私态优雅回退标准进度条并保持 `VISIBILITY_SECRET` / `setPublicVersion` |
+| **MediaSession 封面加载器与 `AudioMiniBar`** | `RavenMediaBitmapLoader`、`PlayerBackgroundPlayback`、`AudioPlaybackController`、`RavenPlaybackService`、`AudioMiniBar` | 复用共享 `OkHttpClient`/站点请求头为系统媒体控制与锁屏稳定渲染封面与动态取色波浪背景（严禁每请求新建 `OkHttpClient`，严格遵守应用锁/无痕/Boss Key/私密库脱敏）；点击音声通知直达当前 `RavenRoute.AudioWork`（须通过应用锁、非伪装会话与 `privateLibrary` 门控）；`AudioMiniBar` 采用悬浮磨砂胶囊与弹簧动效 |
+| **锁屏弹簧与 API 30+ 生物识别** | `RavenAppLockOverlay`、`BiometricAuthPolicy`、`MainActivity` | PIN 输错升级为高刚度低阻尼初速度弹簧抖动 + 圆点/键帽微弹；API 30+ 使用 `BiometricManager.canAuthenticate(BIOMETRIC_STRONG or BIOMETRIC_WEAK)` 与 `BiometricPrompt.Builder.setAllowedAuthenticators`（API 28–29 保持兼容），全程保留伪装标题防泄密与 `FLAG_SECURE` |
 
 ---
 

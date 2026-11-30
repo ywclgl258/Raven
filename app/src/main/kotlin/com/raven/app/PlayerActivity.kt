@@ -105,6 +105,7 @@ class PlayerActivity : ComponentActivity() {
     private var documentPickerOpen: Boolean = false
     private var latestVideoBounds: android.graphics.Rect? = null
     private var latestAppSettings: AppSettings = AppSettings()
+    private var latestSafeCoverMode: Boolean = false
     private var pipLockTimerJob: Job? = null
     private var playerKeyboardHandler: ((KeyEvent) -> Boolean)? = null
     private val hostNotices = MutableSharedFlow<HostNotice>(extraBufferCapacity = 4)
@@ -240,19 +241,11 @@ class PlayerActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.VIDEO_PLAYER)
         (application as RavenApplication).observeFirstFrame(window.decorView)
         DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            if (DisplayRefreshRateController.isSystemMotionReduced(this)) {
-                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
-            } else {
-                overrideActivityTransition(
-                    OVERRIDE_TRANSITION_CLOSE,
-                    R.anim.raven_host_resume,
-                    R.anim.raven_player_exit,
-                )
-            }
-        }
+        lifecycle.addObserver(RefreshRateEnvironmentObserver(this, ::updatePlayerRefreshRate))
+        WindowExperienceController.installPlayerCloseTransition(this)
 
         val launchArgs = PlayerLaunchArgs.fromIntent(intent)
         if (launchArgs == null) {
@@ -275,6 +268,7 @@ class PlayerActivity : ComponentActivity() {
             latestAppSettings = appSettings
             val lockState by appLockCoordinator.state.collectAsStateWithLifecycle()
             val safeCoverMode = lockState.safeCoverMode || lockState.isDecoySession
+            latestSafeCoverMode = safeCoverMode
             val visibility by remember { privateLibrary.observe() }
                 .collectAsState(initial = privateLibrary.snapshot())
             val privateSession by privateLibrary.session.collectAsState()
@@ -346,13 +340,12 @@ class PlayerActivity : ComponentActivity() {
                         }
 
                         LaunchedEffect(
-                            uiState.isPlaying,
-                            uiState.videoWidth,
-                            uiState.videoHeight,
-                            appSettings.backgroundAudioPlayback,
-                            visibility,
-                        ) {
-                            updatePipParams()
+                            uiState.isPlaying, uiState.videoWidth, uiState.videoHeight,
+                            appSettings.backgroundAudioPlayback, visibility, lockState.isLocked, isInPipMode,
+                        ) { updatePipParams() }
+
+                        LaunchedEffect(uiState.isPlaying, isInPipMode, lockState.isLocked, safeCoverMode) {
+                            updatePlayerWindowColorMode()
                         }
 
                         LaunchedEffect(uiState.isPlaying, isInPipMode, hasInteractiveOverlay) {
@@ -490,6 +483,25 @@ class PlayerActivity : ComponentActivity() {
         }
         updatePipParams()
         updatePlayerRefreshRate()
+        updatePlayerWindowColorMode()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updatePlayerRefreshRate()
+        updatePlayerWindowColorMode()
+    }
+
+    private fun updatePlayerWindowColorMode() {
+        val isPlaying = playerDelegate.isInitialized() && playerViewModel.structuralUiState.value.isPlaying
+        WindowColorModeController.applyWindowColorMode(
+            activity = this,
+            role = WindowColorRole.VIDEO_PLAYER,
+            isVideoPlaying = isPlaying,
+            isInPipMode = isInPipMode,
+            isPrivacyLocked = appLockCoordinator.state.value.isLocked,
+            safeCoverMode = latestSafeCoverMode,
+        )
     }
 
     private fun updatePlayerRefreshRate() {
@@ -559,6 +571,7 @@ class PlayerActivity : ComponentActivity() {
             appLockCoordinator.onAppForegrounded()
         }
         updatePlayerRefreshRate()
+        updatePlayerWindowColorMode()
         if (!isInPictureInPictureMode && isFullscreen) {
             applySystemBarsVisible(false)
         }
@@ -586,17 +599,28 @@ class PlayerActivity : ComponentActivity() {
         } else {
             16 to 9
         }
+        val policy = WindowExperienceController.resolvePipParamsPolicy(
+            PipPolicyInput(
+                sdkInt = Build.VERSION.SDK_INT,
+                isPlaying = state.isPlaying,
+                isLocked = appLockCoordinator.state.value.isLocked,
+                canExposePlayback = canExposePlayback(),
+                documentPickerOpen = documentPickerOpen,
+                suppressAutoPipOnce = suppressAutoPipOnce,
+                backgroundAudioPlayback = latestAppSettings.backgroundAudioPlayback,
+                isInPipMode = isInPipMode,
+                rawSourceRect = sourceRectHint?.toPipRectBounds(),
+                viewportWidth = window.decorView.width,
+                viewportHeight = window.decorView.height,
+            ),
+        )
+        if (!policy.supported) return
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(toSafePipRational(ratio))
-        if (sourceRectHint != null && !sourceRectHint.isEmpty) {
-            builder.setSourceRectHint(sourceRectHint)
-        }
+        policy.sourceRectHint?.let { builder.setSourceRectHint(it.toAndroidRect()) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(
-                state.isPlaying && !documentPickerOpen && !suppressAutoPipOnce &&
-                    !appLockCoordinator.state.value.isLocked &&
-                    canExposePlayback() && !latestAppSettings.backgroundAudioPlayback,
-            )
+            builder.setSeamlessResizeEnabled(policy.seamlessResizeEnabled)
+            builder.setAutoEnterEnabled(policy.autoEnterEnabled)
         }
         runCatching {
             setPictureInPictureParams(builder.build())
@@ -609,9 +633,14 @@ class PlayerActivity : ComponentActivity() {
 
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(toSafePipRational(aspectRatio))
-        val hint = latestVideoBounds
-        if (hint != null && !hint.isEmpty) {
-            builder.setSourceRectHint(hint)
+        val normalizedHint = WindowExperienceController.normalizeSourceRectHint(
+            raw = latestVideoBounds?.toPipRectBounds(),
+            viewportWidth = window.decorView.width,
+            viewportHeight = window.decorView.height,
+        )
+        normalizedHint?.let { builder.setSourceRectHint(it.toAndroidRect()) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setSeamlessResizeEnabled(true)
         }
         runCatching {
             if (enterPictureInPictureMode(builder.build())) isInPipMode = true

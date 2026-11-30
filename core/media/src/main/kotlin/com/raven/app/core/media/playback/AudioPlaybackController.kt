@@ -14,16 +14,19 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.BitmapLoader
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.media.download.DownloadNotifications
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoStream
 import kotlinx.coroutines.CoroutineScope
@@ -87,6 +90,7 @@ class AudioPlaybackController(
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val privateLibrary: PrivateLibraryAccess? = null,
     private val onStartingPlayback: () -> Unit = {},
+    private val artworkBitmapLoader: BitmapLoader? = null,
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.main)
@@ -110,6 +114,7 @@ class AudioPlaybackController(
         safeCoverMode.value = enabled
         if (enabled) {
             privacyModeOn = true
+            (artworkBitmapLoader as? RavenMediaBitmapLoader)?.clearCache()
             updateSessionPresentation()
         }
     }
@@ -356,10 +361,15 @@ class AudioPlaybackController(
     private fun attachSession(exo: ExoPlayer) {
         val bridge = BackgroundSessionPlayer(exo, appContext.getString(com.raven.app.core.media.R.string.raven_private_media_title))
         sessionPlayer = bridge
-        val session = MediaSession.Builder(appContext, bridge)
+        val sessionBuilder = MediaSession.Builder(appContext, bridge)
             .setId("raven_audio_${System.identityHashCode(this)}")
             .setSessionActivity(sessionActivity())
-            .build()
+            .setMediaButtonPreferences(buildAudioMediaButtonSpecs().toCommandButtons(appContext))
+        val resolvedBitmapLoader = artworkBitmapLoader ?: resolveSharedMediaBitmapLoader()
+        if (resolvedBitmapLoader != null) {
+            sessionBuilder.setBitmapLoader(CacheBitmapLoader(resolvedBitmapLoader))
+        }
+        val session = sessionBuilder.build()
         mediaSession = session
         settingsJob?.cancel()
         settingsJob = scope.launch {
@@ -394,13 +404,20 @@ class AudioPlaybackController(
         val trackTitle = work.trackLabels.getOrNull(index)?.takeIf { it.isNotBlank() } ?: work.title
         val artist = if (trackTitle == work.title) work.siteId.value else work.title
         val redacted = redactPresentation(work)
+        val presentation = resolveMediaSessionPresentation(
+            title = trackTitle,
+            artist = artist,
+            artworkUrl = work.coverUrl,
+            privatePlaceholderTitle = appContext.getString(com.raven.app.core.media.R.string.raven_private_media_title),
+            redacted = redacted,
+        )
         sessionPlayer?.setPresentation(
             MediaMetadata.Builder()
-                .setTitle(trackTitle)
-                .setArtist(artist)
-                .setArtworkUri(if (redacted) null else playbackArtworkUri(work.coverUrl))
+                .setTitle(presentation.title)
+                .setArtist(presentation.artist)
+                .setArtworkUri(presentation.artworkUriString?.let(::playbackArtworkUri))
                 .build(),
-            privateMetadata = redacted,
+            privateMetadata = presentation.isRedacted,
         )
     }
 
@@ -414,12 +431,14 @@ class AudioPlaybackController(
         safeCoverMode = safeCoverMode.value,
         mediaHiddenByPrivateLibrary = privateLibrary != null &&
             privateLibrary.snapshot(includeUnlocked = false)?.allowsMedia(work.siteId, work.mediaId) != true,
+        launcherDisguised = DownloadNotifications.isLauncherDisguised(appContext),
     )
 
     private fun sessionActivity(): PendingIntent {
         val launch = Intent(Intent.ACTION_MAIN)
             .setClassName(appContext.packageName, "com.raven.app.MainActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_OPEN_ACTIVE_AUDIO_WORK, true)
         return PendingIntent.getActivity(
             appContext,
             AUDIO_SESSION_ACTIVITY_REQUEST_CODE,
@@ -498,6 +517,12 @@ class AudioPlaybackController(
         const val MAX_SPEED: Float = 3.0f
         const val SEEK_BACK_MS: Long = 10_000L
         const val SEEK_FORWARD_MS: Long = 30_000L
+        /**
+         * Privacy-safe Intent extra instructing `MainActivity` to open the currently playing
+         * audio work from [AudioPlaybackController.state] after passing app-lock & private-library
+         * gates (never embeds sensitive title, URL, siteId, or mediaId into the Intent).
+         */
+        const val EXTRA_OPEN_ACTIVE_AUDIO_WORK: String = "com.raven.app.extra.OPEN_ACTIVE_AUDIO_WORK"
         private const val POSITION_POLL_MS: Long = 500L
         private const val AUDIO_SESSION_ACTIVITY_REQUEST_CODE: Int = 1001
     }
@@ -514,8 +539,10 @@ fun shouldRedactAudioNotification(
     privacyScreenSecure: Boolean,
     safeCoverMode: Boolean,
     mediaHiddenByPrivateLibrary: Boolean = false,
+    launcherDisguised: Boolean = false,
 ): Boolean = appLockEnabled ||
     incognitoMode ||
     privacyScreenSecure ||
     safeCoverMode ||
-    mediaHiddenByPrivateLibrary
+    mediaHiddenByPrivateLibrary ||
+    launcherDisguised

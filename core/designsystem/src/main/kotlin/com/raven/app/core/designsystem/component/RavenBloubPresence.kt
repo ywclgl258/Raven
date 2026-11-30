@@ -2,13 +2,8 @@ package com.raven.app.core.designsystem.component
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,6 +33,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -51,18 +47,21 @@ import com.raven.app.core.designsystem.motion.BloubOrbitArc
 import com.raven.app.core.designsystem.motion.BloubSilhouette
 import com.raven.app.core.designsystem.motion.BloubSilhouettes
 import com.raven.app.core.designsystem.motion.PROFILE_SAMPLES
+import com.raven.app.core.designsystem.motion.RAVEN_AMBIENT_MICRO_TARGET_FPS
+import com.raven.app.core.designsystem.motion.ambientPingPong
 import com.raven.app.core.designsystem.motion.blendSilhouettes
 import com.raven.app.core.designsystem.motion.computeOrbitArcs
 import com.raven.app.core.designsystem.motion.computeSpiralParticles
 import com.raven.app.core.designsystem.motion.loopNoise
 import com.raven.app.core.designsystem.motion.projectSilhouettePoints
+import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
+import com.raven.app.core.designsystem.motion.runAmbientFrameLoop
 import com.raven.app.core.designsystem.motion.writeCatmullRomClosedPath
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
@@ -70,6 +69,7 @@ import kotlin.math.sin
 
 private const val MAX_HALO_ALPHA: Float = 0.22f
 private const val STATIC_TIME_SEC: Float = 0.35f
+private const val BRAND_DOT_HALF_PERIOD_SEC: Float = 2.2f
 
 /**
  * Raven's living Dark Obsidian × Raven Crimson morphing presence orb modeled after `bloub`
@@ -137,18 +137,11 @@ fun RavenBloubPresence(
             return@LaunchedEffect
         }
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var lastNanos = 0L
-            while (isActive) {
-                withInfiniteAnimationFrameNanos { now ->
-                    if (lastNanos != 0L) {
-                        val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                        frameTimeSec.floatValue += dt
-                    }
-                    lastNanos = now
-                }
-            }
+            // Idle breathing is decorative: ~60fps. Morph/tap Animatables still invalidate every vsync.
+            runAmbientFrameLoop { dt -> frameTimeSec.floatValue += dt }
         }
     }
+    val expressiveMotion = morphProgress.isRunning || tapSquash.isRunning || winkProgress.isRunning
 
     val interactionSource = remember { MutableInteractionSource() }
     val semanticsModifier = if (contentDescription != null) {
@@ -208,6 +201,9 @@ fun RavenBloubPresence(
         Box(
             modifier = Modifier
                 .size(size)
+                .ravenMotionFrameRate(active = expressiveMotion, withLayer = false)
+                // Own layer on every API level: per-frame idle redraws must not re-record the parent.
+                .graphicsLayer()
                 .drawWithCache {
                     val centerX = this.size.width * 0.5f
                     val centerY = this.size.height * 0.5f
@@ -425,22 +421,14 @@ fun RavenBloubLoadingIndicator(
             return@LaunchedEffect
         }
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var lastNanos = 0L
-            while (isActive) {
-                withInfiniteAnimationFrameNanos { now ->
-                    if (lastNanos != 0L) {
-                        val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                        frameTimeSec.floatValue += dt
-                    }
-                    lastNanos = now
-                }
-            }
+            runAmbientFrameLoop { dt -> frameTimeSec.floatValue += dt }
         }
     }
 
     Box(
         modifier = modifier
             .size(size)
+            .graphicsLayer()
             .drawWithCache {
                 val centerX = this.size.width * 0.5f
                 val centerY = this.size.height * 0.5f
@@ -535,22 +523,26 @@ fun RavenLivingBrandDot(
     val motionReduced = LocalMotionReduced.current
     val resolvedColor = if (color == Color.Unspecified) colors.crimson else color
 
-    val pulsePhase = if (motionReduced) {
-        null
-    } else {
-        rememberInfiniteTransition(label = "ravenLivingBrandDot").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2_200, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "ravenLivingBrandDotPulse",
-        )
+    val pulsePhase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(motionReduced) {
+        if (motionReduced) {
+            pulsePhase.floatValue = 0f
+            return@LaunchedEffect
+        }
+        var elapsed = 0f
+        // A few-dp dot breathing over 2.2s reads identically at 30fps; no reason to wake 120Hz.
+        runAmbientFrameLoop(targetFps = RAVEN_AMBIENT_MICRO_TARGET_FPS) { dt ->
+            elapsed = (elapsed + dt) % (BRAND_DOT_HALF_PERIOD_SEC * 2f)
+            pulsePhase.floatValue = ambientPingPong(
+                elapsedSeconds = elapsed,
+                halfPeriodSeconds = BRAND_DOT_HALF_PERIOD_SEC,
+                easing = FastOutSlowInEasing::transform,
+            )
+        }
     }
 
-    Canvas(modifier = modifier.size(size)) {
-        val phase = pulsePhase?.value ?: 0f
+    Canvas(modifier = modifier.size(size).graphicsLayer()) {
+        val phase = if (motionReduced) 0f else pulsePhase.floatValue
         val coreRadius = (this.size.minDimension * 0.5f) * (1f + phase * 0.08f)
         val haloRadius = coreRadius * (1.7f + phase * 0.5f)
         val haloAlpha = if (motionReduced) 0.14f else (0.10f + phase * 0.12f).coerceAtMost(MAX_HALO_ALPHA)

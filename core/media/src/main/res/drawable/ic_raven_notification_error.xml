@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Minimalist monochrome error notification glyph (Android status-bar compliant) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,2.5a9.5,9.5 0,1 0,0 19a9.5,9.5 0,1 0,0 -19zM12,6.75a1.25,1.25 0,0 1,1.25 1.25v4a1.25,1.25 0,0 1,-2.5 0v-4A1.25,1.25 0,0 1,12 6.75zM12,15.15a1.35,1.35 0,1 1,0 2.7a1.35,1.35 0,1 1,0 -2.7z" />
+</vector>

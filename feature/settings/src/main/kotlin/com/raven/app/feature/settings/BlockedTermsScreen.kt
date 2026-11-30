@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.raven.app.feature.settings
 
 import androidx.compose.animation.animateColorAsState
@@ -9,12 +11,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imeNestedScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectableGroup
@@ -126,6 +132,8 @@ fun BlockedTermsScreenContent(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
+            .navigationBarsPadding()
+            .imePadding()
             .testTag("blocked_terms_screen"),
     ) {
         RavenTopBar(
@@ -164,7 +172,8 @@ fun BlockedTermsScreenContent(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .imeNestedScroll(),
         ) {
             if (!uiState.siteId.isGlobal) {
                 item(key = "blocked_terms_scope_toggle") {

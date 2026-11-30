@@ -1,10 +1,20 @@
 package com.raven.app.core.designsystem.theme
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
+import android.os.Build
 import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -105,6 +115,164 @@ enum class RavenFeedbackEffect(
         decayExponent = 5.5f,
         isDoublePulse = true,
     ),
+}
+
+/**
+ * Hardware haptic primitives corresponding 1:1 to [VibrationEffect.Composition] `PRIMITIVE_*` IDs.
+ * Pure-Kotlin constants allow deterministic JVM unit testing without Android framework stubs.
+ */
+enum class RavenHapticPrimitive(
+    val androidPrimitiveId: Int,
+    val minSdk: Int,
+) {
+    CLICK(androidPrimitiveId = 1, minSdk = 30),
+    THUD(androidPrimitiveId = 2, minSdk = 31),
+    SPIN(androidPrimitiveId = 3, minSdk = 31),
+    QUICK_RISE(androidPrimitiveId = 4, minSdk = 30),
+    SLOW_RISE(androidPrimitiveId = 5, minSdk = 30),
+    QUICK_FALL(androidPrimitiveId = 6, minSdk = 30),
+    TICK(androidPrimitiveId = 7, minSdk = 30),
+    LOW_TICK(androidPrimitiveId = 8, minSdk = 31),
+}
+
+/**
+ * Single segment inside a multi-primitive [VibrationEffect.Composition] envelope.
+ */
+@Immutable
+data class RavenHapticStep(
+    val primitive: RavenHapticPrimitive,
+    val scale: Float,
+    val delayMs: Int = 0,
+)
+
+/**
+ * Two-tier haptic composition recipe:
+ * - [primary]: full API 31+ palette (`THUD`, `LOW_TICK`, `CLICK`, `TICK`, `QUICK_RISE`).
+ * - [api30Fallback]: API 30-safe fallback (and fallback for LRAs that omit API 31 primitives).
+ */
+@Immutable
+data class RavenHapticCompositionSpec(
+    val primary: List<RavenHapticStep>,
+    val api30Fallback: List<RavenHapticStep> = primary,
+)
+
+/**
+ * Pure-Kotlin hardware haptic choreography table and capability selector for API 30+
+ * [VibrationEffect.Composition].
+ */
+object RavenHapticComposer {
+    const val MIN_COMPOSITION_SDK: Int = 30
+    const val MIN_SCALE: Float = 0.05f
+    const val MAX_SCALE: Float = 1.0f
+
+    fun isCompositionApiAvailable(sdkInt: Int): Boolean = sdkInt >= MIN_COMPOSITION_SDK
+
+    fun specFor(effect: RavenFeedbackEffect): RavenHapticCompositionSpec = when (effect) {
+        RavenFeedbackEffect.TAP -> RavenHapticCompositionSpec(
+            primary = listOf(
+                RavenHapticStep(RavenHapticPrimitive.CLICK, scale = 0.55f),
+            ),
+        )
+        RavenFeedbackEffect.TOGGLE_ON -> RavenHapticCompositionSpec(
+            primary = listOf(
+                RavenHapticStep(RavenHapticPrimitive.LOW_TICK, scale = 0.45f),
+                RavenHapticStep(RavenHapticPrimitive.CLICK, scale = 0.76f, delayMs = 18),
+            ),
+            api30Fallback = listOf(
+                RavenHapticStep(RavenHapticPrimitive.TICK, scale = 0.45f),
+                RavenHapticStep(RavenHapticPrimitive.CLICK, scale = 0.76f, delayMs = 18),
+            ),
+        )
+        RavenFeedbackEffect.TOGGLE_OFF -> RavenHapticCompositionSpec(
+            primary = listOf(
+                RavenHapticStep(RavenHapticPrimitive.TICK, scale = 0.50f),
+                RavenHapticStep(RavenHapticPrimitive.LOW_TICK, scale = 0.38f, delayMs = 16),
+            ),
+            api30Fallback = listOf(
+                RavenHapticStep(RavenHapticPrimitive.TICK, scale = 0.50f),
+                RavenHapticStep(RavenHapticPrimitive.QUICK_FALL, scale = 0.36f, delayMs = 14),
+            ),
+        )
+        RavenFeedbackEffect.TAB_SWITCH -> RavenHapticCompositionSpec(
+            primary = listOf(
+                RavenHapticStep(RavenHapticPrimitive.TICK, scale = 0.42f),
+            ),
+        )
+        RavenFeedbackEffect.FAVORITE -> RavenHapticCompositionSpec(
+            primary = listOf(
+                RavenHapticStep(RavenHapticPrimitive.TICK, scale = 0.48f),
+                RavenHapticStep(RavenHapticPrimitive.QUICK_RISE, scale = 0.62f, delayMs = 22),
+                RavenHapticStep(RavenHapticPrimitive.CLICK, scale = 0.88f, delayMs = 24),
+            ),
+        )
+        RavenFeedbackEffect.SHEET_OPEN -> RavenHapticCompositionSpec(
+            primary = listOf(
+                RavenHapticStep(RavenHapticPrimitive.LOW_TICK, scale = 0.52f),
+                RavenHapticStep(RavenHapticPrimitive.THUD, scale = 0.44f, delayMs = 18),
+            ),
+            api30Fallback = listOf(
+                RavenHapticStep(RavenHapticPrimitive.SLOW_RISE, scale = 0.45f),
+                RavenHapticStep(RavenHapticPrimitive.TICK, scale = 0.55f, delayMs = 16),
+            ),
+        )
+        RavenFeedbackEffect.ERROR -> RavenHapticCompositionSpec(
+            primary = listOf(
+                RavenHapticStep(RavenHapticPrimitive.THUD, scale = 0.82f),
+                RavenHapticStep(RavenHapticPrimitive.THUD, scale = 0.92f, delayMs = 52),
+            ),
+            api30Fallback = listOf(
+                RavenHapticStep(RavenHapticPrimitive.CLICK, scale = 0.85f),
+                RavenHapticStep(RavenHapticPrimitive.QUICK_FALL, scale = 0.80f, delayMs = 48),
+            ),
+        )
+    }
+
+    /** Returns distinct Android primitive IDs required to render [steps]. */
+    fun requiredPrimitiveIds(steps: List<RavenHapticStep>): IntArray =
+        steps.map { it.primitive.androidPrimitiveId }.distinct().toIntArray()
+
+    /**
+     * Resolves the best hardware-supported primitive sequence for [effect] on [sdkInt], or returns
+     * `null` when the device is below API 30 or lacks hardware support for both primary and
+     * fallback recipes (signaling graceful fallback to [HapticFeedback.performHapticFeedback]).
+     */
+    fun selectSupportedSteps(
+        effect: RavenFeedbackEffect,
+        sdkInt: Int,
+        areAllPrimitivesSupported: (IntArray) -> Boolean,
+    ): List<RavenHapticStep>? {
+        if (!isCompositionApiAvailable(sdkInt)) return null
+        val spec = specFor(effect)
+        if (isRecipeSupported(spec.primary, sdkInt, areAllPrimitivesSupported)) {
+            return sanitizeSteps(spec.primary)
+        }
+        if (spec.api30Fallback != spec.primary &&
+            isRecipeSupported(spec.api30Fallback, sdkInt, areAllPrimitivesSupported)
+        ) {
+            return sanitizeSteps(spec.api30Fallback)
+        }
+        return null
+    }
+
+    private fun isRecipeSupported(
+        steps: List<RavenHapticStep>,
+        sdkInt: Int,
+        areAllPrimitivesSupported: (IntArray) -> Boolean,
+    ): Boolean {
+        if (steps.isEmpty()) return false
+        if (steps.any { it.primitive.minSdk > sdkInt }) return false
+        return areAllPrimitivesSupported(requiredPrimitiveIds(steps))
+    }
+
+    private fun sanitizeSteps(steps: List<RavenHapticStep>): List<RavenHapticStep> =
+        steps.map { step ->
+            val clampedScale = if (step.scale.isFinite()) {
+                step.scale.coerceIn(MIN_SCALE, MAX_SCALE)
+            } else {
+                MIN_SCALE
+            }
+            step.copy(scale = clampedScale, delayMs = step.delayMs.coerceAtLeast(0))
+        }
 }
 
 /**
@@ -228,9 +396,15 @@ object NoOpRavenFeedbackController : RavenFeedbackController {
 }
 
 /**
- * Android [SoundPool]-backed implementation of [RavenFeedbackController].
- * Synthesizes micro-WAV assets lazily onto `cacheDir/raven_sfx_v1` off the main thread, respects
- * user preference + system ringer mode (`RINGER_MODE_NORMAL`), and safely releases native handles.
+ * Android [SoundPool] + API 30+ [VibrationEffect.Composition] implementation of
+ * [RavenFeedbackController].
+ *
+ * - On Android 11+ (API 30+) devices with hardware primitive support (`areAllPrimitivesSupported`),
+ *   dispatches calibrated multi-segment [VibrationEffect.Composition] envelopes via `USAGE_TOUCH`.
+ * - Gracefully degrades to Compose [HapticFeedback.performHapticFeedback] on API < 30, devices
+ *   without hardware primitive support, or environments without `VIBRATE` permission.
+ * - Synthesizes micro-WAV assets lazily onto `cacheDir/raven_sfx_v1` off the main thread, respects
+ *   user preference + system ringer mode (`RINGER_MODE_NORMAL`), and safely releases native handles.
  */
 class AndroidRavenFeedbackController(
     context: Context,
@@ -240,16 +414,27 @@ class AndroidRavenFeedbackController(
 
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val vibrator: Vibrator? = resolveVibrator(appContext)
+    private val hasVibratePermission: Boolean = runCatching {
+        appContext.checkSelfPermission(Manifest.permission.VIBRATE) == PackageManager.PERMISSION_GRANTED
+    }.getOrDefault(false)
     private val released = AtomicBoolean(false)
     private val poolLock = Any()
     private val soundIds = ConcurrentHashMap<RavenFeedbackEffect, Int>()
     private val loadedIds = ConcurrentHashMap.newKeySet<Int>()
+    private val composedEffects = ConcurrentHashMap<RavenFeedbackEffect, ComposedEffectEntry>()
 
     @Volatile
     private var cachedCanPlaySound: Boolean = false
 
     @Volatile
     private var lastAudioCheckElapsedMs: Long = Long.MIN_VALUE
+
+    @Volatile
+    private var cachedSystemHapticsEnabled: Boolean = true
+
+    @Volatile
+    private var lastHapticSettingCheckElapsedMs: Long = Long.MIN_VALUE
 
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "raven-ui-sfx").apply { isDaemon = true }
@@ -309,8 +494,10 @@ class AndroidRavenFeedbackController(
     }
 
     override fun perform(effect: RavenFeedbackEffect, hapticOnly: Boolean) {
-        runCatching {
-            hapticProvider().performHapticFeedback(effect.hapticType)
+        if (!performComposedHaptic(effect)) {
+            runCatching {
+                hapticProvider().performHapticFeedback(effect.hapticType)
+            }
         }
         if (released.get() || hapticOnly || !soundEnabledProvider() || !canPlaySound()) return
 
@@ -325,6 +512,76 @@ class AndroidRavenFeedbackController(
                 }
             }
         }
+    }
+
+    private fun performComposedHaptic(effect: RavenFeedbackEffect): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !hasVibratePermission) return false
+        val deviceVibrator = vibrator ?: return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !isSystemTouchHapticEnabled()) {
+            return false
+        }
+        val entry = composedEffects.computeIfAbsent(effect) { requested ->
+            ComposedEffectEntry(buildComposedEffectApi30(deviceVibrator, requested))
+        }
+        val vibrationEffect = entry.effect ?: return false
+        return runCatching {
+            vibrateComposedApi30(deviceVibrator, vibrationEffect)
+            true
+        }.getOrDefault(false)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun buildComposedEffectApi30(
+        deviceVibrator: Vibrator,
+        effect: RavenFeedbackEffect,
+    ): VibrationEffect? = runCatching {
+        if (!deviceVibrator.hasVibrator()) return null
+        val steps = RavenHapticComposer.selectSupportedSteps(
+            effect = effect,
+            sdkInt = Build.VERSION.SDK_INT,
+            areAllPrimitivesSupported = { ids -> deviceVibrator.areAllPrimitivesSupported(*ids) },
+        ) ?: return null
+        val composition = VibrationEffect.startComposition()
+        for (step in steps) {
+            composition.addPrimitive(step.primitive.androidPrimitiveId, step.scale, step.delayMs)
+        }
+        composition.compose()
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun vibrateComposedApi30(deviceVibrator: Vibrator, vibrationEffect: VibrationEffect) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val attrs = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
+            deviceVibrator.vibrate(vibrationEffect, attrs)
+        } else {
+            @Suppress("DEPRECATION")
+            val audioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            @Suppress("DEPRECATION")
+            deviceVibrator.vibrate(vibrationEffect, audioAttrs)
+        }
+    }
+
+    private fun isSystemTouchHapticEnabled(): Boolean {
+        val nowMs = runCatching { SystemClock.elapsedRealtime() }.getOrDefault(0L)
+        if (lastHapticSettingCheckElapsedMs != Long.MIN_VALUE &&
+            nowMs - lastHapticSettingCheckElapsedMs in 0L until AUDIO_CHECK_TTL_MS
+        ) {
+            return cachedSystemHapticsEnabled
+        }
+        val enabled = runCatching {
+            @Suppress("DEPRECATION")
+            Settings.System.getInt(
+                appContext.contentResolver,
+                Settings.System.HAPTIC_FEEDBACK_ENABLED,
+                1,
+            ) != 0
+        }.getOrDefault(true)
+        cachedSystemHapticsEnabled = enabled
+        lastHapticSettingCheckElapsedMs = nowMs
+        return enabled
     }
 
     private fun canPlaySound(): Boolean {
@@ -352,15 +609,27 @@ class AndroidRavenFeedbackController(
         if (!released.compareAndSet(false, true)) return
         loadedIds.clear()
         soundIds.clear()
+        composedEffects.clear()
         synchronized(poolLock) {
             runCatching { soundPool?.release() }
         }
         runCatching { executor.shutdownNow() }
     }
 
+    private class ComposedEffectEntry(val effect: VibrationEffect?)
+
     private companion object {
         const val SFX_CACHE_DIR: String = "raven_sfx_v1"
         const val AUDIO_CHECK_TTL_MS: Long = 1_500L
+
+        fun resolveVibrator(context: Context): Vibrator? = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+        }.getOrNull()
     }
 }
 

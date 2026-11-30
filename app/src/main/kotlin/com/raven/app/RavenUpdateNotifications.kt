@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.raven.app.core.media.download.DownloadNotifications
 
 internal object RavenUpdateNotifications {
     const val ACTION_OPEN_INBOX = "com.raven.app.action.OPEN_UPDATE_INBOX"
@@ -46,22 +47,32 @@ internal object RavenUpdateNotifications {
             openInbox,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val effectiveRedact = DownloadNotifications.isEffectiveNotificationPrivacySensitive(
+            privacySensitive = redact,
+            launcherDisguised = DownloadNotifications.isLauncherDisguised(context),
+        )
         val title = context.getString(R.string.update_notification_title)
         val genericText = context.getString(R.string.update_notification_redacted)
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_more)
+            .setSmallIcon(R.drawable.ic_raven_notification_update)
             .setContentTitle(title)
             .setContentText(genericText)
             .build()
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_more)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_raven_notification_update)
             .setContentTitle(title)
-            .setContentText(if (redact) genericText else context.getString(R.string.update_notification_unread, unreadCount))
+            .setContentText(
+                if (effectiveRedact) {
+                    genericText
+                } else {
+                    context.getString(R.string.update_notification_unread, unreadCount)
+                },
+            )
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
-            .build()
-        manager.notify(NOTIFICATION_ID, notification)
+        DownloadNotifications.resolveNotificationAccentColor(privacySensitive = effectiveRedact)?.let(builder::setColor)
+        manager.notify(NOTIFICATION_ID, builder.build())
     }
 }

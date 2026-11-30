@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -41,6 +42,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
+import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -67,41 +70,50 @@ fun RavenScrollToTopButton(
     val reduceTransparency = LocalReduceTransparency.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
+    val motionBoost = rememberRavenMotionBoost(trigger = visible)
 
-    val enter: EnterTransition = if (motionReduced) {
-        EnterTransition.None
-    } else {
-        scaleIn(
-            initialScale = 0.45f,
-            animationSpec = spring(
-                dampingRatio = 0.56f,
-                stiffness = 440f,
-            ),
-        ) + slideInVertically(
-            initialOffsetY = { (it * 0.7f).toInt() },
-            animationSpec = spring<IntOffset>(
-                dampingRatio = 0.62f,
-                stiffness = 420f,
-            ),
-        ) + fadeIn(animationSpec = tween(durationMillis = 150))
+    val enter: EnterTransition = remember(motionReduced) {
+        if (motionReduced) {
+            EnterTransition.None
+        } else {
+            scaleIn(
+                initialScale = 0.45f,
+                animationSpec = spring(
+                    dampingRatio = 0.58f,
+                    stiffness = 460f,
+                    visibilityThreshold = 0.001f,
+                ),
+            ) + slideInVertically(
+                initialOffsetY = { (it * 0.7f).toInt() },
+                animationSpec = spring(
+                    dampingRatio = 0.64f,
+                    stiffness = 440f,
+                    visibilityThreshold = IntOffset.VisibilityThreshold,
+                ),
+            ) + fadeIn(animationSpec = tween(durationMillis = 140))
+        }
     }
 
-    val exit: ExitTransition = if (motionReduced) {
-        ExitTransition.None
-    } else {
-        scaleOut(
-            targetScale = 0.45f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = 520f,
-            ),
-        ) + slideOutVertically(
-            targetOffsetY = { (it * 0.65f).toInt() },
-            animationSpec = spring<IntOffset>(
-                dampingRatio = 0.72f,
-                stiffness = 460f,
-            ),
-        ) + fadeOut(animationSpec = tween(durationMillis = 160))
+    val exit: ExitTransition = remember(motionReduced) {
+        if (motionReduced) {
+            ExitTransition.None
+        } else {
+            scaleOut(
+                targetScale = 0.45f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = 540f,
+                    visibilityThreshold = 0.001f,
+                ),
+            ) + slideOutVertically(
+                targetOffsetY = { (it * 0.65f).toInt() },
+                animationSpec = spring(
+                    dampingRatio = 0.76f,
+                    stiffness = 480f,
+                    visibilityThreshold = IntOffset.VisibilityThreshold,
+                ),
+            ) + fadeOut(animationSpec = tween(durationMillis = 150))
+        }
     }
 
     AnimatedVisibility(
@@ -114,6 +126,7 @@ fun RavenScrollToTopButton(
         Box(
             modifier = Modifier
                 .testTag("raven_scroll_to_top_button")
+                .ravenMotionFrameRate(active = !motionReduced && motionBoost)
                 .size(48.dp)
                 .ravenSpringPress(interactionSource = interactionSource)
                 .shadow(

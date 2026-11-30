@@ -133,4 +133,73 @@ class DisplayRefreshRateSelectorTest {
         assertTrue(DisplayRefreshRateController.isHighRefreshDisplay(120f))
         assertTrue(DisplayRefreshRateController.isHighRefreshDisplay(144f))
     }
+
+    @Test
+    fun `Android 16 ARR panel votes per layer instead of pinning a display mode`() {
+        assertEquals(
+            RefreshRateStrategy.ADAPTIVE_VOTING,
+            DisplayRefreshRateController.resolveStrategy(
+                sdkInt = 36,
+                hasArrSupport = true,
+                capHz = 120f,
+                allowVideoFrameRateMatching = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `pre-ARR panels keep the pinned peak mode`() {
+        assertEquals(
+            RefreshRateStrategy.LOCKED_PEAK,
+            DisplayRefreshRateController.resolveStrategy(
+                sdkInt = 36,
+                hasArrSupport = false,
+                capHz = 120f,
+                allowVideoFrameRateMatching = false,
+            ),
+        )
+        // An ARR flag reported below API 36 is not trusted.
+        assertEquals(
+            RefreshRateStrategy.LOCKED_PEAK,
+            DisplayRefreshRateController.resolveStrategy(
+                sdkInt = 35,
+                hasArrSupport = true,
+                capHz = 120f,
+                allowVideoFrameRateMatching = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `battery saver, 60Hz cap and video matching release the window to the system`() {
+        for (arr in listOf(true, false)) {
+            assertEquals(
+                RefreshRateStrategy.SYSTEM_DEFAULT,
+                DisplayRefreshRateController.resolveStrategy(
+                    sdkInt = 36,
+                    hasArrSupport = arr,
+                    capHz = 0f,
+                    allowVideoFrameRateMatching = false,
+                ),
+            )
+            assertEquals(
+                RefreshRateStrategy.SYSTEM_DEFAULT,
+                DisplayRefreshRateController.resolveStrategy(
+                    sdkInt = 36,
+                    hasArrSupport = arr,
+                    capHz = 120f,
+                    allowVideoFrameRateMatching = true,
+                ),
+            )
+            assertEquals(
+                RefreshRateStrategy.SYSTEM_DEFAULT,
+                DisplayRefreshRateController.resolveStrategy(
+                    sdkInt = 36,
+                    hasArrSupport = arr,
+                    capHz = Float.NaN,
+                    allowVideoFrameRateMatching = false,
+                ),
+            )
+        }
+    }
 }

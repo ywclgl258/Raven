@@ -1,13 +1,5 @@
 package com.raven.app.core.designsystem.component
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,6 +70,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
+import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
+import com.raven.app.core.designsystem.motion.runSteppedProgress
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -143,21 +138,16 @@ fun RavenHeroBanner(
         !motionReduced &&
         isLifecycleResumed &&
         autoAdvanceMillis > 0L
-    val autoAdvanceProgress = remember { Animatable(0f) }
+    val autoAdvanceProgress = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(canAutoAdvance, pagerState.currentPage, pagerState.isScrollInProgress, items.size) {
         if (canAutoAdvance && !pagerState.isScrollInProgress) {
-            autoAdvanceProgress.snapTo(0f)
-            autoAdvanceProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = autoAdvanceMillis.toInt(),
-                    easing = LinearEasing,
-                ),
-            )
+            // Timer-stepped (~16Hz) instead of vsync: the bar moves < 1px per 120Hz frame, and
+            // per-frame redraws would keep LTPO panels pinned at peak refresh on the home page.
+            runSteppedProgress(totalMillis = autoAdvanceMillis) { autoAdvanceProgress.floatValue = it }
             val nextPage = (pagerState.currentPage + 1) % items.size
             pagerState.animateScrollToPage(nextPage)
         } else {
-            autoAdvanceProgress.snapTo(0f)
+            autoAdvanceProgress.floatValue = 0f
         }
     }
 
@@ -170,7 +160,10 @@ fun RavenHeroBanner(
     ) {
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxSize(),
+            // The auto-advance page slide starts without a touch boost; keep it at peak refresh.
+            modifier = Modifier
+                .fillMaxSize()
+                .ravenMotionFrameRate(active = pagerState.isScrollInProgress),
         ) { pageIndex ->
             val item = items[pageIndex]
             val saved = isInWatchLater(item)
@@ -356,26 +349,11 @@ fun RavenHeroBanner(
                                     scaleKick = true,
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                AnimatedContent(
-                                    targetState = saved,
-                                    transitionSpec = {
-                                        if (motionReduced) {
-                                            fadeIn(snap()) togetherWith fadeOut(snap())
-                                        } else {
-                                            fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing))
-                                                .togetherWith(fadeOut(tween(100)))
-                                        }
-                                    },
-                                    label = "heroWatchLaterLabel",
-                                ) { isSaved ->
-                                    Text(
-                                        text = if (isSaved) inWatchLaterLabel else watchLaterLabel,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = colors.secondaryCtaInk,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                RavenSlidingText(
+                                    text = if (saved) inWatchLaterLabel else watchLaterLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.secondaryCtaInk,
+                                )
                             }
                         }
                     }
@@ -445,7 +423,7 @@ fun RavenHeroBanner(
                                         )
                                         if (indicatorFraction > 0.02f) {
                                             val fillFraction = if (canAutoAdvance && active && !pagerState.isScrollInProgress) {
-                                                autoAdvanceProgress.value.coerceIn(0.08f, 1f)
+                                                autoAdvanceProgress.floatValue.coerceIn(0.08f, 1f)
                                             } else {
                                                 indicatorFraction
                                             }

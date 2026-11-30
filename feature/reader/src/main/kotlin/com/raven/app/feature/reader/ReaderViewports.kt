@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -175,12 +176,12 @@ internal fun StripReaderViewport(
             (uiState.hasReachedFinalSerialChapter && uiState.nextStripChapter == null && !uiState.isAppendingNextChapter),
     )
     val isZoomed by remember { derivedStateOf { zoom > ReaderGeometry.MIN_ZOOM + 0.01f } }
-    if (scrollTouch != null && !motionReduced && !isZoomed && !uiState.isLoading &&
+    val stripAutoScrollEnabled = scrollTouch != null && !motionReduced && !isZoomed && !uiState.isLoading &&
         !uiState.showReaderTutorial && !uiState.chromeVisible &&
         uiState.activeSheet == ReaderSheet.NONE &&
         uiState.activeQuickPanel == ReaderQuickPanel.NONE && !uiState.isChapterTransitionLoading &&
         uiState.pendingStripRestoreOffsetPx == null
-    ) {
+    if (stripAutoScrollEnabled && scrollTouch != null) {
         StripAutoScrollEffect(listState, uiState.preferences.autoScrollSpeedDp, scrollTouch)
     }
     val nextChapter = uiState.nextStripChapter
@@ -380,6 +381,9 @@ internal fun StripReaderViewport(
             verticalArrangement = Arrangement.spacedBy(stripGapDp),
             modifier = Modifier
                 .fillMaxSize()
+                // Slow constant auto-scroll runs without touch boost; at the default ARR category
+                // (often 60Hz) 20-300dp/s visibly steps. Votes only on frames where pages move.
+                .ravenMotionFrameRate(active = stripAutoScrollEnabled, withLayer = false)
                 .graphicsLayer {
                     scaleX = zoom
                     scaleY = zoom

@@ -1,11 +1,14 @@
 package com.raven.app.core.designsystem.component
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -26,18 +29,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.rememberRavenInterpolatedTextStyle
+import com.raven.app.core.designsystem.theme.rememberRavenVariableFontFamily
+import com.raven.app.core.designsystem.theme.tabular
 
 /**
- * Tight-tracked section header with optional subtitle and `>= 48dp` tactile "查看全部" action.
+ * Refined section header with optical variable-font title morphing ([collapseFraction]),
+ * tabular-numeral subtitle, and a guaranteed `>= 48dp` tactile "查看全部" action.
  */
 @Composable
 fun RavenSectionHeader(
@@ -46,9 +57,26 @@ fun RavenSectionHeader(
     subtitle: String? = null,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
+    collapseFraction: Float = 0f,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
+    val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+    val titleStyle = rememberRavenInterpolatedTextStyle(
+        restStyle = MaterialTheme.typography.titleLarge,
+        emphasizedStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        fraction = clampedCollapse,
+        restWidth = 100f,
+        emphasizedWidth = 98f,
+    )
+    val actionBaseStyle = MaterialTheme.typography.labelMedium.tabular()
+    val actionFontFamily = rememberRavenVariableFontFamily(
+        weight = (actionBaseStyle.fontWeight ?: FontWeight.Medium).weight,
+        opticalSizeSp = if (actionBaseStyle.fontSize.isSp) actionBaseStyle.fontSize.value else null,
+    )
+    val actionStyle = remember(actionBaseStyle, actionFontFamily) {
+        actionBaseStyle.copy(fontFamily = actionFontFamily)
+    }
 
     Row(
         modifier = modifier
@@ -65,7 +93,7 @@ fun RavenSectionHeader(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = titleStyle,
                 color = colors.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -74,7 +102,7 @@ fun RavenSectionHeader(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -98,7 +126,7 @@ fun RavenSectionHeader(
             ) {
                 Text(
                     text = actionLabel ?: "查看全部",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = actionStyle,
                     maxLines = 1,
                 )
                 Spacer(modifier = Modifier.width(2.dp))
@@ -113,7 +141,8 @@ fun RavenSectionHeader(
 }
 
 /**
- * Cinema horizontal shelf combining an optional [RavenSectionHeader] with a padded [LazyRow].
+ * Cinema horizontal shelf combining an optional [RavenSectionHeader] with a padded [LazyRow]
+ * and subtle Edge-to-Edge scroll edge feathers when transparency is enabled.
  */
 @Composable
 fun RavenHorizontalShelf(
@@ -127,6 +156,15 @@ fun RavenHorizontalShelf(
     itemSpacing: Dp = 12.dp,
     content: LazyListScope.() -> Unit,
 ) {
+    val colors = LocalRavenColors.current
+    val showFeather = shouldRenderEdgeToEdgeFeather(reduceTransparency = LocalReduceTransparency.current)
+    val startEdgeFeather = remember(colors.canvas) {
+        Brush.horizontalGradient(colors = listOf(colors.canvas.copy(alpha = 0.72f), Color.Transparent))
+    }
+    val endEdgeFeather = remember(colors.canvas) {
+        Brush.horizontalGradient(colors = listOf(Color.Transparent, colors.canvas.copy(alpha = 0.72f)))
+    }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -139,11 +177,35 @@ fun RavenHorizontalShelf(
                 onActionClick = onActionClick,
             )
         }
-        LazyRow(
-            state = state,
-            contentPadding = contentPadding,
-            horizontalArrangement = Arrangement.spacedBy(itemSpacing),
-            content = content,
-        )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            LazyRow(
+                state = state,
+                contentPadding = contentPadding,
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+                content = content,
+            )
+            if (showFeather && state.canScrollBackward) {
+                Box(modifier = Modifier.matchParentSize()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .width(RAVEN_EDGE_FEATHER_HEIGHT_DP.dp)
+                            .fillMaxHeight()
+                            .background(startEdgeFeather),
+                    )
+                }
+            }
+            if (showFeather && state.canScrollForward) {
+                Box(modifier = Modifier.matchParentSize()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(RAVEN_EDGE_FEATHER_HEIGHT_DP.dp)
+                            .fillMaxHeight()
+                            .background(endEdgeFeather),
+                    )
+                }
+            }
+        }
     }
 }

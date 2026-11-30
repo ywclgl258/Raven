@@ -1,6 +1,7 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateBounds
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -15,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -45,7 +47,6 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationDrawerItemDefaults
@@ -64,8 +65,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -80,6 +83,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
+import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
+import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -90,10 +95,12 @@ import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.rememberRavenEmphasisTextStyle
+import com.raven.app.core.designsystem.theme.rememberRavenInterpolatedTextStyle
 import com.raven.app.core.designsystem.theme.rememberRavenWindowWidthDp
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteDescriptor
@@ -176,13 +183,27 @@ fun resolveRavenNavigationSuiteType(
     else -> NavigationSuiteType.NavigationBar
 }
 
+/** Soft Edge-to-Edge feather height (`dp`) blending scrolling content into translucent system chrome. */
+const val RAVEN_EDGE_FEATHER_HEIGHT_DP: Int = 14
+
+/**
+ * Pure helper determining whether translucent Edge-to-Edge soft edge feathers should be rendered.
+ * Always disabled when [reduceTransparency] is active so opaque fallbacks stay razor-crisp.
+ */
+fun shouldRenderEdgeToEdgeFeather(
+    reduceTransparency: Boolean,
+    enabled: Boolean = true,
+): Boolean = enabled && !reduceTransparency
+
 /**
  * Adaptive primary navigation shell built on Material 3 `NavigationSuiteScaffold`.
  *
- * - `< 600dp`: Sleek OLED dark bottom bar (`Surface1`) with crisp top [RavenColors.Hairline] and
- *   [RavenColors.Crimson] active indicator & icon tint.
+ * - `< 600dp`: Sleek OLED dark bottom bar (`Surface1`) with soft Edge-to-Edge bottom fade,
+ *   crisp top [RavenColors.Hairline], and [RavenColors.Crimson] active indicator & icon tint.
  * - `600dp..1199dp`: Persistent left `NavigationRail` with vertical `Hairline`.
  * - `>= 1200dp`: Permanent `NavigationDrawer` with expanded labels.
+ * - Uses [LookaheadScope] + [Modifier.animateBounds] with [LocalMotionReduced] instant fallback
+ *   and LTPO high frame-rate voting for smooth foldable/freeform breakpoint transitions.
  * - Set [showNavigation] to `false` on full-screen sub-routes (e.g. Reader / GalleryDetail).
  */
 @Composable
@@ -208,6 +229,8 @@ fun RavenAdaptiveScaffold(
         showNavigation = showNavigation,
         widthDp = maxOf(adaptiveInfo.windowSizeClass.minWidthDp, windowWidthDp),
     )
+    val boundsTransform = remember(motionReduced) { ravenAdaptiveBoundsTransform(motionReduced) }
+    val layoutBoost = rememberRavenMotionBoost(trigger = layoutType)
 
     val navSurfaceColor = if (reduceTransparency) colors.surface1 else colors.floatingBarScrim
     val navItemColors = NavigationSuiteDefaults.itemColors(
@@ -239,19 +262,10 @@ fun RavenAdaptiveScaffold(
         ),
     )
 
-    val horizontalSpecularHairline = remember(colors.hairline, colors.lightRimTop) {
-        Brush.horizontalGradient(
-            colors = listOf(colors.hairline, colors.lightRimTop, colors.hairline),
-        )
-    }
-    val verticalSpecularHairline = remember(colors.hairline, colors.lightRimTop) {
-        Brush.verticalGradient(
-            colors = listOf(colors.hairline, colors.lightRimTop, colors.hairline),
-        )
-    }
-
     NavigationSuiteScaffold(
-        modifier = modifier.testTag("raven_adaptive_scaffold"),
+        modifier = modifier
+            .ravenMotionFrameRate(active = layoutBoost)
+            .testTag("raven_adaptive_scaffold"),
         layoutType = layoutType,
         containerColor = colors.canvas,
         contentColor = colors.inkPrimary,
@@ -283,12 +297,9 @@ fun RavenAdaptiveScaffold(
                         )
                     },
                     label = {
-                        Text(
-                            text = destination.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        RavenNavDestinationLabel(
+                            label = destination.label,
+                            selected = selected,
                         )
                     },
                     badge = if (badgeCount > 0) {
@@ -307,140 +318,254 @@ fun RavenAdaptiveScaffold(
             }
         },
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                AnimatedVisibility(
-                    visible = isIncognito,
-                    enter = if (motionReduced) {
-                        fadeIn(snap())
-                    } else {
-                        expandVertically(
-                            animationSpec = tween(
-                                durationMillis = 200,
-                                easing = RavenMotion.HarmonyDecelerationEasing,
+        LookaheadScope {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    RavenIncognitoStrip(
+                        visible = isIncognito,
+                        motionReduced = motionReduced,
+                        onExitIncognito = onExitIncognito,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .animateBounds(
+                                lookaheadScope = this@LookaheadScope,
+                                boundsTransform = boundsTransform,
+                            )
+                            .then(
+                                if (isIncognito) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier,
                             ),
-                        ) + fadeIn(
-                            animationSpec = tween(
-                                durationMillis = 180,
-                                easing = RavenMotion.HarmonyDecelerationEasing,
-                            ),
-                        )
-                    },
-                    exit = if (motionReduced) {
-                        fadeOut(snap())
-                    } else {
-                        shrinkVertically(
-                            animationSpec = tween(
-                                durationMillis = 180,
-                                easing = RavenMotion.HarmonyDecelerationEasing,
-                            ),
-                        ) + fadeOut(
-                            animationSpec = tween(
-                                durationMillis = 140,
-                                easing = RavenMotion.HarmonyDecelerationEasing,
-                            ),
-                        )
-                    },
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
+                    ) {
+                        content()
+                    }
+                    if (bottomOverlay != null) {
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(colors.surface2)
-                                .statusBarsPadding()
-                                .padding(horizontal = 14.dp, vertical = 5.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                                .testTag("raven_incognito_strip"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                .animateBounds(
+                                    lookaheadScope = this@LookaheadScope,
+                                    boundsTransform = boundsTransform,
+                                ),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.crimson),
-                            )
-                            Text(
-                                text = "无痕模式已开启 · 暂停保存历史、搜索与浏览进度",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.inkPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (onExitIncognito != null) {
-                                val exitInteraction = remember { MutableInteractionSource() }
-                                Box(
-                                    modifier = Modifier
-                                        .ravenSpringPress(interactionSource = exitInteraction)
-                                        .clip(RavenShapes.PillShape)
-                                        .background(colors.surface3)
-                                        .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
-                                        .clickable(
-                                            interactionSource = exitInteraction,
-                                            indication = null,
-                                            role = Role.Button,
-                                            onClick = {
-                                                feedback.perform(RavenFeedbackEffect.TAP)
-                                                onExitIncognito()
-                                            },
-                                        )
-                                        .semantics { contentDescription = "退出无痕模式" }
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                        .testTag("raven_incognito_exit"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "退出",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = colors.inkPrimary,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
+                            bottomOverlay(layoutType != NavigationSuiteType.NavigationBar)
                         }
-                        HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .then(if (isIncognito) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier),
-                ) {
-                    content()
-                }
-                if (bottomOverlay != null) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        bottomOverlay(layoutType != NavigationSuiteType.NavigationBar)
-                    }
-                }
-            }
-            when (layoutType) {
-                NavigationSuiteType.NavigationBar -> {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(0.5.dp)
-                            .background(horizontalSpecularHairline),
-                    )
-                }
-                NavigationSuiteType.NavigationRail,
-                NavigationSuiteType.NavigationDrawer,
-                -> {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .fillMaxHeight()
-                            .width(0.5.dp)
-                            .background(verticalSpecularHairline),
-                    )
-                }
-                else -> Unit
+                RavenAdaptiveEdgeChrome(
+                    layoutType = layoutType,
+                    reduceTransparency = reduceTransparency,
+                )
             }
         }
     }
+}
+
+@Composable
+private fun RavenIncognitoStrip(
+    visible: Boolean,
+    motionReduced: Boolean,
+    onExitIncognito: (() -> Unit)?,
+) {
+    val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (motionReduced) {
+            fadeIn(snap())
+        } else {
+            expandVertically(
+                animationSpec = tween(
+                    durationMillis = 200,
+                    easing = RavenMotion.HarmonyDecelerationEasing,
+                ),
+            ) + fadeIn(
+                animationSpec = tween(
+                    durationMillis = 180,
+                    easing = RavenMotion.HarmonyDecelerationEasing,
+                ),
+            )
+        },
+        exit = if (motionReduced) {
+            fadeOut(snap())
+        } else {
+            shrinkVertically(
+                animationSpec = tween(
+                    durationMillis = 180,
+                    easing = RavenMotion.HarmonyDecelerationEasing,
+                ),
+            ) + fadeOut(
+                animationSpec = tween(
+                    durationMillis = 140,
+                    easing = RavenMotion.HarmonyDecelerationEasing,
+                ),
+            )
+        },
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.surface2)
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 5.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("raven_incognito_strip"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(colors.crimson),
+                )
+                Text(
+                    text = "无痕模式已开启 · 暂停保存历史、搜索与浏览进度",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.inkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onExitIncognito != null) {
+                    val exitInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .ravenSpringPress(interactionSource = exitInteraction)
+                            .clip(RavenShapes.PillShape)
+                            .background(colors.surface3)
+                            .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
+                            .clickable(
+                                interactionSource = exitInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = {
+                                    feedback.perform(RavenFeedbackEffect.TAP)
+                                    onExitIncognito()
+                                },
+                            )
+                            .semantics { contentDescription = "退出无痕模式" }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .testTag("raven_incognito_exit"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "退出",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.inkPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.RavenAdaptiveEdgeChrome(
+    layoutType: NavigationSuiteType,
+    reduceTransparency: Boolean,
+) {
+    val colors = LocalRavenColors.current
+    val showFeather = shouldRenderEdgeToEdgeFeather(reduceTransparency = reduceTransparency)
+    val horizontalSpecularHairline = remember(colors.hairline, colors.lightRimTop) {
+        Brush.horizontalGradient(
+            colors = listOf(colors.hairline, colors.lightRimTop, colors.hairline),
+        )
+    }
+    val verticalSpecularHairline = remember(colors.hairline, colors.lightRimTop) {
+        Brush.verticalGradient(
+            colors = listOf(colors.hairline, colors.lightRimTop, colors.hairline),
+        )
+    }
+    val bottomEdgeFeather = remember(colors.canvas) {
+        Brush.verticalGradient(
+            colors = listOf(Color.Transparent, colors.canvas.copy(alpha = 0.52f)),
+        )
+    }
+    val startEdgeFeather = remember(colors.canvas) {
+        Brush.horizontalGradient(
+            colors = listOf(colors.canvas.copy(alpha = 0.36f), Color.Transparent),
+        )
+    }
+
+    when (layoutType) {
+        NavigationSuiteType.NavigationBar -> {
+            if (showFeather) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(RAVEN_EDGE_FEATHER_HEIGHT_DP.dp)
+                        .background(bottomEdgeFeather),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(horizontalSpecularHairline),
+            )
+        }
+        NavigationSuiteType.NavigationRail,
+        NavigationSuiteType.NavigationDrawer,
+        -> {
+            if (showFeather) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .width(10.dp)
+                        .background(startEdgeFeather),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .width(0.5.dp)
+                    .background(verticalSpecularHairline),
+            )
+        }
+        else -> Unit
+    }
+}
+
+@Composable
+private fun RavenNavDestinationLabel(
+    label: String,
+    selected: Boolean,
+) {
+    val motionReduced = LocalMotionReduced.current
+    val emphasisState = animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = if (motionReduced) {
+            snap()
+        } else {
+            tween(
+                durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
+                easing = RavenMotion.HarmonyStandardEasing,
+            )
+        },
+        label = "ravenNavLabelEmphasis",
+    )
+    val labelStyle = rememberRavenEmphasisTextStyle(
+        baseStyle = MaterialTheme.typography.labelSmall,
+        emphasisProvider = { emphasisState.value },
+        restWeight = FontWeight.Medium,
+        emphasizedWeight = FontWeight.SemiBold,
+    )
+    Text(
+        text = label,
+        style = labelStyle,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -450,6 +575,7 @@ private fun RavenNavDestinationIcon(
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
+    val scaleBoost = rememberRavenMotionBoost(trigger = selected, durationMillis = 360L)
     val iconScaleState = animateFloatAsState(
         targetValue = if (selected) 1.08f else 1.0f,
         animationSpec = if (motionReduced) {
@@ -478,18 +604,21 @@ private fun RavenNavDestinationIcon(
             strokeWidth = 2.dp,
             springPreset = MorphSpringPreset.SNAPPY,
             contentDescription = null,
-            modifier = Modifier.graphicsLayer {
-                val s = iconScaleState.value
-                scaleX = s
-                scaleY = s
-            },
+            modifier = Modifier
+                .ravenMotionFrameRate(active = scaleBoost, withLayer = false)
+                .graphicsLayer {
+                    val s = iconScaleState.value
+                    scaleX = s
+                    scaleY = s
+                },
         )
     }
 }
 
 /**
- * Refined OLED / frosted top app bar with Apple HIG spacing, 200% font scale resilience,
- * and clean bottom hairline separator.
+ * Refined OLED / frosted top app bar with Apple HIG spacing, Edge-to-Edge soft status-bar and
+ * bottom edge transitions, optical variable-font title morphing (`collapseFraction`), 200% font
+ * scale resilience, and specular bottom hairline separator.
  */
 @Composable
 fun RavenTopBar(
@@ -501,66 +630,86 @@ fun RavenTopBar(
     applyStatusBarsPadding: Boolean = true,
     navigationIcon: (@Composable () -> Unit)? = null,
     titleContent: (@Composable () -> Unit)? = null,
+    collapseFraction: Float = 0f,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
+    val showFeather = shouldRenderEdgeToEdgeFeather(reduceTransparency = reduceTransparency, enabled = frosted)
+    val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+    val baseTitleStyle = MaterialTheme.typography.titleLarge
+    val collapsedTitleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+    val resolvedTitleStyle = rememberRavenInterpolatedTextStyle(
+        restStyle = baseTitleStyle,
+        emphasizedStyle = collapsedTitleStyle,
+        fraction = clampedCollapse,
+        restWidth = 100f,
+        emphasizedWidth = 98f,
+    )
+    val topStatusScrim = remember(colors.canvas) {
+        Brush.verticalGradient(
+            colors = listOf(colors.canvas.copy(alpha = 0.44f), Color.Transparent),
+        )
+    }
 
     val barBody: @Composable () -> Unit = {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (navigationIcon != null) {
-                    navigationIcon()
-                    Spacer(modifier = Modifier.width(4.dp))
-                }
-                Box(
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (showFeather && applyStatusBarsPadding) {
+                Box(modifier = Modifier.matchParentSize().background(topStatusScrim))
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 4.dp),
-                    contentAlignment = Alignment.CenterStart,
+                        .fillMaxWidth()
+                        .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    when {
-                        titleContent != null -> titleContent()
-                        !title.isNullOrBlank() -> {
-                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = colors.inkPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.semantics { heading() },
-                                )
-                                if (!subtitle.isNullOrBlank()) {
+                    if (navigationIcon != null) {
+                        navigationIcon()
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        when {
+                            titleContent != null -> titleContent()
+                            !title.isNullOrBlank() -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                     Text(
-                                        text = subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.inkSecondary,
+                                        text = title,
+                                        style = resolvedTitleStyle,
+                                        color = colors.inkPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.semantics { heading() },
                                     )
+                                    if (!subtitle.isNullOrBlank()) {
+                                        Text(
+                                            text = subtitle,
+                                            style = MaterialTheme.typography.bodySmall.tabular(),
+                                            color = colors.inkSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        content = actions,
+                    )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    content = actions,
-                )
-            }
-            if (showBottomHairline) {
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = colors.hairline,
+                RavenTopBarBottomEdge(
+                    showBottomHairline = showBottomHairline,
+                    showFeather = showFeather,
                 )
             }
         }
@@ -569,7 +718,7 @@ fun RavenTopBar(
     if (frosted) {
         RavenFrostedBox(
             modifier = modifier.fillMaxWidth(),
-            shape = androidx.compose.ui.graphics.RectangleShape,
+            shape = RectangleShape,
             reduceTransparency = reduceTransparency,
             borderWidth = 0.dp,
             borderColor = Color.Transparent,
@@ -584,6 +733,48 @@ fun RavenTopBar(
                 .background(colors.canvas),
         ) {
             barBody()
+        }
+    }
+}
+
+@Composable
+private fun RavenTopBarBottomEdge(
+    showBottomHairline: Boolean,
+    showFeather: Boolean,
+) {
+    val colors = LocalRavenColors.current
+    val bottomSpecularHairline = remember(colors.hairline, colors.lightRimTop) {
+        Brush.horizontalGradient(
+            colors = listOf(colors.hairline, colors.lightRimTop, colors.hairline),
+        )
+    }
+    val bottomSoftFeather = remember(colors.canvas) {
+        Brush.verticalGradient(
+            colors = listOf(colors.canvas.copy(alpha = 0.24f), Color.Transparent),
+        )
+    }
+    when {
+        showBottomHairline && showFeather -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(bottomSpecularHairline),
+            )
+        }
+        showBottomHairline -> {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = colors.hairline,
+            )
+        }
+        showFeather -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .background(bottomSoftFeather),
+            )
         }
     }
 }

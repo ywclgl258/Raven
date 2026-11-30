@@ -272,6 +272,7 @@ fun RavenBottomSheet(
                 dismissOnBackPress = dismissOnBackPress,
             ),
         ) {
+            RavenWindowBlurEffect(config = RavenWindowBlurConfig.Dialog)
             Surface(
                 modifier = modifier
                     .padding(horizontal = 24.dp, vertical = 20.dp)
@@ -340,6 +341,8 @@ fun RavenBottomSheet(
         -> Modifier
     }
 
+    val windowBlurActive = rememberCrossWindowBlurAvailable(reduceTransparency = reduceTransparency)
+
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier
@@ -365,7 +368,7 @@ fun RavenBottomSheet(
         containerColor = colors.surface2,
         contentColor = colors.inkPrimary,
         tonalElevation = 0.dp,
-        scrimColor = colors.canvas.copy(alpha = 0.62f),
+        scrimColor = colors.canvas.copy(alpha = resolveSheetScrimAlpha(blurActive = windowBlurActive)),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         properties = ModalBottomSheetProperties(
             shouldDismissOnBackPress = dismissOnBackPress,
@@ -387,6 +390,7 @@ fun RavenBottomSheet(
             }
         },
     ) {
+        RavenWindowBlurEffect(config = RavenWindowBlurConfig.BottomSheet)
         RavenSheetSurface(
             modifier = detentModifier,
             title = title,

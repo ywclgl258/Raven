@@ -118,6 +118,7 @@ fun RavenDialog(
             dismissOnBackPress = dismissOnBackPress,
         ),
     ) {
+        RavenWindowBlurEffect(config = RavenWindowBlurConfig.Dialog)
         Surface(
             modifier = modifier
                 .width(dialogWidth)

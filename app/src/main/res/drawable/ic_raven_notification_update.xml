@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Minimalist monochrome inbox-update notification glyph (Android status-bar compliant) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,3a1.25,1.25 0,0 1,1.25 1.25v0.35A6.25,6.25 0,0 1,18.25 10.75v3.65l1.35,1.62A1,1 0,0 1,18.83 17.65H5.17a1,1 0,0 1,-0.77 -1.63l1.35,-1.62v-3.65A6.25,6.25 0,0 1,10.75 4.6V4.25A1.25,1.25 0,0 1,12 3z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M9.75,18.75h4.5a2.25,2.25 0,0 1,-4.5 0z" />
+</vector>

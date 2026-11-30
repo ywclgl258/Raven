@@ -1,12 +1,18 @@
 package com.raven.app
 
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import kotlin.reflect.typeOf
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +46,8 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenTopDestination
+import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
+import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -421,6 +429,12 @@ fun RavenAppShell(
         if (unreadInboxCount > 0) mapOf(RavenTopDestination.PROFILE to unreadInboxCount) else emptyMap()
     }
     val motionReduced = LocalMotionReduced.current
+    val predictiveBackSpec = remember(motionReduced) {
+        WindowExperienceController.resolvePredictiveBackTransitionSpec(
+            sdkInt = Build.VERSION.SDK_INT,
+            motionReduced = motionReduced,
+        )
+    }
 
     RavenAdaptiveScaffold(
         currentDestination = activeTopDestination ?: lastTopDestination,
@@ -500,6 +514,7 @@ fun RavenAppShell(
                         initialState.destination.hasRoute<RavenRoute.Reader>() &&
                             targetState.destination.hasRoute<RavenRoute.GalleryDetail>() -> ravenReaderToGalleryExitTransition()
                         initialState.destination.isImmersiveModalDestination() -> ravenModalExitTransition()
+                        predictiveBackSpec.usePredictiveScale -> ravenPredictivePopExitTransition(predictiveBackSpec)
                         else -> ravenPopExitTransition()
                     }
                 },
@@ -566,7 +581,9 @@ fun RavenAppShell(
                         if (visibility != null) PrivateDestinationUnlock(navController)
                         return@composable
                     }
-                    SiteFeedScreen(route = route, navigator = browseNavigator)
+                    WithRavenAnimatedVisibilityScope {
+                        SiteFeedScreen(route = route, navigator = browseNavigator)
+                    }
                 }
                 composable<RavenRoute.SiteDirectory> { backStackEntry ->
                     val route = backStackEntry.toRoute<RavenRoute.SiteDirectory>()
@@ -574,7 +591,9 @@ fun RavenAppShell(
                         if (visibility != null) PrivateDestinationUnlock(navController)
                         return@composable
                     }
-                    SiteDirectoryScreen(route = route, navigator = browseNavigator)
+                    WithRavenAnimatedVisibilityScope {
+                        SiteDirectoryScreen(route = route, navigator = browseNavigator)
+                    }
                 }
                 composable<RavenRoute.SiteFunctions> { backStackEntry ->
                     val route = backStackEntry.toRoute<RavenRoute.SiteFunctions>()
@@ -582,7 +601,9 @@ fun RavenAppShell(
                         if (visibility != null) PrivateDestinationUnlock(navController)
                         return@composable
                     }
-                    SiteFunctionsScreen(route = route, navigator = browseNavigator)
+                    WithRavenAnimatedVisibilityScope {
+                        SiteFunctionsScreen(route = route, navigator = browseNavigator)
+                    }
                 }
 
                 // ---- Gallery Detail & Reader Routes ----
@@ -655,11 +676,13 @@ fun RavenAppShell(
                         if (visibility != null) PrivateDestinationUnlock(navController)
                         return@composable
                     }
-                    LibraryHubScreen(
-                        navigator = libraryNavigator,
-                        initialTab = if (route.initialTab.equals("favorites", ignoreCase = true)) "favorites" else "downloads",
-                        siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
-                    )
+                    WithRavenAnimatedVisibilityScope {
+                        LibraryHubScreen(
+                            navigator = libraryNavigator,
+                            initialTab = if (route.initialTab.equals("favorites", ignoreCase = true)) "favorites" else "downloads",
+                            siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
+                        )
+                    }
                 }
                 composable<RavenRoute.ShelfDetail> { backStackEntry ->
                     val route = backStackEntry.toRoute<RavenRoute.ShelfDetail>()
@@ -667,11 +690,15 @@ fun RavenAppShell(
                         if (visibility != null) PrivateDestinationUnlock(navController)
                         return@composable
                     }
-                    ShelfDetailScreen(shelfId = route.shelfId, navigator = libraryNavigator)
+                    WithRavenAnimatedVisibilityScope {
+                        ShelfDetailScreen(shelfId = route.shelfId, navigator = libraryNavigator)
+                    }
                 }
                 composable<RavenRoute.SmartShelfDetail> { backStackEntry ->
                     val route = backStackEntry.toRoute<RavenRoute.SmartShelfDetail>()
-                    SmartShelfDetailScreen(smartShelfId = route.smartShelfId, navigator = libraryNavigator)
+                    WithRavenAnimatedVisibilityScope {
+                        SmartShelfDetailScreen(smartShelfId = route.smartShelfId, navigator = libraryNavigator)
+                    }
                 }
                 composable<RavenRoute.Favorites> { backStackEntry ->
                     val route = backStackEntry.toRoute<RavenRoute.Favorites>()
@@ -679,20 +706,26 @@ fun RavenAppShell(
                         if (visibility != null) PrivateDestinationUnlock(navController)
                         return@composable
                     }
-                    LibraryHubScreen(
-                        navigator = libraryNavigator,
-                        initialTab = "favorites",
-                        siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
-                    )
+                    WithRavenAnimatedVisibilityScope {
+                        LibraryHubScreen(
+                            navigator = libraryNavigator,
+                            initialTab = "favorites",
+                            siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
+                        )
+                    }
                 }
                 composable<RavenRoute.Stats> {
                     StatsScreen(navigator = libraryNavigator)
                 }
                 composable<RavenRoute.History> {
-                    HistoryScreen(navigator = libraryNavigator)
+                    WithRavenAnimatedVisibilityScope {
+                        HistoryScreen(navigator = libraryNavigator)
+                    }
                 }
                 composable<RavenRoute.ImageFavorites> {
-                    LibraryHubScreen(navigator = libraryNavigator, initialTab = "images")
+                    WithRavenAnimatedVisibilityScope {
+                        LibraryHubScreen(navigator = libraryNavigator, initialTab = "images")
+                    }
                 }
                 composable<RavenRoute.Subscriptions> { backStackEntry ->
                     val route = backStackEntry.toRoute<RavenRoute.Subscriptions>()
@@ -701,17 +734,23 @@ fun RavenAppShell(
                         return@composable
                     }
                     val initialSiteId = route.siteId?.takeIf { it.isNotBlank() }?.let(SiteId::of)
-                    SubscriptionsUpdatesScreen(
-                        navigator = libraryNavigator,
-                        initialPane = SubscriptionsUpdatesPane.SUBSCRIPTIONS,
-                        initialSiteId = initialSiteId,
-                    )
+                    WithRavenAnimatedVisibilityScope {
+                        SubscriptionsUpdatesScreen(
+                            navigator = libraryNavigator,
+                            initialPane = SubscriptionsUpdatesPane.SUBSCRIPTIONS,
+                            initialSiteId = initialSiteId,
+                        )
+                    }
                 }
                 composable<RavenRoute.GlobalInbox> {
-                    SubscriptionsUpdatesScreen(navigator = libraryNavigator)
+                    WithRavenAnimatedVisibilityScope {
+                        SubscriptionsUpdatesScreen(navigator = libraryNavigator)
+                    }
                 }
                 composable<RavenRoute.LocalLibrary> {
-                    LibraryHubScreen(navigator = libraryNavigator, initialTab = "local")
+                    WithRavenAnimatedVisibilityScope {
+                        LibraryHubScreen(navigator = libraryNavigator, initialTab = "local")
+                    }
                 }
 
                 // ---- Settings & Workflow Sub-Routes ----
@@ -766,14 +805,16 @@ fun RavenAppShell(
                 }
             }
         }
-        if (motionReduced) {
-            CompositionLocalProvider(LocalRavenSharedTransitionScope provides null) {
-                navHostBlock()
-            }
-        } else {
-            SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalRavenSharedTransitionScope provides this) {
+        RouteTransitionFrameRateHost(routeKey = navBackStackEntry?.id) {
+            if (motionReduced) {
+                CompositionLocalProvider(LocalRavenSharedTransitionScope provides null) {
                     navHostBlock()
+                }
+            } else {
+                SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalRavenSharedTransitionScope provides this) {
+                        navHostBlock()
+                    }
                 }
             }
         }
@@ -781,6 +822,56 @@ fun RavenAppShell(
 
     val visibleSharedLink = pendingSharedLink?.takeIf { visibility?.allows(it) == true }
     SharedLinkNavigation(visibleSharedLink, onDismissSharedLink, navController, hostActions, navigateReaderRoute)
+}
+
+@Composable
+private fun AnimatedVisibilityScope.WithRavenAnimatedVisibilityScope(
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this, content = content)
+}
+
+/**
+ * Android 14+ predictive-back pop-exit transition: scales down smoothly while sliding partially
+ * along the back gesture so the underlying screen reveals naturally under seekable gesture tracking.
+ */
+private fun ravenPredictivePopExitTransition(
+    spec: PredictiveBackTransitionSpec,
+): ExitTransition {
+    val divisor = spec.exitSlideDivisor.coerceAtLeast(1)
+    return scaleOut(
+        targetScale = spec.exitTargetScale,
+        animationSpec = tween(
+            durationMillis = RavenMotion.POP_TRANSITION_DURATION_MS,
+            easing = RavenMotion.HarmonyDecelerationEasing,
+        ),
+    ) + slideOutHorizontally(
+        animationSpec = tween(
+            durationMillis = RavenMotion.POP_TRANSITION_DURATION_MS,
+            easing = RavenMotion.HarmonyDecelerationEasing,
+        ),
+        targetOffsetX = { fullWidth -> fullWidth / divisor },
+    ) + fadeOut(
+        animationSpec = tween(
+            durationMillis = RavenMotion.POP_TRANSITION_DURATION_MS,
+            easing = RavenMotion.HarmonyDecelerationEasing,
+        ),
+        targetAlpha = spec.exitTargetAlpha,
+    )
+}
+
+/**
+ * Votes peak refresh over the nav host for one route-transition window. Touch boost already covers
+ * taps inside the app window, but 3-button-nav back, hardware keys, deep links and programmatic
+ * navigation start push/pop/shared-element transitions without it, and ARR panels would otherwise
+ * render those large animations at the default (often 60Hz) category.
+ */
+@Composable
+private fun RouteTransitionFrameRateHost(routeKey: Any?, content: @Composable () -> Unit) {
+    val boosting = rememberRavenMotionBoost(trigger = routeKey)
+    Box(modifier = Modifier.fillMaxSize().ravenMotionFrameRate(active = boosting)) {
+        content()
+    }
 }
 
 @Composable

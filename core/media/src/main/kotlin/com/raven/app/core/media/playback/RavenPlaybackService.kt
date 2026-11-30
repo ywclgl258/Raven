@@ -9,6 +9,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.media.R
+import com.raven.app.core.media.download.DownloadNotifications
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -38,7 +39,7 @@ class RavenPlaybackService : MediaSessionService() {
                 .setChannelId("raven-playback")
                 .setChannelName(R.string.raven_playback_channel)
                 .build()
-                .apply { setSmallIcon(android.R.drawable.ic_media_play) },
+                .apply { setSmallIcon(R.drawable.ic_raven_notification_video) },
         )
         setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER)
         setListener(object : Listener {
@@ -96,7 +97,13 @@ class RavenPlaybackService : MediaSessionService() {
                 } else {
                     pending.sessionPlayer.setPresentation(
                         pending.metadata,
-                        privateMetadata = settings.appLockEnabled || settings.incognitoMode,
+                        privateMetadata = shouldRedactAudioNotification(
+                            appLockEnabled = settings.appLockEnabled,
+                            incognitoMode = settings.incognitoMode,
+                            privacyScreenSecure = settings.privacyScreenSecure,
+                            safeCoverMode = false,
+                            launcherDisguised = DownloadNotifications.isLauncherDisguised(this@RavenPlaybackService),
+                        ),
                     )
                 }
             }

@@ -5,6 +5,7 @@ import android.app.ActivityOptions
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -51,6 +52,7 @@ import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.media.download.VideoDownloadService
+import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
@@ -84,10 +86,12 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     private val privateLibrary: PrivateLibraryAccess by inject()
     private val galleryPageRepository: GalleryPageRepository by inject()
     private val launcherAppearance: LauncherAppearance by inject()
+    private val audioPlaybackController: AudioPlaybackController by inject()
 
     private var pendingNavigationRoute by mutableStateOf<RavenRoute?>(null)
     private var pendingSharedLink by mutableStateOf<SharedLinkPrompt?>(null)
     private var pendingLauncherShortcut by mutableStateOf<LauncherShortcut?>(null)
+    private var pendingOpenActiveAudioWork by mutableStateOf(false)
     private val hostNotices = MutableSharedFlow<HostNotice>(extraBufferCapacity = 8)
 
     private var pendingInstallApk: File? = null
@@ -131,6 +135,8 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
             it.getBoolean(STATE_PRIVATE_SESSION) && !privateLibrary.session.value.unlocked
         }
         super.onCreate(restoredState)
+        WindowExperienceController.installNativeSplashExitTransition(this)
+        WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.STANDARD_UI)
         (application as RavenApplication).observeFirstFrame(window.decorView)
         pendingInstallApk = savedInstanceState?.getString(STATE_INSTALL_APK)?.let(::File)
         pendingLauncherShortcut = savedInstanceState?.getString(STATE_LAUNCHER_SHORTCUT)?.let(LauncherShortcut::valueOf)
@@ -138,6 +144,11 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
             pendingNavigationRoute = RavenRoute.GlobalInbox
         }
         DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
+        lifecycle.addObserver(
+            RefreshRateEnvironmentObserver(this) {
+                DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
+            },
+        )
 
         if (savedInstanceState == null) {
             handleIncomingIntent(intent)
@@ -227,6 +238,12 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
                             openLauncherShortcut(shortcut)
                             pendingLauncherShortcut = null
                         }
+                        LaunchedEffect(pendingOpenActiveAudioWork) {
+                            if (!pendingOpenActiveAudioWork) return@LaunchedEffect
+                            pendingOpenActiveAudioWork = false
+                            resolveActiveAudioWorkRoute(audioPlaybackController, appLockCoordinator.state.value, privateLibrary)
+                                ?.let { pendingNavigationRoute = it }
+                        }
                         Box(modifier = Modifier.fillMaxSize()) {
                             key(privateSession.revision) {
                                 RavenAppShell(
@@ -268,12 +285,20 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     override fun onResume() {
         super.onResume()
         DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
+        WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.STANDARD_UI)
         resumePendingInstall()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
+        WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.STANDARD_UI)
     }
 
     override fun onStop() {
         biometricCancelSignal?.cancel()
         biometricCancelSignal = null
+        pendingOpenActiveAudioWork = false
         super.onStop()
     }
 
@@ -303,13 +328,30 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     }
 
     private fun canOfferBiometricUnlock(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val manager = getSystemService(BiometricManager::class.java) ?: return false
-            @Suppress("DEPRECATION")
-            return manager.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
+        val sdkInt = Build.VERSION.SDK_INT
+        val manager = if (sdkInt >= Build.VERSION_CODES.Q) {
+            getSystemService(BiometricManager::class.java)
+        } else {
+            null
         }
-        return true
+        val result = when {
+            manager == null -> null
+            sdkInt >= Build.VERSION_CODES.R -> {
+                val mask = BiometricAuthPolicy.resolvePromptPolicy(sdkInt).allowedAuthenticatorsMask
+                    ?: BiometricAuthPolicy.ALLOWED_BIOMETRIC_AUTHENTICATORS
+                manager.canAuthenticate(mask)
+            }
+            sdkInt >= Build.VERSION_CODES.Q -> {
+                @Suppress("DEPRECATION")
+                manager.canAuthenticate()
+            }
+            else -> null
+        }
+        return BiometricAuthPolicy.canOfferBiometric(
+            sdkInt = sdkInt,
+            managerAvailable = manager != null,
+            canAuthenticateResult = result,
+        )
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
@@ -319,11 +361,15 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         biometricCancelSignal = signal
         val activeAlias = launcherAppearance.activeAlias.value
         val aliasLabel = runCatching { launcherAppearance.label(activeAlias) }.getOrNull()
-        val prompt = BiometricPrompt.Builder(this)
+        val promptPolicy = BiometricAuthPolicy.resolvePromptPolicy(Build.VERSION.SDK_INT)
+        val builder = BiometricPrompt.Builder(this)
             .setTitle(resolveBiometricPromptTitle(activeAlias, aliasLabel))
             .setSubtitle("请验证生物识别以继续使用")
             .setNegativeButton("改用 PIN 密码", mainExecutor) { _, _ -> }
-            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && promptPolicy.applyAllowedAuthenticatorsOnBuilder) {
+            promptPolicy.allowedAuthenticatorsMask?.let(builder::setAllowedAuthenticators)
+        }
+        val prompt = builder.build()
         prompt.authenticate(
             signal,
             mainExecutor,
@@ -335,9 +381,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
                     if (biometricCancelSignal === signal) biometricCancelSignal = null
-                    if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
-                        errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED
-                    ) {
+                    if (BiometricAuthPolicy.shouldReportBiometricError(errorCode)) {
                         appLockCoordinator.onBiometricError(errString?.toString())
                     }
                 }
@@ -360,6 +404,11 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         if (intent.getBooleanExtra(VideoDownloadService.EXTRA_OPEN_DOWNLOADS, false)) {
             intent.removeExtra(VideoDownloadService.EXTRA_OPEN_DOWNLOADS)
             pendingNavigationRoute = RavenRoute.Downloads()
+            return
+        }
+        if (intent.getBooleanExtra(AudioPlaybackController.EXTRA_OPEN_ACTIVE_AUDIO_WORK, false)) {
+            intent.removeExtra(AudioPlaybackController.EXTRA_OPEN_ACTIVE_AUDIO_WORK)
+            pendingOpenActiveAudioWork = true
             return
         }
         if (intent.action == RavenUpdateNotifications.ACTION_OPEN_INBOX) {
@@ -645,24 +694,4 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         const val STATE_OPEN_UPDATE_INBOX = "pending_open_update_inbox"
         const val STATE_LAUNCHER_SHORTCUT = "pending_launcher_shortcut"
     }
-}
-
-/**
- * Resolves a neutral biometric prompt title that never leaks the real brand name ("Raven"/"渡鸦")
- * under either default or disguised launcher aliases.
- */
-internal fun resolveBiometricPromptTitle(
-    activeAlias: LauncherAppearance.Alias,
-    aliasLabel: String? = null,
-): String {
-    if (activeAlias != LauncherAppearance.Alias.DEFAULT) {
-        val clean = aliasLabel?.trim().orEmpty()
-        if (clean.isNotEmpty() &&
-            !clean.contains("Raven", ignoreCase = true) &&
-            !clean.contains("渡鸦")
-        ) {
-            return "解锁 $clean"
-        }
-    }
-    return "验证身份以继续"
 }

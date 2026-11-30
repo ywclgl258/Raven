@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Minimalist monochrome download-complete notification glyph (Android status-bar compliant) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M17.12,5.87a1.25,1.25 0,0 1,1.76 1.76l-8.0,8.0a1.25,1.25 0,0 1,-1.76 0l-4.0,-4.0a1.25,1.25 0,0 1,1.76 -1.76L10.0,12.99l7.12,-7.12z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M5.25,18h13.5a1.25,1.25 0,0 1,0 2.5H5.25a1.25,1.25 0,0 1,0 -2.5z" />
+</vector>

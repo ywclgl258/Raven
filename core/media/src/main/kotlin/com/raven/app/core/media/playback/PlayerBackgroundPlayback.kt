@@ -14,9 +14,10 @@ import androidx.media3.common.Metadata
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.BitmapLoader
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ForwardingTimeline
-import androidx.media3.session.CommandButton
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.R
@@ -26,6 +27,7 @@ internal class PlayerBackgroundPlayback(
     private val context: Context,
     private val onVideoTrackRestored: () -> Unit = {},
     private val onStartFailed: (String) -> Unit = {},
+    private val bitmapLoaderProvider: () -> BitmapLoader? = ::resolveSharedMediaBitmapLoader,
 ) {
     private val serviceIntent = Intent(context, RavenPlaybackService::class.java)
         .setAction(RavenPlaybackService.ACTION_START_PLAYBACK)
@@ -42,21 +44,14 @@ internal class PlayerBackgroundPlayback(
         val bridge = BackgroundSessionPlayer(player, context.getString(R.string.raven_private_media_title))
         bridge.setControlsEnabled(hostVisible)
         sessionPlayer = bridge
-        mediaSession = MediaSession.Builder(context, bridge)
+        val sessionBuilder = MediaSession.Builder(context, bridge)
             .setId("raven_player_${System.identityHashCode(this)}")
-            .setMediaButtonPreferences(
-                listOf(
-                    seekButton(CommandButton.ICON_SKIP_BACK_5, Player.COMMAND_SEEK_BACK, R.string.raven_playback_seek_back),
-                    seekButton(CommandButton.ICON_SKIP_FORWARD_15, Player.COMMAND_SEEK_FORWARD, R.string.raven_playback_seek_forward),
-                ),
-            )
-            .build()
+            .setMediaButtonPreferences(buildVideoMediaButtonSpecs().toCommandButtons(context))
+        bitmapLoaderProvider()?.let { loader ->
+            sessionBuilder.setBitmapLoader(CacheBitmapLoader(loader))
+        }
+        mediaSession = sessionBuilder.build()
     }
-
-    private fun seekButton(icon: Int, command: Int, label: Int): CommandButton = CommandButton.Builder(icon)
-        .setPlayerCommand(command)
-        .setDisplayName(context.getString(label))
-        .build()
 
     fun setHostVisible(visible: Boolean) {
         hostVisible = visible
@@ -77,9 +72,16 @@ internal class PlayerBackgroundPlayback(
         if (request != null) return true
         val bridge = checkNotNull(sessionPlayer)
         val session = checkNotNull(mediaSession)
+        val presentation = resolveMediaSessionPresentation(
+            title = title,
+            artist = null,
+            artworkUrl = artworkUrl,
+            privatePlaceholderTitle = context.getString(R.string.raven_private_media_title),
+            redacted = false,
+        )
         val detail = MediaMetadata.Builder()
-            .setTitle(title.ifBlank { context.getString(R.string.raven_private_media_title) })
-            .setArtworkUri(playbackArtworkUri(artworkUrl))
+            .setTitle(presentation.title)
+            .setArtworkUri(presentation.artworkUriString?.let(::playbackArtworkUri))
             .build()
         val videoEnabled = C.TRACK_TYPE_VIDEO !in player.trackSelectionParameters.disabledTrackTypes
         session.setSessionActivity(sessionActivity)

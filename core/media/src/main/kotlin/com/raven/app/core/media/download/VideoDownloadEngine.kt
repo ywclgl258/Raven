@@ -4,7 +4,7 @@ package com.raven.app.core.media.download
 
 import android.app.Notification
 import android.content.Context
-import androidx.core.app.NotificationCompat
+import android.content.Intent
 import androidx.core.net.toUri
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.offline.DefaultDownloadIndex
@@ -903,6 +903,22 @@ class VideoDownloadService : DownloadService(
 
     override fun getScheduler(): Scheduler = PlatformScheduler(this, PLATFORM_SCHEDULER_JOB_ID)
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_PAUSE_ALL) {
+            runCatching {
+                engine.pauseAll()
+                val hasActive = engine.manager.currentDownloads.any { dl ->
+                    dl.state == Download.STATE_DOWNLOADING ||
+                        dl.state == Download.STATE_QUEUED ||
+                        dl.state == Download.STATE_RESTARTING
+                }
+                if (!hasActive) stopSelf(startId)
+            }
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     override fun getForegroundNotification(
         downloads: MutableList<Download>,
         notMetRequirements: Int,
@@ -915,7 +931,10 @@ class VideoDownloadService : DownloadService(
                 it.state == Download.STATE_QUEUED ||
                 it.state == Download.STATE_RESTARTING
         }
-        val privacySensitive = engine.isNotificationPrivacySensitive()
+        val privacySensitive = DownloadNotifications.isEffectiveNotificationPrivacySensitive(
+            privacySensitive = engine.isNotificationPrivacySensitive(),
+            launcherDisguised = DownloadNotifications.isLauncherDisguised(this),
+        )
         val title = if (privacySensitive) "" else primary?.let { engine.decodeMeta(it)?.title }.orEmpty()
         val waitingForNetwork = notMetRequirements != 0
         val fraction = primary?.let {
@@ -944,19 +963,33 @@ class VideoDownloadService : DownloadService(
             context = this,
             requestCode = FOREGROUND_NOTIFICATION_ID,
         )
+        val pauseIntent = if (DownloadNotifications.shouldAttachPauseAction(activeCount)) {
+            DownloadNotifications.buildPauseServicePendingIntent(
+                context = this,
+                serviceClass = VideoDownloadService::class.java,
+                action = ACTION_PAUSE_ALL,
+                requestCode = PAUSE_ACTION_REQUEST_CODE,
+            )
+        } else {
+            null
+        }
         val determinate = !privacySensitive && !waitingForNetwork && fraction > 0f
         val progressPercent = (fraction * 100f).roundToInt().coerceIn(0, 100)
-        val builder = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(channelTitle)
-            .setContentText(statusText)
-            .setContentIntent(contentIntent)
-            .setOnlyAlertOnce(true)
-            .setOngoing(true)
-            .setSilent(true)
-            .setProgress(if (determinate) 100 else 0, if (determinate) progressPercent else 0, !determinate)
-        if (privacySensitive) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
-        return builder.build()
+        return DownloadNotifications.buildOngoingDownloadNotification(
+            context = this,
+            request = OngoingDownloadNotificationRequest(
+                channelId = NOTIFICATION_CHANNEL_ID,
+                title = channelTitle,
+                contentText = statusText,
+                contentIntent = contentIntent,
+                progress = if (determinate) progressPercent else 0,
+                max = if (determinate) 100 else 0,
+                indeterminate = !determinate,
+                privacySensitive = privacySensitive,
+                pausePendingIntent = pauseIntent,
+                smallIconRes = R.drawable.ic_raven_notification_download,
+            ),
+        )
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
@@ -969,5 +1002,8 @@ class VideoDownloadService : DownloadService(
         const val PLATFORM_SCHEDULER_JOB_ID: Int = 41
         const val NOTIFICATION_CHANNEL_ID: String = "raven-video-downloads"
         const val EXTRA_OPEN_DOWNLOADS: String = "raven_open_downloads"
+        const val ACTION_PAUSE_ALL: String = DownloadNotifications.ACTION_PAUSE_ALL_VIDEO_DOWNLOADS
+        private const val PAUSE_ACTION_REQUEST_CODE: Int =
+            FOREGROUND_NOTIFICATION_ID + DownloadNotifications.PAUSE_ACTION_REQUEST_CODE_OFFSET
     }
 }

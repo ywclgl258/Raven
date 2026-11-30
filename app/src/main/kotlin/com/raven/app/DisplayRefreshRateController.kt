@@ -19,10 +19,30 @@ data class DisplayModeCandidate(
 )
 
 /**
+ * How the window participates in display refresh-rate selection.
+ */
+enum class RefreshRateStrategy {
+    /** No window preference: battery saver, a 60Hz user peak, or video frame-rate matching. */
+    SYSTEM_DEFAULT,
+
+    /**
+     * Android 16+ adaptive-refresh-rate (ARR / LTPO) panel. The window must not pin a display mode;
+     * Compose layers vote `FrameRateCategory.High` only while motion is running, so the panel can
+     * idle down between animations instead of burning 120Hz on static content.
+     */
+    ADAPTIVE_VOTING,
+
+    /** Pre-ARR panels: pin the highest same-resolution mode inside the system peak cap. */
+    LOCKED_PEAK,
+}
+
+/**
  * High-refresh-rate (90Hz / 120Hz / 144Hz) & LTPO adaptive display coordinator.
  *
- * - For UI windows (`allowVideoFrameRateMatching = false`), requests the highest mode that keeps
- *   the current physical resolution and stays inside the system peak-refresh cap.
+ * - For UI windows (`allowVideoFrameRateMatching = false`) on pre-ARR panels, requests the highest
+ *   mode that keeps the current physical resolution and stays inside the system peak-refresh cap.
+ * - On Android 16+ panels with `Display.hasArrSupport()`, clears any pinned mode and relies on
+ *   per-layer frame-rate votes (`Modifier.ravenFrameRate`) plus touch boost.
  * - Battery saver and a user peak at or below 60Hz release the window preference instead of locking 120Hz.
  * - Enables Android 15 (API 35+) touch frame-rate boost when available.
  * - For pure video playback (`allowVideoFrameRateMatching = true`), releases the forced mode lock
@@ -36,6 +56,22 @@ object DisplayRefreshRateController {
 
     fun isHighRefreshDisplay(refreshRateHz: Float): Boolean =
         refreshRateHz.isFinite() && refreshRateHz >= HIGH_REFRESH_THRESHOLD_HZ
+
+    /**
+     * Pure strategy resolution. ARR voting is only trusted on API 36+ where the platform reports
+     * `Display.hasArrSupport()`; everything older keeps the proven pinned-mode behavior.
+     */
+    fun resolveStrategy(
+        sdkInt: Int,
+        hasArrSupport: Boolean,
+        capHz: Float,
+        allowVideoFrameRateMatching: Boolean,
+    ): RefreshRateStrategy = when {
+        allowVideoFrameRateMatching -> RefreshRateStrategy.SYSTEM_DEFAULT
+        !capHz.isFinite() || capHz < 59f -> RefreshRateStrategy.SYSTEM_DEFAULT
+        sdkInt >= Build.VERSION_CODES.BAKLAVA && hasArrSupport -> RefreshRateStrategy.ADAPTIVE_VOTING
+        else -> RefreshRateStrategy.LOCKED_PEAK
+    }
 
     /**
      * Highest same-resolution mode at or under [maxPreferredHz]. Never changes width/height.
@@ -81,41 +117,33 @@ object DisplayRefreshRateController {
     fun applyHighRefreshRate(
         activity: Activity,
         allowVideoFrameRateMatching: Boolean = false,
-    ) {
-        val window = activity.window ?: return
+    ): RefreshRateStrategy {
+        val window = activity.window ?: return RefreshRateStrategy.SYSTEM_DEFAULT
         val attrs = window.attributes
-        var changed = false
+        val display = resolveActivityDisplay(activity)
 
         val capHz = if (allowVideoFrameRateMatching) 0f else readSystemRefreshCapHz(activity)
-        if (capHz < 59f) {
-            if (attrs.preferredDisplayModeId != 0 || attrs.preferredRefreshRate != 0f) {
-                attrs.preferredDisplayModeId = 0
-                attrs.preferredRefreshRate = 0f
-                changed = true
-            }
-        } else {
-            val display = resolveActivityDisplay(activity)
-            if (display != null) {
-                val current = display.mode.toCandidate()
-                val supported = display.supportedModes.map { it.toCandidate() }
-                val best = selectOptimalHighRefreshMode(
-                    current = current,
-                    supported = supported,
-                    maxPreferredHz = capHz,
-                )
-                val nextModeId = best?.modeId ?: 0
-                val nextRate = best?.refreshRate ?: 0f
-                if (attrs.preferredDisplayModeId != nextModeId ||
-                    attrs.preferredRefreshRate != nextRate
-                ) {
-                    attrs.preferredDisplayModeId = nextModeId
-                    attrs.preferredRefreshRate = nextRate
-                    changed = true
-                }
-            }
-        }
+        val strategy = resolveStrategy(
+            sdkInt = Build.VERSION.SDK_INT,
+            hasArrSupport = display?.let(::hasArrSupport) == true,
+            capHz = capHz,
+            allowVideoFrameRateMatching = allowVideoFrameRateMatching,
+        )
 
-        if (changed) {
+        var nextModeId = 0
+        var nextRate = 0f
+        if (strategy == RefreshRateStrategy.LOCKED_PEAK && display != null) {
+            val best = selectOptimalHighRefreshMode(
+                current = display.mode.toCandidate(),
+                supported = display.supportedModes.map { it.toCandidate() },
+                maxPreferredHz = capHz,
+            )
+            nextModeId = best?.modeId ?: 0
+            nextRate = best?.refreshRate ?: 0f
+        }
+        if (attrs.preferredDisplayModeId != nextModeId || attrs.preferredRefreshRate != nextRate) {
+            attrs.preferredDisplayModeId = nextModeId
+            attrs.preferredRefreshRate = nextRate
             window.attributes = attrs
         }
 
@@ -124,7 +152,12 @@ object DisplayRefreshRateController {
                 window.setFrameRateBoostOnTouchEnabled(true)
             }
         }
+        return strategy
     }
+
+    private fun hasArrSupport(display: Display): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            runCatching { display.hasArrSupport() }.getOrDefault(false)
 
     fun isSystemMotionReduced(context: Context): Boolean = runCatching {
         Settings.Global.getFloat(

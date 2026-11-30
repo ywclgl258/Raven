@@ -1,6 +1,7 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -23,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.motion.RavenMorphGlyph
+import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
+import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
@@ -42,6 +46,7 @@ import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import kotlin.math.abs
 
 /**
  * Frosted centered capsule HUD for video player brightness, volume, seek, and speed gestures
@@ -116,38 +121,45 @@ private fun RavenVisualHudLayout(
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
+    val visibilityBoost = rememberRavenMotionBoost(trigger = visible)
 
-    val enterTransition = if (motionReduced) {
-        fadeIn(snap())
-    } else {
-        fadeIn(
-            tween(
-                durationMillis = 120,
-                easing = RavenMotion.HarmonyDecelerationEasing,
-            ),
-        ) + scaleIn(
-            initialScale = 0.92f,
-            animationSpec = spring(
-                dampingRatio = 0.72f,
-                stiffness = 520f,
-            ),
-        )
+    val enterTransition = remember(motionReduced) {
+        if (motionReduced) {
+            fadeIn(snap())
+        } else {
+            fadeIn(
+                tween(
+                    durationMillis = 120,
+                    easing = RavenMotion.HarmonyStandardEasing,
+                ),
+            ) + scaleIn(
+                initialScale = 0.90f,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 520f,
+                    visibilityThreshold = 0.001f,
+                ),
+            )
+        }
     }
-    val exitTransition = if (motionReduced) {
-        fadeOut(snap())
-    } else {
-        fadeOut(
-            tween(
-                durationMillis = 150,
-                easing = RavenMotion.HarmonyDecelerationEasing,
-            ),
-        ) + scaleOut(
-            targetScale = 0.94f,
-            animationSpec = tween(
-                durationMillis = 150,
-                easing = RavenMotion.HarmonyDecelerationEasing,
-            ),
-        )
+    val exitTransition = remember(motionReduced) {
+        if (motionReduced) {
+            fadeOut(snap())
+        } else {
+            fadeOut(
+                tween(
+                    durationMillis = 140,
+                    easing = RavenMotion.HarmonyStandardEasing,
+                ),
+            ) + scaleOut(
+                targetScale = 0.92f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = 560f,
+                    visibilityThreshold = 0.001f,
+                ),
+            )
+        }
     }
 
     AnimatedVisibility(
@@ -156,7 +168,24 @@ private fun RavenVisualHudLayout(
         exit = exitTransition,
         modifier = modifier.testTag("raven_visual_hud"),
     ) {
+        val targetProgress = progress?.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+        val animatedProgressState = animateFloatAsState(
+            targetValue = targetProgress ?: 0f,
+            animationSpec = if (motionReduced) {
+                snap()
+            } else {
+                spring(
+                    dampingRatio = 0.94f,
+                    stiffness = 680f,
+                    visibilityThreshold = 0.002f,
+                )
+            },
+            label = "ravenHudProgress",
+        )
+        val progressAnimating = targetProgress != null && abs(animatedProgressState.value - targetProgress) > 0.002f
+
         RavenFrostedBox(
+            modifier = Modifier.ravenMotionFrameRate(active = !motionReduced && (visibilityBoost || progressAnimating)),
             shape = RavenShapes.PillShape,
             reduceTransparency = reduceTransparency,
             borderColor = colors.rimHighlight,
@@ -169,13 +198,7 @@ private fun RavenVisualHudLayout(
             ) {
                 iconContent()
 
-                if (progress != null) {
-                    val target = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
-                    val animatedProgressState = animateFloatAsState(
-                        targetValue = target,
-                        animationSpec = if (motionReduced) snap() else tween(durationMillis = 80),
-                        label = "ravenHudProgress",
-                    )
+                if (targetProgress != null) {
                     Box(
                         modifier = Modifier
                             .width(108.dp)

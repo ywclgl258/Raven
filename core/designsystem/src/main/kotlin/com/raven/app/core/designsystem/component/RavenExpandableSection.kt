@@ -3,7 +3,10 @@ package com.raven.app.core.designsystem.component
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
@@ -18,20 +21,25 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.IntSize
+import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 
-private const val ExpandDurationMillis = 200
+private const val ExpandFadeInMillis = 150
+private const val ExpandFadeOutMillis = 110
+private const val SpatialSpringDamping = 0.86f
+private const val SpatialSpringStiffness = 380f
 
 /**
- * Inset grouped accordion: a [RavenGroupedRow] header plus content that expands with one
- * synchronized height + fade transition. The chevron rotation shares the same duration/easing
- * as the content, so the affordance never disagrees with the visible state.
+ * Inset grouped accordion: a [RavenGroupedRow] header plus content that expands with synchronized
+ * velocity-inheriting spring physics. Rapid toggling redirects smoothly without abrupt stops.
  *
  * [modifier] applies to the header row (keeps existing test tags tappable). Honors
  * [LocalMotionReduced] by switching content instantly without a chevron spin.
@@ -53,12 +61,57 @@ fun RavenExpandableSection(
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
-    val duration = if (motionReduced) 0 else ExpandDurationMillis
     val transition = updateTransition(expanded, label = "ravenExpandableSection")
+    val isAnimating = !motionReduced && transition.isRunning
     val chevronRotation by transition.animateFloat(
-        transitionSpec = { tween(duration, easing = RavenMotion.HarmonyDecelerationEasing) },
+        transitionSpec = {
+            if (motionReduced) {
+                snap()
+            } else {
+                RavenMotion.interactiveSpringSpec()
+            }
+        },
         label = "ravenExpandableChevron",
     ) { open -> if (open) 180f else 0f }
+
+    val enterTransition = remember(motionReduced) {
+        if (motionReduced) {
+            EnterTransition.None
+        } else {
+            expandVertically(
+                animationSpec = spring(
+                    dampingRatio = SpatialSpringDamping,
+                    stiffness = SpatialSpringStiffness,
+                    visibilityThreshold = IntSize.VisibilityThreshold,
+                ),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(
+                animationSpec = tween(
+                    durationMillis = ExpandFadeInMillis,
+                    easing = RavenMotion.HarmonyStandardEasing,
+                ),
+            )
+        }
+    }
+    val exitTransition = remember(motionReduced) {
+        if (motionReduced) {
+            ExitTransition.None
+        } else {
+            shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = SpatialSpringDamping,
+                    stiffness = SpatialSpringStiffness,
+                    visibilityThreshold = IntSize.VisibilityThreshold,
+                ),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(
+                animationSpec = tween(
+                    durationMillis = ExpandFadeOutMillis,
+                    easing = RavenMotion.HarmonyStandardEasing,
+                ),
+            )
+        }
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         RavenGroupedRow(
@@ -75,27 +128,24 @@ fun RavenExpandableSection(
                     imageVector = Icons.Rounded.ExpandMore,
                     contentDescription = if (expanded) collapseLabel else expandLabel,
                     tint = colors.inkSecondary,
-                    modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
+                    modifier = Modifier
+                        .ravenMotionFrameRate(active = isAnimating, withLayer = false)
+                        .graphicsLayer { rotationZ = chevronRotation },
                 )
             },
         )
 
         transition.AnimatedVisibility(
             visible = { it },
-            enter = if (motionReduced) {
-                EnterTransition.None
-            } else {
-                expandVertically(tween(duration, easing = RavenMotion.HarmonyDecelerationEasing), expandFrom = Alignment.Top) +
-                    fadeIn(tween(duration, easing = RavenMotion.HarmonyDecelerationEasing))
-            },
-            exit = if (motionReduced) {
-                ExitTransition.None
-            } else {
-                shrinkVertically(tween(duration, easing = RavenMotion.HarmonyDecelerationEasing), shrinkTowards = Alignment.Top) +
-                    fadeOut(tween(duration, easing = RavenMotion.HarmonyDecelerationEasing))
-            },
+            enter = enterTransition,
+            exit = exitTransition,
         ) {
-            Column(modifier = Modifier.fillMaxWidth(), content = content)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .ravenMotionFrameRate(active = isAnimating),
+                content = content,
+            )
         }
     }
 }

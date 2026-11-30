@@ -5,12 +5,10 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,10 +39,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -70,8 +72,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.motion.BloubMood
+import com.raven.app.core.designsystem.motion.runAmbientFrameLoop
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -176,23 +180,38 @@ fun RavenStatusPill(
             )
         }
         // Status text swaps with a short rise so 排队→下载中→已完成 reads as a change, not a jump.
+        // Active pulsing states also carry a subtle periodic shimmer sweep across the glyphs.
         RavenAnimatedLabel(
             text = text,
             contentAlignment = Alignment.CenterStart,
         ) { label ->
-            Text(
-                text = label,
-                style = if (tabular) RavenTabularTextStyle else MaterialTheme.typography.labelMedium,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            val labelStyle = if (tabular) RavenTabularTextStyle else MaterialTheme.typography.labelMedium
+            if (pulsing) {
+                RavenShimmerText(
+                    text = label,
+                    style = labelStyle,
+                    color = contentColor,
+                    highlightColor = colors.inkPrimary,
+                    enabled = true,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Text(
+                    text = label,
+                    style = labelStyle,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
 /**
- * Centered Obsidian empty state with icon medallion, headline, description, and optional CTA.
+ * Centered Obsidian empty state with ambient stardust backdrop, Bloub presence, headline,
+ * description, and optional CTA.
  */
 @Composable
 fun RavenEmptyState(
@@ -206,66 +225,82 @@ fun RavenEmptyState(
     val colors = LocalRavenColors.current
     val isDefaultIcon = icon == Icons.Outlined.Inbox
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 40.dp)
             .testTag("raven_empty_state"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            RavenBloubPresence(
-                mood = BloubMood.EMPTY,
-                size = 72.dp,
-                interactive = false,
-            )
-            if (!isDefaultIcon) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface2)
-                        .border(
-                            width = 0.75.dp,
-                            color = colors.lightRimTop,
-                            shape = CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = colors.inkPrimary,
-                        modifier = Modifier.size(14.dp),
-                    )
+        RavenAmbientBackdrop(
+            modifier = Modifier.matchParentSize(),
+            style = RavenAmbientBackdropStyle(
+                starDensity = 0.65f,
+                glowCenter = Offset(0.5f, 0.32f),
+                glowRadiusFraction = 0.56f,
+                glowAlpha = 0.11f,
+                seed = 31L,
+            ),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                RavenBloubPresence(
+                    mood = BloubMood.EMPTY,
+                    size = 72.dp,
+                    interactive = false,
+                )
+                if (!isDefaultIcon) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(colors.surface2)
+                            .border(
+                                width = 0.75.dp,
+                                color = colors.lightRimTop,
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = colors.inkPrimary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                 }
             }
-        }
 
-        RavenTextReveal(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = colors.inkPrimary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() },
-        )
-
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.inkSecondary,
-            textAlign = TextAlign.Center,
-        )
-
-        if (!actionLabel.isNullOrBlank() && onActionClick != null) {
-            Spacer(modifier = Modifier.height(4.dp))
-            RavenPrimaryButton(
-                text = actionLabel,
-                onClick = onActionClick,
-                variant = RavenPrimaryButtonVariant.Cta,
+            RavenTextReveal(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.inkPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
             )
+
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
+                textAlign = TextAlign.Center,
+            )
+
+            if (!actionLabel.isNullOrBlank() && onActionClick != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                RavenPrimaryButton(
+                    text = actionLabel,
+                    onClick = onActionClick,
+                    variant = RavenPrimaryButtonVariant.Cta,
+                )
+            }
         }
     }
 }
@@ -346,20 +381,23 @@ fun RavenErrorState(
 @Composable
 fun rememberRavenShimmerProgress(): State<Float> {
     val motionReduced = LocalMotionReduced.current
-    if (motionReduced) {
-        return remember { mutableFloatStateOf(0f) }
+    val progress = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(motionReduced) {
+        if (motionReduced) {
+            progress.floatValue = 0f
+            return@LaunchedEffect
+        }
+        var elapsed = 0f
+        // Linear 1.25s sweep, paced at ~60fps: a loading placeholder never needs 120Hz.
+        runAmbientFrameLoop { dt ->
+            elapsed = (elapsed + dt) % SHIMMER_PERIOD_SEC
+            progress.floatValue = elapsed / SHIMMER_PERIOD_SEC
+        }
     }
-    val transition = rememberInfiniteTransition(label = "ravenShimmerProgress")
-    return transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_250, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "ravenShimmerFraction",
-    )
+    return progress
 }
+
+private const val SHIMMER_PERIOD_SEC: Float = 1.25f
 
 /**
  * Single shimmer placeholder block with customizable [shape], powered by `drawWithCache` to avoid
@@ -377,6 +415,8 @@ fun RavenSkeletonBox(
     Box(
         modifier = modifier
             .clip(shape)
+            // Each shimmer frame redraws only this layer instead of re-recording the parent row.
+            .graphicsLayer()
             .drawWithCache {
                 val bandWidth = 220.dp.toPx()
                 val highlightBrush = Brush.linearGradient(
@@ -527,8 +567,11 @@ fun RavenCompactRowSkeleton(
 }
 
 /**
- * Apple HIG tabular numeric counter with directional vertical odometer transitions
- * (automatically snaps when [LocalMotionReduced] is enabled).
+ * Apple HIG tabular numeric counter with a per-digit odometer (animate-ui "Sliding Number"):
+ * only the digits that changed roll, upward when the value grows and downward when it shrinks,
+ * on a lightly damped spring. Digit slots are keyed from the right so `9 -> 10` rolls the units
+ * digit while the new tens digit joins. Snaps when [LocalMotionReduced] is enabled; accessibility
+ * only ever reads the latest formatted value.
  */
 @Composable
 fun RavenAnimatedCounter(
@@ -545,34 +588,71 @@ fun RavenAnimatedCounter(
         return
     }
 
+    val tracker = remember { CounterDirectionTracker(count) }
+    val direction = tracker.directionFor(count)
+    val resolvedStyle = style.tabular()
+    Row(
+        modifier = modifier
+            .animateContentSize(animationSpec = RavenMotion.interactiveSpringSpec())
+            .clearAndSetSemantics { text = AnnotatedString(formattedCount) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val length = formattedCount.length
+        formattedCount.forEachIndexed { index, char ->
+            key(length - index) {
+                if (char.isDigit()) {
+                    RollingDigit(char = char, direction = direction, style = resolvedStyle, color = color)
+                } else {
+                    Text(char.toString(), style = resolvedStyle, color = color, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
+}
+
+/** Remembers the last value so each change knows whether digits roll up (`1`) or down (`-1`). */
+internal class CounterDirectionTracker(initial: Int) {
+    private var last = initial
+    private var direction = 1
+
+    fun directionFor(value: Int): Int {
+        if (value != last) {
+            direction = if (value > last) 1 else -1
+            last = value
+        }
+        return direction
+    }
+}
+
+@Composable
+private fun RollingDigit(
+    char: Char,
+    direction: Int,
+    style: TextStyle,
+    color: Color,
+) {
+    val currentDirection by rememberUpdatedState(direction)
     AnimatedContent(
-        targetState = count,
-        contentKey = formatter,
-        contentAlignment = Alignment.CenterEnd,
+        targetState = char,
+        contentAlignment = Alignment.Center,
         transitionSpec = {
-            val direction = if (targetState > initialState) 1 else -1
-            val slide = tween<androidx.compose.ui.unit.IntOffset>(
-                durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-                easing = RavenMotion.HarmonyDecelerationEasing,
+            val dir = currentDirection
+            val slide = spring(
+                dampingRatio = 0.86f,
+                stiffness = 520f,
+                visibilityThreshold = IntOffset.VisibilityThreshold,
             )
             val fade = tween<Float>(
                 durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
                 easing = RavenMotion.HarmonyDecelerationEasing,
             )
-            val enter = slideInVertically(slide) { it * direction } + fadeIn(fade)
-            val exit = slideOutVertically(slide) { -it * direction } + fadeOut(fade)
+            val enter = slideInVertically(slide) { it * dir } + fadeIn(fade)
+            val exit = slideOutVertically(slide) { -it * dir } + fadeOut(fade)
             (enter togetherWith exit).using(SizeTransform(clip = true))
         },
-        modifier = modifier.clearAndSetSemantics { text = AnnotatedString(formattedCount) },
-        label = "ravenAnimatedCounter",
-    ) { value ->
-        Text(
-            text = formatter(value),
-            style = style.tabular(),
-            color = color,
-            maxLines = 1,
-            softWrap = false,
-        )
+        label = "ravenRollingDigit",
+    ) { digit ->
+        Text(digit.toString(), style = style, color = color, maxLines = 1, softWrap = false)
     }
 }
 

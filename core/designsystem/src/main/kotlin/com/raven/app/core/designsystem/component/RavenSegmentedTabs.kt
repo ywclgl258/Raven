@@ -23,8 +23,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,15 +42,20 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
+import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
+import com.raven.app.core.designsystem.theme.rememberRavenEmphasisTextStyle
 import com.raven.app.core.designsystem.theme.tabular
 
 private val SegmentInset = 3.dp
@@ -61,7 +66,11 @@ internal fun segmentIndicatorTranslation(animatedIndex: Float, count: Int, segme
     return segmentWidthPx * animatedIndex.coerceIn(0f, (count - 1).toFloat())
 }
 
-/** A sliding indicator for primary mode switches, with a scrollable track on narrow layouts. */
+/**
+ * Sliding segmented tab control for primary mode switches, with a scrollable track on narrow
+ * layouts, LTPO high frame-rate voting aligned with [RavenAdaptiveScaffold], variable-font weight
+ * emphasis, and Edge-to-Edge scroll feathers that respect [LocalReduceTransparency].
+ */
 @Composable
 fun <T> RavenSegmentedTabs(
     items: List<T>,
@@ -75,16 +84,22 @@ fun <T> RavenSegmentedTabs(
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
     val density = LocalDensity.current
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val selectedIndex = items.indexOf(selectedItem).coerceAtLeast(0)
-    val indicatorIndex by animateFloatAsState(
+    val tabMotionBoost = rememberRavenMotionBoost(trigger = selectedIndex)
+    val indicatorIndexState = animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
-        animationSpec = if (motionReduced) snap() else spring(
-            dampingRatio = 0.92f,
-            stiffness = 560f,
-            visibilityThreshold = 0.001f,
-        ),
+        animationSpec = if (motionReduced) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = 0.92f,
+                stiffness = 560f,
+                visibilityThreshold = 0.001f,
+            )
+        },
         label = "ravenSegmentedTabsIndicator",
     )
     val scroll = rememberScrollState()
@@ -119,8 +134,9 @@ fun <T> RavenSegmentedTabs(
                         .align(Alignment.CenterStart)
                         .width(measuredSegmentWidth)
                         .fillMaxHeight()
+                        .ravenMotionFrameRate(active = tabMotionBoost, withLayer = false)
                         .graphicsLayer {
-                            val index = if (motionReduced) selectedIndex.toFloat() else indicatorIndex
+                            val index = if (motionReduced) selectedIndex.toFloat() else indicatorIndexState.value
                             translationX = direction * segmentIndicatorTranslation(index, items.size, size.width)
                         }
                         .padding(SegmentInset)
@@ -128,97 +144,133 @@ fun <T> RavenSegmentedTabs(
                         .background(colors.surface3),
                 ) {
                     Box(
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
-                            .width(16.dp).height(2.dp).clip(CircleShape).background(colors.crimson),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 4.dp)
+                            .width(16.dp)
+                            .height(2.dp)
+                            .clip(CircleShape)
+                            .background(colors.crimson),
                     )
                 }
             }
             Row(modifier = Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 items.forEachIndexed { index, item ->
                     val selected = index == selectedIndex
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val isFocused by interactionSource.collectIsFocusedAsState()
-                    Box(
-                        modifier = Modifier
-                            .width(measuredSegmentWidth)
-                            .heightIn(min = 48.dp)
-                            .padding(SegmentInset)
-                            .clip(SegmentInnerShape)
-                            .then(
-                                if (isFocused) {
-                                    Modifier.border(1.25.dp, colors.crimson.copy(alpha = 0.85f), SegmentInnerShape)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .ravenInteractiveLight(
-                                interactionSource = interactionSource,
-                                shape = SegmentInnerShape,
-                                glowColor = colors.interactiveGlow,
-                            )
-                            .selectable(
-                                selected = selected,
-                                interactionSource = interactionSource,
-                                indication = null,
-                                role = Role.Tab,
-                                onClick = {
-                                    feedback.perform(if (selected) RavenFeedbackEffect.TAP else RavenFeedbackEffect.TAB_SWITCH)
-                                    onItemSelected(item)
-                                },
-                            )
-                            .padding(start = 4.dp, end = 4.dp, top = 7.dp, bottom = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val emphasis by animateFloatAsState(
-                            targetValue = if (selected) 1f else 0f,
-                            animationSpec = if (motionReduced) snap() else tween(150, easing = RavenMotion.HarmonyStandardEasing),
-                            label = "ravenSegmentLabel",
-                        )
-                        BasicText(
-                            text = labelProvider(item),
-                            style = MaterialTheme.typography.labelLarge.tabular().copy(
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center,
-                            ),
-                            color = { lerp(colors.inkSecondary, colors.inkPrimary, emphasis) },
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    RavenSegmentedTabItem(
+                        label = labelProvider(item),
+                        selected = selected,
+                        segmentWidth = measuredSegmentWidth,
+                        motionReduced = motionReduced,
+                        onClick = {
+                            feedback.perform(if (selected) RavenFeedbackEffect.TAP else RavenFeedbackEffect.TAB_SWITCH)
+                            onItemSelected(item)
+                        },
+                    )
                 }
             }
         }
-        val startFade = remember(colors.surface1) {
-            Brush.horizontalGradient(colors = listOf(colors.surface1, Color.Transparent))
-        }
-        val endFade = remember(colors.surface1) {
-            Brush.horizontalGradient(colors = listOf(Color.Transparent, colors.surface1))
-        }
-        if (scroll.canScrollBackward) {
-            Box(
-                modifier = Modifier.matchParentSize(),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .width(16.dp)
-                        .fillMaxHeight()
-                        .background(startFade),
-                )
+
+        if (shouldRenderEdgeToEdgeFeather(reduceTransparency = reduceTransparency)) {
+            val startFade = remember(colors.surface1) {
+                Brush.horizontalGradient(colors = listOf(colors.surface1, Color.Transparent))
+            }
+            val endFade = remember(colors.surface1) {
+                Brush.horizontalGradient(colors = listOf(Color.Transparent, colors.surface1))
+            }
+            if (scroll.canScrollBackward) {
+                Box(modifier = Modifier.matchParentSize()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .width(16.dp)
+                            .fillMaxHeight()
+                            .background(startFade),
+                    )
+                }
+            }
+            if (scroll.canScrollForward) {
+                Box(modifier = Modifier.matchParentSize()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(16.dp)
+                            .fillMaxHeight()
+                            .background(endFade),
+                    )
+                }
             }
         }
-        if (scroll.canScrollForward) {
-            Box(
-                modifier = Modifier.matchParentSize(),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .width(16.dp)
-                        .fillMaxHeight()
-                        .background(endFade),
-                )
-            }
-        }
+    }
+}
+
+@Composable
+private fun RavenSegmentedTabItem(
+    label: String,
+    selected: Boolean,
+    segmentWidth: Dp,
+    motionReduced: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val emphasisState = animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = if (motionReduced) {
+            snap()
+        } else {
+            tween(
+                durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
+                easing = RavenMotion.HarmonyStandardEasing,
+            )
+        },
+        label = "ravenSegmentLabel",
+    )
+    val baseLabelStyle = MaterialTheme.typography.labelLarge.tabular().copy(
+        textAlign = TextAlign.Center,
+    )
+    val resolvedLabelStyle = rememberRavenEmphasisTextStyle(
+        baseStyle = baseLabelStyle,
+        emphasisProvider = { emphasisState.value },
+        restWeight = FontWeight.Medium,
+        emphasizedWeight = FontWeight.SemiBold,
+    )
+
+    Box(
+        modifier = Modifier
+            .width(segmentWidth)
+            .heightIn(min = 48.dp)
+            .padding(SegmentInset)
+            .clip(SegmentInnerShape)
+            .then(
+                if (isFocused) {
+                    Modifier.border(1.25.dp, colors.crimson.copy(alpha = 0.85f), SegmentInnerShape)
+                } else {
+                    Modifier
+                },
+            )
+            .ravenInteractiveLight(
+                interactionSource = interactionSource,
+                shape = SegmentInnerShape,
+                glowColor = colors.interactiveGlow,
+            )
+            .selectable(
+                selected = selected,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .padding(start = 4.dp, end = 4.dp, top = 7.dp, bottom = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = label,
+            style = resolvedLabelStyle,
+            color = { lerp(colors.inkSecondary, colors.inkPrimary, emphasisState.value) },
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

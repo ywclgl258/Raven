@@ -62,10 +62,36 @@ fun RavenFilterChip(
     /** Optional long-press action; `null` preserves the original selectable-only behavior. */
     onLongClick: (() -> Unit)? = null,
 ) {
+    RavenFilterChipImpl(
+        label = label,
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        leadingIcon = leadingIcon,
+        enabled = enabled,
+        onLongClick = onLongClick,
+        highlightState = null,
+        highlightKey = null,
+    )
+}
+
+@Composable
+private fun RavenFilterChipImpl(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    leadingIcon: ImageVector?,
+    enabled: Boolean,
+    onLongClick: (() -> Unit)?,
+    highlightState: RavenHighlightState?,
+    highlightKey: Any?,
+) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
+    val usesSharedHighlight = highlightState != null && highlightKey != null && !motionReduced
 
     val colorSpec = if (motionReduced) {
         snap<Color>()
@@ -79,7 +105,9 @@ fun RavenFilterChip(
     val containerColor by animateColorAsState(
         targetValue = when {
             !enabled -> colors.surface1.copy(alpha = 0.5f)
+            selected && usesSharedHighlight -> Color.Transparent
             selected -> colors.primaryCtaContainer
+            usesSharedHighlight -> colors.surface1.copy(alpha = 0.72f)
             else -> colors.surface1
         },
         animationSpec = colorSpec,
@@ -104,7 +132,7 @@ fun RavenFilterChip(
         label = "ravenChipBorderColor",
     )
     val elevation by animateDpAsState(
-        targetValue = if (selected && enabled) 4.dp else 0.dp,
+        targetValue = if (selected && enabled && !usesSharedHighlight) 4.dp else 0.dp,
         animationSpec = if (motionReduced) {
             snap()
         } else {
@@ -153,6 +181,10 @@ fun RavenFilterChip(
         Row(
             modifier = Modifier
                 .heightIn(min = 34.dp)
+                .ravenHighlightTarget(
+                    state = if (usesSharedHighlight) highlightState else null,
+                    key = if (usesSharedHighlight) highlightKey else null,
+                )
                 .graphicsLayer {
                     shadowElevation = elevation.toPx()
                     shape = RavenShapes.PillShape
@@ -193,7 +225,8 @@ fun RavenFilterChip(
 }
 
 /**
- * Horizontally scrollable row of [RavenFilterChip] options.
+ * Horizontally scrollable row of [RavenFilterChip] options backed by a shared spring-gliding
+ * highlight pill ([RavenHighlightContainer]).
  */
 @Composable
 fun <T> RavenFilterChipRow(
@@ -206,21 +239,37 @@ fun <T> RavenFilterChipRow(
     iconProvider: ((T) -> ImageVector?)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
 ) {
-    LazyRow(
+    val colors = LocalRavenColors.current
+    val activeKey: Any? = selectedItem?.let { item -> keyProvider?.invoke(item) ?: item }
+
+    RavenHighlightContainer(
+        activeKey = activeKey,
+        shape = RavenShapes.PillShape,
+        containerColor = colors.primaryCtaContainer,
         modifier = modifier.fillMaxWidth(),
-        contentPadding = contentPadding,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(
-            items = items,
-            key = keyProvider,
-        ) { item ->
-            RavenFilterChip(
-                label = labelProvider(item),
-                selected = item == selectedItem,
-                leadingIcon = iconProvider?.invoke(item),
-                onClick = { onItemSelected(item) },
-            )
+    ) { highlightState ->
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = contentPadding,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(
+                items = items,
+                key = keyProvider,
+            ) { item ->
+                val itemKey: Any? = keyProvider?.invoke(item) ?: item
+                RavenFilterChipImpl(
+                    label = labelProvider(item),
+                    selected = item == selectedItem,
+                    leadingIcon = iconProvider?.invoke(item),
+                    onClick = { onItemSelected(item) },
+                    modifier = Modifier,
+                    enabled = true,
+                    onLongClick = null,
+                    highlightState = highlightState,
+                    highlightKey = itemKey,
+                )
+            }
         }
     }
 }

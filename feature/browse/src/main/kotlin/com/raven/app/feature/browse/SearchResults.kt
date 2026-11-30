@@ -53,6 +53,7 @@ import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
+import com.raven.app.core.designsystem.component.RavenShimmerText
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenVideoCard
@@ -275,10 +276,11 @@ internal fun SearchActiveLoadingState(
                 mood = BloubMood.SEARCHING,
                 size = 64.dp,
             )
-            Text(
+            RavenShimmerText(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkSecondary,
+                highlightColor = colors.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
