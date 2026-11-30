@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -36,6 +37,7 @@ data class TagDictionaryUiState(
     val customEntries: List<TagTranslationEntry> = emptyList(),
     val totalCustomCount: Int = 0,
     val feedbackMessage: String? = null,
+    val feedbackIsError: Boolean = false,
 )
 
 private data class TagDictionaryControlState(
@@ -44,6 +46,7 @@ private data class TagDictionaryControlState(
     val syncStatusIsError: Boolean = false,
     val searchQuery: String = "",
     val feedbackMessage: String? = null,
+    val feedbackIsError: Boolean = false,
 )
 
 /**
@@ -89,12 +92,14 @@ class TagDictionaryViewModel(
             customEntries = filteredCustom,
             totalCustomCount = customEntries.size,
             feedbackMessage = ctrl.feedbackMessage,
+            feedbackIsError = ctrl.feedbackIsError,
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = TagDictionaryUiState(),
-    )
+    }.flowOn(dispatchers.default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = TagDictionaryUiState(),
+        )
 
     fun setAutoSync(enabled: Boolean) {
         viewModelScope.launch {
@@ -123,6 +128,7 @@ class TagDictionaryViewModel(
                             syncStatusMessage = msg,
                             syncStatusIsError = false,
                             feedbackMessage = msg,
+                            feedbackIsError = false,
                         )
                     }
                 }
@@ -135,6 +141,7 @@ class TagDictionaryViewModel(
                             syncStatusMessage = msg,
                             syncStatusIsError = false,
                             feedbackMessage = msg,
+                            feedbackIsError = false,
                         )
                     }
                 }
@@ -154,6 +161,7 @@ class TagDictionaryViewModel(
                             syncStatusMessage = result.message,
                             syncStatusIsError = true,
                             feedbackMessage = result.message,
+                            feedbackIsError = true,
                         )
                     }
                 }
@@ -177,6 +185,7 @@ class TagDictionaryViewModel(
                     syncStatusMessage = "已清空社区词库缓存，已保留内置与自定义译名",
                     syncStatusIsError = false,
                     feedbackMessage = "已清空社区词库缓存",
+                    feedbackIsError = false,
                 )
             }
         }
@@ -196,7 +205,7 @@ class TagDictionaryViewModel(
         val trimmedZh = chineseName.trim()
         val trimmedNs = namespace.trim()
         if (trimmedSlug.isEmpty() || trimmedZh.isEmpty()) {
-            controls.update { it.copy(feedbackMessage = "请填写英文标签与中文译名") }
+            controls.update { it.copy(feedbackMessage = "请填写英文标签与中文译名", feedbackIsError = true) }
             return
         }
         viewModelScope.launch {
@@ -224,9 +233,19 @@ class TagDictionaryViewModel(
                 ok
             }
             if (saved) {
-                controls.update { it.copy(feedbackMessage = "已保存自定义译名：$trimmedSlug → $trimmedZh") }
+                controls.update {
+                    it.copy(
+                        feedbackMessage = "已保存自定义译名：$trimmedSlug → $trimmedZh",
+                        feedbackIsError = false,
+                    )
+                }
             } else {
-                controls.update { it.copy(feedbackMessage = "译名格式无效，请检查英文标签") }
+                controls.update {
+                    it.copy(
+                        feedbackMessage = "译名格式无效，请检查英文标签",
+                        feedbackIsError = true,
+                    )
+                }
             }
         }
     }
@@ -240,11 +259,16 @@ class TagDictionaryViewModel(
                 )
                 tagDictionaryRepository.hydrateRuntimeDictionary()
             }
-            controls.update { it.copy(feedbackMessage = "已删除自定义译名：${entry.qualifiedSlug}") }
+            controls.update {
+                it.copy(
+                    feedbackMessage = "已删除自定义译名：${entry.qualifiedSlug}",
+                    feedbackIsError = false,
+                )
+            }
         }
     }
 
     fun clearFeedback() {
-        controls.update { it.copy(feedbackMessage = null) }
+        controls.update { it.copy(feedbackMessage = null, feedbackIsError = false) }
     }
 }

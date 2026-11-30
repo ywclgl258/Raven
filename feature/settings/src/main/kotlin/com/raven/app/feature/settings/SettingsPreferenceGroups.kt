@@ -1,8 +1,11 @@
 package com.raven.app.feature.settings
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.AutoDelete
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Cached
 import androidx.compose.material.icons.outlined.CleaningServices
@@ -28,12 +31,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -178,8 +185,8 @@ internal fun SettingsVideoPlaybackGroup(
         )
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedSwitchRow(
-            title = "视频自动全屏",
-            subtitle = "仅手动点击全屏或横屏时进入全屏（自动播放绝不自动全屏）",
+            title = "手动播放自动匹配方向全屏",
+            subtitle = "仅手动点击播放或横屏时生效，自动播放绝不自动全屏",
             icon = Icons.Outlined.Fullscreen,
             checked = uiState.settings.autoFullscreen,
             onCheckedChange = onToggleAutoFullscreen,
@@ -316,6 +323,8 @@ internal fun SettingsStorageCacheGroup(
     uiState: SettingsUiState,
     onToggleDownloadUnmeteredOnly: (Boolean) -> Unit,
     onSelectOfflineCleanup: (OfflineAutoCleanupPolicy) -> Unit,
+    onSelectSeriesRetentionMaxChapters: (Int) -> Unit = {},
+    onToggleAutoDeleteReadChapters: (Boolean) -> Unit = {},
     onOpenStorageMigration: () -> Unit,
     onOpenStorageHealth: () -> Unit,
     onOpenDuplicateScanner: () -> Unit,
@@ -324,6 +333,8 @@ internal fun SettingsStorageCacheGroup(
     onClearImageCache: () -> Unit,
     onClearAllCaches: () -> Unit,
 ) {
+    var showClearAllConfirm by rememberSaveable { mutableStateOf(false) }
+    val retentionOptions = remember { listOf(0, 3, 5, 10, 20) }
     val cacheSummaryText = when {
         uiState.readingCache.isClearing -> "正在清理…"
         uiState.readingCache.isRefreshing -> "统计中…"
@@ -336,7 +347,7 @@ internal fun SettingsStorageCacheGroup(
         footer = if (uiState.isMeteredNetwork && uiState.settings.downloadUnmeteredOnly) {
             "当前处于计费网络，下载任务将自动等待非计费网络恢复。"
         } else {
-            "切换到公共存储目录时采用 SHA-256 逐文件校验并保留原文件回退。"
+            "切换到公共存储目录时采用 SHA-256 逐文件校验并保留原文件回退；连载留存与自动清理均始终跳过标记保留项。"
         },
     ) {
         RavenGroupedSwitchRow(
@@ -358,6 +369,30 @@ internal fun SettingsStorageCacheGroup(
             labelProvider = { if (it.days == 0) "关闭" else "${it.days} 天" },
             onItemSelected = onSelectOfflineCleanup,
             keyProvider = { it.name },
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        RavenGroupedDivider()
+        RavenGroupedRow(
+            title = "每连载仅保留最新 N 话",
+            subtitle = "超出最新 N 话的已下载旧话自动清理，始终跳过标记保留项",
+            modifier = Modifier.testTag("settings_series_retention_row"),
+        )
+        RavenFilterChipRow(
+            items = retentionOptions,
+            selectedItem = uiState.settings.seriesRetentionMaxChapters,
+            labelProvider = { if (it == 0) "不限" else "最新 $it 话" },
+            onItemSelected = onSelectSeriesRetentionMaxChapters,
+            keyProvider = { "retention_$it" },
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        RavenGroupedDivider()
+        RavenGroupedSwitchRow(
+            title = "已读章节自动清理",
+            subtitle = "连载单话读完后自动释放离线副本，始终跳过标记保留项",
+            icon = Icons.Outlined.AutoDelete,
+            checked = uiState.settings.autoDeleteReadChapters,
+            onCheckedChange = onToggleAutoDeleteReadChapters,
+            modifier = Modifier.testTag("settings_auto_delete_read_chapters_switch"),
         )
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedRow(
@@ -394,11 +429,6 @@ internal fun SettingsStorageCacheGroup(
             value = cacheSummaryText,
             icon = Icons.Outlined.CleaningServices,
             enabled = !uiState.readingCache.isClearing,
-            onClick = if (uiState.readingCache.totalPages > 0 || uiState.readingCache.totalBytes > 0L) {
-                onClearReadingCache
-            } else {
-                null
-            },
             trailingContent = {
                 if (uiState.readingCache.totalPages > 0 || uiState.readingCache.totalBytes > 0L) {
                     RavenTextButton(
@@ -461,13 +491,28 @@ internal fun SettingsStorageCacheGroup(
                 if (uiState.totalCacheBytes > 0L) {
                     RavenTextButton(
                         text = "一键全部清理",
-                        onClick = onClearAllCaches,
+                        onClick = { showClearAllConfirm = true },
                         modifier = Modifier.testTag("settings_clear_all_caches"),
                         enabled = !uiState.readingCache.isClearing && !uiState.mediaCache.isClearing,
                         size = RavenButtonSize.Small,
                     )
                 }
             },
+        )
+    }
+
+    if (showClearAllConfirm) {
+        RavenConfirmDialog(
+            onDismissRequest = { showClearAllConfirm = false },
+            title = "一键清理全部临时缓存？",
+            message = "将清理全部阅读页面缓存、流媒体与 Seek 缓存以及封面缩略图缓存（合计 ${RavenFormatters.formatByteSize(uiState.totalCacheBytes)}）。已离线下载的作品、本地导入与收藏记录不受影响。",
+            confirmLabel = "确认清理",
+            destructive = true,
+            onConfirm = {
+                showClearAllConfirm = false
+                onClearAllCaches()
+            },
+            modifier = Modifier.testTag("settings_clear_all_caches_confirm"),
         )
     }
 }
@@ -492,7 +537,7 @@ internal fun SettingsAboutGroup(
 
     RavenGroupedSection(
         title = title,
-        footer = "更新检查仅向 GitHub Releases 发起无凭据请求，安装前自动校验包名、版本号与签名证书链。",
+        footer = "更新检查仅向 GitHub Releases 及官方备用镜像通道发起无凭据请求，安装前自动校验包名、版本号与签名证书链。",
     ) {
         RavenGroupedRow(
             title = "当前版本",
@@ -505,7 +550,7 @@ internal fun SettingsAboutGroup(
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedSwitchRow(
             title = "自动检查更新",
-            subtitle = "启动时检查 GitHub Release；距上次不足 12 小时则跳过，避免重复请求",
+            subtitle = "启动时检查正式发布通道（GitHub Releases / 官方备用镜像）；距上次不足 12 小时则跳过",
             icon = Icons.Outlined.CloudDownload,
             checked = uiState.settings.autoUpdateCheck,
             onCheckedChange = onToggleAutoUpdateCheck,
@@ -513,9 +558,9 @@ internal fun SettingsAboutGroup(
         )
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedRow(
-            title = "检查 GitHub Release 更新",
+            title = "检查应用版本更新",
             subtitle = when (val state = uiState.updateState) {
-                UpdateUiState.Checking -> "正在连接 GitHub Releases 检查最新版本…"
+                UpdateUiState.Checking -> "正在连接发布通道检查最新版本…"
                 is UpdateUiState.UpToDate -> "当前已是最新正式版本 (${state.latestTag})"
                 is UpdateUiState.DebugSkipped -> state.message
                 is UpdateUiState.Available -> "发现新版本 ${state.release.tagName}，点击查看详情"

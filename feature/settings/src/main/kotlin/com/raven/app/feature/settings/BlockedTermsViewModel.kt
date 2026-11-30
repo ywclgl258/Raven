@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -40,6 +41,7 @@ data class BlockedTermsUiState(
     val siteId: SiteId,
     val site: SiteDescriptor? = null,
     val selectedScope: BlockedTermsScope = BlockedTermsScope.CURRENT_SITE,
+    val blockedTermsEnabled: Boolean = true,
     val blockTagsGlobally: Boolean = true,
     val globalTermsCount: Int = 0,
     val siteTermsCount: Int = 0,
@@ -125,6 +127,7 @@ class BlockedTermsViewModel(
             siteId = siteId,
             site = descriptor,
             selectedScope = ctrl.selectedScope,
+            blockedTermsEnabled = settings.blockedTermsEnabled,
             blockTagsGlobally = settings.blockTagsGlobally,
             globalTermsCount = globalTerms.size,
             siteTermsCount = siteTerms.size,
@@ -133,19 +136,27 @@ class BlockedTermsViewModel(
             suggestions = suggestions,
             feedbackMessage = ctrl.feedbackMessage,
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = BlockedTermsUiState(
-            siteId = siteId,
-            site = descriptor,
-            selectedScope = initialScope,
-        ),
-    )
+    }.flowOn(dispatchers.default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = BlockedTermsUiState(
+                siteId = siteId,
+                site = descriptor,
+                selectedScope = initialScope,
+            ),
+        )
 
     fun selectScope(scope: BlockedTermsScope) {
         if (siteId.isGlobal && scope == BlockedTermsScope.CURRENT_SITE) return
         controls.update { it.copy(selectedScope = scope, feedbackMessage = null) }
+    }
+
+    fun setBlockedTermsEnabled(enabled: Boolean) {
+        val repo = preferencesRepository ?: return
+        viewModelScope.launch {
+            repo.setBlockedTermsEnabled(enabled)
+        }
     }
 
     fun setBlockTagsGlobally(enabled: Boolean) {

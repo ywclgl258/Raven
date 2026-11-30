@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -15,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.raven.app.core.designsystem.component.RavenAppLockOverlay
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import kotlinx.coroutines.delay
 
 /** Do not attach sensitive views until the process-wide lock decision permits it. */
@@ -29,7 +31,10 @@ fun RavenPrivacyGate(
     Box(Modifier.fillMaxSize().background(LocalRavenColors.current.canvas)) {
         if (!state.lockInitialized) return@Box
         if (!state.isLocked) {
-            savedState.SaveableStateProvider("unlocked", content)
+            val safeCover = state.safeCoverMode || state.isDecoySession || LocalSafeCoverMode.current
+            CompositionLocalProvider(LocalSafeCoverMode provides safeCover) {
+                savedState.SaveableStateProvider("unlocked", content)
+            }
             return@Box
         }
         val deadline = state.lockoutUntilElapsedMs

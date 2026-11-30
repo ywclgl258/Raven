@@ -1,11 +1,14 @@
 package com.raven.app.feature.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -15,7 +18,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -24,14 +29,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -39,9 +47,11 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenSheetDetent
 import com.raven.app.core.designsystem.component.RavenStaggeredReveal
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenShapes
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -62,11 +72,14 @@ fun FeedbackScreen(
         onIncludeLogChange = viewModel::setIncludeLog,
         onVerboseChange = viewModel::setVerboseLogging,
         onSubmit = viewModel::submit,
+        onOpenLogPreview = viewModel::openLogPreview,
+        onDismissLogPreview = viewModel::dismissLogPreview,
+        onStartNewFeedback = viewModel::startNewFeedback,
         modifier = modifier,
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun FeedbackScreenContent(
     uiState: FeedbackUiState,
@@ -79,9 +92,19 @@ fun FeedbackScreenContent(
     onVerboseChange: (Boolean) -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenLogPreview: () -> Unit = {},
+    onDismissLogPreview: () -> Unit = {},
+    onStartNewFeedback: () -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
-    Column(modifier = modifier.fillMaxSize().navigationBarsPadding().imePadding().testTag("feedback_screen")) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+            .navigationBarsPadding()
+            .imePadding()
+            .testTag("feedback_screen"),
+    ) {
         RavenTopBar(
             title = "反馈问题",
             subtitle = "发送到官网后台，可附带诊断日志",
@@ -195,6 +218,20 @@ fun FeedbackScreenContent(
                             modifier = Modifier.testTag("feedback_last_error"),
                         )
                     }
+                    RavenGroupedDivider()
+                    RavenGroupedRow(
+                        title = "查看脱敏诊断日志预览",
+                        subtitle = if (uiState.isLoadingLogPreview) {
+                            "正在生成脱敏快照…"
+                        } else {
+                            "上传前可核对日志内容（Cookie、口令与令牌已打码）"
+                        },
+                        icon = Icons.Outlined.Description,
+                        showChevron = true,
+                        enabled = !uiState.isSubmitting && !uiState.isLoadingLogPreview,
+                        onClick = onOpenLogPreview,
+                        modifier = Modifier.testTag("feedback_preview_log_row"),
+                    )
                 }
             }
             Column(
@@ -218,6 +255,49 @@ fun FeedbackScreenContent(
                     success = sent,
                     leadingIcon = Icons.Outlined.UploadFile.takeUnless { sent },
                     modifier = Modifier.fillMaxWidth().testTag("feedback_submit"),
+                )
+                if (sent) {
+                    SettingsSecondaryButton(
+                        text = "提交新的反馈",
+                        onClick = onStartNewFeedback,
+                        modifier = Modifier.fillMaxWidth().testTag("feedback_new_button"),
+                    )
+                }
+            }
+        }
+    }
+
+    val previewText = uiState.logPreviewText
+    if (previewText != null) {
+        RavenBottomSheet(
+            onDismissRequest = onDismissLogPreview,
+            detent = RavenSheetDetent.Large,
+            title = "脱敏诊断日志预览",
+            subtitle = "仅包含应用事件、异常摘要与匿名统计，不含任何账号或 Cookie",
+            modifier = Modifier.testTag("feedback_log_preview_sheet"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = previewText,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = colors.inkPrimary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp)
+                        .clip(RavenShapes.CardShape)
+                        .background(colors.surface2)
+                        .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+                        .padding(12.dp),
+                )
+                SettingsPrimaryButton(
+                    text = "关闭预览",
+                    onClick = onDismissLogPreview,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

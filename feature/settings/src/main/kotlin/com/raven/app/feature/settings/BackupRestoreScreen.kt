@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -135,6 +136,8 @@ fun BackupRestoreScreen(
         onPullWebDavBackup = viewModel::pullAndPreviewWebDavBackup,
         onConfirmWebDavRestore = viewModel::confirmWebDavRestore,
         onCancelWebDavPreview = viewModel::cancelWebDavPullPreview,
+        onSmartMergeWebDavConflict = viewModel::smartMergeWebDavConflict,
+        onForceOverwriteWebDavBackup = viewModel::forceOverwriteWebDavBackup,
         modifier = modifier,
     )
 }
@@ -167,12 +170,16 @@ fun BackupRestoreScreenContent(
     onConfirmWebDavRestore: () -> Unit = {},
     onCancelWebDavPreview: () -> Unit = {},
     onToggleWebDavAutoSync: (Boolean) -> Unit = {},
+    onSmartMergeWebDavConflict: () -> Unit = {},
+    onForceOverwriteWebDavBackup: () -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     var exportPwdVisible by rememberSaveable { mutableStateOf(false) }
     var importPwdVisible by rememberSaveable { mutableStateOf(false) }
     var webDavPwdVisible by rememberSaveable { mutableStateOf(false) }
     var webDavPassphraseVisible by rememberSaveable { mutableStateOf(false) }
+    var showClearWebDavConfirm by rememberSaveable { mutableStateOf(false) }
+    var showOverwriteRemoteConfirm by rememberSaveable { mutableStateOf(false) }
 
     // Protect backup passwords against screen capture.
     SecureWindowEffect(enabled = true)
@@ -681,12 +688,25 @@ fun BackupRestoreScreenContent(
 
                                 RavenGroupedSwitchRow(
                                     title = "自动上传加密备份",
-                                    subtitle = "保存配置后，联网时定期备份本机变更。远端出现未知版本时暂停上传。",
+                                    subtitle = if (uiState.webDavSaved && !uiState.webDavHasUnsavedChanges) {
+                                        "已保存配置下切换将即时生效；联网时定期备份本机变更，远端有未知版本时暂停上传。"
+                                    } else {
+                                        "保存配置后，联网时定期备份本机变更。远端出现未知版本时暂停上传。"
+                                    },
                                     checked = uiState.webDavAutoSyncEnabled,
                                     onCheckedChange = onToggleWebDavAutoSync,
                                     enabled = !uiState.isWebDavBusy,
                                     modifier = Modifier.testTag("webdav_auto_sync_switch"),
                                 )
+
+                                if (uiState.webDavHasUnsavedChanges) {
+                                    SettingsNoticeBanner(
+                                        title = "有未保存更改",
+                                        message = "当前 WebDAV 配置草稿尚未落盘，请点击「保存配置」以免离开页面后丢失。",
+                                        tone = RavenStatusTone.WARNING,
+                                        modifier = Modifier.testTag("webdav_unsaved_banner"),
+                                    )
+                                }
 
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -694,7 +714,7 @@ fun BackupRestoreScreenContent(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     SettingsSecondaryButton(
-                                        text = "保存配置",
+                                        text = if (uiState.webDavHasUnsavedChanges) "保存配置*" else "保存配置",
                                         icon = Icons.Outlined.Save,
                                         enabled = !uiState.isWebDavBusy,
                                         onClick = onSaveWebDavConfig,
@@ -713,7 +733,7 @@ fun BackupRestoreScreenContent(
                                             icon = Icons.Outlined.DeleteOutline,
                                             destructive = true,
                                             enabled = !uiState.isWebDavBusy,
-                                            onClick = onClearWebDavConfig,
+                                            onClick = { showClearWebDavConfirm = true },
                                             modifier = Modifier.testTag("webdav_clear_button"),
                                         )
                                     }
@@ -728,7 +748,13 @@ fun BackupRestoreScreenContent(
                                         icon = Icons.Outlined.CloudUpload,
                                         loading = uiState.isWebDavBusy,
                                         enabled = !uiState.isWebDavBusy,
-                                        onClick = onPushWebDavBackup,
+                                        onClick = {
+                                            if (uiState.webDavAutoSyncConflict) {
+                                                showOverwriteRemoteConfirm = true
+                                            } else {
+                                                onPushWebDavBackup()
+                                            }
+                                        },
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("webdav_push_button"),
@@ -747,12 +773,15 @@ fun BackupRestoreScreenContent(
                         }
                     }
 
-                    if (uiState.webDavAutoSyncEnabled && uiState.webDavAutoSyncConflict) {
+                    if (uiState.webDavAutoSyncConflict) {
                         item(key = "webdav_auto_sync_conflict") {
-                            SettingsNoticeBanner(
-                                title = "自动同步已暂停",
-                                message = "远端备份已变化或无法验证其版本。请拉取并预览备份，再确认合并。继续自动上传需要服务器提供有效的版本标识。",
-                                tone = RavenStatusTone.WARNING,
+                            WebDavConflictDiffCard(
+                                localSummary = uiState.webDavPullPreview?.localSummary ?: uiState.webDavLocalSummary,
+                                remoteSummary = uiState.webDavPullPreview?.summary,
+                                isBusy = uiState.isWebDavBusy,
+                                onSmartMerge = onSmartMergeWebDavConflict,
+                                onPullPreview = onPullWebDavBackup,
+                                onRequestOverwrite = { showOverwriteRemoteConfirm = true },
                                 modifier = Modifier.testTag("webdav_auto_sync_conflict"),
                             )
                         }
@@ -796,7 +825,7 @@ fun BackupRestoreScreenContent(
                                             color = colors.inkSecondary,
                                         )
                                         Text(
-                                            text = "备份导出时间：${SettingsFormatters.formatTimestamp(davPreview.summary.exportedAt)} · ${davPreview.downloadedBytes} B",
+                                            text = "备份导出时间：${SettingsFormatters.formatTimestamp(davPreview.summary.exportedAt)} · ${RavenFormatters.formatByteSize(davPreview.downloadedBytes.toLong())}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.inkSecondary,
                                         )
@@ -947,6 +976,179 @@ fun BackupRestoreScreenContent(
             }
         }
     }
+
+    if (showClearWebDavConfirm) {
+        RavenConfirmDialog(
+            onDismissRequest = { showClearWebDavConfirm = false },
+            title = "清除本机 WebDAV 配置？",
+            message = "将抹除本机加密保存的 WebDAV 服务器地址、账号密码与备份口令（远端已上传的备份文件不会被删除）。",
+            confirmLabel = "确认清除",
+            destructive = true,
+            onConfirm = {
+                showClearWebDavConfirm = false
+                onClearWebDavConfig()
+            },
+            modifier = Modifier.testTag("webdav_clear_confirm_dialog"),
+        )
+    }
+
+    if (showOverwriteRemoteConfirm) {
+        RavenConfirmDialog(
+            onDismissRequest = { showOverwriteRemoteConfirm = false },
+            title = "强制覆盖远端 WebDAV 备份？",
+            message = "检测到远端备份版本已发生变化。直接覆盖远端将丢失其他设备近期上传的收藏、进度或片单更新；建议优先使用「智能合并（推荐）」。确定要以本机快照覆盖远端吗？",
+            confirmLabel = "确认覆盖远端",
+            destructive = true,
+            onConfirm = {
+                showOverwriteRemoteConfirm = false
+                onForceOverwriteWebDavBackup()
+            },
+            modifier = Modifier.testTag("webdav_overwrite_confirm_dialog"),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WebDavConflictDiffCard(
+    localSummary: com.raven.app.core.security.BackupSummary?,
+    remoteSummary: com.raven.app.core.security.BackupSummary?,
+    isBusy: Boolean,
+    onSmartMerge: () -> Unit,
+    onPullPreview: () -> Unit,
+    onRequestOverwrite: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRavenColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RavenShapes.CardShape)
+            .background(colors.surface1)
+            .border(0.5.dp, colors.warning.copy(alpha = 0.55f), RavenShapes.CardShape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "检测到远端版本冲突",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.inkPrimary,
+                )
+                Text(
+                    text = "远端 WebDAV 备份已由其他设备更新或版本标识不匹配，已暂停自动推送以防止数据覆盖。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                )
+            }
+            RavenStatusPill(text = "待解决", tone = RavenStatusTone.WARNING)
+        }
+
+        RavenGroupedSection(title = "本地 vs 远端变更摘要") {
+            WebDavConflictComparisonRow(
+                label = "收藏",
+                localCount = localSummary?.favoritesCount,
+                remoteCount = remoteSummary?.favoritesCount,
+            )
+            RavenGroupedDivider()
+            WebDavConflictComparisonRow(
+                label = "观看 / 阅读历史",
+                localCount = localSummary?.totalHistoryCount,
+                remoteCount = remoteSummary?.totalHistoryCount,
+            )
+            RavenGroupedDivider()
+            WebDavConflictComparisonRow(
+                label = "片单",
+                localCount = localSummary?.shelvesCount,
+                remoteCount = remoteSummary?.shelvesCount,
+            )
+            RavenGroupedDivider()
+            WebDavConflictComparisonRow(
+                label = "书签",
+                localCount = localSummary?.totalBookmarksCount,
+                remoteCount = remoteSummary?.totalBookmarksCount,
+            )
+            RavenGroupedDivider()
+            WebDavConflictComparisonRow(
+                label = "订阅与屏蔽词",
+                localCount = localSummary?.let { it.tagSubscriptionsCount + it.blockedTermsCount },
+                remoteCount = remoteSummary?.let { it.tagSubscriptionsCount + it.blockedTermsCount },
+            )
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SettingsPrimaryButton(
+                text = "智能合并（推荐）",
+                icon = Icons.Outlined.CloudSync,
+                loading = isBusy,
+                enabled = !isBusy,
+                onClick = onSmartMerge,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("webdav_conflict_smart_merge_button"),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SettingsSecondaryButton(
+                    text = "拉取预览",
+                    icon = Icons.Outlined.Restore,
+                    enabled = !isBusy,
+                    onClick = onPullPreview,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("webdav_conflict_pull_preview_button"),
+                )
+                SettingsSecondaryButton(
+                    text = "覆盖远端",
+                    icon = Icons.Outlined.CloudUpload,
+                    destructive = true,
+                    enabled = !isBusy,
+                    onClick = onRequestOverwrite,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("webdav_conflict_overwrite_button"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WebDavConflictComparisonRow(
+    label: String,
+    localCount: Int?,
+    remoteCount: Int?,
+) {
+    val localText = localCount?.toString() ?: "—"
+    val remoteText = remoteCount?.toString() ?: "拉取后可见"
+    val deltaText = if (localCount != null && remoteCount != null) {
+        val diff = remoteCount - localCount
+        when {
+            diff > 0 -> "远端 +$diff"
+            diff < 0 -> "本地 +${-diff}"
+            else -> "数量一致"
+        }
+    } else {
+        null
+    }
+    RavenGroupedRow(
+        title = label,
+        subtitle = "本地 $localText · 远端 $remoteText",
+        value = deltaText,
+    )
 }
 
 private fun formatBadgeLabel(format: BackupFormat): String = when (format) {

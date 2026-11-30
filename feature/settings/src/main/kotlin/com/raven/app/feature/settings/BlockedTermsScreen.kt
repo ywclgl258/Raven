@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,6 +86,7 @@ fun BlockedTermsScreen(
         uiState = uiState,
         navigator = navigator,
         onSelectScope = viewModel::selectScope,
+        onToggleBlockedTermsEnabled = viewModel::setBlockedTermsEnabled,
         onToggleBlockTagsGlobally = viewModel::setBlockTagsGlobally,
         onQueryChange = viewModel::updateQuery,
         onAddCurrentInput = viewModel::addCurrentInput,
@@ -110,6 +112,7 @@ fun BlockedTermsScreenContent(
     onClearAll: () -> Unit,
     onDismissFeedback: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleBlockedTermsEnabled: (Boolean) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     var showClearConfirmSheet by rememberSaveable { mutableStateOf(false) }
@@ -177,11 +180,20 @@ fun BlockedTermsScreenContent(
 
             item(key = "blocked_terms_global_sync_section") {
                 RavenGroupedSection(
-                    footer = "开启全局同步屏蔽后，在播放器或图集详情页长按任意标签屏蔽时将写入「全局屏蔽」，并自动注入搜索服务端排除参数。",
+                    footer = "“启用屏蔽词过滤”控制全局与单站屏蔽规则是否即时生效；“长按屏蔽默认作用于全局”仅决定在播放器或图集详情页长按屏蔽标签时的默认写入范围。",
                 ) {
                     RavenGroupedSwitchRow(
-                        title = "全局同步屏蔽",
-                        subtitle = "长按标签屏蔽默认同步生效于全部站点",
+                        title = "启用屏蔽词过滤",
+                        subtitle = "关闭后可临时查看全部条目，保留规则列表不丢失",
+                        icon = Icons.Outlined.VisibilityOff,
+                        checked = uiState.blockedTermsEnabled,
+                        onCheckedChange = onToggleBlockedTermsEnabled,
+                        modifier = Modifier.testTag("blocked_terms_enabled_switch"),
+                    )
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedSwitchRow(
+                        title = "长按屏蔽默认作用于全局",
+                        subtitle = "开启后长按作品标签屏蔽会默认加入全局规则，否则仅对当前站点生效",
                         icon = Icons.Outlined.Public,
                         checked = uiState.blockTagsGlobally,
                         onCheckedChange = onToggleBlockTagsGlobally,
@@ -414,7 +426,7 @@ private fun ScopeSegmentButton(
 
     Box(
         modifier = modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 48.dp)
             .clip(RavenShapes.ControlShape)
             .background(bg)
             .border(0.5.dp, borderColor, RavenShapes.ControlShape)

@@ -62,17 +62,29 @@ fun StorageHealthScreen(
             title = "存储空间体检",
             navigationIcon = {
                 IconButton(onClick = navigator::navigateBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "返回",
+                        tint = colors.inkPrimary,
+                    )
                 }
             },
             actions = {
                 IconButton(onClick = viewModel::refresh, enabled = !state.busy) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "刷新磁盘占用")
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "刷新磁盘占用",
+                        tint = colors.inkPrimary,
+                    )
                 }
             },
         )
         if (state.busy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            LinearProgressIndicator(
+                color = colors.crimson,
+                trackColor = colors.surface3,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -95,9 +107,19 @@ fun StorageHealthScreen(
                                     text = "清理",
                                     enabled = !state.busy && bytes != null && bytes > 0,
                                     onClick = {
+                                        val skippedPinned = when (category) {
+                                            StorageHealthCategory.VIDEO_DOWNLOADS -> state.pinnedVideoCount
+                                            StorageHealthCategory.GALLERY_DOWNLOADS -> state.pinnedGalleryCount
+                                            else -> 0
+                                        }
+                                        val clearDetail = if (skippedPinned > 0) {
+                                            "${category.clearMessage}\n\n已检测到 $skippedPinned 项标记「保留」的下载，本次清理将自动跳过它们。"
+                                        } else {
+                                            category.clearMessage
+                                        }
                                         confirmation = StorageClearConfirmation(
                                             title = "清理${category.title}？",
-                                            message = category.clearMessage,
+                                            message = clearDetail,
                                             onConfirm = { viewModel.clear(category) },
                                         )
                                     },
@@ -182,9 +204,9 @@ private val StorageHealthCategory.capDescription: String?
 
 private val StorageHealthCategory.clearMessage: String
     get() = when (this) {
-        StorageHealthCategory.VIDEO_DOWNLOADS -> "取消视频下载任务并删除已有的离线副本。需要离线观看时请重新下载。"
-        StorageHealthCategory.GALLERY_DOWNLOADS -> "取消图集下载任务并删除已有的离线副本。需要离线阅读时请重新下载。"
-        StorageHealthCategory.LOCAL_LIBRARY -> "删除应用内的导入副本及其片单条目和进度记录。设备上的原始文件会保留。"
+        StorageHealthCategory.VIDEO_DOWNLOADS -> "取消视频下载任务并删除未标记「保留」的离线副本（已标记保留的下载自动跳过）。需要离线观看时请重新下载。"
+        StorageHealthCategory.GALLERY_DOWNLOADS -> "取消图集下载任务并删除未标记「保留」的离线副本（已标记保留的下载自动跳过）。需要离线阅读时请重新下载。"
+        StorageHealthCategory.LOCAL_LIBRARY -> "删除应用内的导入副本及其收藏、片单条目、书签和进度记录。设备上的原始文件会保留。"
         StorageHealthCategory.READING_CACHE -> "清理临时图页与图集信息。下次在线阅读时会重新加载。"
         StorageHealthCategory.COVER_CACHE -> "下次浏览时会重新加载封面。"
         StorageHealthCategory.PLAYBACK_CACHES -> "清理流式播放数据和 Seek 会话缓存。下次播放时会重新缓冲。"

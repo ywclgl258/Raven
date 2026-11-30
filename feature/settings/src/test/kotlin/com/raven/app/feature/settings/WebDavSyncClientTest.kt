@@ -719,6 +719,74 @@ class WebDavSyncClientTest {
         assertEquals(0L, db.preferencesRepository.currentSettings().webDavLastSyncAt)
     }
 
+    @Test
+    fun `WebDAV conflict stays visible even when autoSync toggle is off and supports smart merge and force overwrite`() = runTest {
+        val db = FakeDatabaseBundle()
+        val registry = createTestSiteRegistry()
+        val validator = BackupValidator(registry)
+        val codec = BackupCodec(validator, registry)
+        val store = WebDavCredentialStore(passthroughCipher(), InMemoryVaultStorage())
+        store.save(baseConfig.copy(autoSyncEnabled = true))
+        val remote = TestDavResource()
+        val webDav = newClient(db, codec, validator, remote.client, clockMs = { 1_750_000_000_000L })
+
+        // Seed remote backup then simulate concurrent external modification
+        db.favoriteDao.upsert(sampleFavorite("901"))
+        webDav.runAutoSync(store)
+        remote.etag = "\"remote-v2\""
+        db.favoriteDao.upsert(sampleFavorite("902"))
+        webDav.runAutoSync(store)
+        assertTrue(db.preferencesRepository.currentSettings().webDavAutoSync.hasConflict)
+
+        val vm = BackupRestoreViewModel(
+            backupDataRepository = db.backupDataRepository,
+            backupCodec = codec,
+            backupValidator = validator,
+            safBridge = InMemoryBackupSafBridge(),
+            appInfo = testAppInfo,
+            dispatchers = mainDispatcherRule.appDispatchers,
+            webDavCredentialStore = store,
+            webDavSyncClient = webDav,
+            preferencesRepository = db.preferencesRepository,
+        )
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.webDavAutoSyncConflict)
+        assertFalse(vm.uiState.value.webDavHasUnsavedChanges)
+
+        // Turning off auto-sync on saved config persists immediately and MUST NOT hide conflict state
+        vm.updateWebDavAutoSyncEnabled(false)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.webDavAutoSyncEnabled)
+        assertFalse(vm.uiState.value.webDavHasUnsavedChanges)
+        assertFalse(store.load()!!.autoSyncEnabled)
+        assertTrue(vm.uiState.value.webDavAutoSyncConflict)
+
+        // Editing endpoint marks unsaved draft changes
+        vm.updateWebDavEndpointUrl("https://dav.example.com/vault2")
+        assertTrue(vm.uiState.value.webDavHasUnsavedChanges)
+        vm.updateWebDavEndpointUrl(baseConfig.endpointUrl)
+        assertFalse(vm.uiState.value.webDavHasUnsavedChanges)
+
+        // Smart merge resolves conflict and keeps both local & remote items
+        vm.smartMergeWebDavConflict()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.webDavError)
+        assertFalse(vm.uiState.value.webDavAutoSyncConflict)
+        assertFalse(db.preferencesRepository.currentSettings().webDavAutoSync.hasConflict)
+
+        // Simulate another remote conflict and verify forceOverwrite resolves it
+        remote.etag = "\"remote-v3\""
+        vm.pushWebDavBackup()
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.webDavError)
+        assertTrue(vm.uiState.value.webDavAutoSyncConflict)
+
+        vm.forceOverwriteWebDavBackup()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.webDavError)
+        assertFalse(vm.uiState.value.webDavAutoSyncConflict)
+    }
+
     private inner class TestDavResource {
         private var bytes: ByteArray? = null
         var etag: String? = null
@@ -741,9 +809,12 @@ class WebDavSyncClientTest {
                 "GET" -> bytesResponse(request, requireNotNull(bytes)).newBuilder()
                     .header("ETag", requireNotNull(etag)).build()
                 "PUT" -> {
-                    val expected = if (bytes == null) request.header("If-None-Match") else request.header("If-Match")
+                    val ifNoneMatch = request.header("If-None-Match")
+                    val ifMatch = request.header("If-Match")
+                    val expected = if (bytes == null) ifNoneMatch else ifMatch
                     preconditions += expected
-                    val status = putStatus ?: if (expected == (etag ?: "*")) 201 else 412
+                    val unconditional = ifNoneMatch == null && ifMatch == null
+                    val status = putStatus ?: if (unconditional || expected == (etag ?: "*")) 201 else 412
                     if (status != 201) return@addInterceptor emptyResponse(request, status, "PUT")
                     val body = Buffer()
                     requireNotNull(request.body).writeTo(body)

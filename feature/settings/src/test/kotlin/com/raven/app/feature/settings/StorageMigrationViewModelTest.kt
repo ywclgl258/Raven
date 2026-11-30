@@ -127,6 +127,7 @@ class StorageMigrationViewModelTest {
             storageRootManager = storageRootManager,
             migrationExecutor = StorageMigrationExecutor { error("unused") },
             dispatchers = mainDispatcherRule.appDispatchers,
+            preferencesRepository = db.preferencesRepository,
         )
 
         vm.uiState.test {
@@ -140,7 +141,19 @@ class StorageMigrationViewModelTest {
 
             val updated = expectMostRecentItem()
             assertEquals(StorageLocation.PRIVATE, updated.status?.pendingLocation)
+            assertEquals(StorageLocation.PRIVATE, updated.effectivePendingLocation)
+            assertTrue(updated.canCancelPendingSwitch)
             assertEquals(StorageLocation.PRIVATE, db.settingsDataStore.currentSettings().pendingStorageLocation)
+
+            // Cancelling the pending switch clears persisted pending_storage_location and updates UI state
+            vm.cancelPendingSwitch()
+            advanceUntilIdle()
+
+            val cancelled = expectMostRecentItem()
+            assertNull(cancelled.effectivePendingLocation)
+            assertFalse(cancelled.canCancelPendingSwitch)
+            assertNull(db.settingsDataStore.currentSettings().pendingStorageLocation)
+            assertTrue(cancelled.infoMessage.orEmpty().contains("取消"))
             cancelAndIgnoreRemainingEvents()
         }
     }

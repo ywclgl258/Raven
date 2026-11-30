@@ -51,6 +51,24 @@ data class LanSyncUiState(
     val incomingEvents: List<LanSyncIncomingEvent> = emptyList(),
 ) {
     val isBusy: Boolean get() = syncingPeerId != null || isManualSyncing
+
+    val pairingQrUri: String?
+        get() {
+            val host = localAddresses.firstOrNull() ?: return null
+            if (listeningPort !in 1024..65535) return null
+            if (pairingPin.length != LanSyncCrypto.PIN_LENGTH || !pairingPin.all(Char::isDigit)) return null
+            if (localFingerprint.isBlank()) return null
+            return runCatching {
+                LanSyncQrCodec.encode(
+                    LanSyncQrPayload(
+                        host = host,
+                        port = listeningPort,
+                        pin = pairingPin,
+                        fingerprint = localFingerprint,
+                    ),
+                )
+            }.getOrNull()
+        }
 }
 
 class LanSyncViewModel(
@@ -329,6 +347,59 @@ class LanSyncViewModel(
                 manual = true,
             )
         }
+    }
+
+    fun syncWithQrPairingUri(
+        rawUri: String,
+        rememberDevice: Boolean = true,
+    ): Boolean {
+        if (_uiState.value.isBusy) return false
+        val payload = LanSyncQrCodec.decode(rawUri, allowLoopback = allowLoopbackForTest)
+        if (payload == null) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "配对二维码格式无效或不是受支持的局域网私有地址（仅支持 raven-lan://v1 一次性配对码）",
+                )
+            }
+            return false
+        }
+        val matchedPeer = _uiState.value.discoveredPeers.firstOrNull {
+            it.host == payload.host && it.port == payload.port
+        }
+        if (matchedPeer != null && !matchedPeer.fingerprint.equals(payload.fingerprint, ignoreCase = true)) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "二维码设备指纹与发现设备不匹配（预期 ${payload.fingerprint}，实际 ${matchedPeer.fingerprint}），已拒绝连接",
+                )
+            }
+            return false
+        }
+        val mode = _uiState.value.selectedSyncMode
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isManualSyncing = true,
+                    errorMessage = null,
+                    statusMessage = "已识别配对二维码（指纹 ${payload.fingerprint}），正在建立端到端加密通道…",
+                    pullPreview = null,
+                )
+            }
+            cachedPullPreview = null
+            executeSyncTarget(
+                host = payload.host,
+                port = payload.port,
+                expectedDeviceId = matchedPeer?.deviceId,
+                pin = payload.pin,
+                rememberDevice = rememberDevice,
+                mode = mode,
+                manual = true,
+            )
+        }
+        return true
+    }
+
+    fun reportQrDecodeError(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
     }
 
     fun confirmPullPreview() {

@@ -139,6 +139,8 @@ val settingsFeatureModule: Module = module {
                     localLibraryImporter = localImporter,
                     shelfRepository = shelfRepository,
                     historyRepository = historyRepository,
+                    favoriteRepository = getOrNull(),
+                    bookmarkRepository = getOrNull(),
                 )
             }
         }
@@ -179,6 +181,7 @@ val settingsFeatureModule: Module = module {
             imageLoader = getOrNull(),
             privacyLockStore = getOrNull(),
             privateLibrary = getOrNull(),
+            appLockCoordinator = getOrNull(),
         )
     }
 
@@ -231,6 +234,7 @@ val settingsFeatureModule: Module = module {
             storageRootManager = get(),
             migrationExecutor = get(),
             dispatchers = get(),
+            preferencesRepository = getOrNull(),
         )
     }
 
@@ -251,6 +255,8 @@ val settingsFeatureModule: Module = module {
                 clearDiagnosticLogs = params.get<() -> Unit>(),
                 dispatchers = get(),
                 privateLibrary = getOrNull(),
+                favorites = getOrNull(),
+                bookmarks = getOrNull(),
             ),
         )
     }

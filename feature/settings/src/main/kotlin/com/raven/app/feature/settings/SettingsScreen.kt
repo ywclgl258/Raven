@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Notifications
@@ -49,7 +50,9 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.PrivacyTip
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Check
@@ -117,6 +120,9 @@ private enum class SettingsSheetKind {
     DIAGNOSTICS,
     LICENSES,
     PIN_SETUP,
+    VERIFY_DISABLE_LOCK,
+    DECOY_PIN_SETUP,
+    SITE_INCOGNITO,
 }
 
 private enum class SettingsGroup(val key: String, val label: String) {
@@ -179,6 +185,8 @@ fun SettingsScreen(
         onClearAllCaches = viewModel::clearAllCaches,
         onToggleDownloadUnmeteredOnly = viewModel::setDownloadUnmeteredOnly,
         onSelectOfflineCleanup = viewModel::setOfflineCleanup,
+        onSelectSeriesRetentionMaxChapters = viewModel::setSeriesRetentionMaxChapters,
+        onToggleAutoDeleteReadChapters = viewModel::setAutoDeleteReadChapters,
         onToggleBackgroundSync = viewModel::setBackgroundSubscriptionSync,
         onSeriesCacheCount = viewModel::setSeriesAutoCacheCount,
         onToggleUpdateNotifications = { enabled ->
@@ -199,6 +207,7 @@ fun SettingsScreen(
             }
             context.startActivity(intent)
         }),
+        onToggleBlockedTermsEnabled = viewModel::setBlockedTermsEnabled,
         onToggleBlockTagsGlobally = viewModel::setBlockTagsGlobally,
         onToggleAutoplayVideo = viewModel::setAutoplayVideo,
         onToggleBackgroundAudio = viewModel::setBackgroundAudioPlayback,
@@ -209,14 +218,56 @@ fun SettingsScreen(
         onChangeReaderMemoryBudget = viewModel::setReaderMemoryBudgetMb,
         onChangeImageLoadConcurrency = viewModel::setImageLoadConcurrency,
         onToggleIncognitoMode = viewModel::setIncognitoMode,
+        onToggleSiteIncognito = viewModel::setSiteIncognito,
+        onToggleSafeCoverMode = viewModel::setSafeCoverMode,
         onTogglePrivacyScreenSecure = viewModel::setPrivacyScreenSecure,
-        onToggleAppLock = viewModel::setAppLockEnabled,
+        onToggleAppLock = { enabled -> viewModel.setAppLockEnabled(enabled) },
+        onDisableAppLockVerified = { currentPin, bioOk, onResult ->
+            viewModel.setAppLockEnabled(
+                enabled = false,
+                currentPin = currentPin,
+                biometricVerified = bioOk,
+                onResult = onResult,
+            )
+        },
         onSelectAppLockTimeout = viewModel::setAppLockTimeoutSeconds,
         onConfigureAppPin = { pin, onResult -> viewModel.configureAppPin(pin, onResult) },
-        onClearAppPin = viewModel::clearAppPin,
+        onConfigureAppPinVerified = { newPin, currentPin, bioOk, onResult ->
+            viewModel.configureAppPin(
+                pin = newPin,
+                onResult = onResult,
+                currentPin = currentPin,
+                biometricVerified = bioOk,
+            )
+        },
+        onClearAppPin = { viewModel.clearAppPin() },
+        onClearAppPinVerified = { currentPin, bioOk, onResult ->
+            viewModel.clearAppPin(
+                currentPin = currentPin,
+                biometricVerified = bioOk,
+                onResult = onResult,
+            )
+        },
+        onConfigureDecoyPin = { decoyPin, mainPin, bioOk, onResult ->
+            viewModel.configureDecoyPin(
+                decoyPin = decoyPin,
+                currentMainPin = mainPin,
+                biometricVerified = bioOk,
+                onResult = onResult,
+            )
+        },
+        onClearDecoyPin = { mainPin, bioOk, onResult ->
+            viewModel.clearDecoyPin(
+                currentMainPin = mainPin,
+                biometricVerified = bioOk,
+                onResult = onResult,
+            )
+        },
         privacyExtras = {
             LauncherAppearanceSettings()
-            PrivateSpaceSettings()
+            if (!uiState.isDecoySession) {
+                PrivateSpaceSettings()
+            }
         },
         onOpenDiagnostics = viewModel::prepareDiagnosticsSnapshot,
         onRunLiveDiagnostics = viewModel::runLiveNetworkDiagnostics,
@@ -283,6 +334,27 @@ fun SettingsScreenContent(
     onToggleUiSoundEffects: (Boolean) -> Unit = {},
     onChangeImageLoadConcurrency: (Int) -> Unit = {},
     onResetFeatureTutorials: () -> Unit = {},
+    onToggleBlockedTermsEnabled: (Boolean) -> Unit = {},
+    onSelectSeriesRetentionMaxChapters: (Int) -> Unit = {},
+    onToggleAutoDeleteReadChapters: (Boolean) -> Unit = {},
+    onToggleSiteIncognito: (SiteId, Boolean) -> Unit = { _, _ -> },
+    onToggleSafeCoverMode: (Boolean) -> Unit = {},
+    onDisableAppLockVerified: (currentPin: String?, biometricVerified: Boolean, onResult: (Boolean) -> Unit) -> Unit =
+        { _, _, onResult ->
+            onToggleAppLock(false)
+            onResult(true)
+        },
+    onConfigureAppPinVerified: (newPin: String, currentPin: String?, biometricVerified: Boolean, onResult: (Boolean) -> Unit) -> Unit =
+        { newPin, _, _, onResult -> onConfigureAppPin(newPin, onResult) },
+    onClearAppPinVerified: (currentPin: String?, biometricVerified: Boolean, onResult: (Boolean) -> Unit) -> Unit =
+        { _, _, onResult ->
+            onClearAppPin()
+            onResult(true)
+        },
+    onConfigureDecoyPin: (decoyPin: String, currentMainPin: String?, biometricVerified: Boolean, onResult: (Boolean) -> Unit) -> Unit =
+        { _, _, _, onResult -> onResult(false) },
+    onClearDecoyPin: (currentMainPin: String?, biometricVerified: Boolean, onResult: (Boolean) -> Unit) -> Unit =
+        { _, _, onResult -> onResult(false) },
     privacyExtras: @Composable () -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
@@ -372,7 +444,6 @@ fun SettingsScreenContent(
         val listState = if (expanded) detailListState else compactListState
         val groupFilter = selectedGroup.takeIf { expanded }
         Box(modifier = Modifier.fillMaxSize()) {
-            SnackbarHost(hostState = snackbarHost, modifier = Modifier.align(Alignment.BottomCenter))
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -431,6 +502,8 @@ fun SettingsScreenContent(
                     uiState = uiState,
                     onToggleDownloadUnmeteredOnly = onToggleDownloadUnmeteredOnly,
                     onSelectOfflineCleanup = onSelectOfflineCleanup,
+                    onSelectSeriesRetentionMaxChapters = onSelectSeriesRetentionMaxChapters,
+                    onToggleAutoDeleteReadChapters = onToggleAutoDeleteReadChapters,
                     onOpenStorageMigration = navigator::openStorageMigration,
                     onOpenStorageHealth = navigator::openStorageHealth,
                     onOpenDuplicateScanner = navigator::openDuplicateScanner,
@@ -541,9 +614,18 @@ fun SettingsScreenContent(
                     )
                     RavenGroupedDivider(insetWithIcon = true)
                     RavenGroupedSwitchRow(
-                        title = "全局启用屏蔽词过滤",
+                        title = "启用屏蔽词过滤",
                         subtitle = "关闭后可临时查看全部条目，保留规则列表不丢失",
                         icon = Icons.Outlined.VisibilityOff,
+                        checked = uiState.settings.blockedTermsEnabled,
+                        onCheckedChange = onToggleBlockedTermsEnabled,
+                        modifier = Modifier.testTag("settings_blocked_terms_enabled_switch"),
+                    )
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedSwitchRow(
+                        title = "长按屏蔽默认作用于全局",
+                        subtitle = "开启后长按作品标签屏蔽会默认加入全局规则，否则仅对当前站点生效",
+                        icon = Icons.Outlined.Public,
                         checked = uiState.settings.blockTagsGlobally,
                         onCheckedChange = onToggleBlockTagsGlobally,
                         modifier = Modifier.testTag("settings_block_tags_globally_switch"),
@@ -568,7 +650,7 @@ fun SettingsScreenContent(
             settingsGroup(SettingsGroup.PRIVACY, groupFilter) {
                 RavenGroupedSection(
                     title = SettingsGroup.PRIVACY.label,
-                    footer = "无痕模式会停止写入新的搜索、观影与阅读历史；PIN 锁使用加盐 PBKDF2 + AndroidKeyStore 加密校验，不纳入导出备份。",
+                    footer = "无痕模式会停止写入新的搜索、观影与阅读历史；PIN 锁与访客 PIN 均使用加盐 PBKDF2 + AndroidKeyStore 加密校验，绝不纳入导出备份。",
                 ) {
                     RavenGroupedSwitchRow(
                         title = "无痕模式",
@@ -577,6 +659,31 @@ fun SettingsScreenContent(
                         checked = uiState.settings.incognitoMode,
                         onCheckedChange = onToggleIncognitoMode,
                         modifier = Modifier.testTag("settings_incognito_switch"),
+                    )
+                    RavenGroupedDivider(insetWithIcon = true)
+                    val incognitoCount = uiState.settings.incognitoSiteIds.size
+                    RavenGroupedRow(
+                        title = "按站点自动无痕",
+                        subtitle = "为指定敏感站点独立启用无痕浏览，不记录历史与首页续看",
+                        value = if (incognitoCount > 0) "已选 $incognitoCount 站" else "未设置",
+                        icon = Icons.Outlined.Public,
+                        showChevron = true,
+                        onClick = { activeSheet = SettingsSheetKind.SITE_INCOGNITO },
+                        modifier = Modifier.testTag("settings_site_incognito_row"),
+                    )
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedSwitchRow(
+                        title = "一键封面模糊（安全视图）",
+                        subtitle = if (uiState.isDecoySession) {
+                            "当前处于访客安全视图，已强制启用封面模糊保护"
+                        } else {
+                            "公共场合瞬时对全应用封面启用高斯模糊或深曜石遮罩（Boss Key）"
+                        },
+                        icon = Icons.Outlined.BlurOn,
+                        checked = uiState.safeCoverMode,
+                        enabled = !uiState.isDecoySession,
+                        onCheckedChange = onToggleSafeCoverMode,
+                        modifier = Modifier.testTag("settings_safe_cover_mode_switch"),
                     )
                     RavenGroupedDivider(insetWithIcon = true)
                     RavenGroupedSwitchRow(
@@ -590,22 +697,40 @@ fun SettingsScreenContent(
                     RavenGroupedDivider(insetWithIcon = true)
                     RavenGroupedSwitchRow(
                         title = "应用启动 PIN 锁",
-                        subtitle = if (uiState.hasAppPin) "已配置 4–8 位数字解锁码（支持生物识别）" else "需先点击下方设置解锁 PIN",
+                        subtitle = if (uiState.hasAppPin) "已配置 4–8 位数字解锁码（关闭前需校验主 PIN 或生物识别）" else "需先点击下方设置解锁 PIN",
                         icon = Icons.Outlined.Lock,
                         checked = uiState.settings.appLockEnabled,
-                        onCheckedChange = onToggleAppLock,
+                        onCheckedChange = { enabled ->
+                            if (!enabled && uiState.hasAppPin) {
+                                activeSheet = SettingsSheetKind.VERIFY_DISABLE_LOCK
+                            } else {
+                                onToggleAppLock(enabled)
+                            }
+                        },
                         modifier = Modifier.testTag("settings_app_lock_switch"),
                     )
                     RavenGroupedDivider(insetWithIcon = true)
                     RavenGroupedRow(
                         title = if (uiState.hasAppPin) "修改或清除解锁 PIN" else "设置应用锁 PIN",
-                        subtitle = if (uiState.hasAppPin) "修改数字解锁码或清除并关闭应用锁" else "设置 4 至 8 位数字密码保护本地资料库与浏览记录",
+                        subtitle = if (uiState.hasAppPin) "修改或清除前均需校验当前主 PIN 或生物识别" else "设置 4 至 8 位数字密码保护本地资料库与浏览记录",
                         value = if (uiState.hasAppPin) "已配置" else "未设置",
                         icon = Icons.Outlined.Security,
                         showChevron = true,
                         onClick = { activeSheet = SettingsSheetKind.PIN_SETUP },
                         modifier = Modifier.testTag("settings_pin_setup_row"),
                     )
+                    if (uiState.hasAppPin && !uiState.isDecoySession) {
+                        RavenGroupedDivider(insetWithIcon = true)
+                        RavenGroupedRow(
+                            title = "访客 / 伪装 PIN（Decoy Vault）",
+                            subtitle = "锁屏输入访客 PIN 后自动进入安全封面模糊 + 隐藏私密空间的访客视图（不纳入备份）",
+                            value = if (uiState.hasDecoyPin) "已配置" else "未设置",
+                            icon = Icons.Outlined.Shield,
+                            showChevron = true,
+                            onClick = { activeSheet = SettingsSheetKind.DECOY_PIN_SETUP },
+                            modifier = Modifier.testTag("settings_decoy_pin_row"),
+                        )
+                    }
                     val pinTimeoutMotionReduced = LocalMotionReduced.current
                     AnimatedVisibility(
                         visible = uiState.hasAppPin,
@@ -688,6 +813,7 @@ fun SettingsScreenContent(
                         modifier = Modifier.testTag("settings_feedback_row"),
                     )
                 }
+                Spacer(modifier = Modifier.height(20.dp))
                 SettingsAboutGroup(
                     title = "版本与更新",
                     uiState = uiState,
@@ -702,6 +828,12 @@ fun SettingsScreenContent(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 18.dp, bottom = 22.dp),
+            )
+            SnackbarHost(
+                hostState = snackbarHost,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp),
             )
         }
         }
@@ -833,16 +965,59 @@ fun SettingsScreenContent(
         SettingsSheetKind.PIN_SETUP -> {
             PrivacyPinSetupSheet(
                 hasExistingPin = uiState.hasAppPin,
-                onSavePin = { pin, onResult ->
-                    onConfigureAppPin(pin) { saved ->
+                onSavePin = { newPin, currentPin, bioOk, onResult ->
+                    onConfigureAppPinVerified(newPin, currentPin, bioOk) { saved ->
                         if (saved) activeSheet = SettingsSheetKind.NONE
                         onResult(saved)
                     }
                 },
-                onClearPin = {
-                    onClearAppPin()
-                    activeSheet = SettingsSheetKind.NONE
+                onClearPin = { currentPin, bioOk, onResult ->
+                    onClearAppPinVerified(currentPin, bioOk) { cleared ->
+                        if (cleared) activeSheet = SettingsSheetKind.NONE
+                        onResult(cleared)
+                    }
                 },
+                onDismiss = { activeSheet = SettingsSheetKind.NONE },
+            )
+        }
+
+        SettingsSheetKind.VERIFY_DISABLE_LOCK -> {
+            VerifyDisableAppLockSheet(
+                onConfirmDisable = { currentPin, bioOk, onResult ->
+                    onDisableAppLockVerified(currentPin, bioOk) { ok ->
+                        if (ok) activeSheet = SettingsSheetKind.NONE
+                        onResult(ok)
+                    }
+                },
+                onDismiss = { activeSheet = SettingsSheetKind.NONE },
+            )
+        }
+
+        SettingsSheetKind.DECOY_PIN_SETUP -> {
+            DecoyPinSetupSheet(
+                hasDecoyPin = uiState.hasDecoyPin,
+                onSaveDecoyPin = { decoyPin, mainPin, bioOk, onResult ->
+                    onConfigureDecoyPin(decoyPin, mainPin, bioOk) { saved ->
+                        if (saved) activeSheet = SettingsSheetKind.NONE
+                        onResult(saved)
+                    }
+                },
+                onClearDecoyPin = { mainPin, bioOk, onResult ->
+                    onClearDecoyPin(mainPin, bioOk) { cleared ->
+                        if (cleared) activeSheet = SettingsSheetKind.NONE
+                        onResult(cleared)
+                    }
+                },
+                onDismiss = { activeSheet = SettingsSheetKind.NONE },
+            )
+        }
+
+        SettingsSheetKind.SITE_INCOGNITO -> {
+            SiteIncognitoSheet(
+                sites = uiState.allSites,
+                incognitoSiteIds = uiState.settings.incognitoSiteIds,
+                globalIncognitoEnabled = uiState.settings.incognitoMode,
+                onToggleSiteIncognito = onToggleSiteIncognito,
                 onDismiss = { activeSheet = SettingsSheetKind.NONE },
             )
         }
