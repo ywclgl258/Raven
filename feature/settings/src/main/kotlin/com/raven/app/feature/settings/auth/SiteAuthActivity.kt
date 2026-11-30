@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,7 +80,9 @@ import com.raven.app.feature.settings.RavenPrivacyGate
 import com.raven.app.feature.settings.SettingsPrimaryButton
 import com.raven.app.feature.settings.SettingsSecondaryButton
 import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.getKoin
@@ -106,16 +111,45 @@ class SiteAuthActivity : ComponentActivity() {
     private lateinit var dispatchers: AppDispatchers
 
     private var statusMessage by mutableStateOf("")
+    private var statusIsError by mutableStateOf(false)
     private var phase by mutableStateOf(SiteAuthPhase.RESETTING)
+    private val phaseRef = AtomicReference(SiteAuthPhase.RESETTING)
+    private var pageProgress by mutableIntStateOf(0)
     private var webSessionNonce by mutableIntStateOf(0)
 
     private var browser: WebView? = null
     private var cookieManager: CookieManager? = null
     private var savedBrowserState: Bundle? = null
     private var verificationJob: kotlinx.coroutines.Job? = null
+    private var pendingLoadJob: kotlinx.coroutines.Job? = null
     private var resumeVerification = false
     private var forumErrorShown = false
     private var targetVisitStarted = false
+
+    private fun updatePhase(next: SiteAuthPhase) {
+        phaseRef.set(next)
+        phase = next
+    }
+
+    private fun updateStatus(message: String, isError: Boolean = false) {
+        statusMessage = message
+        statusIsError = isError
+    }
+
+    private fun loadUrlWhenLockReady(web: WebView, url: String) {
+        pendingLoadJob?.cancel()
+        val lock = lockCoordinator.state.value
+        if (lock.lockInitialized && !lock.isLocked) {
+            web.loadUrl(url)
+            return
+        }
+        pendingLoadJob = lifecycleScope.launch {
+            lockCoordinator.state.first { it.lockInitialized && !it.isLocked }
+            if (isCurrent(web)) {
+                web.loadUrl(url)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Hard security invariant: enforce FLAG_SECURE BEFORE any content view is attached.
@@ -143,10 +177,10 @@ class SiteAuthActivity : ComponentActivity() {
 
         val savedPhase = savedInstanceState?.getString(STATE_PHASE)
             ?.let { name -> SiteAuthPhase.entries.firstOrNull { it.name == name } }
-        phase = savedPhase?.afterRecreation() ?: SiteAuthPhase.RESETTING
+        updatePhase(savedPhase?.afterRecreation() ?: SiteAuthPhase.RESETTING)
         resumeVerification = savedPhase == SiteAuthPhase.VERIFYING
         savedBrowserState = savedInstanceState?.getBundle(STATE_BROWSER)
-        statusMessage = savedInstanceState?.getString(STATE_STATUS) ?: openingLoginMessage()
+        updateStatus(savedInstanceState?.getString(STATE_STATUS) ?: openingLoginMessage(), isError = false)
         forumErrorShown = savedInstanceState?.getBoolean(STATE_FORUM_ERROR) ?: false
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -228,7 +262,7 @@ class SiteAuthActivity : ComponentActivity() {
                 Text(
                     text = statusMessage,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkPrimary,
+                    color = if (statusIsError || phase == SiteAuthPhase.TARGET_FAILED) colors.error else colors.inkPrimary,
                     modifier = Modifier
                         .semantics { liveRegion = LiveRegionMode.Polite }
                         .testTag("site_auth_status_text"),
@@ -239,7 +273,7 @@ class SiteAuthActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SettingsPrimaryButton(
-                        text = "验证登录",
+                        text = if (phase == SiteAuthPhase.TARGET_FAILED) "重试校验" else "验证登录",
                         icon = Icons.Rounded.Check,
                         enabled = phase.canVerify,
                         loading = phase == SiteAuthPhase.VERIFYING || phase == SiteAuthPhase.COPYING_IDENTITY,
@@ -262,7 +296,19 @@ class SiteAuthActivity : ComponentActivity() {
                 }
             }
 
-            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            if (pageProgress in 1..99) {
+                LinearProgressIndicator(
+                    progress = { pageProgress / 100f },
+                    color = colors.crimson,
+                    trackColor = colors.surface3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .testTag("site_auth_progress_bar"),
+                )
+            } else {
+                HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            }
 
             key(webSessionNonce) {
                 AndroidView(
@@ -298,6 +344,11 @@ class SiteAuthActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun createSecureWebView(): WebView? = try {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            updatePhase(SiteAuthPhase.FORUM)
+            updateStatus(
+                "当前设备的 Android System WebView 版本过低（不支持安全脚本隔离）。请前往应用商店更新 Android System WebView，或点击「用浏览器打开」登录后返回使用「手动导入 Cookie」。",
+                isError = true,
+            )
             return null
         }
         val web = WebView(this).apply {
@@ -340,14 +391,23 @@ class SiteAuthActivity : ComponentActivity() {
                 setOf("*"),
             )
 
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    if (view != null && isCurrent(view)) {
+                        pageProgress = if (newProgress >= 100) 0 else newProgress.coerceIn(1, 99)
+                    }
+                }
+            }
+
             webViewClient = object : WebViewClient() {
                 // WebView skips shouldOverrideUrlLoading for form POSTs. Reject an unsafe
                 // destination before the network stack receives the body.
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                     if (!request.isForMainFrame && request.url.scheme == "https") return null
                     val lock = lockCoordinator.state.value
+                    val currentPhase = phaseRef.get()
                     if (request.isForMainFrame && lock.lockInitialized && !lock.isLocked &&
-                        policy.allowsMainFrameRequest(phase, request.method, request.url.toString())
+                        policy.allowsMainFrameRequest(currentPhase, request.method, request.url.toString())
                     ) return null
                     return WebResourceResponse(
                         "text/plain", "UTF-8", 403, "Blocked", emptyMap(),
@@ -410,7 +470,7 @@ class SiteAuthActivity : ComponentActivity() {
                                 return
                             }
                             if (policy.acceptsPage(phase, url)) {
-                                phase = SiteAuthPhase.TARGET_READY
+                                updatePhase(SiteAuthPhase.TARGET_READY)
                                 verifyTarget(view)
                             } else {
                                 failTarget("未能打开 ${plugin.descriptor.displayName} 权限验证页，可重试或重新登录。")
@@ -422,7 +482,7 @@ class SiteAuthActivity : ComponentActivity() {
                             if (policy.hasRequiredIdentity(values)) {
                                 copyIdentityToTarget(view, values)
                             } else if (!forumErrorShown) {
-                                statusMessage = "请在官方页面完成登录，然后点击“验证登录”。"
+                                updateStatus("请在官方页面完成登录，然后点击“验证登录”。", isError = false)
                             }
                         }
                         else -> Unit
@@ -486,8 +546,8 @@ class SiteAuthActivity : ComponentActivity() {
         web
     } catch (_: RuntimeException) {
         browser?.let(::releaseBrowser)
-        phase = SiteAuthPhase.FORUM
-        statusMessage = "系统 WebView 不可用，请更新 Android System WebView，或改用外部浏览器登录后手动导入 Cookie。"
+        updatePhase(SiteAuthPhase.FORUM)
+        updateStatus("系统 WebView 不可用，请更新 Android System WebView，或改用外部浏览器登录后手动导入 Cookie。", isError = true)
         null
     }
 
@@ -500,18 +560,18 @@ class SiteAuthActivity : ComponentActivity() {
             SiteAuthPhase.RESETTING -> {
                 cookieManager?.removeAllCookies {
                     if (isCurrent(web) && phase == SiteAuthPhase.RESETTING) {
-                        phase = SiteAuthPhase.FORUM
-                        web.loadUrl(authMode.loginUrl)
+                        updatePhase(SiteAuthPhase.FORUM)
+                        loadUrlWhenLockReady(web, authMode.loginUrl)
                     }
                 } ?: run {
-                    phase = SiteAuthPhase.FORUM
-                    web.loadUrl(authMode.loginUrl)
+                    updatePhase(SiteAuthPhase.FORUM)
+                    loadUrlWhenLockReady(web, authMode.loginUrl)
                 }
             }
             SiteAuthPhase.FORUM -> {
                 val restoredUrl = restoredHistory?.currentItem?.url
                 if (restoredUrl == null || !policy.isAllowedUrl(restoredUrl)) {
-                    web.loadUrl(authMode.loginUrl)
+                    loadUrlWhenLockReady(web, authMode.loginUrl)
                 }
             }
             SiteAuthPhase.COPYING_IDENTITY -> copyIdentityToTarget(web, collectLoginCookies())
@@ -519,7 +579,7 @@ class SiteAuthActivity : ComponentActivity() {
             SiteAuthPhase.TARGET_FAILED -> Unit
             SiteAuthPhase.TARGET_READY -> {
                 if (restoredHistory?.currentItem == null) {
-                    web.loadUrl(authMode.targetUrl)
+                    loadUrlWhenLockReady(web, authMode.targetUrl)
                 }
                 if (resumeVerification) {
                     resumeVerification = false
@@ -535,24 +595,27 @@ class SiteAuthActivity : ComponentActivity() {
 
     private fun handleMainFrameError(view: WebView, url: String, message: String) {
         if (!isCurrent(view) || !policy.handlesMainFrameError(phase, url, targetVisitStarted)) return
+        pageProgress = 0
         if (phase == SiteAuthPhase.LOADING_TARGET) {
             failTarget(message)
         } else {
             forumErrorShown = true
-            statusMessage = message
+            updateStatus(message, isError = true)
         }
     }
 
     private fun failTarget(message: String) {
         targetVisitStarted = false
-        phase = SiteAuthPhase.TARGET_FAILED
-        statusMessage = message
+        pageProgress = 0
+        updatePhase(SiteAuthPhase.TARGET_FAILED)
+        updateStatus(message, isError = true)
     }
 
     private fun restartFlow() {
         targetVisitStarted = false
-        phase = SiteAuthPhase.RESETTING
-        statusMessage = openingLoginMessage()
+        pageProgress = 0
+        updatePhase(SiteAuthPhase.RESETTING)
+        updateStatus(openingLoginMessage(), isError = false)
         forumErrorShown = false
         webSessionNonce += 1
     }
@@ -561,7 +624,7 @@ class SiteAuthActivity : ComponentActivity() {
         runCatching {
             startActivity(Intent(Intent.ACTION_VIEW, authMode.loginUrl.toUri()))
         }.onFailure {
-            statusMessage = "未找到可用的外部浏览器，请更新系统 WebView 或手动导入 Cookie。"
+            updateStatus("未找到可用的外部浏览器，请更新系统 WebView 或手动导入 Cookie。", isError = true)
         }
     }
 
@@ -594,23 +657,23 @@ class SiteAuthActivity : ComponentActivity() {
             return
         }
         targetVisitStarted = false
-        phase = SiteAuthPhase.FORUM
+        updatePhase(SiteAuthPhase.FORUM)
         forumErrorShown = true
-        statusMessage = "尚未取得登录会话，请先在官方页面完成登录。"
+        updateStatus("尚未取得登录会话，请先在官方页面完成登录。", isError = true)
         web.stopLoading()
-        web.loadUrl(authMode.loginUrl)
+        loadUrlWhenLockReady(web, authMode.loginUrl)
     }
 
     private fun copyIdentityToTarget(web: WebView, values: Map<String, String>) {
         val manager = cookieManager ?: return
         if (!policy.hasRequiredIdentity(values)) {
-            phase = SiteAuthPhase.FORUM
+            updatePhase(SiteAuthPhase.FORUM)
             forumErrorShown = true
-            statusMessage = "尚未取得完整登录会话，请先在官方页面完成登录。"
+            updateStatus("尚未取得完整登录会话，请先在官方页面完成登录。", isError = true)
             return
         }
-        phase = SiteAuthPhase.COPYING_IDENTITY
-        statusMessage = "正在同步会话并检查 ${plugin.descriptor.displayName} 访问权限…"
+        updatePhase(SiteAuthPhase.COPYING_IDENTITY)
+        updateStatus("正在同步会话并检查 ${plugin.descriptor.displayName} 访问权限…", isError = false)
         val requiredIdentity = values.filterKeys { it in authMode.requiredCookies }
         if (requiredIdentity.isEmpty()) {
             openTargetSite(web)
@@ -624,9 +687,9 @@ class SiteAuthActivity : ComponentActivity() {
                 writeFailed = writeFailed || !written
                 if (--pending == 0) {
                     if (writeFailed) {
-                        phase = SiteAuthPhase.FORUM
+                        updatePhase(SiteAuthPhase.FORUM)
                         forumErrorShown = true
-                        statusMessage = "无法写入临时登录会话，请重试或改用手动导入 Cookie。"
+                        updateStatus("无法写入临时登录会话，请重试或改用手动导入 Cookie。", isError = true)
                     } else {
                         openTargetSite(web)
                     }
@@ -637,10 +700,10 @@ class SiteAuthActivity : ComponentActivity() {
 
     private fun openTargetSite(web: WebView) {
         targetVisitStarted = false
-        phase = SiteAuthPhase.LOADING_TARGET
-        statusMessage = "正在加载 ${plugin.descriptor.displayName} 权限校验页…"
+        updatePhase(SiteAuthPhase.LOADING_TARGET)
+        updateStatus("正在加载 ${plugin.descriptor.displayName} 权限校验页…", isError = false)
         web.stopLoading()
-        web.loadUrl(authMode.targetUrl)
+        loadUrlWhenLockReady(web, authMode.targetUrl)
     }
 
     private fun verifyTarget(web: WebView) {
@@ -652,12 +715,12 @@ class SiteAuthActivity : ComponentActivity() {
             ),
         )
         if (!policy.hasRequiredIdentity(values)) {
-            statusMessage = "尚未取得 ${plugin.descriptor.displayName} 必需会话 Cookie，请重新登录。"
+            updateStatus("尚未取得 ${plugin.descriptor.displayName} 必需会话 Cookie，请重新登录。", isError = true)
             return
         }
 
-        phase = SiteAuthPhase.VERIFYING
-        statusMessage = "正在通过加密网络通道验证 ${plugin.descriptor.displayName} 权限…"
+        updatePhase(SiteAuthPhase.VERIFYING)
+        updateStatus("正在通过加密网络通道验证 ${plugin.descriptor.displayName} 权限…", isError = false)
         verificationJob = lifecycleScope.launch {
             try {
                 withContext(dispatchers.io) {
@@ -671,13 +734,16 @@ class SiteAuthActivity : ComponentActivity() {
                 throw ce
             } catch (error: Exception) {
                 if (!isCurrent(web)) return@launch
-                phase = SiteAuthPhase.TARGET_READY
-                statusMessage = when (error) {
-                    is SiteException.AuthRequired -> {
-                        "官方登录已完成，但会话无效或此账号暂无 ${plugin.descriptor.displayName} 访问权限。可重新登录或手动导入有效 Cookie。"
-                    }
-                    else -> error.message ?: "会话验证失败，请重试。"
-                }
+                updatePhase(SiteAuthPhase.TARGET_READY)
+                updateStatus(
+                    when (error) {
+                        is SiteException.AuthRequired -> {
+                            "官方登录已完成，但会话无效或此账号暂无 ${plugin.descriptor.displayName} 访问权限。可重新登录或手动导入有效 Cookie。"
+                        }
+                        else -> error.message ?: "会话验证失败，请重试。"
+                    },
+                    isError = true,
+                )
             }
         }
     }
@@ -685,10 +751,13 @@ class SiteAuthActivity : ComponentActivity() {
     private fun releaseBrowser(web: WebView) {
         if (browser === web) {
             browser = null
+            pendingLoadJob?.cancel()
+            pendingLoadJob = null
             verificationJob?.cancel()
             verificationJob = null
+            pageProgress = 0
             if (phase == SiteAuthPhase.VERIFYING) {
-                phase = SiteAuthPhase.TARGET_READY
+                updatePhase(SiteAuthPhase.TARGET_READY)
                 resumeVerification = true
             }
         }

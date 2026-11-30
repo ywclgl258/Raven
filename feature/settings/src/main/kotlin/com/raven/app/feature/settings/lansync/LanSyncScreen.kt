@@ -1,8 +1,16 @@
 package com.raven.app.feature.settings.lansync
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,10 +18,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AddLink
@@ -22,6 +35,9 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ImageSearch
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Sync
@@ -31,18 +47,23 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -52,18 +73,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenFilterChip
+import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.security.LanSyncCrypto
 import com.raven.app.core.security.LanSyncTrustStore
+import com.raven.app.core.security.TrustedLanPeer
 import com.raven.app.feature.settings.SecureWindowEffect
 import com.raven.app.feature.settings.SettingsFormatters
 import com.raven.app.feature.settings.SettingsNavigator
@@ -71,6 +98,10 @@ import com.raven.app.feature.settings.SettingsNoticeBanner
 import com.raven.app.feature.settings.SettingsPrimaryButton
 import com.raven.app.feature.settings.SettingsSecondaryButton
 import com.raven.app.feature.settings.SettingsTextField
+import com.raven.app.feature.settings.findActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -80,11 +111,18 @@ fun LanSyncScreen(
     viewModel: LanSyncViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val activity = LocalContext.current.findActivity()
 
-    DisposableEffect(viewModel) {
+    LaunchedEffect(viewModel) {
         viewModel.startSession()
+    }
+
+    DisposableEffect(viewModel, activity) {
         onDispose {
-            viewModel.stopSession()
+            // Preserve live LAN session and transfers across screen rotations/configuration changes.
+            if (activity?.isChangingConfigurations != true) {
+                viewModel.stopSession()
+            }
         }
     }
 
@@ -98,6 +136,8 @@ fun LanSyncScreen(
         onSelectSyncMode = viewModel::selectSyncMode,
         onSyncWithPeer = viewModel::syncWithPeer,
         onManualSync = viewModel::syncWithManualEndpoint,
+        onQrPairSync = viewModel::syncWithQrPairingUri,
+        onReportQrError = viewModel::reportQrDecodeError,
         onConfirmPullPreview = viewModel::confirmPullPreview,
         onCancelPullPreview = viewModel::cancelPullPreview,
         onRemoveTrustedPeer = viewModel::removeTrustedPeer,
@@ -125,11 +165,15 @@ fun LanSyncScreenContent(
     onConfirmMediaSelection: (Set<String>) -> Unit = {},
     onCancelMediaSelection: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onQrPairSync: (String, Boolean) -> Boolean = { _, _ -> false },
+    onReportQrError: (String) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedOfferIds by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
 
-    // Protect the pairing PIN from screenshots while this screen is active.
+    // Protect the pairing PIN and QR code from screenshots while this screen is active.
     SecureWindowEffect(enabled = true)
 
     var pinTargetPeerId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -141,8 +185,33 @@ fun LanSyncScreenContent(
     var manualPinInput by rememberSaveable { mutableStateOf("") }
     var manualRememberChecked by rememberSaveable { mutableStateOf(true) }
 
+    var showQrDisplaySheet by rememberSaveable { mutableStateOf(false) }
+    var showQrImportSheet by rememberSaveable { mutableStateOf(false) }
+    var qrUriInput by rememberSaveable { mutableStateOf("") }
+    var qrRememberChecked by rememberSaveable { mutableStateOf(true) }
+    var isDecodingQrImage by remember { mutableStateOf(false) }
+
     var showRenameSheet by rememberSaveable { mutableStateOf(false) }
     var renameInput by rememberSaveable(uiState.localDeviceName) { mutableStateOf(uiState.localDeviceName) }
+    var pendingRemoveTrustedPeer by remember { mutableStateOf<TrustedLanPeer?>(null) }
+
+    val qrImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isDecodingQrImage = true
+        scope.launch {
+            val decodedText = withContext(Dispatchers.IO) { decodeQrFromImageUri(context, uri) }
+            isDecodingQrImage = false
+            if (decodedText.isNullOrBlank()) {
+                onReportQrError("未能在所选图片中识别到有效的局域网配对二维码，请重试或手动输入 IP 与配对码")
+            } else {
+                qrUriInput = decodedText
+                if (onQrPairSync(decodedText, qrRememberChecked)) {
+                    showQrImportSheet = false
+                    qrUriInput = ""
+                }
+            }
+        }
+    }
 
     val pinTargetPeer = uiState.discoveredPeers.firstOrNull { it.deviceId == pinTargetPeerId }
 
@@ -192,7 +261,7 @@ fun LanSyncScreenContent(
             item(key = "lan_sync_security_notice") {
                 SettingsNoticeBanner(
                     title = "局域网点对点加密直连",
-                    message = "采用 ECDH (P-256) + AES-256-GCM 端到端加密传输，仅限局域网私有网段（10.x / 172.16-31.x / 192.168.x）。绝不传输站点登录态、Cookie 或本地媒体文件。",
+                    message = "采用 ECDH (P-256) + AES-256-GCM 端到端加密传输，仅限局域网私有网段（10.x / 172.16-31.x / 192.168.x）。默认同步仅传收藏、进度与片单元数据；仅在手动选择「离线媒体快传」时才会逐块加密发送所选离线媒体。绝不传输站点登录态、Cookie 或密码。",
                     icon = Icons.Outlined.Shield,
                     tone = RavenStatusTone.NEUTRAL,
                 )
@@ -322,6 +391,17 @@ fun LanSyncScreenContent(
                                 modifier = Modifier.testTag("lan_sync_rotate_pin_button"),
                             )
                         }
+
+                        if (uiState.pairingQrUri != null) {
+                            SettingsSecondaryButton(
+                                text = "展示一次性配对二维码",
+                                icon = Icons.Outlined.QrCode2,
+                                onClick = { showQrDisplaySheet = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("lan_sync_show_qr_button"),
+                            )
+                        }
                     }
                 }
             }
@@ -358,59 +438,7 @@ fun LanSyncScreenContent(
                 }
             }
 
-            // 3. 拉取预览确认门禁
-            val preview = uiState.pullPreview
-            if (preview != null) {
-                item(key = "section_pull_preview") {
-                    RavenGroupedSection(
-                        title = "待确认的拉取快照",
-                        footer = "在点击“确认合并到本机”前，本机数据库保持原样不受任何影响。",
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            SettingsNoticeBanner(
-                                title = "来自 ${preview.peerDeviceName} (${preview.peerEndpoint})",
-                                message = "${preview.summary.toDisplayText()}\n${preview.diffText}",
-                                icon = Icons.Outlined.CheckCircle,
-                                tone = RavenStatusTone.ACCENT,
-                            )
-                            preview.warnings.forEach { warning ->
-                                SettingsNoticeBanner(
-                                    message = warning,
-                                    tone = RavenStatusTone.WARNING,
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                SettingsSecondaryButton(
-                                    text = "取消",
-                                    enabled = !uiState.isBusy,
-                                    onClick = onCancelPullPreview,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                SettingsPrimaryButton(
-                                    text = if (uiState.isManualSyncing) "合并中…" else "确认合并到本机",
-                                    icon = Icons.Outlined.CheckCircle,
-                                    loading = uiState.isManualSyncing,
-                                    enabled = !uiState.isBusy,
-                                    onClick = onConfirmPullPreview,
-                                    modifier = Modifier
-                                        .weight(1.6f)
-                                        .testTag("lan_sync_confirm_pull_button"),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. 附近渡鸦设备
+            // 3. 附近渡鸦设备（拉取预览改用底部弹出面板，避免下滑后不可见）
             item(key = "section_discovered_peers") {
                 RavenGroupedSection(
                     title = "附近渡鸦设备 (${uiState.discoveredPeers.size})",
@@ -427,7 +455,7 @@ fun LanSyncScreenContent(
                                 text = if (uiState.isDiscoverable) {
                                     "暂未发现附近设备，正在持续监听 mDNS 与局域网广播信标…"
                                 } else {
-                                    "已关闭自动发现开关，可通过下方手动输入局域网 IP 连接"
+                                    "已关闭自动发现开关，可通过下方二维码配对或手动输入局域网 IP 连接"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.inkSecondary,
@@ -460,6 +488,19 @@ fun LanSyncScreenContent(
                             )
                         }
                     }
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedRow(
+                        title = "二维码配对（选图识码 / 粘贴配对链接）",
+                        subtitle = "识别对端展示的 raven-lan://v1 一次性二维码自动建立加密配对",
+                        icon = Icons.Outlined.QrCodeScanner,
+                        showChevron = true,
+                        onClick = {
+                            qrUriInput = ""
+                            qrRememberChecked = true
+                            showQrImportSheet = true
+                        },
+                        modifier = Modifier.testTag("lan_sync_qr_import_row"),
+                    )
                     RavenGroupedDivider(insetWithIcon = true)
                     RavenGroupedRow(
                         title = "手动输入局域网 IP:端口 连接",
@@ -504,7 +545,7 @@ fun LanSyncScreenContent(
                                         destructive = true,
                                         icon = Icons.Outlined.DeleteOutline,
                                         enabled = !uiState.isBusy,
-                                        onClick = { onRemoveTrustedPeer(trusted.deviceId) },
+                                        onClick = { pendingRemoveTrustedPeer = trusted },
                                     )
                                 },
                                 modifier = Modifier.testTag("lan_sync_trusted_${trusted.deviceId}"),
@@ -570,27 +611,12 @@ fun LanSyncScreenContent(
                     modifier = Modifier.testTag("lan_sync_peer_pin_input"),
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "记住此设备",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.inkPrimary,
-                        )
-                        Text(
-                            text = "下次自动认证免输配对码",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.inkSecondary,
-                        )
-                    }
-                    Switch(
+                RavenGroupedSection {
+                    RavenGroupedSwitchRow(
+                        title = "记住此设备",
+                        subtitle = "下次自动认证免输配对码",
                         checked = rememberPeerChecked,
                         onCheckedChange = { rememberPeerChecked = it },
-                        colors = SwitchDefaults.colors(checkedTrackColor = colors.crimson),
                     )
                 }
 
@@ -648,21 +674,12 @@ fun LanSyncScreenContent(
                     ),
                     modifier = Modifier.testTag("lan_sync_manual_pin_input"),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "记住此设备（下次自动发现可免码同步）",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.inkPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(
+                RavenGroupedSection {
+                    RavenGroupedSwitchRow(
+                        title = "记住此设备",
+                        subtitle = "下次自动发现可免码同步",
                         checked = manualRememberChecked,
                         onCheckedChange = { manualRememberChecked = it },
-                        colors = SwitchDefaults.colors(checkedTrackColor = colors.crimson),
                     )
                 }
                 SettingsPrimaryButton(
@@ -721,12 +738,13 @@ fun LanSyncScreenContent(
         }
     }
 
-    // 离线媒体选择底部面板
+    // 离线媒体选择底部面板（可滚动 LazyColumn + 底部固定操作栏）
     if (uiState.mediaSelectionPending) {
         RavenBottomSheet(
             onDismissRequest = onCancelMediaSelection,
             title = "选择要接收的离线媒体",
             subtitle = "逐块加密传输；完成后可直接离线打开",
+            modifier = Modifier.testTag("lan_sync_media_selection_sheet"),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -734,20 +752,60 @@ fun LanSyncScreenContent(
             ) {
                 val offeredIds = uiState.mediaOffers.mapTo(HashSet()) { it.offerId }
                 val validSelection = selectedOfferIds intersect offeredIds
-                uiState.mediaOffers.forEach { offer ->
-                    val selected = offer.offerId in validSelection
-                    RavenGroupedRow(
-                        title = "${if (selected) "✓ " else ""}${offer.title.ifBlank { offer.mediaId }}",
-                        subtitle = "${if (offer.kind.name == "VIDEO") "视频" else "图集"} · ${formatMediaBytes(offer.totalBytes)}",
-                        value = if (selected) "已选" else "点击选择",
-                        onClick = {
-                            selectedOfferIds = if (selected) {
-                                selectedOfferIds - offer.offerId
-                            } else {
-                                selectedOfferIds + offer.offerId
-                            }
-                        },
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "共 ${uiState.mediaOffers.size} 项可选 · 已选 ${validSelection.size} 项",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary,
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        RavenTextButton(
+                            text = if (validSelection.size == offeredIds.size && offeredIds.isNotEmpty()) "清空" else "全选",
+                            size = RavenButtonSize.Small,
+                            tone = RavenTextButtonTone.Primary,
+                            onClick = {
+                                selectedOfferIds = if (validSelection.size == offeredIds.size) {
+                                    emptySet()
+                                } else {
+                                    offeredIds
+                                }
+                            },
+                        )
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(max = 360.dp)
+                        .clip(RavenShapes.CardShape)
+                        .background(colors.surface1)
+                        .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+                        .testTag("lan_sync_media_offer_list"),
+                ) {
+                    items(
+                        items = uiState.mediaOffers,
+                        key = { it.offerId },
+                    ) { offer ->
+                        val selected = offer.offerId in validSelection
+                        RavenGroupedRow(
+                            title = "${if (selected) "✓ " else ""}${offer.title.ifBlank { offer.mediaId }}",
+                            subtitle = "${if (offer.kind.name == "VIDEO") "视频" else "图集"} · ${RavenFormatters.formatByteSize(offer.totalBytes)}",
+                            value = if (selected) "已选" else "点击选择",
+                            onClick = {
+                                selectedOfferIds = if (selected) {
+                                    selectedOfferIds - offer.offerId
+                                } else {
+                                    selectedOfferIds + offer.offerId
+                                }
+                            },
+                        )
+                        RavenGroupedDivider()
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -770,20 +828,249 @@ fun LanSyncScreenContent(
                             selectedOfferIds = emptySet()
                             onConfirmMediaSelection(ids)
                         },
-                        modifier = Modifier.weight(1.5f),
+                        modifier = Modifier
+                            .weight(1.5f)
+                            .testTag("lan_sync_media_confirm_button"),
                     )
                 }
             }
         }
     }
+
+    // 拉取快照预览底部确认面板
+    val pullPreview = uiState.pullPreview
+    if (pullPreview != null) {
+        RavenBottomSheet(
+            onDismissRequest = { if (!uiState.isBusy) onCancelPullPreview() },
+            title = "待确认的拉取快照",
+            subtitle = "来自 ${pullPreview.peerDeviceName} (${pullPreview.peerEndpoint})",
+            modifier = Modifier.testTag("lan_sync_pull_preview_sheet"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SettingsNoticeBanner(
+                    title = "合并差异摘要",
+                    message = "${pullPreview.summary.toDisplayText()}\n${pullPreview.diffText}",
+                    icon = Icons.Outlined.CheckCircle,
+                    tone = RavenStatusTone.ACCENT,
+                )
+                pullPreview.warnings.forEach { warning ->
+                    SettingsNoticeBanner(
+                        message = warning,
+                        tone = RavenStatusTone.WARNING,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SettingsSecondaryButton(
+                        text = "取消",
+                        enabled = !uiState.isBusy,
+                        onClick = onCancelPullPreview,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SettingsPrimaryButton(
+                        text = if (uiState.isManualSyncing) "合并中…" else "确认合并到本机",
+                        icon = Icons.Outlined.CheckCircle,
+                        loading = uiState.isManualSyncing,
+                        enabled = !uiState.isBusy,
+                        onClick = onConfirmPullPreview,
+                        modifier = Modifier
+                            .weight(1.6f)
+                            .testTag("lan_sync_confirm_pull_button"),
+                    )
+                }
+            }
+        }
+    }
+
+    // 本机一次性配对二维码展示面板
+    val localQrUri = uiState.pairingQrUri
+    if (showQrDisplaySheet && localQrUri != null) {
+        val qrMatrix = remember(localQrUri) { LanSyncQrCodec.encodeToMatrix(localQrUri, preferredSize = 256) }
+        RavenBottomSheet(
+            onDismissRequest = { showQrDisplaySheet = false },
+            title = "本机一次性配对二维码",
+            subtitle = "仅含局域网地址、一次性 6 位配对码与设备指纹，绝不含任何 Cookie 或永久凭据",
+            modifier = Modifier.testTag("lan_sync_qr_display_sheet"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (qrMatrix != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RavenShapes.CardShape)
+                            .background(Color.White)
+                            .padding(14.dp)
+                            .testTag("lan_sync_qr_canvas"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(modifier = Modifier.size(216.dp)) {
+                            val cellSize = size.width / qrMatrix.size.toFloat()
+                            for (y in 0 until qrMatrix.size) {
+                                for (x in 0 until qrMatrix.size) {
+                                    if (qrMatrix.isDark(x, y)) {
+                                        drawRect(
+                                            color = Color.Black,
+                                            topLeft = Offset(x * cellSize, y * cellSize),
+                                            size = Size(cellSize + 0.5f, cellSize + 0.5f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = "配对码：${formatPinDisplay(uiState.pairingPin)} · 指纹：${uiState.localFingerprint}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = colors.inkPrimary,
+                )
+                Text(
+                    text = uiState.localAddresses.firstOrNull()?.let { "$it:${uiState.listeningPort}" }.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SettingsSecondaryButton(
+                        text = "刷新配对码",
+                        icon = Icons.Outlined.Refresh,
+                        onClick = onRegeneratePin,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SettingsPrimaryButton(
+                        text = "关闭",
+                        onClick = { showQrDisplaySheet = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+
+    // 二维码识图 / 粘贴配对面板
+    if (showQrImportSheet) {
+        RavenBottomSheet(
+            onDismissRequest = { if (!isDecodingQrImage) showQrImportSheet = false },
+            title = "二维码配对连接",
+            subtitle = "从相册选择对端二维码图片，或粘贴扫码得到的 raven-lan://v1 链接",
+            modifier = Modifier.testTag("lan_sync_qr_import_sheet"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SettingsPrimaryButton(
+                    text = if (isDecodingQrImage) "正在离线识别二维码…" else "从相册 / 截图识别二维码",
+                    icon = Icons.Outlined.ImageSearch,
+                    loading = isDecodingQrImage,
+                    enabled = !isDecodingQrImage && !uiState.isBusy,
+                    onClick = {
+                        runCatching { qrImagePicker.launch(arrayOf("image/*")) }.onFailure {
+                            onReportQrError("无法打开系统图片选择器，请改用粘贴配对链接或手动输入")
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lan_sync_qr_pick_image_button"),
+                )
+                SettingsTextField(
+                    value = qrUriInput,
+                    onValueChange = { qrUriInput = it },
+                    label = "或粘贴配对链接",
+                    placeholder = "raven-lan://v1?host=192.168.1.20&port=45874&pin=123456&fp=...",
+                    enabled = !isDecodingQrImage && !uiState.isBusy,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Done,
+                    ),
+                    modifier = Modifier.testTag("lan_sync_qr_uri_input"),
+                )
+                RavenGroupedSection {
+                    RavenGroupedSwitchRow(
+                        title = "记住此设备",
+                        subtitle = "配对成功后自动记住指纹，下次免码同步",
+                        checked = qrRememberChecked,
+                        onCheckedChange = { qrRememberChecked = it },
+                    )
+                }
+                SettingsPrimaryButton(
+                    text = "解析并${uiState.selectedSyncMode.displayLabel}",
+                    icon = Icons.Outlined.QrCodeScanner,
+                    enabled = qrUriInput.isNotBlank() && !isDecodingQrImage && !uiState.isBusy,
+                    onClick = {
+                        val candidate = qrUriInput
+                        val remember = qrRememberChecked
+                        if (onQrPairSync(candidate, remember)) {
+                            showQrImportSheet = false
+                            qrUriInput = ""
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lan_sync_qr_submit_button"),
+                )
+            }
+        }
+    }
+
+    // 移除已信任设备二次确认
+    pendingRemoveTrustedPeer?.let { target ->
+        RavenConfirmDialog(
+            onDismissRequest = { pendingRemoveTrustedPeer = null },
+            title = "移除已信任设备？",
+            message = "移除「${target.deviceName}」（指纹 ${LanSyncCrypto.deviceFingerprint(target.deviceId)}）后，下次同步需重新输入 6 位配对码或扫码配对。",
+            confirmLabel = "确认移除",
+            destructive = true,
+            onConfirm = {
+                pendingRemoveTrustedPeer = null
+                onRemoveTrustedPeer(target.deviceId)
+            },
+            modifier = Modifier.testTag("lan_sync_remove_trusted_confirm_dialog"),
+        )
+    }
 }
 
-private fun formatMediaBytes(bytes: Long): String = when {
-    bytes >= 1024L * 1024L * 1024L -> "%.1f GiB".format(bytes / (1024.0 * 1024.0 * 1024.0))
-    bytes >= 1024L * 1024L -> "%.1f MiB".format(bytes / (1024.0 * 1024.0))
-    bytes >= 1024L -> "${bytes / 1024L} KiB"
-    else -> "$bytes B"
-}
+private fun decodeQrFromImageUri(context: Context, uri: Uri): String? = runCatching {
+    val resolver = context.applicationContext.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+    var sampleSize = 1
+    while (maxDim / sampleSize > 1024) {
+        sampleSize *= 2
+    }
+    val decodeOpts = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+        ?: return null
+    try {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        LanSyncQrCodec.decodeFromArgbPixels(pixels, width, height)
+    } finally {
+        bitmap.recycle()
+    }
+}.getOrNull()
 
 @Composable
 private fun DiscoveredPeerRow(

@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Add
@@ -98,6 +100,7 @@ fun TagDictionaryScreenContent(
     var showClearCommunitySheet by rememberSaveable { mutableStateOf(false) }
     var showEditorSheet by rememberSaveable { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<TagTranslationEntry?>(null) }
+    var pendingDeleteEntry by remember { mutableStateOf<TagTranslationEntry?>(null) }
 
     val stats = uiState.stats
     val summarySubtitle = "内置 ${stats.builtInCount} · 社区 ${stats.communityCount} · 自定义 ${stats.customCount}"
@@ -150,7 +153,7 @@ fun TagDictionaryScreenContent(
                 item(key = "tag_dict_feedback") {
                     SettingsNoticeBanner(
                         message = feedback,
-                        tone = if (uiState.syncStatusIsError) RavenStatusTone.ERROR else RavenStatusTone.ACCENT,
+                        tone = if (uiState.feedbackIsError) RavenStatusTone.ERROR else RavenStatusTone.ACCENT,
                         action = {
                             RavenTextButton(
                                 text = "知道了",
@@ -294,7 +297,7 @@ fun TagDictionaryScreenContent(
                                 },
                                 trailingContent = {
                                     IconButton(
-                                        onClick = { onDeleteCustomTranslation(entry) },
+                                        onClick = { pendingDeleteEntry = entry },
                                         modifier = Modifier
                                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                             .testTag("tag_dictionary_delete_${entry.qualifiedSlug}"),
@@ -330,6 +333,21 @@ fun TagDictionaryScreenContent(
         )
     }
 
+    pendingDeleteEntry?.let { target ->
+        com.raven.app.core.designsystem.component.RavenConfirmDialog(
+            onDismissRequest = { pendingDeleteEntry = null },
+            title = "删除自定义译名？",
+            message = "将移除「${target.qualifiedSlug} → ${target.chineseName}」，恢复为社区词库或内置词典译名。",
+            confirmLabel = "确认删除",
+            destructive = true,
+            onConfirm = {
+                pendingDeleteEntry = null
+                onDeleteCustomTranslation(target)
+            },
+            modifier = Modifier.testTag("tag_dictionary_delete_confirm_dialog"),
+        )
+    }
+
     if (showEditorSheet) {
         CustomTagTranslationEditorSheet(
             editing = editingEntry,
@@ -344,9 +362,9 @@ fun TagDictionaryScreenContent(
             },
             onDelete = editingEntry?.let { entry ->
                 {
-                    onDeleteCustomTranslation(entry)
                     showEditorSheet = false
                     editingEntry = null
+                    pendingDeleteEntry = entry
                 }
             },
         )
@@ -374,7 +392,9 @@ private fun CustomTagTranslationEditorSheet(
         modifier = Modifier.testTag("tag_dictionary_editor_sheet"),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SettingsTextField(

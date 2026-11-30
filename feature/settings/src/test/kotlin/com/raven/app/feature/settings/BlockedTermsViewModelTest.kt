@@ -157,4 +157,53 @@ class BlockedTermsViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `blockedTermsEnabled master switch is decoupled from blockTagsGlobally default scope`() = runTest {
+        val db = FakeDatabaseBundle(runtimeDictionary = testDictionary)
+        val registry = createTestSiteRegistry()
+
+        val vm = BlockedTermsViewModel(
+            route = RavenRoute.BlockedTerms(SiteId.R34V.value),
+            siteRegistry = registry,
+            blockedTermsRepository = db.blockedTermsRepository,
+            tagDictionary = testDictionary,
+            dispatchers = mainDispatcherRule.appDispatchers,
+            preferencesRepository = db.preferencesRepository,
+            tagDictionaryRepository = db.tagDictionaryRepository,
+        )
+
+        vm.uiState.test {
+            advanceUntilIdle()
+            val initial = expectMostRecentItem()
+            assertTrue(initial.blockedTermsEnabled)
+            assertTrue(initial.blockTagsGlobally)
+
+            // Disabling the master filter switch must keep blockTagsGlobally unchanged
+            vm.setBlockedTermsEnabled(false)
+            advanceUntilIdle()
+            val masterOff = expectMostRecentItem()
+            assertFalse(masterOff.blockedTermsEnabled)
+            assertTrue(masterOff.blockTagsGlobally)
+            assertFalse(db.preferencesRepository.currentSettings().blockedTermsEnabled)
+            assertTrue(db.preferencesRepository.currentSettings().blockTagsGlobally)
+
+            // Disabling default global scope must keep blockedTermsEnabled independent
+            vm.setBlockTagsGlobally(false)
+            advanceUntilIdle()
+            val bothOff = expectMostRecentItem()
+            assertFalse(bothOff.blockedTermsEnabled)
+            assertFalse(bothOff.blockTagsGlobally)
+
+            // Re-enabling master filter switch must not touch blockTagsGlobally
+            vm.setBlockedTermsEnabled(true)
+            advanceUntilIdle()
+            val masterOn = expectMostRecentItem()
+            assertTrue(masterOn.blockedTermsEnabled)
+            assertFalse(masterOn.blockTagsGlobally)
+            assertTrue(db.preferencesRepository.currentSettings().blockedTermsEnabled)
+            assertFalse(db.preferencesRepository.currentSettings().blockTagsGlobally)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

@@ -19,6 +19,7 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.theme.LocalRavenColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,6 +45,7 @@ internal fun LauncherAppearanceSettings(appearance: LauncherAppearance = koinInj
     if (open) {
         RavenBottomSheet(
             title = "桌面图标",
+            subtitle = "部分系统桌面在切换图标后会短暂刷新或重启应用进程",
             onDismissRequest = {
                 if (!busy) {
                     open = false
@@ -78,7 +80,7 @@ internal fun LauncherAppearanceSettings(appearance: LauncherAppearance = koinInj
                 Text(
                     "未能更换桌面图标，请重试。",
                     modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.error,
+                    color = LocalRavenColors.current.error,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

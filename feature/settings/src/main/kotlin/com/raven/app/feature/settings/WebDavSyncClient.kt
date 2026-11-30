@@ -212,16 +212,24 @@ class WebDavSyncClient(
     }
 
     suspend fun pushBackup(rawConfig: WebDavConfig): WebDavSyncOutcome =
-        withSyncLock { pushBackupLocked(rawConfig) }
+        withSyncLock { pushBackupLocked(rawConfig, forceOverwrite = false) }
 
-    internal suspend fun pushBackupLocked(rawConfig: WebDavConfig): WebDavSyncOutcome {
+    suspend fun forceOverwritePush(rawConfig: WebDavConfig): WebDavSyncOutcome =
+        withSyncLock { pushBackupLocked(rawConfig, forceOverwrite = true) }
+
+    internal suspend fun pushBackupLocked(
+        rawConfig: WebDavConfig,
+        forceOverwrite: Boolean = false,
+    ): WebDavSyncOutcome {
         return try {
             val config = assertNormalized(rawConfig)
             val targetKey = syncTargetKey(config)
             val state = preferencesRepository.currentSettings().webDavAutoSync
                 .takeIf { it.targetKey == targetKey } ?: WebDavAutoSyncState(targetKey = targetKey)
             try {
-                val remote = if (config.autoSyncEnabled || state.hasConflict) acknowledgedRemote(config, state) else null
+                val shouldCheckRemote = !forceOverwrite &&
+                    (config.autoSyncEnabled || state.hasConflict || !state.remoteEtag.isNullOrBlank())
+                val remote = if (shouldCheckRemote) acknowledgedRemote(config, state) else null
                 val payload = backupDataRepository.exportPayload(appVersion = appInfo.versionName)
                 uploadBackup(config, payload, localFingerprint(payload), remote)
             } catch (failure: RemoteChangedException) {

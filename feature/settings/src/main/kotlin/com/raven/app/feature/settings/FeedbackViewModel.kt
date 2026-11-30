@@ -43,6 +43,8 @@ data class FeedbackUiState(
     val verboseLogging: Boolean = false,
     val hasCrashRecord: Boolean = false,
     val lastErrorSummary: String? = null,
+    val isLoadingLogPreview: Boolean = false,
+    val logPreviewText: String? = null,
     val isSubmitting: Boolean = false,
     val acceptedId: String? = null,
     val errorMessage: String? = null,
@@ -91,6 +93,41 @@ class FeedbackViewModel(
     fun setVerboseLogging(enabled: Boolean) {
         diagnostics.setVerbose(enabled)
         refreshDiagnostics()
+    }
+
+    fun openLogPreview() {
+        if (_uiState.value.isLoadingLogPreview) return
+        _uiState.update { it.copy(isLoadingLogPreview = true) }
+        viewModelScope.launch(dispatchers.io) {
+            val preview = runCatching {
+                val file = diagnostics.snapshot()
+                if (file == null || !file.isFile) {
+                    "当前暂无可预览的脱敏诊断日志。"
+                } else {
+                    val bytes = file.inputStream().use { stream ->
+                        val buffer = ByteArray(LOG_PREVIEW_MAX_BYTES)
+                        val count = stream.read(buffer)
+                        if (count <= 0) ByteArray(0) else buffer.copyOf(count)
+                    }
+                    val text = String(bytes, Charsets.UTF_8).trim()
+                    when {
+                        text.isEmpty() -> "当前诊断日志为空。"
+                        file.length() > LOG_PREVIEW_MAX_BYTES ->
+                            "$text\n\n…（预览已截断，完整脱敏日志共 ${file.length()} 字节）"
+                        else -> text
+                    }
+                }
+            }.getOrElse { "读取脱敏诊断日志预览失败，请稍后重试。" }
+            _uiState.update { it.copy(isLoadingLogPreview = false, logPreviewText = preview) }
+        }
+    }
+
+    fun dismissLogPreview() {
+        _uiState.update { it.copy(logPreviewText = null, isLoadingLogPreview = false) }
+    }
+
+    fun startNewFeedback() {
+        _uiState.update { it.copy(acceptedId = null, errorMessage = null) }
     }
 
     fun submit() {
@@ -142,5 +179,6 @@ class FeedbackViewModel(
 
     private companion object {
         const val TAG = "Feedback"
+        const val LOG_PREVIEW_MAX_BYTES = 16 * 1024
     }
 }

@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.model.AppSettings
+import com.raven.app.core.security.PinVerifyResult
 import com.raven.app.core.security.PrivacyLockStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +30,8 @@ data class AppLockSessionState(
     val lockoutUntilElapsedMs: Long = 0L,
     val errorMessage: String? = null,
     val isVerifying: Boolean = false,
+    val isDecoySession: Boolean = false,
+    val safeCoverMode: Boolean = false,
 )
 
 class AppLockSessionCoordinator(
@@ -95,6 +98,7 @@ class AppLockSessionCoordinator(
                     failedAttempts = 0,
                     lockoutUntilElapsedMs = 0L,
                     errorMessage = null,
+                    isDecoySession = false,
                 )
             }
             return
@@ -151,18 +155,22 @@ class AppLockSessionCoordinator(
             }
             _state.update { it.copy(isVerifying = true, errorMessage = null) }
             try {
-                val ok = withContext(dispatchers.default) {
-                    privacyLockStore.verifyPin(candidate)
+                val verifyResult = withContext(dispatchers.default) {
+                    privacyLockStore.verifyPinWithResult(candidate)
                 }
+                val ok = verifyResult == PinVerifyResult.MAIN || verifyResult == PinVerifyResult.DECOY
                 if (ok) {
                     withContext(dispatchers.default) { privacyLockStore.clearAttempts() }
-                    _state.update {
-                        it.copy(
+                    val isDecoy = verifyResult == PinVerifyResult.DECOY
+                    _state.update { current ->
+                        current.copy(
                             isLocked = false,
                             failedAttempts = 0,
                             lockoutUntilElapsedMs = 0L,
                             errorMessage = null,
                             isVerifying = false,
+                            isDecoySession = isDecoy,
+                            safeCoverMode = if (isDecoy) true else current.safeCoverMode,
                         )
                     }
                 } else {
@@ -217,9 +225,18 @@ class AppLockSessionCoordinator(
                 lockoutUntilElapsedMs = 0L,
                 errorMessage = null,
                 isVerifying = false,
+                isDecoySession = false,
             )
         }
         privacyLockStore.clearAttempts()
+    }
+
+    fun setSafeCoverMode(enabled: Boolean) {
+        _state.update { current ->
+            // In decoy session safe cover blur remains enforced so decoy view never leaks covers.
+            val effective = if (current.isDecoySession) true else enabled
+            current.copy(safeCoverMode = effective)
+        }
     }
 
     fun onBiometricError(message: String?) {

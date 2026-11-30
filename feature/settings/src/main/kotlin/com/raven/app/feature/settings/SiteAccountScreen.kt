@@ -47,6 +47,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
@@ -113,6 +114,7 @@ fun SiteAccountScreenContent(
     val colors = LocalRavenColors.current
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var showCookieImportSheet by rememberSaveable { mutableStateOf(false) }
+    var showLogoutConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(uiState.successMessage, uiState.isSubmitting) {
         if (!uiState.isSubmitting && !uiState.successMessage.isNullOrBlank()) {
@@ -419,7 +421,7 @@ fun SiteAccountScreenContent(
                                 icon = Icons.AutoMirrored.Rounded.Logout,
                                 destructive = true,
                                 enabled = !uiState.isSubmitting,
-                                onClick = onLogout,
+                                onClick = { showLogoutConfirmDialog = true },
                                 modifier = Modifier.testTag("site_account_logout_button"),
                             )
                         }
@@ -452,11 +454,16 @@ fun SiteAccountScreenContent(
                     tone = RavenStatusTone.NEUTRAL,
                 )
 
+                val cookiePlaceholder = (uiState.requiredCookieNames + uiState.optionalCookieNames)
+                    .distinct()
+                    .takeIf { it.isNotEmpty() }
+                    ?.joinToString("; ") { "$it=..." }
+                    ?: "cookie_name=..."
                 SettingsTextField(
                     value = uiState.cookieInput,
                     onValueChange = onCookieInputChange,
                     label = "Cookie 内容",
-                    placeholder = "ipb_member_id=...; ipb_pass_hash=...; igneous=...",
+                    placeholder = cookiePlaceholder,
                     singleLine = false,
                     minLines = 3,
                     maxLines = 6,
@@ -497,6 +504,21 @@ fun SiteAccountScreenContent(
                 }
             }
         }
+    }
+
+    if (showLogoutConfirmDialog && site != null) {
+        RavenConfirmDialog(
+            onDismissRequest = { showLogoutConfirmDialog = false },
+            title = "退出 ${site.displayName} 账号？",
+            message = "将立即销毁本机加密保存的 Cookie、令牌与用户名缓存（受影响站点：${uiState.logoutSiteNames}），下次访问需重新登录。",
+            confirmLabel = "确认退出",
+            destructive = true,
+            onConfirm = {
+                showLogoutConfirmDialog = false
+                onLogout()
+            },
+            modifier = Modifier.testTag("site_account_logout_confirm_dialog"),
+        )
     }
 }
 

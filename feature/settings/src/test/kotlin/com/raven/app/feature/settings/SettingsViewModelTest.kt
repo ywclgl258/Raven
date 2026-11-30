@@ -168,6 +168,11 @@ class SettingsViewModelTest {
             override fun decrypt(ciphertext: ByteArray, associatedData: ByteArray): ByteArray = ciphertext.copyOf()
         }
         val privacyLockStore = PrivacyLockStore(cipher = xorCipher, storage = lockStorage)
+        val appLockCoordinator = AppLockSessionCoordinator(
+            privacyLockStore = privacyLockStore,
+            dispatchers = mainDispatcherRule.appDispatchers,
+            elapsedRealtimeMs = { 1_000L },
+        )
 
         val vm = SettingsViewModel(
             preferencesRepository = db.preferencesRepository,
@@ -181,6 +186,7 @@ class SettingsViewModelTest {
             appInfo = appInfo,
             dispatchers = mainDispatcherRule.appDispatchers,
             privacyLockStore = privacyLockStore,
+            appLockCoordinator = appLockCoordinator,
         )
         return vm to db
     }
@@ -377,7 +383,14 @@ class SettingsViewModelTest {
             assertFalse(updated.settings.backgroundSubscriptionSync)
             assertFalse(updated.settings.blockTagsGlobally)
 
+            // Clearing without verifying current PIN must be rejected
             vm.clearAppPin()
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().hasAppPin)
+            assertTrue(db.preferencesRepository.currentSettings().appLockEnabled)
+
+            // Clearing with valid current PIN succeeds
+            vm.clearAppPin(currentPin = "2580")
             advanceUntilIdle()
             val cleared = expectMostRecentItem()
             assertFalse(cleared.hasAppPin)
@@ -385,5 +398,151 @@ class SettingsViewModelTest {
             assertFalse(db.preferencesRepository.currentSettings().appLockEnabled)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `app lock mutations require current PIN or biometric and decoy PIN enforces distinct rules`() = runTest {
+        val (vm, db) = buildFixture()
+
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertTrue(vm.configureAppPin("2580"))
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().hasAppPin)
+            assertTrue(db.preferencesRepository.currentSettings().appLockEnabled)
+
+            // 1. Disabling app lock without current PIN or with wrong PIN is blocked
+            var disableOk = true
+            vm.setAppLockEnabled(false, currentPin = "0000") { disableOk = it }
+            advanceUntilIdle()
+            assertFalse(disableOk)
+            assertTrue(db.preferencesRepository.currentSettings().appLockEnabled)
+
+            // 2. Changing existing PIN without verifying current PIN is blocked
+            var changeOk = true
+            vm.configureAppPin("1357", currentPin = "0000", onResult = { changeOk = it })
+            advanceUntilIdle()
+            assertFalse(changeOk)
+
+            // 3. Decoy PIN cannot equal main PIN and requires main PIN verification
+            var decoySameOk = true
+            vm.configureDecoyPin("2580", currentMainPin = "2580") { decoySameOk = it }
+            advanceUntilIdle()
+            assertFalse(decoySameOk)
+            assertFalse(expectMostRecentItem().hasDecoyPin)
+
+            var decoyWrongMainOk = true
+            vm.configureDecoyPin("9999", currentMainPin = "0000") { decoyWrongMainOk = it }
+            advanceUntilIdle()
+            assertFalse(decoyWrongMainOk)
+            assertFalse(expectMostRecentItem().hasDecoyPin)
+
+            // 4. Valid main PIN authorizes setting distinct decoy PIN
+            var decoySetOk = false
+            vm.configureDecoyPin("9999", currentMainPin = "2580") { decoySetOk = it }
+            advanceUntilIdle()
+            assertTrue(decoySetOk)
+            assertTrue(expectMostRecentItem().hasDecoyPin)
+
+            // 5. Decoy PIN must NEVER authorize disabling or clearing main PIN
+            var decoyClearMainOk = true
+            vm.clearAppPin(currentPin = "9999") { decoyClearMainOk = it }
+            advanceUntilIdle()
+            assertFalse(decoyClearMainOk)
+            assertTrue(expectMostRecentItem().hasAppPin)
+
+            // 6. Biometric verification or correct main PIN allows changing PIN and disabling lock
+            var bioChangeOk = false
+            vm.configureAppPin("6543", biometricVerified = true, onResult = { bioChangeOk = it })
+            advanceUntilIdle()
+            assertTrue(bioChangeOk)
+
+            var pinDisableOk = false
+            vm.setAppLockEnabled(false, currentPin = "6543") { pinDisableOk = it }
+            advanceUntilIdle()
+            assertTrue(pinDisableOk)
+            assertFalse(db.preferencesRepository.currentSettings().appLockEnabled)
+
+            // 7. Clearing main PIN with verified PIN clears both main PIN and decoy PIN
+            var clearOk = false
+            vm.clearAppPin(currentPin = "6543") { clearOk = it }
+            advanceUntilIdle()
+            assertTrue(clearOk)
+            val finalState = expectMostRecentItem()
+            assertFalse(finalState.hasAppPin)
+            assertFalse(finalState.hasDecoyPin)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `blockedTermsEnabled, per-site incognito, safe cover mode, and series retention persist independently`() = runTest {
+        val (vm, db) = buildFixture()
+
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.setBlockedTermsEnabled(false)
+            vm.setBlockTagsGlobally(true)
+            vm.setSiteIncognito(SiteId.NHENTAI, true)
+            vm.setSafeCoverMode(true)
+            vm.setSeriesRetentionMaxChapters(10)
+            vm.setAutoDeleteReadChapters(true)
+            advanceUntilIdle()
+
+            val state = expectMostRecentItem()
+            assertFalse(state.settings.blockedTermsEnabled)
+            assertTrue(state.settings.blockTagsGlobally)
+            assertTrue(SiteId.NHENTAI.value in state.settings.incognitoSiteIds)
+            assertTrue(state.safeCoverMode)
+            assertEquals(10, state.settings.seriesRetentionMaxChapters)
+            assertTrue(state.settings.autoDeleteReadChapters)
+
+            val persisted = db.preferencesRepository.currentSettings()
+            assertFalse(persisted.blockedTermsEnabled)
+            assertTrue(persisted.blockTagsGlobally)
+            assertTrue(SiteId.NHENTAI.value in persisted.incognitoSiteIds)
+            assertEquals(10, persisted.seriesRetentionMaxChapters)
+            assertTrue(persisted.autoDeleteReadChapters)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `AppLockSessionCoordinator unlocks decoy session with enforced safe cover mode`() = runTest {
+        val lockStorage = object : VaultStorage {
+            private val map = HashMap<String, String>()
+            override fun getString(key: String): String? = map[key]
+            override fun putString(key: String, value: String) { map[key] = value }
+            override fun remove(key: String) { map.remove(key) }
+            override fun keysWithPrefix(prefix: String): Set<String> = map.keys.filter { it.startsWith(prefix) }.toSet()
+            override fun clear() { map.clear() }
+        }
+        val cipher = object : VaultCipher {
+            override fun encrypt(plaintext: ByteArray, associatedData: ByteArray): ByteArray = plaintext.copyOf()
+            override fun decrypt(ciphertext: ByteArray, associatedData: ByteArray): ByteArray = ciphertext.copyOf()
+        }
+        val store = PrivacyLockStore(cipher = cipher, storage = lockStorage)
+        store.setPin("2580")
+        store.setDecoyPin("9999")
+        val coordinator = AppLockSessionCoordinator(
+            privacyLockStore = store,
+            dispatchers = mainDispatcherRule.appDispatchers,
+            elapsedRealtimeMs = { 10_000L },
+        )
+        coordinator.onSettingsLoaded(com.raven.app.core.database.model.AppSettings(appLockEnabled = true))
+        assertTrue(coordinator.state.value.isLocked)
+
+        // Decoy PIN unlocks into decoy session with safeCoverMode locked ON
+        assertTrue(coordinator.verifyPin("9999", nowElapsedMs = 10_000L))
+        assertFalse(coordinator.state.value.isLocked)
+        assertTrue(coordinator.state.value.isDecoySession)
+        assertTrue(coordinator.state.value.safeCoverMode)
+        coordinator.setSafeCoverMode(false)
+        assertTrue(coordinator.state.value.safeCoverMode)
+
+        // Main PIN unlocks normal session (decoy off)
+        assertTrue(coordinator.verifyPin("2580", nowElapsedMs = 10_000L))
+        assertFalse(coordinator.state.value.isLocked)
+        assertFalse(coordinator.state.value.isDecoySession)
     }
 }

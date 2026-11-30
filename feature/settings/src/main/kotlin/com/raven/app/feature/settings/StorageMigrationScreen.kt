@@ -30,6 +30,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,12 +42,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -82,6 +89,7 @@ fun StorageMigrationScreen(
         onStartMigration = viewModel::startMigrationToShared,
         onCancelMigration = viewModel::cancelMigration,
         onSwitchBackToPrivate = viewModel::requestSwitchToPrivateOnNextRestart,
+        onCancelPendingSwitch = viewModel::cancelPendingSwitch,
         modifier = modifier,
     )
 }
@@ -96,11 +104,14 @@ fun StorageMigrationScreenContent(
     onCancelMigration: () -> Unit,
     onSwitchBackToPrivate: () -> Unit,
     modifier: Modifier = Modifier,
+    onCancelPendingSwitch: () -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val status = uiState.status
     val activeLocation = status?.activeLocation ?: StorageLocation.PRIVATE
-    val pendingLocation = status?.pendingLocation
+    val pendingLocation = uiState.effectivePendingLocation
+    var showStartMigrationConfirm by rememberSaveable { mutableStateOf(false) }
+    var showSwitchPrivateConfirm by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -215,6 +226,16 @@ fun StorageMigrationScreenContent(
                         message = "目标存储位置（${if (pendingLocation == StorageLocation.SHARED) "公共目录" else "应用内存储"}）将在下次完全重启渡鸦 Raven 时自动生效。在重启前将暂时暂停新下载以保证索引一致。",
                         icon = Icons.Outlined.RestartAlt,
                         tone = RavenStatusTone.WARNING,
+                        action = {
+                            RavenTextButton(
+                                text = "取消预约",
+                                onClick = onCancelPendingSwitch,
+                                enabled = uiState.canCancelPendingSwitch,
+                                size = RavenButtonSize.Small,
+                                tone = RavenTextButtonTone.Primary,
+                                modifier = Modifier.testTag("storage_cancel_pending_switch_button"),
+                            )
+                        },
                         modifier = Modifier.testTag("storage_pending_switch_notice"),
                     )
                 }
@@ -449,7 +470,7 @@ fun StorageMigrationScreenContent(
                                 icon = Icons.AutoMirrored.Outlined.DriveFileMove,
                                 loading = uiState.isMigrating,
                                 enabled = uiState.canStartMigrationToShared,
-                                onClick = onStartMigration,
+                                onClick = { showStartMigrationConfirm = true },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("storage_start_migration_button"),
@@ -459,7 +480,7 @@ fun StorageMigrationScreenContent(
                                 text = "切回应用内私有存储（下次重启生效）",
                                 icon = Icons.Outlined.RestartAlt,
                                 enabled = uiState.canScheduleSwitchToPrivate,
-                                onClick = onSwitchBackToPrivate,
+                                onClick = { showSwitchPrivateConfirm = true },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("storage_switch_private_button"),
@@ -469,5 +490,33 @@ fun StorageMigrationScreenContent(
                 }
             }
         }
+    }
+
+    if (showStartMigrationConfirm) {
+        RavenConfirmDialog(
+            onDismissRequest = { showStartMigrationConfirm = false },
+            title = "开始迁移到公共共享目录？",
+            message = "迁移期间会自动暂停活跃下载，并将已有离线文件逐个复制并做 SHA-256 校验（需预留充足剩余空间）。原应用内文件会保留用于安全回退，完成后下次冷启动生效。",
+            confirmLabel = "开始迁移",
+            onConfirm = {
+                showStartMigrationConfirm = false
+                onStartMigration()
+            },
+            modifier = Modifier.testTag("storage_start_migration_confirm_dialog"),
+        )
+    }
+
+    if (showSwitchPrivateConfirm) {
+        RavenConfirmDialog(
+            onDismissRequest = { showSwitchPrivateConfirm = false },
+            title = "预约切回应用内私有存储？",
+            message = "预约后将在下次冷启动应用时切回应用内私有存储，重启前将暂缓新的下载任务（可随时取消预约）。公共目录已有文件不会被删除。",
+            confirmLabel = "确认预约",
+            onConfirm = {
+                showSwitchPrivateConfirm = false
+                onSwitchBackToPrivate()
+            },
+            modifier = Modifier.testTag("storage_switch_private_confirm_dialog"),
+        )
     }
 }

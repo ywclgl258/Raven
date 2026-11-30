@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.storage.StorageMigrationResult
 import com.raven.app.core.media.storage.StorageRootManager
@@ -41,6 +42,7 @@ data class StorageMigrationUiState(
     val privatePath: String = "",
     val sharedSupported: Boolean = false,
     val status: StorageStatus? = null,
+    val pendingSwitchCancelled: Boolean = false,
     val isRefreshing: Boolean = false,
     val isMigrating: Boolean = false,
     val progress: MigrationProgressState? = null,
@@ -48,13 +50,19 @@ data class StorageMigrationUiState(
     val errorMessage: String? = null,
     val infoMessage: String? = null,
 ) {
+    val effectivePendingLocation: StorageLocation?
+        get() = if (pendingSwitchCancelled) null else status?.pendingLocation
+
+    val canCancelPendingSwitch: Boolean
+        get() = effectivePendingLocation != null && !isMigrating
+
     val canStartMigrationToShared: Boolean
         get() {
             val s = status ?: return false
             return sharedSupported &&
                 s.activeLocation == StorageLocation.PRIVATE &&
                 s.sharedPermissionGranted &&
-                s.pendingLocation == null &&
+                effectivePendingLocation == null &&
                 !isMigrating
         }
 
@@ -62,7 +70,7 @@ data class StorageMigrationUiState(
         get() {
             val s = status ?: return false
             return s.activeLocation == StorageLocation.SHARED &&
-                s.pendingLocation != StorageLocation.PRIVATE &&
+                effectivePendingLocation != StorageLocation.PRIVATE &&
                 !isMigrating
         }
 
@@ -80,18 +88,21 @@ class StorageMigrationViewModel(
     private val storageRootManager: StorageRootManager,
     private val migrationExecutor: StorageMigrationExecutor,
     private val dispatchers: AppDispatchers,
+    private val preferencesRepository: PreferencesRepository? = null,
 ) : ViewModel() {
 
     constructor(
         storageRootManager: StorageRootManager,
         downloadCoordinator: DownloadCoordinator,
         dispatchers: AppDispatchers,
+        preferencesRepository: PreferencesRepository? = null,
     ) : this(
         storageRootManager = storageRootManager,
         migrationExecutor = StorageMigrationExecutor { onProgress ->
             downloadCoordinator.migrateToSharedStorage(onProgress)
         },
         dispatchers = dispatchers,
+        preferencesRepository = preferencesRepository,
     )
 
     private val _uiState = MutableStateFlow(
@@ -112,11 +123,25 @@ class StorageMigrationViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true) }
             val refreshed = storageRootManager.statusAsync()
+            val persistedPending = runCatching {
+                preferencesRepository?.currentSettings()?.pendingStorageLocation
+            }.getOrNull()
+            val cancelled = if (preferencesRepository != null) {
+                refreshed.pendingLocation != null && persistedPending == null
+            } else {
+                _uiState.value.pendingSwitchCancelled
+            }
+            val effectiveStatus = if (cancelled) {
+                refreshed.copy(pendingLocation = null, note = "")
+            } else {
+                refreshed
+            }
             _uiState.update {
                 it.copy(
                     privatePath = storageRootManager.layoutOf(StorageLocation.PRIVATE).root.path,
                     sharedSupported = storageRootManager.isSharedSupported(),
-                    status = refreshed,
+                    status = effectiveStatus,
+                    pendingSwitchCancelled = cancelled,
                     isRefreshing = false,
                 )
             }
@@ -169,6 +194,7 @@ class StorageMigrationViewModel(
                 _uiState.update {
                     it.copy(
                         status = refreshed,
+                        pendingSwitchCancelled = false,
                         isMigrating = false,
                         progress = null,
                         lastResult = result,
@@ -223,6 +249,7 @@ class StorageMigrationViewModel(
                 _uiState.update {
                     it.copy(
                         status = refreshed,
+                        pendingSwitchCancelled = false,
                         errorMessage = null,
                         infoMessage = "已预约切回应用内私有存储，下次冷启动应用后生效。公共目录已有文件不会被删除。",
                     )
@@ -232,6 +259,31 @@ class StorageMigrationViewModel(
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(errorMessage = e.message ?: "无法预约切换存储位置")
+                }
+            }
+        }
+    }
+
+    fun cancelPendingSwitch() {
+        if (!_uiState.value.canCancelPendingSwitch) return
+        viewModelScope.launch {
+            try {
+                withContext(dispatchers.io) {
+                    preferencesRepository?.setPendingStorageLocation(null)
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        status = state.status?.copy(pendingLocation = null, note = ""),
+                        pendingSwitchCancelled = true,
+                        errorMessage = null,
+                        infoMessage = "已取消预约的存储目录切换，下次重启应用将保持当前存储位置。",
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(errorMessage = e.message ?: "取消存储切换预约失败，请重试")
                 }
             }
         }

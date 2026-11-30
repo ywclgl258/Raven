@@ -103,6 +103,9 @@ data class SettingsUiState(
     val readingCache: ReadingCacheSummary = ReadingCacheSummary(),
     val mediaCache: MediaCacheSummary = MediaCacheSummary(),
     val hasAppPin: Boolean = false,
+    val hasDecoyPin: Boolean = false,
+    val safeCoverMode: Boolean = false,
+    val isDecoySession: Boolean = false,
     val storageStatus: StorageStatus? = null,
     val isMeteredNetwork: Boolean = false,
     val isConnectedNetwork: Boolean = true,
@@ -126,6 +129,7 @@ private data class SettingsAuxState(
     val readingCache: ReadingCacheSummary = ReadingCacheSummary(),
     val mediaCache: MediaCacheSummary = MediaCacheSummary(),
     val hasAppPin: Boolean = false,
+    val hasDecoyPin: Boolean = false,
     val storageStatus: StorageStatus? = null,
     val diagnostics: NetworkDiagnosticsUiState = NetworkDiagnosticsUiState(),
     val updateState: UpdateUiState = UpdateUiState.Idle,
@@ -160,6 +164,7 @@ class SettingsViewModel(
     private val imageLoader: ImageLoader? = null,
     private val privacyLockStore: PrivacyLockStore? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
+    private val appLockCoordinator: AppLockSessionCoordinator? = null,
 ) : ViewModel() {
 
     private val auxState = MutableStateFlow(
@@ -199,11 +204,13 @@ class SettingsViewModel(
     }
 
     private val visibilityFlow = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
+    private val lockSessionFlow = appLockCoordinator?.state ?: flowOf(AppLockSessionState())
 
     private val settingsAndVisibilityFlow = combine(
         preferencesRepository.settings,
         visibilityFlow,
-    ) { settings, policy -> settings to policy }
+        lockSessionFlow,
+    ) { settings, policy, lockState -> Triple(settings, policy, lockState) }
 
     val uiState: StateFlow<SettingsUiState> = combine(
         settingsAndVisibilityFlow,
@@ -211,7 +218,7 @@ class SettingsViewModel(
         tagDictionaryStatsFlow,
         networkSummaryFlow,
         auxState,
-    ) { (settings, policy), blockedCount, dictStats, net, aux ->
+    ) { (settings, policy, lockState), blockedCount, dictStats, net, aux ->
         val visiblePlugins = siteRegistry.allPlugins().filter { policy?.allowsSite(it.id) != false }
         val activePlugin = visiblePlugins.firstOrNull { it.id == settings.activeSiteId }
             ?: visiblePlugins.firstOrNull()
@@ -231,6 +238,9 @@ class SettingsViewModel(
             readingCache = aux.readingCache,
             mediaCache = aux.mediaCache,
             hasAppPin = aux.hasAppPin,
+            hasDecoyPin = aux.hasDecoyPin,
+            safeCoverMode = lockState.safeCoverMode || lockState.isDecoySession,
+            isDecoySession = lockState.isDecoySession,
             storageStatus = aux.storageStatus,
             isMeteredNetwork = net.isMetered,
             isConnectedNetwork = net.isConnected,
@@ -319,6 +329,12 @@ class SettingsViewModel(
         }
     }
 
+    fun setBlockedTermsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setBlockedTermsEnabled(enabled)
+        }
+    }
+
     fun setBlockTagsGlobally(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setBlockTagsGlobally(enabled)
@@ -377,6 +393,18 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesRepository.setOfflineCleanup(policy) }
     }
 
+    fun setSeriesRetentionMaxChapters(maxChapters: Int) {
+        viewModelScope.launch {
+            preferencesRepository.setSeriesRetentionMaxChapters(maxChapters.coerceAtLeast(0))
+        }
+    }
+
+    fun setAutoDeleteReadChapters(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAutoDeleteReadChapters(enabled)
+        }
+    }
+
     fun setSeriesAutoCacheCount(count: Int) {
         viewModelScope.launch { preferencesRepository.setSeriesAutoCacheCount(count) }
     }
@@ -395,14 +423,31 @@ class SettingsViewModel(
 
     fun refreshPinStatus() {
         viewModelScope.launch {
-            val hasPin = withContext(dispatchers.io) {
-                runCatching { privacyLockStore?.hasPin() ?: false }.getOrDefault(false)
+            val (hasPin, hasDecoy) = withContext(dispatchers.io) {
+                val main = runCatching { privacyLockStore?.hasPin() ?: false }.getOrDefault(false)
+                val decoy = runCatching { privacyLockStore?.hasDecoyPin() ?: false }.getOrDefault(false)
+                main to decoy
             }
-            auxState.update { it.copy(hasAppPin = hasPin) }
+            auxState.update { it.copy(hasAppPin = hasPin, hasDecoyPin = hasDecoy) }
         }
     }
 
-    fun configureAppPin(pin: String, onResult: (Boolean) -> Unit = {}): Boolean {
+    private fun isMainPinAuthorized(
+        store: PrivacyLockStore,
+        currentPin: String?,
+        biometricVerified: Boolean,
+    ): Boolean {
+        if (biometricVerified) return true
+        val candidate = currentPin?.trim().orEmpty()
+        return candidate.isNotEmpty() && store.verifyPin(candidate)
+    }
+
+    fun configureAppPin(
+        pin: String,
+        onResult: (Boolean) -> Unit = {},
+        currentPin: String? = null,
+        biometricVerified: Boolean = false,
+    ): Boolean {
         val store = privacyLockStore ?: run {
             auxState.update { it.copy(feedbackMessage = "当前环境不支持 PIN 应用锁存储") }
             onResult(false)
@@ -415,13 +460,27 @@ class SettingsViewModel(
         }
         viewModelScope.launch {
             try {
-                withContext(dispatchers.io) {
+                val authorized = withContext(dispatchers.io) {
+                    if (!store.hasPin()) {
+                        true
+                    } else {
+                        isMainPinAuthorized(store, currentPin, biometricVerified)
+                    }
+                }
+                if (!authorized) {
+                    auxState.update { it.copy(feedbackMessage = "当前主 PIN 校验未通过，无法修改解锁 PIN") }
+                    onResult(false)
+                    return@launch
+                }
+                val hasDecoyAfter = withContext(dispatchers.io) {
                     store.setPin(pin)
+                    store.hasDecoyPin()
                 }
                 preferencesRepository.setAppLockEnabled(true)
                 auxState.update {
                     it.copy(
                         hasAppPin = true,
+                        hasDecoyPin = hasDecoyAfter,
                         feedbackMessage = "已设置应用锁 PIN 并开启锁定保护",
                     )
                 }
@@ -436,30 +495,60 @@ class SettingsViewModel(
         return true
     }
 
-    fun clearAppPin() {
+    fun clearAppPin(
+        currentPin: String? = null,
+        biometricVerified: Boolean = false,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val store = privacyLockStore ?: run {
+            auxState.update { it.copy(feedbackMessage = "当前环境不支持 PIN 应用锁存储") }
+            onResult(false)
+            return
+        }
         viewModelScope.launch {
+            val authorized = withContext(dispatchers.io) {
+                if (!store.hasPin()) {
+                    true
+                } else {
+                    isMainPinAuthorized(store, currentPin, biometricVerified)
+                }
+            }
+            if (!authorized) {
+                auxState.update { it.copy(feedbackMessage = "清除应用锁 PIN 前请先验证当前主 PIN 或生物识别") }
+                onResult(false)
+                return@launch
+            }
             val cleared = withContext(dispatchers.io) {
-                runCatching { privacyLockStore?.clearPin() }.isSuccess
+                runCatching { store.clearPin() }.isSuccess
             }
             if (!cleared) {
                 auxState.update { it.copy(feedbackMessage = "清除应用锁 PIN 失败，请重试") }
+                onResult(false)
                 return@launch
             }
             preferencesRepository.setAppLockEnabled(false)
             auxState.update {
                 it.copy(
                     hasAppPin = false,
+                    hasDecoyPin = false,
                     feedbackMessage = "已关闭并清除应用锁 PIN",
                 )
             }
+            onResult(true)
         }
     }
 
-    fun setAppLockEnabled(enabled: Boolean) {
+    fun setAppLockEnabled(
+        enabled: Boolean,
+        currentPin: String? = null,
+        biometricVerified: Boolean = false,
+        onResult: (Boolean) -> Unit = {},
+    ) {
         viewModelScope.launch {
+            val store = privacyLockStore
             if (enabled) {
                 val hasPin = withContext(dispatchers.io) {
-                    runCatching { privacyLockStore?.hasPin() ?: false }.getOrDefault(false)
+                    runCatching { store?.hasPin() ?: false }.getOrDefault(false)
                 }
                 if (!hasPin) {
                     auxState.update {
@@ -468,10 +557,116 @@ class SettingsViewModel(
                             feedbackMessage = "请先设置 4 到 8 位数字解锁 PIN",
                         )
                     }
+                    onResult(false)
                     return@launch
+                }
+            } else {
+                val hasPin = withContext(dispatchers.io) {
+                    runCatching { store?.hasPin() ?: false }.getOrDefault(false)
+                }
+                if (hasPin && store != null) {
+                    val authorized = withContext(dispatchers.io) {
+                        isMainPinAuthorized(store, currentPin, biometricVerified)
+                    }
+                    if (!authorized) {
+                        auxState.update {
+                            it.copy(feedbackMessage = "关闭应用锁前请先验证当前主 PIN 或生物识别")
+                        }
+                        onResult(false)
+                        return@launch
+                    }
                 }
             }
             preferencesRepository.setAppLockEnabled(enabled)
+            onResult(true)
+        }
+    }
+
+    fun configureDecoyPin(
+        decoyPin: String,
+        currentMainPin: String? = null,
+        biometricVerified: Boolean = false,
+        onResult: (Boolean) -> Unit = {},
+    ): Boolean {
+        val store = privacyLockStore ?: run {
+            auxState.update { it.copy(feedbackMessage = "当前环境不支持访客 PIN 存储") }
+            onResult(false)
+            return false
+        }
+        if (!PrivacyLockStore.isValidPinFormat(decoyPin)) {
+            auxState.update { it.copy(feedbackMessage = "访客 PIN 必须为 4 到 8 位数字") }
+            onResult(false)
+            return false
+        }
+        viewModelScope.launch {
+            try {
+                val validationError = withContext(dispatchers.io) {
+                    when {
+                        !store.hasPin() -> "请先设置主解锁 PIN 后再配置访客 PIN"
+                        !isMainPinAuthorized(store, currentMainPin, biometricVerified) ->
+                            "当前主 PIN 校验未通过，无法配置访客 PIN"
+                        store.verifyPin(decoyPin) -> "访客 PIN 不能与主 PIN 相同"
+                        else -> {
+                            store.setDecoyPin(decoyPin)
+                            null
+                        }
+                    }
+                }
+                if (validationError != null) {
+                    auxState.update { it.copy(feedbackMessage = validationError) }
+                    onResult(false)
+                    return@launch
+                }
+                auxState.update {
+                    it.copy(
+                        hasDecoyPin = true,
+                        feedbackMessage = "已设置访客/伪装 PIN（不纳入加密备份）",
+                    )
+                }
+                onResult(true)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                auxState.update { it.copy(feedbackMessage = e.message ?: "保存访客 PIN 失败") }
+                onResult(false)
+            }
+        }
+        return true
+    }
+
+    fun clearDecoyPin(
+        currentMainPin: String? = null,
+        biometricVerified: Boolean = false,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val store = privacyLockStore ?: run {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val authorized = withContext(dispatchers.io) {
+                if (!store.hasPin()) true else isMainPinAuthorized(store, currentMainPin, biometricVerified)
+            }
+            if (!authorized) {
+                auxState.update { it.copy(feedbackMessage = "清除访客 PIN 前请先验证当前主 PIN 或生物识别") }
+                onResult(false)
+                return@launch
+            }
+            val cleared = withContext(dispatchers.io) {
+                runCatching { store.clearDecoyPin() }.isSuccess
+            }
+            if (!cleared) {
+                auxState.update { it.copy(feedbackMessage = "清除访客 PIN 失败，请重试") }
+                onResult(false)
+                return@launch
+            }
+            auxState.update {
+                it.copy(
+                    hasDecoyPin = false,
+                    feedbackMessage = "已清除访客/伪装 PIN",
+                )
+            }
+            onResult(true)
         }
     }
 
@@ -491,6 +686,16 @@ class SettingsViewModel(
         viewModelScope.launch {
             preferencesRepository.setIncognitoMode(enabled)
         }
+    }
+
+    fun setSiteIncognito(siteId: SiteId, enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setSiteIncognito(siteId, enabled)
+        }
+    }
+
+    fun setSafeCoverMode(enabled: Boolean) {
+        appLockCoordinator?.setSafeCoverMode(enabled)
     }
 
     fun resetAllFeatureTutorials() {
