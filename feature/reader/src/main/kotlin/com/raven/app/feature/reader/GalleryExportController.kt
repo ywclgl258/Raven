@@ -53,9 +53,10 @@ internal class GalleryExportController(
         exportJob = scope.launch(dispatchers.io) {
             update { it.copy(isExporting = true, exportStatusText = "正在准备导出 CBZ…") }
             try {
+                val targetMediaId = detail.item.id.ifBlank { mediaId }
                 val preferOriginal = if (descriptor()?.hasCapability(SiteCapability.ORIGINAL_IMAGES) == true) {
                     runCatching {
-                        preferences.observeEffectiveReaderPreferences(siteId, mediaId).first().preferOriginalImages
+                        preferences.observeEffectiveReaderPreferences(siteId, targetMediaId).first().preferOriginalImages
                     }.getOrDefault(false)
                 } else {
                     false

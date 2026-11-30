@@ -258,7 +258,12 @@ internal class ReaderChapterPrefetcher(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                update { it.copy(appendNextChapterError = error.message?.takeIf(String::isNotBlank) ?: "下一话加载失败") }
+                update {
+                    it.copy(
+                        appendNextChapterError = error.message?.takeIf(String::isNotBlank) ?: "下一话加载失败",
+                        smoothStripScroll = false,
+                    )
+                }
             } finally {
                 update { it.copy(isAppendingNextChapter = false) }
             }

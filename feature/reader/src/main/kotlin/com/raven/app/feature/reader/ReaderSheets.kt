@@ -70,23 +70,27 @@ internal fun ReaderThumbnailsSheet(
     onSelectPage: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
-    val detail = uiState.detail
-    val pagesByIndex = remember(detail?.pages) {
-        detail?.pages?.associateBy { it.index }.orEmpty()
+    val activeDetail = uiState.activeDetail
+    val activePages = uiState.activePageNumbers
+    val activeCurrentPage = uiState.displayCurrentPage
+    val activeTotalPages = uiState.displayTotalPages
+    val activeBuffer = uiState.activeBufferState
+    val pagesByIndex = remember(activeDetail?.pages) {
+        activeDetail?.pages?.associateBy { it.index }.orEmpty()
     }
-    val bookmarkedPages = remember(uiState.thumbnailPageBookmarks) {
-        uiState.thumbnailPageBookmarks.mapTo(hashSetOf()) { it.page }
+    val bookmarkedPages = remember(uiState.pageBookmarks, uiState.thumbnailPageBookmarks, uiState.displayMediaId) {
+        val source = if (uiState.activeStripChapter != null) uiState.pageBookmarks else uiState.thumbnailPageBookmarks
+        source.mapTo(hashSetOf()) { it.page }
     }
-    val initialIndex = remember(uiState.pageNumbers, uiState.currentPage) {
-        uiState.pageNumbers.indexOf(uiState.currentPage).coerceAtLeast(0)
+    val initialIndex = remember(activePages, activeCurrentPage) {
+        activePages.indexOf(activeCurrentPage).coerceAtLeast(0)
     }
     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = initialIndex)
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         title = "页面缩略图",
-        subtitle = "当前第 ${uiState.currentPage} / ${uiState.totalPages} 页 · 点击直达",
+        subtitle = "当前第 $activeCurrentPage / $activeTotalPages 页 · 点击直达",
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         modifier = Modifier.testTag(ReaderTestTags.READER_THUMBNAILS_SHEET),
     ) {
@@ -106,11 +110,11 @@ internal fun ReaderThumbnailsSheet(
                     .weight(1f, fill = true),
             ) {
                 items(
-                    items = uiState.pageNumbers,
-                    key = { pageNum -> "thumb_$pageNum" },
+                    items = activePages,
+                    key = { pageNum -> "thumb_${uiState.displayMediaId}_$pageNum" },
                 ) { pageNumber ->
-                    val isCurrent = pageNumber == uiState.currentPage
-                    val loaded = uiState.bufferState.pages[pageNumber]
+                    val isCurrent = pageNumber == activeCurrentPage
+                    val loaded = activeBuffer.pages[pageNumber]
                     val pageMeta = pagesByIndex[pageNumber]
                     ReaderThumbnailCell(
                         siteId = uiState.siteId,
@@ -139,22 +143,33 @@ internal fun ReaderChaptersSheet(
     onDismiss: () -> Unit,
 ) {
     val detail = uiState.detail ?: return
-    // In strip mode the viewport may already be inside an appended chapter; highlight that one.
-    val currentChapterHints = remember(detail.item, uiState.mediaId, uiState.displayMediaId) {
-        listOfNotNull(
-            uiState.displayMediaId,
-            uiState.mediaId,
-            detail.item.id,
-            detail.item.extra["chapterId"],
-            detail.item.extra["chapterUuid"],
-            detail.item.extra["chapterHid"],
-        )
+    val activeChapter = uiState.activeStripChapter
+    // Use strictly the active chapter's identity (appended or primary) so only one chapter highlights.
+    val currentChapterUrl = activeChapter?.url ?: detail.item.extra["chapterUrl"].orEmpty()
+    val currentChapterHints = remember(activeChapter, detail.item, uiState.mediaId, uiState.displayMediaId) {
+        if (activeChapter != null) {
+            listOfNotNull(
+                activeChapter.mediaId,
+                activeChapter.detail.item.id,
+                activeChapter.detail.item.extra["chapterId"],
+                activeChapter.detail.item.extra["chapterUuid"],
+                activeChapter.detail.item.extra["chapterHid"],
+            )
+        } else {
+            listOfNotNull(
+                uiState.mediaId,
+                detail.item.id,
+                detail.item.extra["chapterId"],
+                detail.item.extra["chapterUuid"],
+                detail.item.extra["chapterHid"],
+            )
+        }
     }
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         title = "选话",
-        subtitle = detail.item.title,
+        subtitle = uiState.displayTitle,
         contentPadding = PaddingValues(0.dp),
         modifier = Modifier.testTag(ReaderTestTags.READER_CHAPTERS_SHEET),
     ) {
@@ -168,7 +183,7 @@ internal fun ReaderChaptersSheet(
                 loading = uiState.isChapterListLoading,
                 error = uiState.chapterListError,
                 currentChapterId = uiState.displayMediaId,
-                currentChapterUrl = detail.item.extra["chapterUrl"].orEmpty(),
+                currentChapterUrl = currentChapterUrl,
                 currentChapterHints = currentChapterHints,
                 onSelect = onSelectChapter,
                 onRefresh = onRefresh,

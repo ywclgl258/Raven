@@ -34,19 +34,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Brightness6
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.HighQuality
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.ScreenLockPortrait
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewAgenda
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Shuffle
@@ -215,6 +219,13 @@ internal fun ReaderSettingsSheet(
     onAutoTrimMarginsChange: (Boolean) -> Unit,
     onCombineCoverChange: (Boolean) -> Unit,
     onSpreadSoloWidePagesChange: (Boolean) -> Unit,
+    onToggleSpreadShift: () -> Unit = {},
+    onSelectTapZonePreset: (TapZonePreset) -> Unit = {},
+    onTapZonesReversedChange: (Boolean) -> Unit = {},
+    onStripPageGapChange: (Int) -> Unit = {},
+    onSmartEdgeBackgroundChange: (Boolean) -> Unit = {},
+    onAutoWebtoonDetectChange: (Boolean) -> Unit = {},
+    onMemoryBudgetMbChange: (Int) -> Unit = {},
     onAutoScrollSpeedChange: (Int) -> Unit,
     onSmoothStripScrollChange: (Boolean) -> Unit,
     onResumeStripScrollAfterTouchChange: (Boolean) -> Unit,
@@ -334,28 +345,57 @@ internal fun ReaderSettingsSheet(
                         )
                     }
                 }
-                RavenGroupedDivider()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "画面缩放适配",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.inkPrimary,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                if (prefs.mode == ReaderMode.LTR || prefs.mode == ReaderMode.RTL) {
+                    RavenGroupedDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        ReaderFit.entries.forEach { fit ->
-                            RavenFilterChip(
-                                label = readerFitLabel(fit),
-                                selected = prefs.fit == fit,
-                                onClick = { onSelectFit(fit) },
-                            )
+                        Text(
+                            text = "画面缩放适配",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.inkPrimary,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            ReaderFit.entries.forEach { fit ->
+                                RavenFilterChip(
+                                    label = readerFitLabel(fit),
+                                    selected = prefs.fit == fit,
+                                    onClick = { onSelectFit(fit) },
+                                )
+                            }
+                        }
+                    }
+                }
+                if (prefs.mode == ReaderMode.STRIP) {
+                    RavenGroupedDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "条漫页间距",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.inkPrimary,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            STRIP_PAGE_GAP_PRESETS_DP.forEach { gapDp ->
+                                RavenFilterChip(
+                                    label = stripPageGapLabel(gapDp),
+                                    selected = prefs.stripPageGapDp == gapDp,
+                                    onClick = { onStripPageGapChange(gapDp) },
+                                )
+                            }
                         }
                     }
                 }
@@ -378,40 +418,63 @@ internal fun ReaderSettingsSheet(
                     checked = prefs.autoTrimMargins,
                     onCheckedChange = onAutoTrimMarginsChange,
                 )
+                if (prefs.mode == ReaderMode.SPREAD) {
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedSwitchRow(
+                        title = "双页偏移 +1 校正",
+                        subtitle = "修复彩插或封面导致的左右对页错位",
+                        icon = Icons.Outlined.ViewAgenda,
+                        checked = prefs.isSpreadShiftedByOne(),
+                        onCheckedChange = { onToggleSpreadShift() },
+                    )
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedSwitchRow(
+                        title = "双页合并封面",
+                        subtitle = "横屏双页时封面（第 1 页）与第 2 页并排展示",
+                        icon = Icons.Outlined.ViewAgenda,
+                        checked = prefs.combineCover,
+                        onCheckedChange = onCombineCoverChange,
+                    )
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedSwitchRow(
+                        title = "双页模式下宽图独占一屏",
+                        checked = prefs.spreadSoloWidePages,
+                        onCheckedChange = onSpreadSoloWidePagesChange,
+                    )
+                }
+                if (prefs.mode == ReaderMode.LTR || prefs.mode == ReaderMode.RTL) {
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedSwitchRow(
+                        title = "自动分割宽幅跨页（全局）",
+                        subtitle = "竖屏单页阅读时自动拆分为前后两半页，滑动/点击/音量键/自动翻页全程联动",
+                        checked = uiState.autoSplitWidePages,
+                        onCheckedChange = onAutoSplitWidePagesChange,
+                    )
+                }
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedSwitchRow(
-                    title = "双页合并封面",
-                    subtitle = "横屏双页时封面（第 1 页）与第 2 页并排展示",
-                    icon = Icons.Outlined.ViewAgenda,
-                    checked = prefs.combineCover,
-                    onCheckedChange = onCombineCoverChange,
+                    title = "自动识别条漫",
+                    subtitle = "前 3 页判定为长条漫时自动切至条漫模式（3 秒内可撤销）",
+                    icon = Icons.Outlined.AutoAwesome,
+                    checked = prefs.autoWebtoonDetect,
+                    onCheckedChange = onAutoWebtoonDetectChange,
                 )
+                if (prefs.mode != ReaderMode.STRIP) {
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedSwitchRow(
+                        title = "智能边缘融合背景",
+                        subtitle = "按页面边缘色生成 OLED 暗化融合背景，减少留白炫光",
+                        icon = Icons.Outlined.Palette,
+                        checked = prefs.smartEdgeBackground,
+                        onCheckedChange = onSmartEdgeBackgroundChange,
+                    )
+                }
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedSwitchRow(
-                    title = "双页模式下宽图独占一屏",
-                    checked = prefs.spreadSoloWidePages,
-                    onCheckedChange = onSpreadSoloWidePagesChange,
-                )
-                RavenGroupedDivider(insetWithIcon = true)
-                RavenGroupedSwitchRow(
-                    title = "沉浸角标状态栏",
+                    title = "沉浸角标状态栏（全局）",
                     subtitle = "隐藏控制栏时在角落显示时间、电量与页码",
                     checked = uiState.showStatusBar,
                     onCheckedChange = onShowStatusBarChange,
-                )
-                RavenGroupedDivider(insetWithIcon = true)
-                RavenGroupedSwitchRow(
-                    title = "三区点按翻页",
-                    subtitle = "左 28% / 右 28% 区域点按翻页，中间 44% 切换菜单栏",
-                    checked = uiState.tapZonesEnabled,
-                    onCheckedChange = onTapZonesEnabledChange,
-                )
-                RavenGroupedDivider(insetWithIcon = true)
-                RavenGroupedSwitchRow(
-                    title = "自动分割宽幅跨页",
-                    subtitle = "竖屏单页阅读时自动拆分横向双页跨图以便逐半页阅读",
-                    checked = uiState.autoSplitWidePages,
-                    onCheckedChange = onAutoSplitWidePagesChange,
                 )
                 if (uiState.supportsOriginalImages) {
                     RavenGroupedDivider(insetWithIcon = true)
@@ -423,6 +486,76 @@ internal fun ReaderSettingsSheet(
                         onCheckedChange = onPreferOriginalChange,
                     )
                 }
+            }
+
+            // 2.5 Ergonomics: Tap-Zone Presets & Memory Budget
+            val tapZoneConfig = uiState.tapZoneConfig
+            RavenGroupedSection(title = "操控与内存") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.TouchApp,
+                            contentDescription = null,
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "点按翻页区域预设",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.inkPrimary,
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        TapZonePreset.entries.forEach { preset ->
+                            RavenFilterChip(
+                                label = preset.label,
+                                selected = tapZoneConfig.preset == preset,
+                                onClick = {
+                                    onSelectTapZonePreset(preset)
+                                    onTapZonesEnabledChange(preset != TapZonePreset.OFF)
+                                },
+                            )
+                        }
+                    }
+                    Text(
+                        text = tapZoneConfig.preset.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary,
+                    )
+                }
+                if (tapZoneConfig.preset != TapZonePreset.OFF) {
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedSwitchRow(
+                        title = "反转点按翻页方向",
+                        subtitle = "对调上一页与下一页热区，适配左手握持或个人习惯",
+                        checked = tapZoneConfig.reversed,
+                        onCheckedChange = onTapZonesReversedChange,
+                    )
+                }
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedSliderRow(
+                    title = "离屏缓存内存预算（全局）",
+                    subtitle = "当前设备建议 ${uiState.recommendedMemoryBudgetMb} MiB（范围 32–96 MiB）",
+                    icon = Icons.Outlined.Memory,
+                    value = uiState.offscreenMemoryBudgetMb
+                        .coerceIn(READER_MEMORY_BUDGET_MIN_MB, READER_MEMORY_BUDGET_MAX_MB)
+                        .toFloat(),
+                    onValueChange = { onMemoryBudgetMbChange((it / 8f).roundToInt() * 8) },
+                    valueLabel = "${uiState.offscreenMemoryBudgetMb} MiB",
+                    valueRange = READER_MEMORY_BUDGET_MIN_MB.toFloat()..READER_MEMORY_BUDGET_MAX_MB.toFloat(),
+                    steps = 7,
+                )
             }
 
             RavenGroupedSection(title = "色彩滤镜") {
@@ -490,7 +623,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedSwitchRow(
                     title = "音量键翻页",
                     subtitle = "短按翻页，长按直达首尾页",
-                    icon = Icons.Outlined.VolumeUp,
+                    icon = Icons.AutoMirrored.Outlined.VolumeUp,
                     checked = prefs.volumeKeyPaging,
                     onCheckedChange = onVolumeKeyPagingChange,
                 )
@@ -599,10 +732,11 @@ internal fun ReaderSettingsSheet(
             }
 
             // 5. Current Page & Export Actions (Inline CBZ range selector)
+            val activePageNum = uiState.displayCurrentPage
             RavenGroupedSection(title = "当前页与导出") {
                 ReaderMorphGroupedRow(
                     title = if (uiState.isCurrentPageBookmarked) "取消本页书签" else "添加本页书签",
-                    subtitle = "第 ${uiState.currentPage} 页",
+                    subtitle = "第 $activePageNum 页",
                     onClick = onToggleBookmark,
                     leadingIcon = {
                         RavenMorphIcon(
@@ -616,7 +750,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedDivider(insetWithIcon = true)
                 ReaderMorphGroupedRow(
                     title = if (uiState.isCurrentPageImageFavorited) "取消收藏当前单图" else "收藏当前单图",
-                    subtitle = "将第 ${uiState.currentPage} 页加入单图收藏库",
+                    subtitle = "将第 $activePageNum 页加入单图收藏库",
                     onClick = onToggleImageFavorite,
                     iconBadgeModifier = Modifier.ravenBurstFeedback(trigger = uiState.isCurrentPageImageFavorited),
                     leadingIcon = {
@@ -631,7 +765,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "保存当前原图",
-                    subtitle = "通过系统文件选择器保存第 ${uiState.currentPage} 页原图",
+                    subtitle = "通过系统文件选择器保存第 $activePageNum 页原图",
                     icon = Icons.Outlined.SaveAlt,
                     enabled = !uiState.isExporting,
                     onClick = {
@@ -642,7 +776,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "分享当前图片",
-                    subtitle = "调用系统分享发送第 ${uiState.currentPage} 页",
+                    subtitle = "调用系统分享发送第 $activePageNum 页",
                     icon = Icons.Outlined.Share,
                     enabled = !uiState.isExporting,
                     onClick = {
@@ -832,8 +966,10 @@ internal fun ReaderQuickModePanel(
     currentMode: ReaderMode,
     currentFit: ReaderFit,
     isLandscapeViewport: Boolean,
+    stripPageGapDp: Int = 0,
     onSelectMode: (ReaderMode) -> Unit,
     onSelectFit: (ReaderFit) -> Unit,
+    onSelectStripGap: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
@@ -875,21 +1011,41 @@ internal fun ReaderQuickModePanel(
                 color = colors.inkTertiary,
             )
         }
-        Text(
-            text = "画面适配",
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.inkSecondary,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            ReaderFit.entries.forEach { fit ->
-                RavenFilterChip(
-                    label = readerFitLabel(fit),
-                    selected = currentFit == fit,
-                    onClick = { onSelectFit(fit) },
-                )
+        if (currentMode == ReaderMode.STRIP) {
+            Text(
+                text = "条漫页间距",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.inkSecondary,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                STRIP_PAGE_GAP_PRESETS_DP.forEach { gapDp ->
+                    RavenFilterChip(
+                        label = stripPageGapLabel(gapDp),
+                        selected = stripPageGapDp == gapDp,
+                        onClick = { onSelectStripGap(gapDp) },
+                    )
+                }
+            }
+        } else if (currentMode == ReaderMode.LTR || currentMode == ReaderMode.RTL) {
+            Text(
+                text = "画面适配",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.inkSecondary,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ReaderFit.entries.forEach { fit ->
+                    RavenFilterChip(
+                        label = readerFitLabel(fit),
+                        selected = currentFit == fit,
+                        onClick = { onSelectFit(fit) },
+                    )
+                }
             }
         }
     }

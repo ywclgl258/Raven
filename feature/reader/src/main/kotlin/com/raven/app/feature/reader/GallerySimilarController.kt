@@ -11,6 +11,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SitePlugin
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -118,11 +119,11 @@ internal class GallerySimilarController(
                 .orEmpty()
             if (authorName.length >= 2) {
                 val authorScope = if (SearchScope.AUTHOR in supportedScopes) SearchScope.AUTHOR else SearchScope.ALL
-                val authorItems = runCatching {
+                val authorItems = runCatchingCancellable(emptyList()) {
                     feed.loadFeed(
                         FeedRequest(siteId = siteId, query = authorName, scope = authorScope, page = 1),
                     ).items
-                }.getOrDefault(emptyList())
+                }
                 for (item in authorItems.take(12)) {
                     if (item.compositeKey != detail.item.compositeKey && item.id != expectedMediaId) {
                         merged.putIfAbsent(item.compositeKey, item)
@@ -133,11 +134,11 @@ internal class GallerySimilarController(
 
             val coreTitle = LikeRecommendationEngine.extractCoreTitleQuery(detail.item.title)
             if (coreTitle.length >= 2 && !coreTitle.equals(authorName, ignoreCase = true)) {
-                val titleItems = runCatching {
+                val titleItems = runCatchingCancellable(emptyList()) {
                     feed.loadFeed(
                         FeedRequest(siteId = siteId, query = coreTitle, scope = SearchScope.ALL, page = 1),
                     ).items
-                }.getOrDefault(emptyList())
+                }
                 for (item in titleItems.take(10)) {
                     if (item.compositeKey != detail.item.compositeKey && item.id != expectedMediaId) {
                         merged.putIfAbsent(item.compositeKey, item)
@@ -158,11 +159,11 @@ internal class GallerySimilarController(
                 val query = tag.slug.trim().ifEmpty { tag.label.trim() }
                 if (query.isEmpty()) continue
                 val hintKey = LikeRecommendationEngine.canonicalTagKey(tag)
-                val tagItems = runCatching {
+                val tagItems = runCatchingCancellable(emptyList()) {
                     feed.loadFeed(
                         FeedRequest(siteId = siteId, query = query, scope = tagScope, page = 1),
                     ).items
-                }.getOrDefault(emptyList())
+                }
                 for (item in tagItems.take(10)) {
                     if (item.compositeKey != detail.item.compositeKey && item.id != expectedMediaId) {
                         merged.putIfAbsent(item.compositeKey, item)
@@ -187,5 +188,16 @@ internal class GallerySimilarController(
                 )
             }
         }
+    }
+
+    private suspend inline fun <T> runCatchingCancellable(
+        defaultValue: T,
+        block: () -> T,
+    ): T = try {
+        block()
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Throwable) {
+        defaultValue
     }
 }

@@ -132,7 +132,11 @@ internal fun QueueNextConfirmationCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val kindLabel = if (next.kind.isVideo) "视频" else "图集"
+                val kindLabel = when {
+                    next.kind.isVideo -> "视频"
+                    next.kind.isAudio -> "音声"
+                    else -> "图集"
+                }
                 Text(
                     text = if (session.offlineOnly) "$kindLabel · 离线队列" else kindLabel,
                     style = MaterialTheme.typography.bodySmall,
@@ -146,7 +150,11 @@ internal fun QueueNextConfirmationCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             RavenPrimaryButton(
-                text = if (next.kind.isVideo) "播放下一项" else "阅读下一本",
+                text = when {
+                    next.kind.isVideo -> "播放下一项"
+                    next.kind.isAudio -> "收听下一项"
+                    else -> "阅读下一本"
+                },
                 onClick = onContinueNext,
                 modifier = Modifier.weight(1f),
                 variant = RavenPrimaryButtonVariant.Cta,

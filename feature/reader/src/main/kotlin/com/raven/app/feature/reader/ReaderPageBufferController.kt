@@ -25,6 +25,7 @@ internal class ReaderPageBufferController(
     private val offlineOnly: Boolean,
     private val sharedRatios: () -> MutableMap<Int, Float>,
     private val autoTrim: ReaderAutoTrim,
+    private val onRatiosUpdated: () -> Unit = {},
 ) {
     var preferOriginal: Boolean = false
     var prefetchAhead: Int = ReaderBuffer.PREFETCH_AHEAD
@@ -96,6 +97,9 @@ internal class ReaderPageBufferController(
                             bufState.ratios
                         },
                     )
+                }
+                if (bufState.ratios.isNotEmpty()) {
+                    onRatiosUpdated()
                 }
             }
         }

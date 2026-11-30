@@ -303,7 +303,7 @@ internal class ReaderProgressStore(
         val clampedPage = currentPage.coerceIn(1, totalPages.coerceAtLeast(1))
         val clampedOffset = scrollOffsetPx.coerceAtLeast(0)
         runCatching {
-            historyRepository.saveReadingProgress(
+            val saved = historyRepository.saveReadingProgress(
                 ReadingProgress(
                     siteId = siteId,
                     mediaId = mediaId,
@@ -320,6 +320,12 @@ internal class ReaderProgressStore(
                     seriesUrl = series?.url?.takeIf(String::isNotBlank),
                 ),
             )
+            if (saved.completed && series != null) {
+                val chapterId = resolveReadChapterId(state(), mediaId, url)
+                if (chapterId != null) {
+                    subscriptionRepository?.recordSeriesChapterRead(siteId, series.seriesId, chapterId)
+                }
+            }
             if (isPrimary) {
                 hasDirtyProgress = false
                 lastSavedPage = clampedPage
@@ -327,6 +333,29 @@ internal class ReaderProgressStore(
             }
         }
         Unit
+    }
+
+    private fun resolveReadChapterId(
+        snapshot: ReaderUiState,
+        chapterMediaId: String,
+        chapterUrl: String,
+    ): String? {
+        val appended = snapshot.appendedChapters.firstOrNull { it.mediaId == chapterMediaId }
+        val item = appended?.detail?.item ?: snapshot.detail?.item
+        val hints = if (item != null) {
+            listOfNotNull(item.id, item.extra["chapterId"], item.extra["chapterUuid"], item.extra["chapterHid"])
+        } else {
+            emptyList()
+        }
+        val matched = snapshot.chapters.firstOrNull { chapter ->
+            isMatchingSerialChapter(
+                chapter = chapter,
+                currentChapterId = chapterMediaId,
+                currentChapterUrl = chapterUrl,
+                hints = hints,
+            )
+        }
+        return matched?.id ?: chapterMediaId.takeIf { it.isNotBlank() && snapshot.isSerialComic }
     }
 
     /** Persists the pending appended-chapter anchor synchronously; safe under cancellation. */

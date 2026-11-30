@@ -219,6 +219,11 @@ class GalleryDetailViewModel(
         update = { transform -> _uiState.update(transform) },
         snackbar = ::emitSnackbar,
         setActiveMediaId = { id -> activeMediaId.value = id },
+        onChapterResumed = { resumedDetail, resumedId ->
+            cacheDetailTags(resumedDetail)
+            similar.resetFor(resumedDetail)
+            similar.refresh(resumedDetail, resumedId)
+        },
     )
 
     /** CBZ export + SAF commit flow (see [GalleryExportController]). */
@@ -281,9 +286,7 @@ class GalleryDetailViewModel(
             }.collectLatest { snapshot ->
                 _uiState.update { state ->
                     state.copy(
-                        readingProgress = snapshot.progress ?: state.readingProgress.takeIf {
-                            state.detail != null && state.detail.item.id != mediaId
-                        },
+                        readingProgress = snapshot.progress,
                         pageBookmarks = snapshot.bookmarks,
                         containingShelfIds = snapshot.containingShelfIds,
                         isInWatchLater = Shelf.WATCH_LATER_ID in snapshot.containingShelfIds,
@@ -756,11 +759,15 @@ class GalleryDetailViewModel(
 
     private fun cacheDetailTags(detail: GalleryDetail) {
         val repo = mediaTagCacheRepository ?: return
-        if (siteId.isLocal || mediaId.isBlank()) return
+        val targetMediaId = detail.item.id.ifBlank { mediaId }
+        if (siteId.isLocal || targetMediaId.isBlank()) return
         val allTags = detail.tags + detail.characters + detail.categories + detail.item.tags
         if (allTags.isEmpty()) return
         viewModelScope.launch(dispatchers.io) {
-            runCatching { repo.upsertTags(siteId, mediaId, allTags) }
+            val incognito = preferencesRepository.isIncognitoForSite(siteId) ||
+                runCatching { preferencesRepository.currentSettings().isIncognitoForSite(siteId) }.getOrDefault(false)
+            if (incognito) return@launch
+            runCatching { repo.upsertTags(siteId, targetMediaId, allTags) }
         }
     }
 

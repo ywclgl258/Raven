@@ -3,6 +3,7 @@ package com.raven.app.feature.reader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.media.reader.ReaderGeometry
 import com.raven.app.core.model.FeatureTutorialIds
 import com.raven.app.core.model.ReaderColorFilter
@@ -51,6 +52,7 @@ internal class ReaderPreferenceController(
     private val resolveConcurrency: (Int) -> Int,
     private val emitEvent: (ReaderEvent) -> Unit,
     private val notice: (String) -> Unit,
+    private val recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
 ) {
     private var latestIncognitoMode = false
     private val writeLock = Mutex()
@@ -58,28 +60,45 @@ internal class ReaderPreferenceController(
     private val observedGeneration = MutableStateFlow<Long?>(0L)
     private var latestSourceDefault: ReaderPreferences? = null
 
+    private val recommendedBudgetMb: Int = (recommendedOffscreenBudgetBytes / (1024L * 1024L))
+        .toInt()
+        .coerceIn(READER_MEMORY_BUDGET_MIN_MB, READER_MEMORY_BUDGET_MAX_MB)
+
     suspend fun persistedIncognito(): Boolean = latestIncognitoMode ||
-        runCatching { repository.currentSettings().incognitoMode }.getOrDefault(false)
+        runCatching { repository.currentSettings().isIncognitoForSite(siteId) }.getOrDefault(false)
 
     suspend fun initialAppSettings(): AppSettings? = runCatching { repository.currentSettings() }.getOrNull()
         ?.also { settings ->
-            pageBuffer.prefetchAhead = settings.readerPrefetchPages.coerceIn(1, 12)
-            pageBuffer.budgetBytes = settings.readerMemoryBudgetMb.coerceIn(16, 512).toLong() * 1024L * 1024L
-            latestIncognitoMode = settings.incognitoMode
+            val targetPrefetch = settings.readerPrefetchPages.coerceIn(1, ReaderBuffer.MAX_PREFETCH_AHEAD)
+            val targetBudgetBytes = resolveEffectiveOffscreenBudgetBytes(
+                configuredMb = settings.readerMemoryBudgetMb,
+                recommendedBytes = recommendedOffscreenBudgetBytes,
+            )
+            val targetConcurrency = resolveConcurrency(settings.imageLoadConcurrency)
+            pageBuffer.prefetchAhead = targetPrefetch
+            pageBuffer.budgetBytes = targetBudgetBytes
+            pageBuffer.concurrency = targetConcurrency
+            latestIncognitoMode = settings.isIncognitoForSite(siteId)
         }
 
     private fun observeAppSettings() {
         scope.launch(dispatchers.main) {
             repository.settings.collectLatest { appSettings ->
-                val targetPrefetch = appSettings.readerPrefetchPages.coerceIn(1, 12)
-                val targetBudgetBytes = appSettings.readerMemoryBudgetMb.coerceIn(16, 512).toLong() * 1024L * 1024L
+                val targetPrefetch = appSettings.readerPrefetchPages.coerceIn(1, ReaderBuffer.MAX_PREFETCH_AHEAD)
+                val targetBudgetBytes = resolveEffectiveOffscreenBudgetBytes(
+                    configuredMb = appSettings.readerMemoryBudgetMb,
+                    recommendedBytes = recommendedOffscreenBudgetBytes,
+                )
+                val targetBudgetMb = (targetBudgetBytes / (1024L * 1024L)).toInt()
                 val targetConcurrency = resolveConcurrency(appSettings.imageLoadConcurrency)
-                latestIncognitoMode = appSettings.incognitoMode
+                latestIncognitoMode = appSettings.isIncognitoForSite(siteId)
                 update { state ->
                     state.copy(
                         showStatusBar = appSettings.readerShowStatusBar,
                         tapZonesEnabled = appSettings.readerTapZonesEnabled,
                         autoSplitWidePages = appSettings.readerAutoSplitWidePages,
+                        offscreenMemoryBudgetMb = targetBudgetMb,
+                        recommendedMemoryBudgetMb = recommendedBudgetMb,
                         showReaderTutorial = !appSettings.hasSeenTutorial(FeatureTutorialIds.READER_SERIAL),
                     )
                 }
@@ -188,13 +207,17 @@ internal class ReaderPreferenceController(
         }
 
         // Rebuild buffer cleanly when preferOriginal differs from the active buffer while keeping
-        // the shared aspect-ratio cache.
+        // the shared aspect-ratio cache, and keep live appended chapters in sync too.
         if (detail != null && pageBuffer.current() != null && pageBuffer.preferOriginal != nextPreferOriginal) {
             val updated = state()
             pageBuffer.rebuild(
                 detail = detail,
                 pageNumbers = updated.pageNumbers,
                 sourceRoot = updated.sourceRoot,
+                preferOriginal = nextPreferOriginal,
+            )
+            appendedChapters.reattachLiveBuffers(
+                chapters = updated.appendedChapters,
                 preferOriginal = nextPreferOriginal,
             )
         }
@@ -223,23 +246,120 @@ internal class ReaderPreferenceController(
     }
 
     fun setReadingMode(mode: ReaderMode) {
-        val previousMode = state().preferences.mode
-        val preservedPage = state().currentPage
-        val preservedOffset = if (mode == ReaderMode.STRIP) state().stripScrollOffsetPx else 0
+        val currentState = state()
+        val previousMode = currentState.preferences.mode
+        val preservedPage = currentState.currentPage
+        val preservedOffset = if (mode == ReaderMode.STRIP) currentState.stripScrollOffsetPx else 0
         updatePreferences { it.copy(mode = mode) }
+        update { s ->
+            val leavingStrip = previousMode == ReaderMode.STRIP && mode != ReaderMode.STRIP
+            s.copy(
+                autoWebtoonUndoFromMode = null,
+                currentWidePageHalf = WidePageHalf.FULL,
+                activeStripChapterId = if (leavingStrip) null else s.activeStripChapterId,
+                activeStripChapterTitle = if (leavingStrip) null else s.activeStripChapterTitle,
+                activeStripChapterPage = if (leavingStrip) null else s.activeStripChapterPage,
+                activeStripChapterOffsetPx = if (leavingStrip) 0 else s.activeStripChapterOffsetPx,
+                activeStripChapterTotalPages = if (leavingStrip) null else s.activeStripChapterTotalPages,
+                pendingStripRestoreOffsetPx = if (previousMode != mode && mode == ReaderMode.STRIP && preservedOffset > 0) {
+                    preservedOffset
+                } else {
+                    null
+                },
+            )
+        }
         if (previousMode != mode && state().pageNumbers.isNotEmpty()) {
-            update { state ->
-                state.copy(
-                    pendingStripRestoreOffsetPx = if (mode == ReaderMode.STRIP && preservedOffset > 0) {
-                        preservedOffset
-                    } else {
-                        null
-                    },
-                )
-            }
             val visible = state().currentSheetPages.toSet()
             pageBuffer.current()?.updateWindow(page = preservedPage, visible = visible)
             emitEvent(ReaderEvent.ScrollToPage(page = preservedPage, scrollOffsetPx = preservedOffset))
+        }
+    }
+
+    /**
+     * Switches the active session into [ReaderMode.STRIP] after [com.raven.app.core.media.reader.AutoWebtoonDetector]
+     * identifies a webtoon, without mutating site defaults, and exposes a 3-second undo affordance.
+     */
+    fun applyAutoWebtoonSwitch(fromMode: ReaderMode) {
+        val currentState = state()
+        if (currentState.preferences.mode == ReaderMode.STRIP || currentState.isPerBookOverride) return
+        val preservedPage = currentState.currentPage
+        val preservedOffset = currentState.stripScrollOffsetPx
+        update { s ->
+            s.copy(
+                preferences = s.preferences.copy(mode = ReaderMode.STRIP),
+                autoWebtoonUndoFromMode = fromMode,
+                currentWidePageHalf = WidePageHalf.FULL,
+                pendingStripRestoreOffsetPx = preservedOffset.takeIf { it > 0 },
+            )
+        }
+        if (state().pageNumbers.isNotEmpty()) {
+            val visible = state().currentSheetPages.toSet()
+            pageBuffer.current()?.updateWindow(page = preservedPage, visible = visible)
+            emitEvent(ReaderEvent.ScrollToPage(page = preservedPage, scrollOffsetPx = preservedOffset))
+        }
+    }
+
+    fun undoAutoWebtoonSwitch() {
+        val fromMode = state().autoWebtoonUndoFromMode ?: return
+        val preservedPage = state().currentPage
+        update { s ->
+            s.copy(
+                preferences = s.preferences.copy(mode = fromMode),
+                autoWebtoonUndoFromMode = null,
+                currentWidePageHalf = WidePageHalf.FULL,
+                pendingStripRestoreOffsetPx = null,
+            )
+        }
+        if (state().pageNumbers.isNotEmpty()) {
+            val visible = state().currentSheetPages.toSet()
+            pageBuffer.current()?.updateWindow(page = preservedPage, visible = visible)
+            emitEvent(ReaderEvent.ScrollToPage(page = preservedPage, scrollOffsetPx = 0))
+        }
+    }
+
+    fun dismissAutoWebtoonBanner() {
+        if (state().autoWebtoonUndoFromMode != null) {
+            update { it.copy(autoWebtoonUndoFromMode = null) }
+        }
+    }
+
+    fun setTapZonePreset(preset: TapZonePreset) {
+        val currentConfig = state().tapZoneConfig
+        val nextConfig = TapZoneConfig(
+            preset = preset,
+            reversed = if (preset == TapZonePreset.OFF) false else currentConfig.reversed,
+        )
+        val enabled = preset != TapZonePreset.OFF
+        update { it.copy(tapZonesEnabled = enabled) }
+        updatePreferences { it.copy(tapZonePreset = nextConfig.encode()) }
+        scope.launch(dispatchers.io) {
+            repository.setReaderTapZonesEnabled(enabled)
+        }
+    }
+
+    fun setTapZonesReversed(reversed: Boolean) {
+        val currentConfig = state().tapZoneConfig
+        if (currentConfig.preset == TapZonePreset.OFF) return
+        val nextConfig = currentConfig.copy(reversed = reversed)
+        updatePreferences { it.copy(tapZonePreset = nextConfig.encode()) }
+    }
+
+    fun setStripPageGapDp(gapDp: Int) {
+        val clamped = gapDp.coerceIn(0, 24)
+        updatePreferences { it.copy(stripPageGapDp = clamped) }
+    }
+
+    fun setSmartEdgeBackground(enabled: Boolean) =
+        updatePreferences { it.copy(smartEdgeBackground = enabled) }
+
+    fun setAutoWebtoonDetect(enabled: Boolean) =
+        updatePreferences { it.copy(autoWebtoonDetect = enabled) }
+
+    fun setMemoryBudgetMb(budgetMb: Int) {
+        val clamped = budgetMb.coerceIn(READER_MEMORY_BUDGET_MIN_MB, READER_MEMORY_BUDGET_MAX_MB)
+        update { it.copy(offscreenMemoryBudgetMb = clamped) }
+        scope.launch(dispatchers.io) {
+            repository.setReaderMemoryBudgetMb(clamped)
         }
     }
 

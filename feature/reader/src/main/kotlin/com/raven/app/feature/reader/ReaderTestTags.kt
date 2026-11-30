@@ -12,6 +12,9 @@ object ReaderTestTags {
     const val GALLERY_DETAIL_THUMBNAILS: String = "gallery_detail_thumbnails"
     const val GALLERY_DOWNLOAD_SHEET: String = "gallery_download_sheet"
     const val GALLERY_TAG_ACTION_SHEET: String = "gallery_tag_action_sheet"
+    const val GALLERY_ACTION_SHELF_PICKER: String = "gallery_action_shelf_picker"
+    const val GALLERY_ACTION_FIND_SAME_WORK: String = "gallery_action_find_same_work"
+    const val GALLERY_DETAIL_TWO_PANE: String = "gallery_detail_two_pane"
 
     const val READER_SCREEN: String = "reader_screen"
     const val READER_AUTH_GATE: String = "reader_auth_gate"
@@ -28,4 +31,5 @@ object ReaderTestTags {
     const val READER_QUEUE_NEXT_CARD: String = "reader_queue_next_card"
     const val READER_MODE_PANEL: String = "reader_mode_panel"
     const val READER_BRIGHTNESS_PANEL: String = "reader_brightness_panel"
+    const val READER_AUTO_WEBTOON_BANNER: String = "reader_auto_webtoon_banner"
 }

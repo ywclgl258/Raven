@@ -114,8 +114,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenMorphIcon
@@ -142,7 +145,9 @@ import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReaderMode
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import java.util.UUID
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -190,37 +195,80 @@ fun ReaderScreen(
     }
     val currentKeyboardHandler by rememberUpdatedState(keyboardHandler)
     val currentRegisterKeyboardHandler by rememberUpdatedState(registerKeyboardHandler)
+    val sessionToken = remember(viewModel) {
+        "reader_${System.identityHashCode(viewModel)}_${UUID.randomUUID()}"
+    }
+    var windowSession by remember(viewModel, navigator) { mutableStateOf<ReaderWindowSession?>(null) }
 
-    // Sync immersive system bars, window brightness, and keepScreenOn with Activity host.
-    LaunchedEffect(uiState.chromeVisible, navigator) {
-        navigator.setSystemBarsVisible(uiState.chromeVisible)
+    // Acquire an ownership-scoped window session and register hardware listeners; releasing on exit
+    // only resets window attributes when this screen is still the active owner (prevents A->B race).
+    DisposableEffect(viewModel, navigator) {
+        val session = navigator.acquireWindowSession(
+            sessionToken = sessionToken,
+            fallbackRegisterVolumeKeyHandler = currentRegisterVolume,
+        )
+        windowSession = session
+        session.registerVolumeKeyHandler { up, isLongPress ->
+            viewModel.handleVolumeKey(up = up, isLongPress = isLongPress)
+        }
+        val snapshot = viewModel.uiState.value
+        session.setSystemBarsVisible(snapshot.chromeVisible)
+        session.setReaderBrightness(snapshot.effectiveBrightnessFloat)
+        session.setKeepScreenOn(snapshot.preferences.keepScreenOn)
+        val unregisterKeyboard = currentRegisterKeyboardHandler { event -> currentKeyboardHandler(event) }
+        onDispose {
+            unregisterKeyboard()
+            viewModel.flushProgress()
+            session.release()
+            if (windowSession === session) {
+                windowSession = null
+            }
+        }
     }
-    LaunchedEffect(uiState.effectiveBrightnessFloat, navigator) {
-        navigator.setReaderBrightness(uiState.effectiveBrightnessFloat)
+
+    // Sync immersive system bars, window brightness, and keepScreenOn through the owned window session.
+    LaunchedEffect(uiState.chromeVisible, windowSession) {
+        windowSession?.setSystemBarsVisible(uiState.chromeVisible)
     }
-    LaunchedEffect(uiState.preferences.keepScreenOn, navigator) {
-        navigator.setKeepScreenOn(uiState.preferences.keepScreenOn)
+    LaunchedEffect(uiState.effectiveBrightnessFloat, windowSession) {
+        windowSession?.setReaderBrightness(uiState.effectiveBrightnessFloat)
+    }
+    LaunchedEffect(uiState.preferences.keepScreenOn, windowSession) {
+        windowSession?.setKeepScreenOn(uiState.preferences.keepScreenOn)
+    }
+
+    // Auto-dismiss the 3-second Auto-Webtoon undo banner once its window expires.
+    LaunchedEffect(uiState.autoWebtoonUndoFromMode) {
+        if (uiState.autoWebtoonUndoFromMode != null) {
+            delay(3_000L)
+            viewModel.dismissAutoWebtoonBanner()
+        }
+    }
+
+    val openWorkDetail: () -> Unit = {
+        val detail = uiState.activeDetail ?: uiState.detail
+        val activeParent = parent ?: detail?.let { resolveReaderParent(it, null) }
+        val targetSiteId = detail?.item?.siteId ?: uiState.siteId
+        val targetMediaId = activeParent?.seriesId?.takeIf(String::isNotBlank)
+            ?: detail?.item?.id?.takeIf(String::isNotBlank)
+            ?: uiState.displayMediaId
+        val targetUrl = activeParent?.url?.takeIf(String::isNotBlank)
+            ?: detail?.item?.url?.takeIf(String::isNotBlank)
+            ?: uiState.activeUrl
+        viewModel.dismissSheet()
+        navigator.openGallery(
+            siteId = targetSiteId,
+            mediaId = targetMediaId,
+            url = targetUrl,
+            offlineOnly = uiState.offlineOnly,
+            queueToken = null,
+            parent = activeParent,
+        )
     }
 
     // Request focus so Compose preview key events capture hardware volume keys when active.
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
-    }
-
-    // Register optional Activity-level volume key hook and restore window attributes + flush progress on exit.
-    DisposableEffect(viewModel, navigator) {
-        currentRegisterVolume { up, isLongPress ->
-            viewModel.handleVolumeKey(up = up, isLongPress = isLongPress)
-        }
-        val unregisterKeyboard = currentRegisterKeyboardHandler { event -> currentKeyboardHandler(event) }
-        onDispose {
-            unregisterKeyboard()
-            currentRegisterVolume(null)
-            viewModel.flushProgress()
-            navigator.setSystemBarsVisible(true)
-            navigator.setReaderBrightness(-1f)
-            navigator.setKeepScreenOn(false)
-        }
     }
 
     // Also pause active auto-page loop and flush reading progress when the screen stops; resume on start.
@@ -413,7 +461,7 @@ fun ReaderScreen(
                                 reverseLayout = false,
                                 uiState = uiState,
                                 events = viewModel.events,
-                                onPageChanged = { page -> viewModel.onVisiblePagesChanged(page, setOf(page)) },
+                                onLogicalPageChanged = viewModel::onLogicalPageChanged,
                                 onSingleTap = viewModel::toggleChrome,
                                 onRetryPage = viewModel::retryPage,
                                 onZoomedChanged = viewModel::onInteractionStateChanged,
@@ -427,7 +475,7 @@ fun ReaderScreen(
                                 reverseLayout = true,
                                 uiState = uiState,
                                 events = viewModel.events,
-                                onPageChanged = { page -> viewModel.onVisiblePagesChanged(page, setOf(page)) },
+                                onLogicalPageChanged = viewModel::onLogicalPageChanged,
                                 onSingleTap = viewModel::toggleChrome,
                                 onRetryPage = viewModel::retryPage,
                                 onZoomedChanged = viewModel::onInteractionStateChanged,
@@ -440,7 +488,7 @@ fun ReaderScreen(
                             val nav = remember(
                                 uiState.pageNumbers, uiState.effectiveSpread, uiState.pageAspectRatios,
                                 uiState.preferences.combineCover, uiState.preferences.spreadPageOffset,
-                                uiState.preferences.spreadSoloWidePages,
+                                uiState.preferences.spreadPageShift, uiState.preferences.spreadSoloWidePages,
                             ) { uiState.spreadNavigator }
                             if (nav != null) {
                                 SpreadReaderViewport(
@@ -502,7 +550,45 @@ fun ReaderScreen(
                 totalPages = uiState.displayTotalPages,
                 progressPercent = uiState.progressPercent,
                 autoPageIntervalSeconds = uiState.autoPageIntervalSeconds,
+                widePageHalf = uiState.currentWidePageHalf,
+                smoothStripScroll = uiState.smoothStripScroll,
+                autoScrollSpeedDp = uiState.preferences.autoScrollSpeedDp,
             )
+        }
+
+        // 3-second Undo Pill after Auto-Webtoon switches a webtoon into STRIP mode
+        AnimatedVisibility(
+            visible = uiState.autoWebtoonUndoFromMode != null,
+            enter = if (motionReduced) EnterTransition.None else fadeIn(tween(150)) + slideInVertically { -it },
+            exit = if (motionReduced) ExitTransition.None else fadeOut(tween(120)) + slideOutVertically { -it },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = if (uiState.chromeVisible) 92.dp else 44.dp, start = 16.dp, end = 16.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .ravenFrostedSurface(
+                        reduceTransparency = reduceTransparency,
+                        shape = RavenShapes.PillShape,
+                        borderColor = colors.rimHighlight,
+                    )
+                    .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                    .testTag(ReaderTestTags.READER_AUTO_WEBTOON_BANNER),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "已自动切换条漫",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.inkPrimary,
+                )
+                RavenTextButton(
+                    text = "切回翻页",
+                    onClick = viewModel::undoAutoWebtoonSwitch,
+                    size = RavenButtonSize.Small,
+                    tone = RavenTextButtonTone.Primary,
+                )
+            }
         }
 
         // Top Frosted Chrome Bar
@@ -549,7 +635,7 @@ fun ReaderScreen(
                 actions = {
                     if (uiState.detail != null) {
                         IconButton(
-                            onClick = navigator::navigateBack,
+                            onClick = openWorkDetail,
                             modifier = Modifier.testTag(ReaderTestTags.READER_OPEN_DETAIL),
                         ) {
                             Icon(
@@ -691,8 +777,10 @@ fun ReaderScreen(
                                     currentMode = uiState.preferences.mode,
                                     currentFit = uiState.preferences.fit,
                                     isLandscapeViewport = uiState.isLandscapeViewport,
+                                    stripPageGapDp = uiState.preferences.stripPageGapDp,
                                     onSelectMode = viewModel::setReadingMode,
                                     onSelectFit = viewModel::setReaderFit,
+                                    onSelectStripGap = viewModel::setStripPageGapDp,
                                 )
                             }
                             ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE -> {
@@ -768,13 +856,19 @@ fun ReaderScreen(
             }
         }
 
-        // Snackbar Host
+        // Snackbar Host (dynamically lifts above serial chapter bar & inline quick panels)
+        val snackbarBottomPadding = when {
+            !uiState.chromeVisible -> 44.dp
+            uiState.activeQuickPanel != ReaderQuickPanel.NONE -> 296.dp
+            uiState.isSerialComic -> 208.dp
+            else -> 136.dp
+        }
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (uiState.chromeVisible) 136.dp else 44.dp),
+                .padding(bottom = snackbarBottomPadding),
         )
     }
 
@@ -784,7 +878,13 @@ fun ReaderScreen(
             ReaderThumbnailsSheet(
                 uiState = uiState,
                 onLoadThumbnailBitmap = viewModel::loadThumbnailBitmap,
-                onSelectPage = { page -> viewModel.jumpToPage(page, closeOverlays = true) },
+                onSelectPage = { page ->
+                    viewModel.jumpToPage(
+                        page = page,
+                        closeOverlays = true,
+                        chapterId = uiState.displayMediaId,
+                    )
+                },
                 onDismiss = viewModel::dismissSheet,
             )
         }
@@ -811,7 +911,7 @@ fun ReaderScreen(
                 uiState = uiState,
                 onSelectChapter = viewModel::openChapter,
                 onRefresh = viewModel::refreshChapters,
-                onOpenDetail = navigator::navigateBack,
+                onOpenDetail = openWorkDetail,
                 onDismiss = viewModel::dismissSheet,
             )
         }
@@ -828,6 +928,13 @@ fun ReaderScreen(
                 onAutoTrimMarginsChange = viewModel::setAutoTrimMargins,
                 onCombineCoverChange = viewModel::setCombineCover,
                 onSpreadSoloWidePagesChange = viewModel::setSpreadSoloWidePages,
+                onToggleSpreadShift = viewModel::toggleSpreadPageShift,
+                onSelectTapZonePreset = viewModel::setTapZonePreset,
+                onTapZonesReversedChange = viewModel::setTapZonesReversed,
+                onStripPageGapChange = viewModel::setStripPageGapDp,
+                onSmartEdgeBackgroundChange = viewModel::setSmartEdgeBackground,
+                onAutoWebtoonDetectChange = viewModel::setAutoWebtoonDetect,
+                onMemoryBudgetMbChange = viewModel::setMemoryBudgetMb,
                 onAutoScrollSpeedChange = viewModel::setAutoScrollSpeedDp,
                 onSmoothStripScrollChange = viewModel::setSmoothStripScroll,
                 onResumeStripScrollAfterTouchChange = viewModel::setResumeStripScrollAfterTouch,
@@ -857,8 +964,8 @@ fun ReaderScreen(
             steps = listOf(
                 RavenTutorialStep(
                     badge = "连载沉浸阅读",
-                    title = "垂直模式无缝下滑下一话",
-                    description = "在条漫（垂直下滑）模式下阅读连载漫画时，滑至本话末尾会自动在后台加载并拼接下一话，无需刷新页面即可一直往下滑。",
+                    title = "条漫章末上拉切话 · 连续滚动自动衔接",
+                    description = "在条漫模式下阅读连载漫画时，接近章末会自动预热下一话；滑至底部继续上拉即可切往下一话，开启「平滑连续滚动」时则会自动无缝拼接后续章节。",
                     icon = Icons.Outlined.AutoStories,
                 ),
                 RavenTutorialStep(

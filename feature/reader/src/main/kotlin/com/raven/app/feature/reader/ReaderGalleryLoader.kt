@@ -29,6 +29,7 @@ internal class ReaderGalleryLoader(
     private val sharedAspectRatios: MutableMap<Int, Float>,
     private val update: ((ReaderUiState) -> ReaderUiState) -> Unit,
     private val emitEvent: suspend (ReaderEvent) -> Unit,
+    private val onRatiosSeeded: () -> Unit = {},
 ) {
     private val siteId = initialState.siteId
     private val mediaId = initialState.mediaId
@@ -162,6 +163,7 @@ internal class ReaderGalleryLoader(
 
                 emitEvent(ReaderEvent.ScrollToPage(page = initialPage, scrollOffsetPx = initialOffset))
                 progressStore.schedule(page = initialPage, scrollOffsetPx = initialOffset)
+                if (sharedAspectRatios.isNotEmpty()) onRatiosSeeded()
                 chapters.prepare(detail, prepared?.catalog)
             } catch (ce: CancellationException) {
                 throw ce

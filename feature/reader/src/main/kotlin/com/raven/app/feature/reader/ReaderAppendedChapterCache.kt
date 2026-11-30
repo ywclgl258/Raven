@@ -2,6 +2,7 @@ package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.media.reader.ReaderBuffer
+import com.raven.app.core.media.reader.ReaderBufferState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
@@ -35,7 +36,12 @@ internal class ReaderAppendedChapterCache(
 
 
     /** (Re)creates the buffer for an appended chapter and mirrors its window into the UI state. */
-    fun attach(chapter: SerialStripChapter, preferOriginal: Boolean) {
+    fun attach(
+        chapter: SerialStripChapter,
+        preferOriginal: Boolean,
+        initialPage: Int? = null,
+        initialVisible: Set<Int>? = null,
+    ) {
         val chapterId = chapter.mediaId
         collectJobs.remove(chapterId)?.cancel()
         buffers.remove(chapterId)?.close()
@@ -80,8 +86,15 @@ internal class ReaderAppendedChapterCache(
             }
         }
         collectJobs[chapterId] = collectJob
-        val firstPage = chapter.pageNumbers.firstOrNull() ?: 1
-        buffer.updateWindow(page = firstPage, visible = setOf(firstPage))
+        val anchor = initialPage?.let { nearestPageIn(chapter.pageNumbers, it) }
+            ?: chapter.pageNumbers.firstOrNull()
+            ?: 1
+        val visible = initialVisible
+            ?.filter { it in chapter.pageNumbers }
+            ?.toSet()
+            ?.ifEmpty { setOf(anchor) }
+            ?: setOf(anchor)
+        buffer.updateWindow(page = anchor, visible = visible)
     }
 
     /** Retries a page when the chapter still has a live buffer. Returns false when it must be reattached. */
@@ -115,9 +128,29 @@ internal class ReaderAppendedChapterCache(
             }
         }
         val toEvict = buffers.keys.filter { it !in keepIds }
+        if (toEvict.isEmpty()) return
+        val evictedSet = toEvict.toHashSet()
         for (chapterId in toEvict) {
             collectJobs.remove(chapterId)?.cancel()
             buffers.remove(chapterId)?.close()
+        }
+        // Clear strong LoadedReaderPage.bitmap references in UI state while preserving cached
+        // pageAspectRatios so reverse scrolling never causes placeholder height jumps.
+        update { state ->
+            if (state.appendedChapters.none { it.mediaId in evictedSet }) return@update state
+            state.copy(
+                appendedChapters = state.appendedChapters.map { chapter ->
+                    if (chapter.mediaId in evictedSet) {
+                        val preservedRatios = chapter.pageAspectRatios.ifEmpty { ratios[chapter.mediaId]?.toMap().orEmpty() }
+                        chapter.copy(
+                            bufferState = ReaderBufferState(),
+                            pageAspectRatios = preservedRatios,
+                        )
+                    } else {
+                        chapter
+                    }
+                },
+            )
         }
     }
 
@@ -127,7 +160,15 @@ internal class ReaderAppendedChapterCache(
         val activeIds = buffers.keys.toList()
         for (chapterId in activeIds) {
             val chapter = byId[chapterId] ?: continue
-            attach(chapter = chapter, preferOriginal = preferOriginal)
+            val existingState = buffers[chapterId]?.state?.value ?: chapter.bufferState
+            val anchor = existingState.anchorPage.takeIf { it > 0 }
+            val visible = existingState.visiblePages.takeIf { it.isNotEmpty() }
+            attach(
+                chapter = chapter,
+                preferOriginal = preferOriginal,
+                initialPage = anchor,
+                initialVisible = visible,
+            )
         }
     }
 
