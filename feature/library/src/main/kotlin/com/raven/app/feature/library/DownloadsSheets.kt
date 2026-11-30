@@ -10,20 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Cancel
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.OfflinePin
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Verified
-import androidx.compose.material.icons.outlined.VerticalAlignTop
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -46,6 +33,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.DownloadItem
@@ -84,7 +72,7 @@ internal fun DownloadItemActionSheet(
                     addedRow = true
                     RavenGroupedRow(
                         title = "离线打开",
-                        icon = Icons.Outlined.OfflinePin,
+                        icon = RavenIcons.Outlined.OfflinePin,
                         showChevron = true,
                         onClick = {
                             onDismiss()
@@ -97,7 +85,7 @@ internal fun DownloadItemActionSheet(
                     addedRow = true
                     RavenGroupedRow(
                         title = "暂停下载",
-                        icon = Icons.Outlined.Pause,
+                        icon = RavenIcons.Outlined.Pause,
                         onClick = {
                             onDismiss()
                             onPause()
@@ -109,7 +97,7 @@ internal fun DownloadItemActionSheet(
                     addedRow = true
                     RavenGroupedRow(
                         title = "继续下载",
-                        icon = Icons.Outlined.PlayArrow,
+                        icon = RavenIcons.Outlined.PlayArrow,
                         onClick = {
                             onDismiss()
                             onResume()
@@ -121,7 +109,7 @@ internal fun DownloadItemActionSheet(
                     addedRow = true
                     RavenGroupedRow(
                         title = "立即重试",
-                        icon = Icons.Outlined.Refresh,
+                        icon = RavenIcons.Outlined.Refresh,
                         onClick = {
                             onDismiss()
                             onRetry()
@@ -133,7 +121,7 @@ internal fun DownloadItemActionSheet(
                     addedRow = true
                     RavenGroupedRow(
                         title = "置顶优先下载",
-                        icon = Icons.Outlined.VerticalAlignTop,
+                        icon = RavenIcons.Outlined.VerticalAlignTop,
                         onClick = {
                             onDismiss()
                             onPrioritize()
@@ -145,7 +133,7 @@ internal fun DownloadItemActionSheet(
                     addedRow = true
                     RavenGroupedRow(
                         title = if (item.kind == DownloadKind.VIDEO) "上移一位" else "提高队列优先级",
-                        icon = Icons.Outlined.KeyboardArrowUp,
+                        icon = RavenIcons.Outlined.KeyboardArrowUp,
                         onClick = {
                             onDismiss()
                             onMoveUp()
@@ -157,7 +145,7 @@ internal fun DownloadItemActionSheet(
                     addedRow = true
                     RavenGroupedRow(
                         title = if (item.kind == DownloadKind.VIDEO) "下移一位" else "降低队列优先级",
-                        icon = Icons.Outlined.KeyboardArrowDown,
+                        icon = RavenIcons.Outlined.KeyboardArrowDown,
                         onClick = {
                             onDismiss()
                             onMoveDown()
@@ -168,7 +156,7 @@ internal fun DownloadItemActionSheet(
                 RavenGroupedRow(
                     title = "设置分组",
                     value = item.groupName.ifBlank { "未分组" },
-                    icon = Icons.Outlined.Folder,
+                    icon = RavenIcons.Outlined.Folder,
                     showChevron = true,
                     onClick = {
                         onDismiss()
@@ -180,7 +168,7 @@ internal fun DownloadItemActionSheet(
                     RavenGroupedRow(
                         title = "检查完整性与修复缺页",
                         subtitle = "逐页校验已下载图片是否缺失或损坏",
-                        icon = Icons.Outlined.Verified,
+                        icon = RavenIcons.Outlined.Verified,
                         showChevron = true,
                         onClick = {
                             onDismiss()
@@ -195,7 +183,7 @@ internal fun DownloadItemActionSheet(
                 RavenGroupedRow(
                     title = if (item.pinnedKeep) "取消保留" else "保留此下载",
                     subtitle = "批量清理与自动清理时默认跳过已标记保留的下载",
-                    icon = Icons.Outlined.Lock,
+                    icon = if (item.pinnedKeep) RavenIcons.Filled.Lock else RavenIcons.Outlined.Lock,
                     onClick = {
                         onDismiss()
                         onTogglePinnedKeep()
@@ -206,7 +194,7 @@ internal fun DownloadItemActionSheet(
                     RavenGroupedRow(
                         title = "取消排队",
                         subtitle = "移出进行中队列，保留已下载缓存以便后续重试",
-                        icon = Icons.Outlined.Cancel,
+                        icon = RavenIcons.Outlined.Cancel,
                         onClick = {
                             onDismiss()
                             onCancelQueued()
@@ -216,7 +204,7 @@ internal fun DownloadItemActionSheet(
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "删除下载与缓存文件",
-                    icon = Icons.Outlined.DeleteOutline,
+                    icon = RavenIcons.Outlined.DeleteOutline,
                     destructive = true,
                     onClick = {
                         onDismiss()
@@ -313,7 +301,7 @@ internal fun GalleryIntegrityAuditSheet(
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CircularProgressIndicator(
+                        RavenCircularProgress(
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
                             color = colors.crimson,

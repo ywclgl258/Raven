@@ -25,12 +25,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,6 +59,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -245,7 +240,7 @@ internal fun DownloadSectionHeader(
         )
         IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
             Icon(
-                imageVector = Icons.Outlined.ExpandMore,
+                imageVector = RavenIcons.Outlined.ExpandMore,
                 contentDescription = if (section.isCollapsed) "展开${section.title}" else "收起${section.title}",
                 tint = colors.inkSecondary,
                 modifier = Modifier.graphicsLayer { rotationZ = chevronRotation.value },
@@ -317,7 +312,7 @@ internal fun DownloadLayoutSheet(
                     title = "管理自定义分组",
                     subtitle = "新建、批量归类、重命名或合并",
                     value = "$customGroupCount 个",
-                    icon = Icons.Outlined.Folder,
+                    icon = RavenIcons.Outlined.Folder,
                     showChevron = true,
                     onClick = onManageGroups,
                     modifier = Modifier.testTag("downloads_manage_groups"),
@@ -399,13 +394,13 @@ internal fun DownloadGroupManagerSheet(
                                 onClick = { onRename(group) },
                                 modifier = Modifier.testTag("rename_group_${group.name}"),
                             ) {
-                                Icon(Icons.Outlined.Edit, contentDescription = "重命名${group.name}", tint = colors.inkSecondary)
+                                Icon(RavenIcons.Outlined.Edit, contentDescription = "重命名${group.name}", tint = colors.inkSecondary)
                             }
                             IconButton(
                                 onClick = { onClear(group) },
                                 modifier = Modifier.testTag("clear_group_${group.name}"),
                             ) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "移除分组${group.name}", tint = colors.error)
+                                Icon(RavenIcons.Outlined.DeleteOutline, contentDescription = "移除分组${group.name}", tint = colors.error)
                             }
                         }
                     }

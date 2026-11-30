@@ -16,17 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.ManageAccounts
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SyncProblem
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +52,7 @@ import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ambientHeroGlow
@@ -110,7 +100,7 @@ fun ProfileScreenContent(
                     modifier = Modifier.testTag("profile_settings_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Settings,
+                        imageVector = RavenIcons.Outlined.Settings,
                         contentDescription = "设置",
                         tint = colors.inkPrimary,
                     )
@@ -223,7 +213,7 @@ fun ProfileScreenContent(
                         RavenEmptyState(
                             title = "还没有观看或阅读记录",
                             message = "浏览视频、漫画、写真或音声后，未看完的作品与订阅更新会自动汇集到这里。",
-                            icon = Icons.Outlined.BookmarkBorder,
+                            icon = RavenIcons.Outlined.BookmarkBorder,
                             actionLabel = "前往搜索发现",
                             onActionClick = { navigator.openSearch() },
                         )
@@ -298,9 +288,9 @@ private fun ProfileAccountSyncOverviewCard(
                 text = syncLabel,
                 tone = syncTone,
                 icon = when {
-                    uiState.webDavHasConflict -> Icons.Outlined.SyncProblem
-                    uiState.webDavLastSyncAt > 0L -> Icons.Outlined.CloudDone
-                    else -> Icons.Outlined.CloudOff
+                    uiState.webDavHasConflict -> RavenIcons.Outlined.SyncProblem
+                    uiState.webDavLastSyncAt > 0L -> RavenIcons.Filled.CloudDone
+                    else -> RavenIcons.Outlined.CloudOff
                 },
             )
         }
@@ -320,7 +310,7 @@ private fun ProfileAccountSyncOverviewCard(
                 },
                 size = RavenButtonSize.Small,
                 variant = RavenSecondaryButtonVariant.Surface2,
-                leadingIcon = Icons.Outlined.ManageAccounts,
+                leadingIcon = RavenIcons.Outlined.ManageAccounts,
                 modifier = Modifier.weight(1f),
             )
             RavenSecondaryButton(
@@ -332,7 +322,7 @@ private fun ProfileAccountSyncOverviewCard(
                 } else {
                     RavenSecondaryButtonVariant.Surface2
                 },
-                leadingIcon = if (uiState.webDavHasConflict) Icons.Outlined.SyncProblem else Icons.Outlined.CloudDone,
+                leadingIcon = if (uiState.webDavHasConflict) RavenIcons.Outlined.SyncProblem else RavenIcons.Outlined.CloudDone,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -350,7 +340,7 @@ private fun ProfileActivityLinks(uiState: ProfileUiState, navigator: LibraryNavi
             title = "订阅与更新",
             subtitle = "标签、保存的搜索与连载追更的统一收件箱",
             value = if (uiState.unreadInboxCount > 0) "${uiState.unreadInboxCount} 条未读" else "已全部阅读",
-            icon = Icons.Outlined.NotificationsActive,
+            icon = if (uiState.unreadInboxCount > 0) RavenIcons.Filled.NotificationsActive else RavenIcons.Outlined.NotificationsActive,
             iconTint = if (uiState.unreadInboxCount > 0) colors.crimson else colors.inkPrimary,
             showChevron = true,
             onClick = navigator::openGlobalInbox,
@@ -360,7 +350,7 @@ private fun ProfileActivityLinks(uiState: ProfileUiState, navigator: LibraryNavi
         RavenGroupedRow(
             title = "观看与阅读历史",
             value = "${uiState.totalHistoryCount} 条",
-            icon = Icons.Outlined.History,
+            icon = RavenIcons.Outlined.History,
             showChevron = true,
             onClick = navigator::openHistory,
             modifier = Modifier.testTag("profile_history_row"),
@@ -369,7 +359,7 @@ private fun ProfileActivityLinks(uiState: ProfileUiState, navigator: LibraryNavi
         RavenGroupedRow(
             title = "观看与阅读统计",
             subtitle = "时长、页数、站点分布与标签偏好",
-            icon = Icons.Outlined.BarChart,
+            icon = RavenIcons.Outlined.BarChart,
             showChevron = true,
             onClick = navigator::openStats,
             modifier = Modifier.testTag("profile_stats_row"),
@@ -565,7 +555,7 @@ private fun ProfileHeroFeatureCard(
                     modifier = Modifier.testTag("profile_hero_cta"),
                     variant = RavenPrimaryButtonVariant.Cta,
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                    leadingIcon = Icons.Rounded.PlayArrow,
+                    leadingIcon = RavenIcons.Filled.PlayArrow,
                 )
             }
         }

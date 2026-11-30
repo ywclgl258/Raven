@@ -20,18 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.OfflinePin
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,8 +41,10 @@ import kotlinx.coroutines.delay
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -146,7 +138,7 @@ internal fun DownloadPosterCard(
                 )
                 if (selectionMode) {
                     Icon(
-                        imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                        imageVector = if (selected) RavenIcons.Filled.CheckCircle else RavenIcons.Outlined.RadioButtonUnchecked,
                         contentDescription = if (selected) "已选中" else "未选中",
                         tint = if (selected) colors.crimson else colors.inkPrimary,
                         modifier = Modifier
@@ -170,7 +162,7 @@ internal fun DownloadPosterCard(
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Lock,
+                            imageVector = RavenIcons.Filled.Lock,
                             contentDescription = "已标记保留",
                             tint = colors.crimson,
                             modifier = Modifier.size(12.dp),
@@ -192,13 +184,13 @@ internal fun DownloadPosterCard(
                                 .fillMaxWidth(),
                         )
                     } else if (item.status == DownloadStatus.DOWNLOADING) {
-                        LinearProgressIndicator(
+                        RavenLinearProgress(
                             color = colors.crimson,
                             trackColor = colors.inkPrimary.copy(alpha = 0.22f),
+                            height = 3.dp,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .height(3.dp),
+                                .fillMaxWidth(),
                         )
                     }
                 }
@@ -265,13 +257,13 @@ internal fun DownloadPosterCard(
                     ) {
                         Icon(
                             imageVector = when (item.status) {
-                                DownloadStatus.COMPLETED -> Icons.Outlined.OfflinePin
+                                DownloadStatus.COMPLETED -> RavenIcons.Filled.OfflinePin
                                 DownloadStatus.DOWNLOADING,
                                 DownloadStatus.QUEUED,
-                                DownloadStatus.RETRY_WAIT -> Icons.Outlined.Pause
-                                DownloadStatus.PAUSED -> Icons.Outlined.PlayArrow
+                                DownloadStatus.RETRY_WAIT -> RavenIcons.Outlined.Pause
+                                DownloadStatus.PAUSED -> RavenIcons.Outlined.PlayArrow
                                 DownloadStatus.FAILED,
-                                DownloadStatus.CANCELLED -> Icons.Outlined.Refresh
+                                DownloadStatus.CANCELLED -> RavenIcons.Outlined.Refresh
                             },
                             contentDescription = item.primaryActionLabel(),
                             tint = if (item.status == DownloadStatus.COMPLETED) colors.success else colors.inkPrimary,
@@ -283,7 +275,7 @@ internal fun DownloadPosterCard(
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.MoreVert,
+                            imageVector = RavenIcons.Outlined.MoreVert,
                             contentDescription = "更多选项",
                             tint = colors.inkSecondary,
                             modifier = Modifier.size(18.dp),
@@ -368,7 +360,7 @@ internal fun DownloadItemCard(
         ) {
             if (selectionMode) {
                 Icon(
-                    imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                    imageVector = if (selected) RavenIcons.Filled.CheckCircle else RavenIcons.Outlined.RadioButtonUnchecked,
                     contentDescription = if (selected) "已选中" else "未选中",
                     tint = if (selected) colors.crimson else colors.inkSecondary,
                     modifier = Modifier.size(22.dp),
@@ -464,13 +456,13 @@ internal fun DownloadItemCard(
                     ) {
                         Icon(
                             imageVector = when (item.status) {
-                                DownloadStatus.COMPLETED -> Icons.Outlined.OfflinePin
+                                DownloadStatus.COMPLETED -> RavenIcons.Filled.OfflinePin
                                 DownloadStatus.DOWNLOADING,
                                 DownloadStatus.QUEUED,
-                                DownloadStatus.RETRY_WAIT -> Icons.Outlined.Pause
-                                DownloadStatus.PAUSED -> Icons.Outlined.PlayArrow
+                                DownloadStatus.RETRY_WAIT -> RavenIcons.Outlined.Pause
+                                DownloadStatus.PAUSED -> RavenIcons.Outlined.PlayArrow
                                 DownloadStatus.FAILED,
-                                DownloadStatus.CANCELLED -> Icons.Outlined.Refresh
+                                DownloadStatus.CANCELLED -> RavenIcons.Outlined.Refresh
                             },
                             contentDescription = item.primaryActionLabel(),
                             tint = if (item.status == DownloadStatus.COMPLETED) colors.success else colors.inkPrimary,
@@ -482,7 +474,7 @@ internal fun DownloadItemCard(
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.MoreVert,
+                            imageVector = RavenIcons.Outlined.MoreVert,
                             contentDescription = "更多选项",
                             tint = colors.inkSecondary,
                             modifier = Modifier.size(18.dp),
@@ -502,12 +494,12 @@ internal fun DownloadItemCard(
                         .clip(RavenShapes.PillShape),
                 )
             } else if (item.status == DownloadStatus.DOWNLOADING) {
-                LinearProgressIndicator(
+                RavenLinearProgress(
                     color = colors.crimson,
                     trackColor = colors.inkPrimary.copy(alpha = 0.22f),
+                    height = 3.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp)
                         .clip(RavenShapes.PillShape),
                 )
             }

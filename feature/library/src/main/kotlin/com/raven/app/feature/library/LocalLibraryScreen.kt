@@ -18,13 +18,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FolderZip
-import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +56,7 @@ import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenToolbarAction
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.storage.LocalBook
 import com.raven.app.core.media.storage.LocalLibraryImporter
@@ -698,7 +692,7 @@ private fun LocalLibraryContents(
                             } else {
                                 "尝试更换关键词或切换类型筛选。"
                             },
-                            icon = Icons.Outlined.FolderZip,
+                            icon = RavenIcons.Outlined.FolderZip,
                             actionLabel = if (uiState.totalCount == 0) "导入 CBZ / ZIP" else null,
                             onActionClick = if (uiState.totalCount == 0) launchArchivePicker else null,
                         )
@@ -741,21 +735,21 @@ private fun LocalLibraryContents(
                     RavenToolbarAction(
                         id = "select_all",
                         label = "全选",
-                        icon = Icons.Outlined.SelectAll,
+                        icon = RavenIcons.Outlined.SelectAll,
                         enabled = uiState.books.isNotEmpty(),
                         onClick = viewModel::selectAllVisible,
                     ),
                     RavenToolbarAction(
                         id = "add_to_shelf",
                         label = "加入片单",
-                        icon = Icons.Outlined.BookmarkBorder,
+                        icon = RavenIcons.Outlined.BookmarkBorder,
                         enabled = uiState.selectedIds.isNotEmpty(),
                         onClick = onAddToShelf,
                     ),
                     RavenToolbarAction(
                         id = "delete",
                         label = "删除",
-                        icon = Icons.Outlined.DeleteOutline,
+                        icon = RavenIcons.Outlined.DeleteOutline,
                         destructive = true,
                         enabled = uiState.selectedIds.isNotEmpty(),
                         onClick = onDeleteBatch,
@@ -791,7 +785,7 @@ private fun LocalLibraryHeader(
             navigationIcon = {
                 IconButton(onClick = onNavigateBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -803,7 +797,7 @@ private fun LocalLibraryHeader(
                     modifier = Modifier.testTag("local_library_multiselect_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.CheckBox,
+                        imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
                         contentDescription = "批量管理",
                         tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
                     )
@@ -829,7 +823,7 @@ private fun LocalLibraryHeader(
                 modifier = Modifier.testTag("local_library_multiselect_button"),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.CheckBox,
+                    imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
                     contentDescription = "批量管理",
                     tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
                 )

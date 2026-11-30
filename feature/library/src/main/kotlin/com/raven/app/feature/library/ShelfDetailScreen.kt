@@ -22,18 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.OfflinePin
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +51,7 @@ import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.model.MediaKind
@@ -182,7 +171,7 @@ internal fun ShelfDetailScreenBody(
             navigationIcon = {
                 IconButton(onClick = navigator::navigateBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -195,7 +184,7 @@ internal fun ShelfDetailScreenBody(
                         modifier = Modifier.testTag("shelf_offline_prep_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.CloudDownload,
+                            imageVector = RavenIcons.Outlined.CloudDownload,
                             contentDescription = "离线准备",
                             tint = colors.inkPrimary,
                         )
@@ -205,7 +194,7 @@ internal fun ShelfDetailScreenBody(
                         modifier = Modifier.testTag("shelf_sort_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Sort,
+                            imageVector = RavenIcons.AutoMirrored.Sort,
                             contentDescription = "视图排序",
                             tint = colors.inkPrimary,
                         )
@@ -215,7 +204,7 @@ internal fun ShelfDetailScreenBody(
                         modifier = Modifier.testTag("shelf_edit_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Edit,
+                            imageVector = RavenIcons.Outlined.Edit,
                             contentDescription = "编辑片单",
                             tint = colors.inkPrimary,
                         )
@@ -299,7 +288,7 @@ internal fun ShelfDetailScreenBody(
                                 .testTag("shelf_toggle_filters_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.FilterList,
+                                imageVector = RavenIcons.Outlined.FilterList,
                                 contentDescription = "展开筛选",
                                 tint = if (uiState.filterState.hasActiveFilters) colors.crimson else colors.inkPrimary,
                             )
@@ -567,7 +556,7 @@ private fun ShelfHeaderActionsCard(
             RavenStatusPill(
                 text = "已离线 ${uiState.offlinePrep.readyItems.size}",
                 tone = RavenStatusTone.SUCCESS,
-                icon = Icons.Outlined.CloudDone,
+                icon = RavenIcons.Filled.CloudDone,
             )
             if (uiState.offlinePrep.queuedItems.isNotEmpty()) {
                 RavenStatusPill(
@@ -596,7 +585,7 @@ private fun ShelfHeaderActionsCard(
                 enabled = uiState.visibleEntries.isNotEmpty(),
                 variant = RavenPrimaryButtonVariant.Cta,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                leadingIcon = Icons.Outlined.PlayArrow,
+                leadingIcon = RavenIcons.Filled.PlayArrow,
                 maxLines = 2,
             )
 
@@ -608,7 +597,7 @@ private fun ShelfHeaderActionsCard(
                     .testTag("shelf_sequential_offline_button"),
                 enabled = uiState.offlinePrep.readyItems.isNotEmpty(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                leadingIcon = Icons.Outlined.OfflinePin,
+                leadingIcon = RavenIcons.Outlined.OfflinePin,
                 maxLines = 2,
             )
 
@@ -621,7 +610,7 @@ private fun ShelfHeaderActionsCard(
                     .border(0.5.dp, colors.hairline, CircleShape),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.CloudDownload,
+                    imageVector = RavenIcons.Outlined.CloudDownload,
                     contentDescription = "离线准备",
                     tint = colors.inkPrimary,
                     modifier = Modifier.size(20.dp),
@@ -680,7 +669,7 @@ private fun ShelfEntryRow(
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowUp,
+                            imageVector = RavenIcons.Outlined.KeyboardArrowUp,
                             contentDescription = "上移",
                             tint = if (canMoveUp) colors.inkSecondary else colors.inkTertiary.copy(alpha = 0.35f),
                             modifier = Modifier.size(20.dp),
@@ -692,7 +681,7 @@ private fun ShelfEntryRow(
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            imageVector = RavenIcons.Outlined.KeyboardArrowDown,
                             contentDescription = "下移",
                             tint = if (canMoveDown) colors.inkSecondary else colors.inkTertiary.copy(alpha = 0.35f),
                             modifier = Modifier.size(20.dp),
@@ -704,7 +693,7 @@ private fun ShelfEntryRow(
                     modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.MoreVert,
+                        imageVector = RavenIcons.Outlined.MoreVert,
                         contentDescription = "更多操作",
                         tint = colors.inkSecondary,
                         modifier = Modifier.size(20.dp),

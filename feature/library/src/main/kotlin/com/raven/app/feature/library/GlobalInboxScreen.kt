@@ -20,18 +20,8 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DoneAll
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Subscriptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChip
@@ -56,11 +47,13 @@ import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -125,14 +118,14 @@ fun GlobalInboxScreen(
                 modifier = Modifier.testTag("inbox_refresh_all_button"),
             ) {
                 if (uiState.refreshProgress.isRefreshing) {
-                    CircularProgressIndicator(
+                    RavenCircularProgress(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
                         color = colors.crimson,
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Outlined.Refresh,
+                        imageVector = RavenIcons.Outlined.Refresh,
                         contentDescription = "检查订阅更新",
                         tint = colors.inkPrimary,
                     )
@@ -144,7 +137,7 @@ fun GlobalInboxScreen(
                     modifier = Modifier.testTag("inbox_mark_all_read_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DoneAll,
+                        imageVector = RavenIcons.Outlined.DoneAll,
                         contentDescription = "全部标为已读",
                         tint = colors.inkPrimary,
                     )
@@ -196,7 +189,7 @@ fun GlobalInboxScreen(
             RavenGroupedRow(
                 title = "打开作品",
                 subtitle = target.item.title,
-                icon = Icons.Outlined.PlayArrow,
+                icon = RavenIcons.Outlined.PlayArrow,
                 showChevron = true,
                 onClick = {
                     if (!target.isRead) viewModel.markRead(target.id)
@@ -216,7 +209,7 @@ fun GlobalInboxScreen(
             RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
                 title = "删除这条更新",
-                icon = Icons.Outlined.DeleteOutline,
+                icon = RavenIcons.Outlined.DeleteOutline,
                 destructive = true,
                 onClick = {
                     viewModel.deleteInboxItem(target)
@@ -407,7 +400,7 @@ private fun SubscriptionUpdatesHeader(
                     color = colors.inkPrimary,
                 )
                 if (p.totalSources > 0) {
-                    LinearProgressIndicator(
+                    RavenLinearProgress(
                         progress = {
                             (p.completedSources.toFloat() / p.totalSources.toFloat()).coerceIn(0f, 1f)
                         },
@@ -496,7 +489,7 @@ private fun SubscriptionUpdatesEmptyState(
             uiState.inboxUnreadOnly -> "所有标签订阅与保存搜索的新内容均已阅读。"
             else -> "点击刷新按钮可同时检查所有标签订阅与保存搜索的最新作品（首次检查自动建立基线）。"
         },
-        icon = Icons.Outlined.NotificationsActive,
+        icon = RavenIcons.Outlined.NotificationsActive,
         actionLabel = when {
             isSearching -> "清除搜索"
             uiState.inboxUnreadOnly -> "查看全部记录"
@@ -554,7 +547,7 @@ private fun SubscriptionUpdateListRow(
                     .testTag("inbox_list_menu_${entry.id}"),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.MoreVert,
+                    imageVector = RavenIcons.Outlined.MoreVert,
                     contentDescription = "更新操作",
                     tint = colors.inkSecondary,
                     modifier = Modifier.size(18.dp),
@@ -616,7 +609,7 @@ private fun SubscriptionUpdateCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.MoreVert,
+                        imageVector = RavenIcons.Outlined.MoreVert,
                         contentDescription = "更新操作",
                         tint = colors.inkPrimary,
                         modifier = Modifier.size(18.dp),

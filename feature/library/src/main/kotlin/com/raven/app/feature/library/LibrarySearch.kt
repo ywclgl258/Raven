@@ -6,18 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Collections
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.FolderZip
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +38,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.model.DownloadStatus
@@ -209,7 +198,7 @@ internal fun LibrarySearchIconButton(navigator: LibraryNavigator) {
         modifier = Modifier.testTag("library_search_icon_button"),
     ) {
         Icon(
-            imageVector = Icons.Rounded.Search,
+            imageVector = RavenIcons.Outlined.Search,
             contentDescription = "搜索资料库",
             tint = colors.inkPrimary,
         )
@@ -289,7 +278,7 @@ private fun LibrarySearchSheet(
                                     RavenGroupedRow(
                                         title = item.title,
                                         subtitle = "本地导入 · ${item.kind.displayLabel()}",
-                                        icon = Icons.Outlined.FolderZip,
+                                        icon = RavenIcons.Outlined.FolderZip,
                                         showChevron = true,
                                         onClick = {
                                             scope.launch {
@@ -341,17 +330,17 @@ private fun LibrarySearchSheet(
 }
 
 private fun LibrarySearchHit.sourceIcon(): ImageVector = when (source) {
-    "favorites", "media_likes" -> Icons.Outlined.FavoriteBorder
-    "smart_shelves" -> Icons.Outlined.AutoAwesome
-    "shelves", "shelf_items" -> Icons.Outlined.Collections
-    "watch_progress", "reading_progress" -> Icons.Outlined.History
-    "time_bookmarks", "page_bookmarks" -> Icons.Outlined.BookmarkBorder
-    "image_favorites" -> Icons.Outlined.Image
-    "download_items" -> Icons.Outlined.Download
-    "series_follows" -> Icons.Outlined.NotificationsActive
-    "local_media_metadata" -> Icons.Outlined.FolderZip
-    "tag_translations" -> Icons.Outlined.Translate
-    else -> Icons.Outlined.BookmarkBorder
+    "favorites", "media_likes" -> RavenIcons.Outlined.FavoriteBorder
+    "smart_shelves" -> RavenIcons.Outlined.AutoAwesome
+    "shelves", "shelf_items" -> RavenIcons.Outlined.Collections
+    "watch_progress", "reading_progress" -> RavenIcons.Outlined.History
+    "time_bookmarks", "page_bookmarks" -> RavenIcons.Outlined.BookmarkBorder
+    "image_favorites" -> RavenIcons.Outlined.Image
+    "download_items" -> RavenIcons.Outlined.Download
+    "series_follows" -> RavenIcons.Outlined.NotificationsActive
+    "local_media_metadata" -> RavenIcons.Outlined.FolderZip
+    "tag_translations" -> RavenIcons.Outlined.Translate
+    else -> RavenIcons.Outlined.BookmarkBorder
 }
 
 private fun LibrarySearchHit.sourceLabel(): String = when (source) {

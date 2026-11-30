@@ -38,34 +38,9 @@ import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.OfflinePin
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.Verified
-import androidx.compose.material.icons.outlined.VerticalAlignTop
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenCheckbox
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenEmptyState
@@ -104,6 +81,7 @@ import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -166,7 +144,7 @@ fun DownloadsScreen(
                 navigationIcon = {
                     IconButton(onClick = navigator::navigateBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = RavenIcons.AutoMirrored.ArrowBack,
                             contentDescription = "返回",
                             tint = colors.inkPrimary,
                         )
@@ -189,7 +167,7 @@ fun DownloadsScreen(
                             modifier = Modifier.testTag("downloads_multi_select_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Checklist,
+                                imageVector = RavenIcons.Outlined.Checklist,
                                 contentDescription = if (uiState.selectionMode) "退出多选" else "批量整理",
                                 tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
                             )
@@ -201,14 +179,14 @@ fun DownloadsScreen(
                         modifier = Modifier.testTag("downloads_sync_disk_button"),
                     ) {
                         if (uiState.isSyncingDisk) {
-                            CircularProgressIndicator(
+                            RavenCircularProgress(
                                 modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,
                                 color = colors.crimson,
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Outlined.Sync,
+                                imageVector = RavenIcons.Outlined.Sync,
                                 contentDescription = "同步磁盘离线记录",
                                 tint = colors.inkPrimary,
                             )
@@ -258,28 +236,28 @@ fun DownloadsScreen(
                     RavenToolbarAction(
                         id = "select_all",
                         label = "全选",
-                        icon = Icons.Outlined.SelectAll,
+                        icon = RavenIcons.Outlined.SelectAll,
                         enabled = uiState.items.isNotEmpty(),
                         onClick = viewModel::selectAllVisible,
                     ),
                     RavenToolbarAction(
                         id = "group",
                         label = "分组",
-                        icon = Icons.Outlined.Folder,
+                        icon = RavenIcons.Outlined.Folder,
                         enabled = uiState.selectedIds.isNotEmpty(),
                         onClick = { showBatchGroupSheet = true },
                     ),
                     RavenToolbarAction(
                         id = "pin",
                         label = if (allSelectedPinned) "取消保留" else "保留",
-                        icon = Icons.Outlined.Lock,
+                        icon = if (allSelectedPinned) RavenIcons.Filled.Lock else RavenIcons.Outlined.Lock,
                         enabled = uiState.selectedIds.isNotEmpty(),
                         onClick = { viewModel.batchSetPinnedKeep(!allSelectedPinned) },
                     ),
                     RavenToolbarAction(
                         id = "delete",
                         label = "删除",
-                        icon = Icons.Outlined.DeleteOutline,
+                        icon = RavenIcons.Outlined.DeleteOutline,
                         destructive = true,
                         enabled = uiState.selectedIds.isNotEmpty(),
                         onClick = {
@@ -564,11 +542,9 @@ private fun IncludePinnedToggleRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = if (checked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-            contentDescription = null,
-            tint = if (checked) colors.crimson else colors.inkSecondary,
-            modifier = Modifier.size(20.dp),
+        RavenCheckbox(
+            checked = checked,
+            onCheckedChange = null,
         )
         Text(
             text = "同时清理已标记保留的下载（$pinnedCount 项）",

@@ -19,14 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +46,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
@@ -86,7 +79,7 @@ fun StatsScreen(
             navigationIcon = {
                 IconButton(onClick = navigator::navigateBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -143,14 +136,14 @@ fun StatsScreen(
                                 label = "观看进度",
                                 value = formatWatchHoursMinutes(uiState.totalWatchDurationMs),
                                 caption = "${uiState.totalWatchedCount} 部 · ${uiState.completedWatchCount} 部已看完",
-                                icon = Icons.Outlined.Movie,
+                                icon = RavenIcons.Outlined.Movie,
                                 modifier = Modifier.weight(1f),
                             )
                             StatMetricCard(
                                 label = "阅读进度",
                                 value = "${uiState.totalReadPages} 页",
                                 caption = "${uiState.totalReadCount} 本 · ${uiState.completedReadCount} 本已读完",
-                                icon = Icons.Outlined.MenuBook,
+                                icon = RavenIcons.AutoMirrored.MenuBook,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -162,14 +155,14 @@ fun StatsScreen(
                                 label = "收藏与片单",
                                 value = "${uiState.favoriteCount} 收藏",
                                 caption = "${uiState.shelfCount} 个片单 / 书架",
-                                icon = Icons.Outlined.FavoriteBorder,
+                                icon = RavenIcons.Outlined.FavoriteBorder,
                                 modifier = Modifier.weight(1f),
                             )
                             StatMetricCard(
                                 label = "离线占用",
                                 value = RavenFormatters.formatByteSize(uiState.downloadTotalBytes).ifBlank { "0 B" },
                                 caption = "${uiState.downloadCompletedCount} 项已完成下载",
-                                icon = Icons.Outlined.Download,
+                                icon = RavenIcons.Outlined.Download,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -220,7 +213,7 @@ fun StatsScreen(
                             } else {
                                 "开始观看视频、阅读漫画或收藏作品后，系统会自动汇总各站点分布与高频标签。"
                             },
-                            icon = Icons.Outlined.BarChart,
+                            icon = RavenIcons.Outlined.BarChart,
                             actionLabel = actionLabel,
                             onActionClick = action,
                         )
@@ -284,7 +277,7 @@ fun StatsScreen(
                                             formatter = { "$it 项" },
                                         )
                                         Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                            imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
                                             contentDescription = null,
                                             tint = colors.inkTertiary,
                                         )
@@ -351,7 +344,7 @@ fun StatsScreen(
                         RavenGroupedRow(
                             title = "前往离线下载",
                             subtitle = RavenFormatters.formatByteSize(uiState.downloadTotalBytes),
-                            icon = Icons.Outlined.Download,
+                            icon = RavenIcons.Outlined.Download,
                             showChevron = true,
                             onClick = { navigator.openDownloads() },
                         )
@@ -359,7 +352,7 @@ fun StatsScreen(
                         RavenGroupedRow(
                             title = "查看完整历史记录",
                             subtitle = "观看 ${uiState.totalWatchedCount} 项 · 阅读 ${uiState.totalReadCount} 项",
-                            icon = Icons.Outlined.MenuBook,
+                            icon = RavenIcons.AutoMirrored.MenuBook,
                             showChevron = true,
                             onClick = navigator::openHistory,
                         )

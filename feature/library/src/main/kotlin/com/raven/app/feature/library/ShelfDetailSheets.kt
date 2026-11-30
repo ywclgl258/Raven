@@ -16,19 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.OfflinePin
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,10 +40,13 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenRadioButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
@@ -70,7 +61,6 @@ internal fun ShelfSortBottomSheet(
     onSelectSort: (ShelfViewSort) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         title = "视图排序",
@@ -84,14 +74,10 @@ internal fun ShelfSortBottomSheet(
                     title = sort.label,
                     onClick = { onSelectSort(sort) },
                     trailingContent = {
-                        if (sort == selectedSort) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = "当前选中",
-                                tint = colors.crimson,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                        RavenRadioButton(
+                            selected = sort == selectedSort,
+                            onClick = null,
+                        )
                     },
                 )
             }
@@ -131,21 +117,21 @@ internal fun ShelfOfflinePreparationSheet(
                 RavenGroupedRow(
                     title = "已就绪（可离线打开）",
                     value = "${summary.readyItems.size} 项",
-                    icon = Icons.Outlined.CloudDone,
+                    icon = RavenIcons.Filled.CloudDone,
                     iconTint = colors.success,
                 )
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "下载队列中",
                     value = "${summary.queuedItems.size} 项",
-                    icon = Icons.Outlined.CloudDownload,
+                    icon = RavenIcons.Outlined.CloudDownload,
                     iconTint = colors.warning,
                 )
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "尚未缓存",
                     value = "${summary.missingItems.size} 项",
-                    icon = Icons.Outlined.RadioButtonUnchecked,
+                    icon = RavenIcons.Outlined.RadioButtonUnchecked,
                     iconTint = colors.inkSecondary,
                 )
             }
@@ -161,7 +147,7 @@ internal fun ShelfOfflinePreparationSheet(
                         } else {
                             0f
                         }
-                        LinearProgressIndicator(
+                        RavenLinearProgress(
                             progress = { fraction },
                             color = colors.crimson,
                             trackColor = colors.surface3,
@@ -239,7 +225,7 @@ internal fun ShelfEntryActionSheet(
         RavenGroupedSection {
             RavenGroupedRow(
                 title = if (entry.kind.isVideo) "立即播放" else "打开阅读",
-                icon = Icons.Outlined.PlayArrow,
+                icon = RavenIcons.Outlined.PlayArrow,
                 showChevron = true,
                 onClick = {
                     onDismiss()
@@ -250,7 +236,7 @@ internal fun ShelfEntryActionSheet(
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "离线打开",
-                    icon = Icons.Outlined.OfflinePin,
+                    icon = RavenIcons.Outlined.OfflinePin,
                     showChevron = true,
                     onClick = {
                         onDismiss()
@@ -262,7 +248,7 @@ internal fun ShelfEntryActionSheet(
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = if (entry.completed) "标记为未完成" else "标记为已完成",
-                    icon = Icons.Outlined.CheckCircle,
+                    icon = if (entry.completed) RavenIcons.Filled.CheckCircle else RavenIcons.Outlined.CheckCircle,
                     onClick = {
                         onToggleCompleted()
                         onDismiss()
@@ -271,7 +257,7 @@ internal fun ShelfEntryActionSheet(
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "从此片单移出",
-                    icon = Icons.Outlined.DeleteOutline,
+                    icon = RavenIcons.Outlined.DeleteOutline,
                     destructive = true,
                     onClick = {
                         onRemove()
@@ -344,7 +330,7 @@ internal fun ShelfMetadataEditBottomSheet(
                 RavenGroupedDivider()
                 RavenGroupedSwitchRow(
                     title = "置顶片单",
-                    icon = Icons.Outlined.PushPin,
+                    icon = if (isPinned) RavenIcons.Filled.PushPin else RavenIcons.Outlined.PushPin,
                     checked = isPinned,
                     onCheckedChange = { isPinned = it },
                 )
@@ -362,7 +348,7 @@ internal fun ShelfMetadataEditBottomSheet(
                 RavenGroupedSection {
                     RavenGroupedRow(
                         title = "删除片单",
-                        icon = Icons.Outlined.DeleteOutline,
+                        icon = RavenIcons.Outlined.DeleteOutline,
                         destructive = true,
                         onClick = onDelete,
                     )

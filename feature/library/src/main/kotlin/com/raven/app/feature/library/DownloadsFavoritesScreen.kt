@@ -19,14 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,9 +38,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenAnimatedCounter
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -126,7 +120,7 @@ fun DownloadsFavoritesScreen(
                     modifier = Modifier.testTag("downloads_favorites_back_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
                         contentDescription = "返回",
                         tint = colors.inkPrimary,
                     )
@@ -144,14 +138,14 @@ fun DownloadsFavoritesScreen(
                         modifier = Modifier.testTag("downloads_sync_disk_button"),
                     ) {
                         if (downloadsState.isSyncingDisk) {
-                            CircularProgressIndicator(
+                            RavenCircularProgress(
                                 modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,
                                 color = colors.crimson,
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Outlined.Sync,
+                                imageVector = RavenIcons.Outlined.Sync,
                                 contentDescription = "同步磁盘离线记录",
                                 tint = colors.inkPrimary,
                             )
@@ -164,7 +158,7 @@ fun DownloadsFavoritesScreen(
                             modifier = Modifier.testTag("favorites_multiselect_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.CheckBox,
+                                imageVector = if (favoritesState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
                                 contentDescription = "批量管理",
                                 tint = if (favoritesState.selectionMode) colors.crimson else colors.inkPrimary,
                             )
@@ -175,7 +169,7 @@ fun DownloadsFavoritesScreen(
                                 modifier = Modifier.testTag("favorites_clear_site_button"),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    imageVector = RavenIcons.Outlined.DeleteOutline,
                                     contentDescription = "清空当前站点收藏",
                                     tint = colors.inkSecondary,
                                 )
@@ -246,7 +240,7 @@ private fun CollectionTabSwitcher(
     ) {
         CollectionTabButton(
             tab = CollectionTab.DOWNLOADS,
-            icon = Icons.Outlined.Download,
+            icon = if (selected == CollectionTab.DOWNLOADS) RavenIcons.Filled.Download else RavenIcons.Outlined.Download,
             title = "下载",
             count = downloadsCount,
             badge = if (activeDownloads > 0) "$activeDownloads 进行中" else null,
@@ -256,7 +250,7 @@ private fun CollectionTabSwitcher(
         )
         CollectionTabButton(
             tab = CollectionTab.FAVORITES,
-            icon = Icons.Outlined.FavoriteBorder,
+            icon = if (selected == CollectionTab.FAVORITES) RavenIcons.Filled.Favorite else RavenIcons.Outlined.FavoriteBorder,
             title = "收藏",
             count = favoritesCount,
             badge = null,
