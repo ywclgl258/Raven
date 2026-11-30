@@ -247,6 +247,9 @@ data class TagSubscription(
     val scope: SearchScope = SearchScope.TAG,
     val sortOrder: Int = 0,
     val createdAt: Long = 0L,
+    val lastCheckedAt: Long? = null,
+    val avgUpdateIntervalMs: Long? = null,
+    val nextCheckAfterMs: Long? = null,
 )
 
 @Serializable
@@ -260,6 +263,8 @@ data class SeriesFollow(
     val lastCheckedAt: Long? = null,
     val seenChapterIds: List<String> = emptyList(),
     val autoDownload: Boolean = false,
+    val avgUpdateIntervalMs: Long? = null,
+    val nextCheckAfterMs: Long? = null,
 )
 
 @Serializable
@@ -396,6 +401,25 @@ data class ReaderPreferences(
     val autoScrollSpeedDp: Int = 80,
     val spreadPageOffset: Int = 0,
     val spreadSoloWidePages: Boolean = true,
+    val spreadPageShift: Int = 0,
+    val tapZonePreset: String = "CLASSIC",
+    val stripPageGapDp: Int = 0,
+    val smartEdgeBackground: Boolean = false,
+    val autoWebtoonDetect: Boolean = true,
+)
+
+/**
+ * Local offline intro/outro skip rule per `(siteId, seriesKey)`.
+ */
+@Serializable
+data class SeriesSkipRule(
+    val siteId: SiteId,
+    val seriesKey: String,
+    val introStartMs: Long = 0L,
+    val introEndMs: Long = 0L,
+    val outroStartMs: Long = 0L,
+    val autoSkip: Boolean = true,
+    val updatedAt: Long = 0L,
 )
 
 @Serializable

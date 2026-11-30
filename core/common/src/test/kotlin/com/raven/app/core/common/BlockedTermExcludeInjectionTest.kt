@@ -27,7 +27,7 @@ class BlockedTermExcludeInjectionTest {
             tagDictionary = dict,
         )
 
-        assertEquals(listOf("guro", "big-breasts", "tentacles"), injected.excludeTags)
+        assertEquals(listOf("guro", "big breasts", "tentacles"), injected.excludeTags)
         // Existing user filters are preserved for every other field.
         assertEquals(filters.includeTags, injected.includeTags)
         assertEquals(filters.publishedFrom, injected.publishedFrom)
@@ -59,15 +59,46 @@ class BlockedTermExcludeInjectionTest {
     }
 
     @Test
-    fun `unknown terms contribute nothing but never break existing excludes`() {
+    fun `unknown terms contribute nothing by default and are preserved when retainUnmappedTerms is enabled`() {
         val dict = testDictionary()
         val filters = AdvancedSearchFilters(excludeTags = listOf("guro"))
-        val injected = BlockedTermExcludeInjection.apply(
+        val defaultInjected = BlockedTermExcludeInjection.apply(
             filters = filters,
             effectiveBlockedTerms = listOf("不存在的标签"),
             tagDictionary = dict,
         )
-        assertTrue(injected.excludeTags.contains("guro"))
-        assertEquals(filters.excludeTags, injected.excludeTags)
+        assertTrue(defaultInjected.excludeTags.contains("guro"))
+        assertEquals(filters.excludeTags, defaultInjected.excludeTags)
+
+        val retained = BlockedTermExcludeInjection.apply(
+            filters = filters,
+            effectiveBlockedTerms = listOf("不存在的标签", "巨乳"),
+            tagDictionary = dict,
+            retainUnmappedTerms = true,
+        )
+        assertEquals(listOf("guro", "不存在的标签", "big breasts"), retained.excludeTags)
+    }
+
+    @Test
+    fun `round-robin budget prevents one multi-synonym term from starving later blocked terms`() {
+        val dict = TagDictionary(
+            mapOf(
+                "ntr" to "牛头人",
+                "netorare" to "牛头人",
+                "cuckold" to "牛头人",
+                "guro" to "猎奇",
+                "snuff" to "猎奇",
+                "scat" to "排泄",
+            ),
+        )
+        val merged = BlockedTermExcludeInjection.merge(
+            existingExcludeTags = emptyList(),
+            effectiveBlockedTerms = listOf("牛头人", "猎奇", "排泄"),
+            tagDictionary = dict,
+            maxTerms = 4,
+            maxSlugsPerTerm = 2,
+        )
+        // First pass picks one primary slug from each blocked term before taking secondary synonyms
+        assertEquals(listOf("ntr", "guro", "scat", "netorare"), merged)
     }
 }

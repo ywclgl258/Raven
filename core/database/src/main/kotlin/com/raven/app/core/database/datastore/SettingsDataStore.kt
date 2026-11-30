@@ -25,11 +25,18 @@ import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
 import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -41,6 +48,19 @@ import kotlinx.serialization.builtins.serializer
 class SettingsDataStore(
     private val dataStore: DataStore<Preferences>,
 ) {
+    @Volatile
+    private var incognitoHydrated: Boolean = false
+
+    private val _incognitoMode = MutableStateFlow(false)
+    val incognitoModeState: StateFlow<Boolean> = _incognitoMode.asStateFlow()
+
+    private val _incognitoSiteIds = MutableStateFlow<Set<String>>(emptySet())
+    val incognitoSiteIdsState: StateFlow<Set<String>> = _incognitoSiteIds.asStateFlow()
+
+    // In-memory session overlays active while incognito blocks disk writes for active site / explore filters.
+    private val _inMemoryActiveSiteId = MutableStateFlow<SiteId?>(null)
+    private val _inMemoryExploreFilters = MutableStateFlow<Map<SiteId, ExploreFilterState>>(emptyMap())
+
     private val persistedSettings: Flow<AppSettings> = dataStore.data.map(::mapPreferences)
 
     private fun Flow<AppSettings>.retryTransientIo(): Flow<AppSettings> = retryWhen { cause, attempt ->
@@ -50,27 +70,79 @@ class SettingsDataStore(
     }
 
     // Long-lived UI/policy collectors wait and retry instead of crashing or silently completing.
-    val settings: Flow<AppSettings> = persistedSettings.retryTransientIo()
+    val settings: Flow<AppSettings> = combine(
+        persistedSettings.retryTransientIo(),
+        _inMemoryActiveSiteId,
+        _inMemoryExploreFilters,
+    ) { persisted, sessionActiveSite, sessionFilters ->
+        val effectiveActiveSite = if (sessionActiveSite != null && persisted.isIncognitoForSite(sessionActiveSite)) {
+            sessionActiveSite
+        } else {
+            persisted.activeSiteId
+        }
+        val effectiveFilters = if (sessionFilters.isEmpty()) {
+            persisted.siteExploreFilters
+        } else {
+            val merged = LinkedHashMap(persisted.siteExploreFilters)
+            for ((site, filter) in sessionFilters) {
+                if (persisted.isIncognitoForSite(site)) {
+                    if (filter.isEmpty) merged.remove(site) else merged[site] = filter
+                }
+            }
+            merged
+        }
+        if (effectiveActiveSite == persisted.activeSiteId && effectiveFilters === persisted.siteExploreFilters) {
+            persisted
+        } else {
+            persisted.copy(
+                activeSiteId = effectiveActiveSite,
+                siteExploreFilters = effectiveFilters,
+            )
+        }
+    }.distinctUntilChanged()
 
     // One-shot UI work uses the same non-crashing policy and is cancelled with its caller.
-    suspend fun currentSettings(): AppSettings = persistedSettings.retryTransientIo().first()
+    suspend fun currentSettings(): AppSettings = settings.first()
 
     // Storage-root selection and backup snapshots must never substitute defaults on an I/O error.
     suspend fun readPersistedSettings(): AppSettings = persistedSettings.first()
 
+    fun isIncognitoForSite(siteId: String? = null): Boolean =
+        _incognitoMode.value || (siteId != null && siteId in _incognitoSiteIds.value)
+
+    fun isIncognitoForSite(siteId: SiteId?): Boolean = isIncognitoForSite(siteId?.value)
+
+    suspend fun isIncognitoForSiteAsync(siteId: String? = null): Boolean {
+        if (!incognitoHydrated) {
+            runCatching { readPersistedSettings() }
+        }
+        return isIncognitoForSite(siteId)
+    }
+
     suspend fun setActiveSiteId(siteId: SiteId) {
+        if (isIncognitoForSiteAsync(siteId.value)) {
+            _inMemoryActiveSiteId.value = siteId
+            return
+        }
+        _inMemoryActiveSiteId.value = null
         dataStore.edit { prefs ->
             prefs[Keys.ACTIVE_SITE_ID] = siteId.value
         }
     }
 
     suspend fun recordSiteOpen(siteId: SiteId) {
+        if (isIncognitoForSiteAsync(siteId.value)) return
         dataStore.edit { prefs ->
             incrementSiteOpenIfAllowed(prefs, siteId)
         }
     }
 
     suspend fun selectActiveSiteAndRecordOpen(siteId: SiteId) {
+        if (isIncognitoForSiteAsync(siteId.value)) {
+            _inMemoryActiveSiteId.value = siteId
+            return
+        }
+        _inMemoryActiveSiteId.value = null
         dataStore.edit { prefs ->
             prefs[Keys.ACTIVE_SITE_ID] = siteId.value
             incrementSiteOpenIfAllowed(prefs, siteId)
@@ -78,6 +150,7 @@ class SettingsDataStore(
     }
 
     suspend fun recordSectionOpen(siteId: SiteId, sectionId: String) {
+        if (isIncognitoForSiteAsync(siteId.value)) return
         val cleanSection = sectionId.trim()
         if (cleanSection.isEmpty() || cleanSection.equals("chapters", ignoreCase = true)) return
         dataStore.edit { prefs ->
@@ -90,6 +163,13 @@ class SettingsDataStore(
         filter: ExploreFilterState?,
         recordedSectionId: String?,
     ) {
+        if (isIncognitoForSiteAsync(siteId.value)) {
+            _inMemoryExploreFilters.update { current ->
+                current + (siteId to (filter ?: ExploreFilterState()))
+            }
+            return
+        }
+        _inMemoryExploreFilters.update { it - siteId }
         val cleanSection = recordedSectionId?.trim()
             ?.takeIf { it.isNotEmpty() && !it.equals("chapters", ignoreCase = true) }
         val key = Keys.siteExploreFilter(siteId)
@@ -157,6 +237,13 @@ class SettingsDataStore(
     }
 
     suspend fun setSiteExploreFilter(siteId: SiteId, filter: ExploreFilterState?) {
+        if (isIncognitoForSiteAsync(siteId.value)) {
+            _inMemoryExploreFilters.update { current ->
+                current + (siteId to (filter ?: ExploreFilterState()))
+            }
+            return
+        }
+        _inMemoryExploreFilters.update { it - siteId }
         val key = Keys.siteExploreFilter(siteId)
         dataStore.edit { prefs ->
             if (filter == null || filter.isEmpty) {
@@ -310,6 +397,46 @@ class SettingsDataStore(
         dataStore.edit { prefs -> prefs[Keys.BLOCK_TAGS_GLOBALLY] = enabled }
     }
 
+    suspend fun setBlockedTermsEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.BLOCKED_TERMS_ENABLED] = enabled }
+    }
+
+    suspend fun setSubtitleFontScale(scale: Float) {
+        val clamped = scale.coerceIn(AppSettings.MIN_SUBTITLE_FONT_SCALE, AppSettings.MAX_SUBTITLE_FONT_SCALE)
+        dataStore.edit { prefs -> prefs[Keys.SUBTITLE_FONT_SCALE] = clamped }
+    }
+
+    suspend fun setSubtitleBottomMarginFraction(fraction: Float) {
+        val clamped = fraction.coerceIn(
+            AppSettings.MIN_SUBTITLE_BOTTOM_MARGIN_FRACTION,
+            AppSettings.MAX_SUBTITLE_BOTTOM_MARGIN_FRACTION,
+        )
+        dataStore.edit { prefs -> prefs[Keys.SUBTITLE_BOTTOM_MARGIN_FRACTION] = clamped }
+    }
+
+    suspend fun setSubtitleStrokeAlpha(alpha: Float) {
+        val clamped = alpha.coerceIn(AppSettings.MIN_SUBTITLE_STROKE_ALPHA, AppSettings.MAX_SUBTITLE_STROKE_ALPHA)
+        dataStore.edit { prefs -> prefs[Keys.SUBTITLE_STROKE_ALPHA] = clamped }
+    }
+
+    suspend fun setDefaultResizeMode(mode: String) {
+        val normalized = mode.trim().uppercase(Locale.ROOT).ifBlank { AppSettings.DEFAULT_RESIZE_MODE }
+        dataStore.edit { prefs -> prefs[Keys.DEFAULT_RESIZE_MODE] = normalized }
+    }
+
+    suspend fun setVolumeBoostPercent(percent: Int) {
+        val clamped = percent.coerceIn(AppSettings.MIN_VOLUME_BOOST_PERCENT, AppSettings.MAX_VOLUME_BOOST_PERCENT)
+        dataStore.edit { prefs -> prefs[Keys.VOLUME_BOOST_PERCENT] = clamped }
+    }
+
+    suspend fun setSeriesRetentionMaxChapters(maxChapters: Int) {
+        dataStore.edit { prefs -> prefs[Keys.SERIES_RETENTION_MAX_CHAPTERS] = maxChapters.coerceAtLeast(0) }
+    }
+
+    suspend fun setAutoDeleteReadChapters(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.AUTO_DELETE_READ_CHAPTERS] = enabled }
+    }
+
     suspend fun setAutoplayVideo(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[Keys.AUTOPLAY_VIDEO] = enabled }
     }
@@ -384,7 +511,52 @@ class SettingsDataStore(
     }
 
     suspend fun setIncognitoMode(enabled: Boolean) {
+        incognitoHydrated = true
+        _incognitoMode.value = enabled
+        if (!enabled) {
+            _inMemoryActiveSiteId.value = null
+            _inMemoryExploreFilters.update { current ->
+                val activePerSite = _incognitoSiteIds.value
+                current.filterKeys { it.value in activePerSite }
+            }
+        }
         dataStore.edit { prefs -> prefs[Keys.INCOGNITO_MODE] = enabled }
+    }
+
+    suspend fun setIncognitoSiteIds(siteIds: Set<String>) {
+        val normalized = siteIds.mapNotNull { raw ->
+            raw.trim().takeIf(String::isNotEmpty)?.let { SiteId.of(it).value }
+        }.toSet()
+        incognitoHydrated = true
+        _incognitoSiteIds.value = normalized
+        if (!_incognitoMode.value) {
+            _inMemoryExploreFilters.update { current -> current.filterKeys { it.value in normalized } }
+            val active = _inMemoryActiveSiteId.value
+            if (active != null && active.value !in normalized) {
+                _inMemoryActiveSiteId.value = null
+            }
+        }
+        dataStore.edit { prefs -> prefs[Keys.INCOGNITO_SITE_IDS] = normalized }
+    }
+
+    suspend fun setSiteIncognito(siteId: SiteId, enabled: Boolean) = setSiteIncognito(siteId.value, enabled)
+
+    suspend fun setSiteIncognito(siteId: String, enabled: Boolean) {
+        val value = SiteId.of(siteId).value
+        var updated: Set<String> = emptySet()
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.INCOGNITO_SITE_IDS].orEmpty()
+            updated = if (enabled) current + value else current - value
+            prefs[Keys.INCOGNITO_SITE_IDS] = updated
+        }
+        incognitoHydrated = true
+        _incognitoSiteIds.value = updated
+        if (!enabled && !_incognitoMode.value) {
+            _inMemoryExploreFilters.update { it - SiteId.of(value) }
+            if (_inMemoryActiveSiteId.value?.value == value) {
+                _inMemoryActiveSiteId.value = null
+            }
+        }
     }
 
     suspend fun setWebDavSyncCompleted(epochMs: Long, state: WebDavAutoSyncState) {
@@ -466,38 +638,7 @@ class SettingsDataStore(
                 ?.let { json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), it) }
                 .orEmpty()
         }.getOrDefault(emptyMap())
-        return buildMap {
-            put(KEY_ACTIVE_SITE_ID, current.activeSiteId.value)
-            current.startupDefaultSiteId?.value?.let { put(KEY_STARTUP_DEFAULT_SITE_ID, it) }
-            put(KEY_PINNED_SITE_IDS, encodeSiteIdList(current.pinnedSiteIds))
-            put(KEY_DYNAMIC_SITE_SORTING, current.dynamicSiteSorting.toString())
-            put(KEY_CROSS_SEARCH_SITE_IDS, encodeSiteIdList(current.crossSearchSiteIds))
-            if (current.hiddenSiteIds.isNotEmpty()) {
-                put(KEY_HIDDEN_SITE_IDS, encodeSiteIdList(current.hiddenSiteIds.sortedBy { it.value }))
-            }
-            put(KEY_TRANSLATE_TAGS, current.translateTags.toString())
-            put(KEY_AUTO_FULLSCREEN, current.autoFullscreen.toString())
-            put(KEY_PREFERRED_QUALITY, current.preferredQuality)
-            put(KEY_DEFAULT_PLAYBACK_SPEED, current.defaultPlaybackSpeed.toString())
-            put(KEY_STREAM_CACHE_ENABLED, current.streamCacheEnabled.toString())
-            put(KEY_SEEK_CACHE_ENABLED, current.seekCacheEnabled.toString())
-            put(KEY_DOWNLOAD_UNMETERED_ONLY, current.downloadUnmeteredOnly.toString())
-            put(KEY_DOWNLOAD_VIEW, json.encodeToString(DownloadViewPreferences.serializer(), current.downloadView))
-            put(KEY_REDUCE_TRANSPARENCY, current.reduceTransparency.toString())
-            put(KEY_UI_SOUND_EFFECTS_ENABLED, current.uiSoundEffectsEnabled.toString())
-            put(KEY_AUTO_UPDATE_CHECK, current.autoUpdateCheck.toString())
-            put(KEY_TAG_DICT_AUTO_SYNC, current.tagDictAutoSync.toString())
-            put(KEY_BLOCK_TAGS_GLOBALLY, current.blockTagsGlobally.toString())
-            put(KEY_AUTOPLAY_VIDEO, current.autoplayVideo.toString())
-            put(KEY_AUTO_CONTINUE_QUEUE, current.autoContinueQueue.toString())
-            put(KEY_BACKGROUND_AUDIO_PLAYBACK, current.backgroundAudioPlayback.toString())
-            put(KEY_READER_TAP_ZONES_ENABLED, current.readerTapZonesEnabled.toString())
-            put(KEY_READER_SHOW_STATUS_BAR, current.readerShowStatusBar.toString())
-            put(KEY_READER_PREFETCH_PAGES, current.readerPrefetchPages.toString())
-            put(KEY_READER_AUTO_SPLIT_WIDE_PAGES, current.readerAutoSplitWidePages.toString())
-            put(KEY_BACKGROUND_SUBSCRIPTION_SYNC, current.backgroundSubscriptionSync.toString())
-            legacyPortable.forEach { (k, v) -> put(k, v) }
-        }
+        return SettingsPortableBackup.buildPortableMap(current, legacyPortable)
     }
 
     /**
@@ -527,8 +668,8 @@ class SettingsDataStore(
         settingsMap: Map<String, String>,
         siteLanguages: Map<SiteId, ComicLanguage>,
     ) {
-        applyPortableEntries(prefs, settingsMap)
-        applyLegacyPortableEntries(prefs, settingsMap)
+        SettingsPortableBackup.applyPortableEntries(prefs, settingsMap)
+        SettingsPortableBackup.applyLegacyPortableEntries(prefs, settingsMap)
         settingsMap[KEY_HIDDEN_SITE_IDS]?.let { raw ->
             prefs.mergeHiddenSites(decodeSiteIdList(raw))
         }
@@ -542,241 +683,12 @@ class SettingsDataStore(
         }
     }
 
-    /**
-     * Keeps legacy portable keys (subscription order / auto download) opaquely with value/name
-     * validation, since Raven has no native live equivalent for them. Shared by every restore
-     * entry point so a replay never drops them.
-     */
-    private fun applyLegacyPortableEntries(prefs: MutablePreferences, settingsMap: Map<String, String>) {
-        val legacyPortable = linkedMapOf<String, String>()
-        settingsMap["auto_download"]?.let { raw ->
-            raw.toBooleanStrictOrNull()?.let { legacyPortable["auto_download"] = it.toString() }
-        }
-        settingsMap.forEach { (key, value) ->
-            if (key.startsWith("legacy_subscription_order_")) {
-                val sitePart = key.removePrefix("legacy_subscription_order_")
-                if (sitePart.isNotBlank() && sitePart.all { it.isLetterOrDigit() || it == '-' || it == '_' } &&
-                    value in setOf("SUBSCRIBED", "INTERLEAVED", "TITLE")
-                ) {
-                    legacyPortable[key] = value
-                }
-            }
-        }
-        if (legacyPortable.isEmpty()) {
-            prefs.remove(Keys.LEGACY_PORTABLE_SETTINGS)
-        } else {
-            prefs[Keys.LEGACY_PORTABLE_SETTINGS] = json.encodeToString(
-                MapSerializer(String.serializer(), String.serializer()),
-                legacyPortable,
-            )
-        }
-    }
-
-    private fun applyPortableEntries(prefs: MutablePreferences, settingsMap: Map<String, String>) {
-        settingsMap[KEY_ACTIVE_SITE_ID]?.trim()?.takeIf(String::isNotEmpty)?.let { raw ->
-            prefs[Keys.ACTIVE_SITE_ID] = SiteId.of(raw).value
-        }
-        settingsMap[KEY_STARTUP_DEFAULT_SITE_ID]?.let { raw ->
-            val normalized = raw.trim()
-            if (normalized.isEmpty()) {
-                prefs.remove(Keys.STARTUP_DEFAULT_SITE_ID)
-            } else {
-                prefs[Keys.STARTUP_DEFAULT_SITE_ID] = SiteId.of(normalized).value
-            }
-        }
-        settingsMap[KEY_PINNED_SITE_IDS]?.let { raw ->
-            prefs[Keys.PINNED_SITE_IDS] = encodeSiteIdList(decodeSiteIdList(raw).distinct())
-        }
-        settingsMap[KEY_DYNAMIC_SITE_SORTING]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.DYNAMIC_SITE_SORTING] = it
-        }
-        settingsMap[KEY_CROSS_SEARCH_SITE_IDS]?.let { raw ->
-            prefs[Keys.CROSS_SEARCH_SITE_IDS] = encodeSiteIdList(decodeSiteIdList(raw).distinct())
-        }
-        settingsMap[KEY_TRANSLATE_TAGS]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.TRANSLATE_TAGS] = it
-        }
-        settingsMap[KEY_AUTO_FULLSCREEN]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.AUTO_FULLSCREEN] = it
-        }
-        settingsMap[KEY_PREFERRED_QUALITY]?.trim()?.takeIf(String::isNotEmpty)?.let {
-            prefs[Keys.PREFERRED_QUALITY] = it
-        }
-        settingsMap[KEY_DEFAULT_PLAYBACK_SPEED]?.toFloatOrNull()?.let { speed ->
-            prefs[Keys.DEFAULT_PLAYBACK_SPEED] = speed.coerceIn(
-                AppSettings.MIN_PLAYBACK_SPEED,
-                AppSettings.MAX_PLAYBACK_SPEED,
-            )
-        }
-        settingsMap[KEY_STREAM_CACHE_ENABLED]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.STREAM_CACHE_ENABLED] = it
-        }
-        settingsMap[KEY_SEEK_CACHE_ENABLED]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.SEEK_CACHE_ENABLED] = it
-        }
-        settingsMap[KEY_DOWNLOAD_UNMETERED_ONLY]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.DOWNLOAD_UNMETERED_ONLY] = it
-        }
-        settingsMap[KEY_DOWNLOAD_VIEW]?.let { raw ->
-            prefs[Keys.DOWNLOAD_VIEW] = json.encodeToString(
-                DownloadViewPreferences.serializer(),
-                decodeDownloadView(raw),
-            )
-        }
-        settingsMap[KEY_REDUCE_TRANSPARENCY]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.REDUCE_TRANSPARENCY] = it
-        }
-        settingsMap[KEY_UI_SOUND_EFFECTS_ENABLED]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.UI_SOUND_EFFECTS_ENABLED] = it
-        }
-        settingsMap[KEY_AUTO_UPDATE_CHECK]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.AUTO_UPDATE_CHECK] = it
-        }
-        settingsMap[KEY_TAG_DICT_AUTO_SYNC]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.TAG_DICT_AUTO_SYNC] = it
-        }
-        settingsMap[KEY_BLOCK_TAGS_GLOBALLY]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.BLOCK_TAGS_GLOBALLY] = it
-        }
-        settingsMap[KEY_AUTOPLAY_VIDEO]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.AUTOPLAY_VIDEO] = it
-        }
-        settingsMap[KEY_AUTO_CONTINUE_QUEUE]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.AUTO_CONTINUE_QUEUE] = it
-        }
-        settingsMap[KEY_BACKGROUND_AUDIO_PLAYBACK]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.BACKGROUND_AUDIO_PLAYBACK] = it
-        }
-        settingsMap[KEY_READER_TAP_ZONES_ENABLED]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.READER_TAP_ZONES_ENABLED] = it
-        }
-        settingsMap[KEY_READER_SHOW_STATUS_BAR]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.READER_SHOW_STATUS_BAR] = it
-        }
-        settingsMap[KEY_READER_PREFETCH_PAGES]?.toIntOrNull()?.let { pages ->
-            prefs[Keys.READER_PREFETCH_PAGES] = pages.coerceIn(
-                AppSettings.MIN_READER_PREFETCH_PAGES,
-                AppSettings.MAX_READER_PREFETCH_PAGES,
-            )
-        }
-        settingsMap[KEY_READER_AUTO_SPLIT_WIDE_PAGES]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.READER_AUTO_SPLIT_WIDE_PAGES] = it
-        }
-        settingsMap[KEY_BACKGROUND_SUBSCRIPTION_SYNC]?.toBooleanStrictOrNull()?.let {
-            prefs[Keys.BACKGROUND_SUBSCRIPTION_SYNC] = it
-        }
-    }
-
     private fun mapPreferences(prefs: Preferences): AppSettings {
-        val languages = linkedMapOf<SiteId, ComicLanguage>()
-        val exploreFilters = linkedMapOf<SiteId, ExploreFilterState>()
-
-        for ((key, rawValue) in prefs.asMap()) {
-            val name = key.name
-            val strValue = rawValue as? String ?: continue
-            when {
-                name.startsWith(SITE_LANGUAGE_PREFIX) -> {
-                    val rawSite = name.removePrefix(SITE_LANGUAGE_PREFIX).trim()
-                    if (rawSite.isNotEmpty()) {
-                        val lang = ComicLanguage.entries.firstOrNull { it.name == strValue }
-                        if (lang != null && lang != ComicLanguage.ALL) {
-                            languages[SiteId.of(rawSite)] = lang
-                        }
-                    }
-                }
-
-                name.startsWith(SITE_EXPLORE_FILTER_PREFIX) -> {
-                    val rawSite = name.removePrefix(SITE_EXPLORE_FILTER_PREFIX).trim()
-                    if (rawSite.isNotEmpty() && strValue.isNotBlank()) {
-                        runCatching {
-                            json.decodeFromString(ExploreFilterState.serializer(), strValue)
-                        }.getOrNull()?.takeUnless { it.isEmpty }?.let { filter ->
-                            exploreFilters[SiteId.of(rawSite)] = filter
-                        }
-                    }
-                }
-            }
-        }
-
-        val activeSite = prefs[Keys.ACTIVE_SITE_ID]
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-            ?.let(SiteId::of)
-            ?: AppSettings.DEFAULT_ACTIVE_SITE_ID
-
-        val siteOpenCounts = decodeSiteOpenCounts(prefs[Keys.SITE_OPEN_COUNTS])
-        val sectionOpenCounts = decodeSectionOpenCounts(prefs[Keys.SECTION_OPEN_COUNTS])
-
-        val storage = parseStorageLocationOrNull(prefs[Keys.STORAGE_LOCATION])
-            ?: StorageLocation.PRIVATE
-        val pendingStorage = parseStorageLocationOrNull(prefs[Keys.PENDING_STORAGE_LOCATION])
-
-        val speed = (prefs[Keys.DEFAULT_PLAYBACK_SPEED] ?: AppSettings.DEFAULT_PLAYBACK_SPEED)
-            .coerceIn(AppSettings.MIN_PLAYBACK_SPEED, AppSettings.MAX_PLAYBACK_SPEED)
-
-        return AppSettings(
-            activeSiteId = activeSite,
-            startupDefaultSiteId = prefs[Keys.STARTUP_DEFAULT_SITE_ID]
-                ?.trim()
-                ?.takeIf(String::isNotEmpty)
-                ?.let(SiteId::of),
-            pinnedSiteIds = decodeSiteIdList(prefs[Keys.PINNED_SITE_IDS]).distinct(),
-            dynamicSiteSorting = prefs[Keys.DYNAMIC_SITE_SORTING]
-                ?: AppSettings.DEFAULT_DYNAMIC_SITE_SORTING,
-            crossSearchSiteIds = decodeSiteIdList(prefs[Keys.CROSS_SEARCH_SITE_IDS]).distinct(),
-            siteOpenCounts = siteOpenCounts,
-            sectionOpenCounts = sectionOpenCounts,
-            siteLanguages = languages,
-            siteExploreFilters = exploreFilters,
-            translateTags = prefs[Keys.TRANSLATE_TAGS] ?: true,
-            autoFullscreen = prefs[Keys.AUTO_FULLSCREEN] ?: false,
-            preferredQuality = prefs[Keys.PREFERRED_QUALITY]
-                ?.trim()
-                ?.takeIf(String::isNotEmpty)
-                ?: AppSettings.DEFAULT_PREFERRED_QUALITY,
-            defaultPlaybackSpeed = speed,
-            streamCacheEnabled = prefs[Keys.STREAM_CACHE_ENABLED] ?: false,
-            seekCacheEnabled = prefs[Keys.SEEK_CACHE_ENABLED] ?: true,
-            downloadUnmeteredOnly = prefs[Keys.DOWNLOAD_UNMETERED_ONLY] ?: false,
-            seriesAutoCacheCount = (prefs[Keys.SERIES_AUTO_CACHE_COUNT] ?: 2).coerceIn(1, 5),
-            offlineCleanup = OfflineAutoCleanupPolicy.fromDays(prefs[Keys.OFFLINE_CLEANUP_DAYS]),
-            downloadView = decodeDownloadView(prefs[Keys.DOWNLOAD_VIEW]),
-            storageLocation = storage,
-            pendingStorageLocation = pendingStorage,
-            reduceTransparency = prefs[Keys.REDUCE_TRANSPARENCY] ?: false,
-            uiSoundEffectsEnabled = prefs[Keys.UI_SOUND_EFFECTS_ENABLED] ?: true,
-            autoUpdateCheck = prefs[Keys.AUTO_UPDATE_CHECK] ?: true,
-            siteSwitchTutorialSeen = prefs[Keys.SITE_SWITCH_TUTORIAL_SEEN] ?: false,
-            seenTutorials = decodeStringSet(prefs[Keys.SEEN_TUTORIALS]),
-            tagDictAutoSync = prefs[Keys.TAG_DICT_AUTO_SYNC] ?: true,
-            tagDictEtag = prefs[Keys.TAG_DICT_ETAG].orEmpty(),
-            tagDictReleaseTag = prefs[Keys.TAG_DICT_RELEASE_TAG].orEmpty(),
-            tagDictUpdatedAt = prefs[Keys.TAG_DICT_UPDATED_AT] ?: 0L,
-            blockTagsGlobally = prefs[Keys.BLOCK_TAGS_GLOBALLY] ?: true,
-            autoplayVideo = prefs[Keys.AUTOPLAY_VIDEO] ?: true,
-            autoContinueQueue = prefs[Keys.AUTO_CONTINUE_QUEUE] ?: false,
-            backgroundAudioPlayback = prefs[Keys.BACKGROUND_AUDIO_PLAYBACK] ?: false,
-            readerTapZonesEnabled = prefs[Keys.READER_TAP_ZONES_ENABLED] ?: true,
-            readerShowStatusBar = prefs[Keys.READER_SHOW_STATUS_BAR] ?: false,
-            readerPrefetchPages = (prefs[Keys.READER_PREFETCH_PAGES] ?: AppSettings.DEFAULT_READER_PREFETCH_PAGES)
-                .coerceIn(AppSettings.MIN_READER_PREFETCH_PAGES, AppSettings.MAX_READER_PREFETCH_PAGES),
-            readerMemoryBudgetMb = (prefs[Keys.READER_MEMORY_BUDGET_MB] ?: AppSettings.DEFAULT_READER_MEMORY_BUDGET_MB)
-                .coerceIn(AppSettings.MIN_READER_MEMORY_BUDGET_MB, AppSettings.MAX_READER_MEMORY_BUDGET_MB),
-            readerAutoSplitWidePages = prefs[Keys.READER_AUTO_SPLIT_WIDE_PAGES] ?: false,
-            imageLoadConcurrency = (prefs[Keys.IMAGE_LOAD_CONCURRENCY] ?: AppSettings.DEFAULT_IMAGE_CONCURRENCY)
-                .coerceIn(AppSettings.MIN_IMAGE_CONCURRENCY, AppSettings.MAX_IMAGE_CONCURRENCY),
-            backgroundSubscriptionSync = prefs[Keys.BACKGROUND_SUBSCRIPTION_SYNC] ?: true,
-            privacyScreenSecure = prefs[Keys.PRIVACY_SCREEN_SECURE] ?: false,
-            appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
-            appLockTimeoutSeconds = (prefs[Keys.APP_LOCK_TIMEOUT_SECONDS] ?: 0).coerceIn(0, 3600),
-            hiddenSiteIds = prefs[Keys.HIDDEN_SITE_IDS].orEmpty().mapTo(linkedSetOf(), SiteId::of),
-            incognitoMode = prefs[Keys.INCOGNITO_MODE] ?: false,
-            webDavLastSyncAt = (prefs[Keys.WEBDAV_LAST_SYNC_AT] ?: 0L).coerceAtLeast(0L),
-            updateNotificationsEnabled = prefs[Keys.UPDATE_NOTIFICATIONS_ENABLED] ?: false,
-            webDavAutoSync = prefs[Keys.WEBDAV_AUTO_SYNC_STATE]?.let { encoded ->
-                runCatching { json.decodeFromString(WebDavAutoSyncState.serializer(), encoded) }.getOrNull()
-            } ?: WebDavAutoSyncState(),
-        )
+        val mapped = SettingsPortableBackup.mapPreferences(prefs)
+        _incognitoMode.value = mapped.incognitoMode
+        _incognitoSiteIds.value = mapped.incognitoSiteIds
+        incognitoHydrated = true
+        return mapped
     }
 
     object Keys {
@@ -794,8 +706,8 @@ class SettingsDataStore(
         val STREAM_CACHE_ENABLED = booleanPreferencesKey(KEY_STREAM_CACHE_ENABLED)
         val SEEK_CACHE_ENABLED = booleanPreferencesKey(KEY_SEEK_CACHE_ENABLED)
         val DOWNLOAD_UNMETERED_ONLY = booleanPreferencesKey(KEY_DOWNLOAD_UNMETERED_ONLY)
-        val OFFLINE_CLEANUP_DAYS = intPreferencesKey("offline_cleanup_days")
-        val SERIES_AUTO_CACHE_COUNT = intPreferencesKey("series_auto_cache_count")
+        val OFFLINE_CLEANUP_DAYS = intPreferencesKey(KEY_OFFLINE_CLEANUP_DAYS)
+        val SERIES_AUTO_CACHE_COUNT = intPreferencesKey(KEY_SERIES_AUTO_CACHE_COUNT)
         val DOWNLOAD_VIEW = stringPreferencesKey(KEY_DOWNLOAD_VIEW)
         val STORAGE_LOCATION = stringPreferencesKey(KEY_STORAGE_LOCATION)
         val PENDING_STORAGE_LOCATION = stringPreferencesKey(KEY_PENDING_STORAGE_LOCATION)
@@ -809,6 +721,7 @@ class SettingsDataStore(
         val TAG_DICT_RELEASE_TAG = stringPreferencesKey(KEY_TAG_DICT_RELEASE_TAG)
         val TAG_DICT_UPDATED_AT = longPreferencesKey(KEY_TAG_DICT_UPDATED_AT)
         val BLOCK_TAGS_GLOBALLY = booleanPreferencesKey(KEY_BLOCK_TAGS_GLOBALLY)
+        val BLOCKED_TERMS_ENABLED = booleanPreferencesKey(KEY_BLOCKED_TERMS_ENABLED)
         val AUTOPLAY_VIDEO = booleanPreferencesKey(KEY_AUTOPLAY_VIDEO)
         val AUTO_CONTINUE_QUEUE = booleanPreferencesKey(KEY_AUTO_CONTINUE_QUEUE)
         val BACKGROUND_AUDIO_PLAYBACK = booleanPreferencesKey(KEY_BACKGROUND_AUDIO_PLAYBACK)
@@ -824,10 +737,18 @@ class SettingsDataStore(
         val APP_LOCK_TIMEOUT_SECONDS = intPreferencesKey(KEY_APP_LOCK_TIMEOUT_SECONDS)
         val HIDDEN_SITE_IDS = stringSetPreferencesKey(KEY_HIDDEN_SITE_IDS)
         val INCOGNITO_MODE = booleanPreferencesKey(KEY_INCOGNITO_MODE)
+        val INCOGNITO_SITE_IDS = stringSetPreferencesKey(KEY_INCOGNITO_SITE_IDS)
         val WEBDAV_LAST_SYNC_AT = longPreferencesKey(KEY_WEBDAV_LAST_SYNC_AT)
         val UPDATE_NOTIFICATIONS_ENABLED = booleanPreferencesKey(KEY_UPDATE_NOTIFICATIONS_ENABLED)
         val WEBDAV_AUTO_SYNC_STATE = stringPreferencesKey(KEY_WEBDAV_AUTO_SYNC_STATE)
         val LEGACY_PORTABLE_SETTINGS = stringPreferencesKey(KEY_LEGACY_PORTABLE_SETTINGS)
+        val SUBTITLE_FONT_SCALE = floatPreferencesKey(KEY_SUBTITLE_FONT_SCALE)
+        val SUBTITLE_BOTTOM_MARGIN_FRACTION = floatPreferencesKey(KEY_SUBTITLE_BOTTOM_MARGIN_FRACTION)
+        val SUBTITLE_STROKE_ALPHA = floatPreferencesKey(KEY_SUBTITLE_STROKE_ALPHA)
+        val DEFAULT_RESIZE_MODE = stringPreferencesKey(KEY_DEFAULT_RESIZE_MODE)
+        val VOLUME_BOOST_PERCENT = intPreferencesKey(KEY_VOLUME_BOOST_PERCENT)
+        val SERIES_RETENTION_MAX_CHAPTERS = intPreferencesKey(KEY_SERIES_RETENTION_MAX_CHAPTERS)
+        val AUTO_DELETE_READ_CHAPTERS = booleanPreferencesKey(KEY_AUTO_DELETE_READ_CHAPTERS)
 
         fun siteLanguage(siteId: SiteId): Preferences.Key<String> =
             stringPreferencesKey("$SITE_LANGUAGE_PREFIX${siteId.value}")
@@ -856,6 +777,8 @@ class SettingsDataStore(
         const val KEY_STREAM_CACHE_ENABLED: String = "stream_cache_enabled"
         const val KEY_SEEK_CACHE_ENABLED: String = "seek_cache_enabled"
         const val KEY_DOWNLOAD_UNMETERED_ONLY: String = "download_unmetered_only"
+        const val KEY_OFFLINE_CLEANUP_DAYS: String = "offline_cleanup_days"
+        const val KEY_SERIES_AUTO_CACHE_COUNT: String = "series_auto_cache_count"
         const val KEY_DOWNLOAD_VIEW: String = "download_view"
         const val KEY_STORAGE_LOCATION: String = "storage_location"
         const val KEY_PENDING_STORAGE_LOCATION: String = "pending_storage_location"
@@ -869,6 +792,7 @@ class SettingsDataStore(
         const val KEY_TAG_DICT_RELEASE_TAG: String = "tag_dict_release_tag"
         const val KEY_TAG_DICT_UPDATED_AT: String = "tag_dict_updated_at"
         const val KEY_BLOCK_TAGS_GLOBALLY: String = "block_tags_globally"
+        const val KEY_BLOCKED_TERMS_ENABLED: String = "blocked_terms_enabled"
         const val KEY_AUTOPLAY_VIDEO: String = "autoplay_video"
         const val KEY_AUTO_CONTINUE_QUEUE: String = "auto_continue_queue"
         const val KEY_BACKGROUND_AUDIO_PLAYBACK: String = "background_audio_playback"
@@ -884,10 +808,18 @@ class SettingsDataStore(
         const val KEY_APP_LOCK_TIMEOUT_SECONDS: String = "app_lock_timeout_seconds"
         const val KEY_HIDDEN_SITE_IDS: String = "hidden_site_ids"
         const val KEY_INCOGNITO_MODE: String = "incognito_mode"
+        const val KEY_INCOGNITO_SITE_IDS: String = "incognito_site_ids"
         const val KEY_WEBDAV_LAST_SYNC_AT: String = "webdav_last_sync_at"
         const val KEY_UPDATE_NOTIFICATIONS_ENABLED: String = "update_notifications_enabled"
         private const val KEY_WEBDAV_AUTO_SYNC_STATE: String = "webdav_auto_sync_state"
         const val KEY_LEGACY_PORTABLE_SETTINGS: String = "legacy_portable_settings"
+        const val KEY_SUBTITLE_FONT_SCALE: String = "subtitle_font_scale"
+        const val KEY_SUBTITLE_BOTTOM_MARGIN_FRACTION: String = "subtitle_bottom_margin_fraction"
+        const val KEY_SUBTITLE_STROKE_ALPHA: String = "subtitle_stroke_alpha"
+        const val KEY_DEFAULT_RESIZE_MODE: String = "default_resize_mode"
+        const val KEY_VOLUME_BOOST_PERCENT: String = "volume_boost_percent"
+        const val KEY_SERIES_RETENTION_MAX_CHAPTERS: String = "series_retention_max_chapters"
+        const val KEY_AUTO_DELETE_READ_CHAPTERS: String = "auto_delete_read_chapters"
 
         /** Keys safe to include in encrypted cross-device backups (never device paths/credentials). */
         val PORTABLE_BACKUP_KEYS: Set<String> = setOf(
@@ -897,6 +829,7 @@ class SettingsDataStore(
             KEY_DYNAMIC_SITE_SORTING,
             KEY_CROSS_SEARCH_SITE_IDS,
             KEY_HIDDEN_SITE_IDS,
+            KEY_INCOGNITO_SITE_IDS,
             KEY_TRANSLATE_TAGS,
             KEY_AUTO_FULLSCREEN,
             KEY_PREFERRED_QUALITY,
@@ -904,12 +837,15 @@ class SettingsDataStore(
             KEY_STREAM_CACHE_ENABLED,
             KEY_SEEK_CACHE_ENABLED,
             KEY_DOWNLOAD_UNMETERED_ONLY,
+            KEY_OFFLINE_CLEANUP_DAYS,
+            KEY_SERIES_AUTO_CACHE_COUNT,
             KEY_DOWNLOAD_VIEW,
             KEY_REDUCE_TRANSPARENCY,
             KEY_UI_SOUND_EFFECTS_ENABLED,
             KEY_AUTO_UPDATE_CHECK,
             KEY_TAG_DICT_AUTO_SYNC,
             KEY_BLOCK_TAGS_GLOBALLY,
+            KEY_BLOCKED_TERMS_ENABLED,
             KEY_AUTOPLAY_VIDEO,
             KEY_AUTO_CONTINUE_QUEUE,
             KEY_BACKGROUND_AUDIO_PLAYBACK,
@@ -918,12 +854,19 @@ class SettingsDataStore(
             KEY_READER_PREFETCH_PAGES,
             KEY_READER_AUTO_SPLIT_WIDE_PAGES,
             KEY_BACKGROUND_SUBSCRIPTION_SYNC,
+            KEY_SUBTITLE_FONT_SCALE,
+            KEY_SUBTITLE_BOTTOM_MARGIN_FRACTION,
+            KEY_SUBTITLE_STROKE_ALPHA,
+            KEY_DEFAULT_RESIZE_MODE,
+            KEY_VOLUME_BOOST_PERCENT,
+            KEY_SERIES_RETENTION_MAX_CHAPTERS,
+            KEY_AUTO_DELETE_READ_CHAPTERS,
         )
 
         private val json = RavenTypeConverters.json
         private val stringListSerializer = ListSerializer(String.serializer())
 
-        private fun decodeStringSet(raw: String?): Set<String> {
+        internal fun decodeStringSet(raw: String?): Set<String> {
             if (raw.isNullOrBlank()) return emptySet()
             return runCatching {
                 json.decodeFromString(stringListSerializer, raw)
@@ -937,7 +880,7 @@ class SettingsDataStore(
             json.encodeToString(stringListSerializer, values.toList().sorted())
 
         private fun incrementSiteOpenIfAllowed(prefs: MutablePreferences, siteId: SiteId) {
-            if (prefs[Keys.INCOGNITO_MODE] == true) return
+            if (prefs[Keys.INCOGNITO_MODE] == true || siteId.value in prefs[Keys.INCOGNITO_SITE_IDS].orEmpty()) return
             val current = decodeSiteOpenCounts(prefs[Keys.SITE_OPEN_COUNTS]).toMutableMap()
             val prev = current[siteId] ?: 0
             current[siteId] = (prev + 1).coerceAtLeast(1)
@@ -949,7 +892,7 @@ class SettingsDataStore(
             siteId: SiteId,
             sectionId: String,
         ) {
-            if (prefs[Keys.INCOGNITO_MODE] == true) return
+            if (prefs[Keys.INCOGNITO_MODE] == true || siteId.value in prefs[Keys.INCOGNITO_SITE_IDS].orEmpty()) return
             val outer = decodeSectionOpenCounts(prefs[Keys.SECTION_OPEN_COUNTS])
                 .mapValues { (_, inner) -> inner.toMutableMap() }
                 .toMutableMap()
@@ -965,7 +908,7 @@ class SettingsDataStore(
                 produceFile = { context.applicationContext.preferencesDataStoreFile(FILE_NAME) },
             )
 
-        private fun decodeDownloadView(raw: String?): DownloadViewPreferences {
+        internal fun decodeDownloadView(raw: String?): DownloadViewPreferences {
             if (raw.isNullOrBlank()) return DownloadViewPreferences()
             return runCatching {
                 json.decodeFromString(DownloadViewPreferences.serializer(), raw)
@@ -990,7 +933,7 @@ class SettingsDataStore(
                 .mapNotNull { token -> token.trim().takeIf(String::isNotEmpty)?.let(SiteId::of) }
         }
 
-        private fun parseStorageLocationOrNull(raw: String?): StorageLocation? {
+        internal fun parseStorageLocationOrNull(raw: String?): StorageLocation? {
             if (raw.isNullOrBlank()) return null
             return StorageLocation.entries.firstOrNull { it.name == raw.trim() }
         }

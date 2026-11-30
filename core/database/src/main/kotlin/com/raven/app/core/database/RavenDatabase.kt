@@ -15,6 +15,7 @@ import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.dao.ImageFavoriteDao
 import com.raven.app.core.database.dao.InboxDismissedDao
 import com.raven.app.core.database.dao.LibraryFtsDao
+import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.LocalMediaMetadataDao
 import com.raven.app.core.database.dao.MediaLikeDao
 import com.raven.app.core.database.dao.MediaTagCacheDao
@@ -25,6 +26,7 @@ import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.SavedSearchDao
 import com.raven.app.core.database.dao.SeriesFollowDao
+import com.raven.app.core.database.dao.SeriesSkipRuleDao
 import com.raven.app.core.database.dao.SearchHistoryDao
 import com.raven.app.core.database.dao.ShelfDao
 import com.raven.app.core.database.dao.ShelfItemDao
@@ -52,6 +54,7 @@ import com.raven.app.core.database.entity.ReadingProgressEntity
 import com.raven.app.core.database.entity.SavedSearchEntity
 import com.raven.app.core.database.entity.SearchHistoryEntity
 import com.raven.app.core.database.entity.SeriesFollowEntity
+import com.raven.app.core.database.entity.SeriesSkipRuleEntity
 import com.raven.app.core.database.entity.ShelfEntity
 import com.raven.app.core.database.entity.ShelfItemEntity
 import com.raven.app.core.database.entity.SmartShelfEntity
@@ -91,6 +94,7 @@ import com.raven.app.core.model.Shelf
         SeriesFollowEntity::class,
         LibrarySearchEntity::class,
         LocalMediaMetadataEntity::class,
+        SeriesSkipRuleEntity::class,
     ],
     version = RavenDatabase.SCHEMA_VERSION,
     exportSchema = true,
@@ -122,12 +126,14 @@ abstract class RavenDatabase : RoomDatabase() {
     abstract fun backupRestoreJournalDao(): BackupRestoreJournalDao
     abstract fun seriesFollowDao(): SeriesFollowDao
     abstract fun libraryFtsDao(): LibraryFtsDao
+    abstract fun libraryQueryDao(): LibraryQueryDao
     abstract fun privateLibraryDao(): PrivateLibraryDao
     abstract fun localMediaMetadataDao(): LocalMediaMetadataDao
+    abstract fun seriesSkipRuleDao(): SeriesSkipRuleDao
 
     companion object {
         const val DATABASE_NAME: String = "raven.db"
-        const val SCHEMA_VERSION: Int = 10
+        const val SCHEMA_VERSION: Int = 11
         const val DEFAULT_WATCH_LATER_NAME: String = "稍后看"
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -325,6 +331,36 @@ abstract class RavenDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `tag_subscriptions` ADD COLUMN `last_checked_at` INTEGER")
+                db.execSQL("ALTER TABLE `tag_subscriptions` ADD COLUMN `avg_update_interval_ms` INTEGER")
+                db.execSQL("ALTER TABLE `tag_subscriptions` ADD COLUMN `next_check_after_ms` INTEGER")
+                db.execSQL("ALTER TABLE `series_follows` ADD COLUMN `avg_update_interval_ms` INTEGER")
+                db.execSQL("ALTER TABLE `series_follows` ADD COLUMN `next_check_after_ms` INTEGER")
+                db.execSQL("ALTER TABLE `reader_preferences` ADD COLUMN `spread_page_shift` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `reader_preferences` ADD COLUMN `tap_zone_preset` TEXT NOT NULL DEFAULT 'CLASSIC'")
+                db.execSQL("ALTER TABLE `reader_preferences` ADD COLUMN `strip_page_gap_dp` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `reader_preferences` ADD COLUMN `smart_edge_background` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `reader_preferences` ADD COLUMN `auto_webtoon_detect` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `series_skip_rules` (
+                        `site_id` TEXT NOT NULL,
+                        `series_key` TEXT NOT NULL,
+                        `intro_start_ms` INTEGER NOT NULL DEFAULT 0,
+                        `intro_end_ms` INTEGER NOT NULL DEFAULT 0,
+                        `outro_start_ms` INTEGER NOT NULL DEFAULT 0,
+                        `auto_skip` INTEGER NOT NULL DEFAULT 1,
+                        `updated_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`site_id`, `series_key`)
+                    )
+                    """.trimIndent(),
+                )
+                LibrarySearchIndex.migrateFrom10(db)
+            }
+        }
+
         private val watchLaterSeedCallback = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
@@ -359,6 +395,7 @@ abstract class RavenDatabase : RoomDatabase() {
                     MIGRATION_7_8,
                     MIGRATION_8_9,
                     MIGRATION_9_10,
+                    MIGRATION_10_11,
                 )
                 .addCallback(watchLaterSeedCallback)
                 .build()

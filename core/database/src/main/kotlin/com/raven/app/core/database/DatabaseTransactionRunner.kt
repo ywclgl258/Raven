@@ -8,6 +8,13 @@ import androidx.room.withTransaction
  */
 interface DatabaseTransactionRunner {
     suspend operator fun <R> invoke(block: suspend () -> R): R
+
+    /**
+     * Runs a bulk mutation inside a single transaction with FTS4 triggers temporarily suspended,
+     * then rebuilds `library_search_fts` and reinstalls triggers before commit.
+     * Test fakes inherit the default delegation to [invoke].
+     */
+    suspend fun <R> runWithoutFtsTriggers(block: suspend () -> R): R = invoke(block)
 }
 
 class RoomTransactionRunner(
@@ -15,4 +22,17 @@ class RoomTransactionRunner(
 ) : DatabaseTransactionRunner {
     override suspend fun <R> invoke(block: suspend () -> R): R =
         database.withTransaction(block)
+
+    override suspend fun <R> runWithoutFtsTriggers(block: suspend () -> R): R =
+        database.withTransaction {
+            val db = database.openHelper.writableDatabase
+            LibrarySearchIndex.dropTriggers(db)
+            try {
+                val result = block()
+                LibrarySearchIndex.rebuildIndex(db)
+                result
+            } finally {
+                LibrarySearchIndex.installTriggers(db)
+            }
+        }
 }

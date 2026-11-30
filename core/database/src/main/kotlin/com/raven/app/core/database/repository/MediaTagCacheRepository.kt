@@ -3,6 +3,7 @@ package com.raven.app.core.database.repository
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.converter.RavenTypeConverters
+import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.MediaTagCacheDao
 import com.raven.app.core.database.entity.MediaTagCacheEntity
 import com.raven.app.core.model.SiteId
@@ -19,6 +20,8 @@ class MediaTagCacheRepository(
     private val transactionRunner: DatabaseTransactionRunner,
     private val maxEntries: Int = MediaTagCacheDao.MAX_CACHED_MEDIA,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val isIncognito: suspend (SiteId?) -> Boolean = { false },
+    private val libraryQueryDao: LibraryQueryDao? = null,
 ) {
     /**
      * Observes cached tags for [siteId], keyed by `MediaItem.compositeKey` (`"${siteId.value}:$mediaId"`).
@@ -38,8 +41,43 @@ class MediaTagCacheRepository(
         return RavenTypeConverters.decodeTagRefList(entity.tagsJson)
     }
 
-    suspend fun upsertTags(siteId: SiteId, mediaId: String, tags: Collection<TagRef>) {
+    /**
+     * Batch-loads cached tags for [mediaIds] on [siteId], keyed by `MediaItem.compositeKey`.
+     */
+    suspend fun getTagsBySiteAndIds(
+        siteId: SiteId,
+        mediaIds: Collection<String>,
+    ): Map<String, List<TagRef>> {
+        val cleanIds = mediaIds.asSequence().map(String::trim).filter(String::isNotEmpty).distinct().toList()
+        if (cleanIds.isEmpty()) return emptyMap()
+        val entities = loadExistingBySite(siteId.value, cleanIds)
+        return toCompositeKeyMap(entities)
+    }
+
+    /**
+     * Batch-loads cached tags for arbitrary `(siteId, mediaId)` pairs, keyed by `MediaItem.compositeKey`
+     * for direct use as `extraTagsByMediaKey` in [com.raven.app.core.common.ContentFilter.filterAllowed].
+     */
+    suspend fun getTagsForMediaKeys(
+        keys: Collection<Pair<SiteId, String>>,
+    ): Map<String, List<TagRef>> {
+        if (keys.isEmpty()) return emptyMap()
+        val grouped = keys.groupBy({ it.first }, { it.second })
+        return buildMap(keys.size) {
+            for ((siteId, ids) in grouped) {
+                putAll(getTagsBySiteAndIds(siteId, ids))
+            }
+        }
+    }
+
+    suspend fun upsertTags(
+        siteId: SiteId,
+        mediaId: String,
+        tags: Collection<TagRef>,
+        bypassIncognito: Boolean = false,
+    ) {
         if (mediaId.isBlank() || tags.isEmpty()) return
+        if (!bypassIncognito && isIncognito(siteId)) return
         val normalized = deduplicateTags(tags)
         if (normalized.isEmpty()) return
         transactionRunner {
@@ -59,28 +97,49 @@ class MediaTagCacheRepository(
         }
     }
 
-    suspend fun upsertBatch(entries: Map<Pair<SiteId, String>, Collection<TagRef>>) {
+    suspend fun upsertBatch(
+        entries: Map<Pair<SiteId, String>, Collection<TagRef>>,
+        bypassIncognito: Boolean = false,
+    ) {
         if (entries.isEmpty()) return
+        val allowedEntries = LinkedHashMap<Pair<SiteId, String>, List<TagRef>>(entries.size)
+        val incognitoBySite = HashMap<SiteId, Boolean>()
+        for ((key, tags) in entries) {
+            val (siteId, mediaId) = key
+            if (mediaId.isBlank() || tags.isEmpty()) continue
+            if (!bypassIncognito) {
+                val blocked = incognitoBySite.getOrPut(siteId) { isIncognito(siteId) }
+                if (blocked) continue
+            }
+            val normalized = deduplicateTags(tags)
+            if (normalized.isNotEmpty()) {
+                allowedEntries[key] = normalized
+            }
+        }
+        if (allowedEntries.isEmpty()) return
         val now = clock()
         transactionRunner {
-            val toUpsert = ArrayList<MediaTagCacheEntity>(entries.size)
-            for ((key, tags) in entries) {
-                val (siteId, mediaId) = key
-                if (mediaId.isBlank() || tags.isEmpty()) continue
-                val normalized = deduplicateTags(tags)
-                if (normalized.isEmpty()) continue
-                val existing = mediaTagCacheDao.getOne(siteId.value, mediaId)
-                    ?.let { RavenTypeConverters.decodeTagRefList(it.tagsJson) }
-                    .orEmpty()
-                val merged = if (existing.isEmpty()) normalized else deduplicateTags(existing + normalized)
-                toUpsert.add(
-                    MediaTagCacheEntity(
-                        siteId = siteId.value,
-                        mediaId = mediaId,
-                        tagsJson = RavenTypeConverters.encodeTagRefList(merged),
-                        updatedAt = now,
-                    ),
-                )
+            val bySite = allowedEntries.entries.groupBy { it.key.first.value }
+            val toUpsert = ArrayList<MediaTagCacheEntity>(allowedEntries.size)
+            for ((siteIdValue, siteEntries) in bySite) {
+                val mediaIds = siteEntries.map { it.key.second }
+                val existingByMediaId = loadExistingBySite(siteIdValue, mediaIds)
+                    .associateBy { it.mediaId }
+                for ((key, normalized) in siteEntries) {
+                    val mediaId = key.second
+                    val existing = existingByMediaId[mediaId]
+                        ?.let { RavenTypeConverters.decodeTagRefList(it.tagsJson) }
+                        .orEmpty()
+                    val merged = if (existing.isEmpty()) normalized else deduplicateTags(existing + normalized)
+                    toUpsert.add(
+                        MediaTagCacheEntity(
+                            siteId = siteIdValue,
+                            mediaId = mediaId,
+                            tagsJson = RavenTypeConverters.encodeTagRefList(merged),
+                            updatedAt = now,
+                        ),
+                    )
+                }
             }
             if (toUpsert.isNotEmpty()) {
                 toUpsert.chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
@@ -89,6 +148,20 @@ class MediaTagCacheRepository(
                 mediaTagCacheDao.prune(maxEntries)
             }
         }
+    }
+
+    private suspend fun loadExistingBySite(
+        siteId: String,
+        mediaIds: List<String>,
+    ): List<MediaTagCacheEntity> {
+        if (mediaIds.isEmpty()) return emptyList()
+        if (libraryQueryDao != null) {
+            return mediaIds.distinct()
+                .chunked(SQLITE_BIND_CHUNK_SIZE)
+                .flatMap { chunk -> libraryQueryDao.getMediaTagsBySiteAndIds(siteId, chunk) }
+        }
+        val wanted = mediaIds.toHashSet()
+        return mediaTagCacheDao.getBySite(siteId).filter { it.mediaId in wanted }
     }
 
     suspend fun clearSite(siteId: SiteId) {
@@ -127,5 +200,6 @@ class MediaTagCacheRepository(
 
     companion object {
         private const val UPSERT_CHUNK_SIZE: Int = 200
+        private const val SQLITE_BIND_CHUNK_SIZE: Int = 500
     }
 }

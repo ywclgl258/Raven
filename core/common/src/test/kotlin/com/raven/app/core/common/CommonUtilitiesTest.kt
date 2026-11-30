@@ -106,9 +106,12 @@ class CommonUtilitiesTest {
     }
 
     @Test
-    fun `tag dictionary loads all 165 bundled entries and ranks prefix suggestions first`() {
+    fun `tag dictionary loads all bundled entries and ranks prefix suggestions first`() {
         val dict = TagDictionary.default
-        assertEquals(165, dict.size)
+        assertTrue(dict.size >= 188)
+        assertEquals("牛头人", dict.translate("ntr"))
+        assertEquals("猎奇", dict.translate("guro"))
+        assertEquals("排泄", dict.translate("scat"))
         assertEquals("巨乳", dict.translate("big-breasts"))
         assertEquals("巨乳", dict.translate("-female:big-breasts"))
         assertEquals("巨乳", dict.translate("big breasts"))

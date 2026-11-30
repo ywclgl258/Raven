@@ -1,11 +1,13 @@
 package com.raven.app.core.database
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.dao.PrivateLibraryDao
 import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +27,7 @@ class PrivateLibraryAccess(
     private val settings: SettingsDataStore,
     private val dao: PrivateLibraryDao,
     scope: CoroutineScope,
+    private val restoreSyncTimeoutMs: Long = DEFAULT_RESTORE_SYNC_TIMEOUT_MS,
 ) {
     data class Session(
         val unlocked: Boolean = false,
@@ -74,9 +77,26 @@ class PrivateLibraryAccess(
             action()
         } finally {
             withContext(NonCancellable) {
-                val expected = libraryVisibility(settings.readPersistedSettings().hiddenSiteIds, dao.readHiddenLibrary())
-                withTimeout(10_000L) { metadata.first { it == expected } }
-                _session.update { it.copy(restoring = false) }
+                try {
+                    val expected = libraryVisibility(settings.readPersistedSettings().hiddenSiteIds, dao.readHiddenLibrary())
+                    withTimeout(restoreSyncTimeoutMs) { metadata.first { it == expected } }
+                } catch (timeout: TimeoutCancellationException) {
+                    RavenLog.e(
+                        TAG,
+                        "Timed out waiting for private library visibility sync after restore; keeping locked state",
+                        timeout,
+                    )
+                    _session.update { it.copy(unlocked = false) }
+                } catch (error: Exception) {
+                    RavenLog.e(
+                        TAG,
+                        "Failed waiting for private library visibility sync after restore; keeping locked state",
+                        error,
+                    )
+                    _session.update { it.copy(unlocked = false) }
+                } finally {
+                    _session.update { it.copy(unlocked = false, restoring = false) }
+                }
             }
         }
     }
@@ -85,6 +105,8 @@ class PrivateLibraryAccess(
         if (current.restoring) RESTORING else this?.copy(revealPrivate = includeUnlocked && current.unlocked)
 
     private companion object {
+        const val TAG = "PrivateLibraryAccess"
+        const val DEFAULT_RESTORE_SYNC_TIMEOUT_MS = 10_000L
         val RESTORING = PrivateLibraryVisibility(emptySet(), emptySet(), emptyMap(), restoring = true)
     }
 }

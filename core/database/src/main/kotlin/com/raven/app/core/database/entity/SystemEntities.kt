@@ -94,12 +94,31 @@ data class ReaderPreferencesEntity(
     @ColumnInfo(name = "auto_scroll_speed_dp", defaultValue = "80") val autoScrollSpeedDp: Int = 80,
     @ColumnInfo(name = "spread_page_offset", defaultValue = "0") val spreadPageOffset: Int = 0,
     @ColumnInfo(name = "spread_solo_wide_pages", defaultValue = "1") val spreadSoloWidePages: Boolean = true,
+    @ColumnInfo(name = "spread_page_shift", defaultValue = "0") val spreadPageShift: Int = 0,
+    @ColumnInfo(name = "tap_zone_preset", defaultValue = "'CLASSIC'") val tapZonePreset: String = "CLASSIC",
+    @ColumnInfo(name = "strip_page_gap_dp", defaultValue = "0") val stripPageGapDp: Int = 0,
+    @ColumnInfo(name = "smart_edge_background", defaultValue = "0") val smartEdgeBackground: Boolean = false,
+    @ColumnInfo(name = "auto_webtoon_detect", defaultValue = "1") val autoWebtoonDetect: Boolean = true,
 ) {
     companion object {
         const val GLOBAL_SITE_ID: String = "*"
         const val SITE_DEFAULT_MEDIA_ID: String = ""
     }
 }
+
+@Entity(
+    tableName = "series_skip_rules",
+    primaryKeys = ["site_id", "series_key"],
+)
+data class SeriesSkipRuleEntity(
+    @ColumnInfo(name = "site_id") val siteId: String,
+    @ColumnInfo(name = "series_key") val seriesKey: String,
+    @ColumnInfo(name = "intro_start_ms", defaultValue = "0") val introStartMs: Long = 0L,
+    @ColumnInfo(name = "intro_end_ms", defaultValue = "0") val introEndMs: Long = 0L,
+    @ColumnInfo(name = "outro_start_ms", defaultValue = "0") val outroStartMs: Long = 0L,
+    @ColumnInfo(name = "auto_skip", defaultValue = "1") val autoSkip: Boolean = true,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
 
 @Entity(
     tableName = "browse_positions",

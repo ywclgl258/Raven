@@ -20,6 +20,7 @@ import com.raven.app.core.database.entity.ShelfItemEntity
 import com.raven.app.core.database.entity.SmartShelfEntity
 import com.raven.app.core.database.entity.TagSubscriptionEntity
 import com.raven.app.core.database.entity.SeriesFollowEntity
+import com.raven.app.core.database.entity.SeriesSkipRuleEntity
 import com.raven.app.core.database.entity.TagTranslationEntity
 import com.raven.app.core.database.entity.TimeBookmarkEntity
 import com.raven.app.core.database.entity.UpdateInboxEntity
@@ -45,6 +46,7 @@ import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.SeriesFollow
+import com.raven.app.core.model.SeriesSkipRule
 import com.raven.app.core.model.TagTranslationEntry
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.UpdateInboxItem
@@ -355,6 +357,9 @@ fun TagSubscription.toEntity(): TagSubscriptionEntity = TagSubscriptionEntity(
     scope = scope,
     sortOrder = sortOrder,
     createdAt = createdAt,
+    lastCheckedAt = lastCheckedAt,
+    avgUpdateIntervalMs = avgUpdateIntervalMs,
+    nextCheckAfterMs = nextCheckAfterMs,
 )
 
 fun TagSubscriptionEntity.toDomain(): TagSubscription = TagSubscription(
@@ -365,6 +370,9 @@ fun TagSubscriptionEntity.toDomain(): TagSubscription = TagSubscription(
     scope = scope,
     sortOrder = sortOrder,
     createdAt = createdAt,
+    lastCheckedAt = lastCheckedAt,
+    avgUpdateIntervalMs = avgUpdateIntervalMs,
+    nextCheckAfterMs = nextCheckAfterMs,
 )
 
 fun SeriesFollow.toEntity(): SeriesFollowEntity = SeriesFollowEntity(
@@ -377,6 +385,8 @@ fun SeriesFollow.toEntity(): SeriesFollowEntity = SeriesFollowEntity(
     lastCheckedAt = lastCheckedAt,
     seenChapterIds = seenChapterIds,
     autoDownload = autoDownload,
+    avgUpdateIntervalMs = avgUpdateIntervalMs,
+    nextCheckAfterMs = nextCheckAfterMs,
 )
 
 fun SeriesFollowEntity.toDomain(): SeriesFollow = SeriesFollow(
@@ -389,6 +399,8 @@ fun SeriesFollowEntity.toDomain(): SeriesFollow = SeriesFollow(
     lastCheckedAt = lastCheckedAt,
     seenChapterIds = seenChapterIds,
     autoDownload = autoDownload,
+    avgUpdateIntervalMs = avgUpdateIntervalMs,
+    nextCheckAfterMs = nextCheckAfterMs,
 )
 
 fun SavedSearch.toEntity(): SavedSearchEntity = SavedSearchEntity(
@@ -564,6 +576,9 @@ fun ReaderPreferences.sanitized(): ReaderPreferences = copy(
     colorFilterIntensity = colorFilterIntensity.coerceIn(0, 100),
     autoScrollSpeedDp = autoScrollSpeedDp.coerceIn(20, 300),
     spreadPageOffset = spreadPageOffset.coerceIn(0, 1),
+    spreadPageShift = spreadPageShift.coerceIn(0, 1),
+    tapZonePreset = tapZonePreset.trim().uppercase(Locale.ROOT).ifBlank { "CLASSIC" },
+    stripPageGapDp = stripPageGapDp.coerceIn(0, 48),
 )
 
 fun ReaderPreferences.toEntity(): ReaderPreferencesEntity {
@@ -587,6 +602,11 @@ fun ReaderPreferences.toEntity(): ReaderPreferencesEntity {
         autoScrollSpeedDp = clean.autoScrollSpeedDp,
         spreadPageOffset = clean.spreadPageOffset,
         spreadSoloWidePages = clean.spreadSoloWidePages,
+        spreadPageShift = clean.spreadPageShift,
+        tapZonePreset = clean.tapZonePreset,
+        stripPageGapDp = clean.stripPageGapDp,
+        smartEdgeBackground = clean.smartEdgeBackground,
+        autoWebtoonDetect = clean.autoWebtoonDetect,
     )
 }
 
@@ -610,6 +630,31 @@ fun ReaderPreferencesEntity.toDomain(): ReaderPreferences = ReaderPreferences(
     autoScrollSpeedDp = autoScrollSpeedDp.coerceIn(20, 300),
     spreadPageOffset = spreadPageOffset.coerceIn(0, 1),
     spreadSoloWidePages = spreadSoloWidePages,
+    spreadPageShift = spreadPageShift.coerceIn(0, 1),
+    tapZonePreset = tapZonePreset.trim().uppercase(Locale.ROOT).ifBlank { "CLASSIC" },
+    stripPageGapDp = stripPageGapDp.coerceIn(0, 48),
+    smartEdgeBackground = smartEdgeBackground,
+    autoWebtoonDetect = autoWebtoonDetect,
+)
+
+fun SeriesSkipRule.toEntity(): SeriesSkipRuleEntity = SeriesSkipRuleEntity(
+    siteId = siteId.value,
+    seriesKey = seriesKey.trim(),
+    introStartMs = introStartMs.coerceAtLeast(0L),
+    introEndMs = introEndMs.coerceAtLeast(0L),
+    outroStartMs = outroStartMs.coerceAtLeast(0L),
+    autoSkip = autoSkip,
+    updatedAt = updatedAt.coerceAtLeast(0L),
+)
+
+fun SeriesSkipRuleEntity.toDomain(): SeriesSkipRule = SeriesSkipRule(
+    siteId = SiteId(siteId),
+    seriesKey = seriesKey,
+    introStartMs = introStartMs,
+    introEndMs = introEndMs,
+    outroStartMs = outroStartMs,
+    autoSkip = autoSkip,
+    updatedAt = updatedAt,
 )
 
 fun BrowsePosition.toEntity(): BrowsePositionEntity = BrowsePositionEntity(

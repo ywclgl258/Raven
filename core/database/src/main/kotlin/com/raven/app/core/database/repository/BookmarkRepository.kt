@@ -155,10 +155,13 @@ class BookmarkRepository(
         imageFavoriteDao.observeByMedia(siteId.value, mediaId).map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, ImageFavorite::siteId, ImageFavorite::mediaId)
 
-    fun observeIsImageFavorite(siteId: SiteId, mediaId: String, pageIndex: Int): Flow<Boolean> =
-        imageFavoriteDao.observeExists(siteId.value, mediaId, pageIndex).withLibraryVisibility(privateLibrary) { exists, policy ->
-            exists && policy?.allowsMedia(siteId, mediaId) != false
-        }
+    fun observeIsImageFavorite(siteId: SiteId, mediaId: String, pageIndex: Int): Flow<Boolean> {
+        val normalizedPage = pageIndex.coerceAtLeast(1)
+        return imageFavoriteDao.observeExists(siteId.value, mediaId, normalizedPage)
+            .withLibraryVisibility(privateLibrary) { exists, policy ->
+                exists && policy?.allowsMedia(siteId, mediaId) != false
+            }
+    }
 
     suspend fun saveImageFavorite(favorite: ImageFavorite): ImageFavorite {
         require(favorite.mediaId.isNotBlank()) { "ImageFavorite.mediaId must not be blank" }

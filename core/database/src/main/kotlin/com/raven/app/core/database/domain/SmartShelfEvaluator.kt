@@ -46,6 +46,8 @@ object SmartShelfEvaluator {
         downloads: List<DownloadItem>,
         blockedTerms: List<BlockedTerm>,
         cachedTags: Map<String, List<TagRef>> = emptyMap(),
+        tagDictionary: TagDictionary = TagDictionary.default,
+        blockedTermsEnabled: Boolean = true,
     ): List<SmartShelfEntry> {
         val entries = linkedMapOf<String, SmartShelfEntry>()
 
@@ -195,6 +197,9 @@ object SmartShelfEvaluator {
             )
         }
 
+        if (!blockedTermsEnabled || blockedTerms.isEmpty()) {
+            return entries.values.sortedByDescending { it.lastActivityAt }
+        }
         val blockedBySite = blockedTerms.groupBy(BlockedTerm::siteId) { it.term }
         val globalTerms = blockedBySite[SiteId.GLOBAL].orEmpty()
         return entries.values
@@ -214,8 +219,14 @@ object SmartShelfEvaluator {
                         url = entry.url,
                         kind = entry.kind,
                         title = entry.title,
+                        tags = entry.tags,
                     )
-                    ContentFilter.isAllowed(probe, terms)
+                    ContentFilter.isAllowed(
+                        item = probe,
+                        blockedTerms = terms,
+                        tagDictionary = tagDictionary,
+                        enabled = true,
+                    )
                 }
             }
             .sortedByDescending { it.lastActivityAt }

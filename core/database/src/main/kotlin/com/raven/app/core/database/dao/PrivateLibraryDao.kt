@@ -41,6 +41,12 @@ WITH hidden_members AS (
 ), hidden_works AS (
     SELECT site_id, media_id AS work_id FROM hidden_members
     UNION
+    SELECT site_id, CASE
+        WHEN instr(media_id, ':') > 1 THEN substr(media_id, 1, instr(media_id, ':') - 1)
+        ELSE media_id
+    END AS work_id
+    FROM hidden_members
+    UNION
     SELECT reading_works.site_id, reading_works.work_id
     FROM reading_works JOIN hidden_members
         ON hidden_members.site_id = reading_works.site_id AND hidden_members.media_id = reading_works.media_id

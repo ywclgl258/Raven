@@ -3,6 +3,7 @@ package com.raven.app.core.database.repository
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.withLibraryVisibility
+import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.WatchProgressDao
 import com.raven.app.core.database.domain.CompletionPolicy
@@ -13,7 +14,10 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /**
@@ -26,14 +30,32 @@ class HistoryRepository(
     private val transactionRunner: DatabaseTransactionRunner,
     private val maxHistoryPerSite: Int = WatchProgressDao.MAX_PER_SITE,
     private val privateLibrary: PrivateLibraryAccess? = null,
+    private val isIncognito: suspend (SiteId?) -> Boolean = { false },
+    private val libraryQueryDao: LibraryQueryDao? = null,
 ) {
     // ---- Watch progress ----
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun observeWatchProgress(limit: Int = maxHistoryPerSite, includeUnlocked: Boolean = true): Flow<List<WatchProgress>> =
-        if (privateLibrary == null) {
-            watchProgressDao.observeRecent(limit).map { rows -> rows.map { it.toDomain() } }
-        } else {
-            observeAllWatchProgress(includeUnlocked).map { if (limit < 0) it else it.take(limit) }
+        when {
+            privateLibrary == null ->
+                watchProgressDao.observeRecent(limit).map { rows -> rows.map { it.toDomain() } }
+            libraryQueryDao != null && limit >= 0 ->
+                privateLibrary.observe(includeUnlocked).flatMapLatest { policy ->
+                    if (policy.restoring) {
+                        flowOf(emptyList())
+                    } else {
+                        val hidden = policy.hiddenSiteIds.map { it.value }
+                        libraryQueryDao.observeVisibleRecentWatchProgress(
+                            limit = limit,
+                            hiddenSites = hidden.ifEmpty { listOf("") },
+                            noHiddenSites = hidden.isEmpty(),
+                            revealPrivate = policy.revealPrivate,
+                        ).map { rows -> rows.map { it.toDomain() } }
+                    }
+                }
+            else ->
+                observeAllWatchProgress(includeUnlocked).map { if (limit < 0) it else it.take(limit) }
         }
 
     fun observeAllWatchProgress(includeUnlocked: Boolean = true): Flow<List<WatchProgress>> =
@@ -56,9 +78,15 @@ class HistoryRepository(
         return watchProgressDao.getOne(siteId.value, mediaId)?.toDomain()
     }
 
-    suspend fun saveWatchProgress(progress: WatchProgress): WatchProgress {
+    suspend fun saveWatchProgress(
+        progress: WatchProgress,
+        bypassIncognito: Boolean = false,
+    ): WatchProgress {
         require(progress.mediaId.isNotBlank()) { "WatchProgress.mediaId must not be blank" }
         val resolved = CompletionPolicy.resolveWatchProgress(progress)
+        if (!bypassIncognito && isIncognito(resolved.siteId)) {
+            return resolved
+        }
         transactionRunner {
             watchProgressDao.upsert(resolved.toEntity())
             watchProgressDao.pruneSite(resolved.siteId.value, maxHistoryPerSite)
@@ -80,11 +108,27 @@ class HistoryRepository(
 
     // ---- Reading progress ----
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun observeReadingProgress(limit: Int = maxHistoryPerSite, includeUnlocked: Boolean = true): Flow<List<ReadingProgress>> =
-        if (privateLibrary == null) {
-            readingProgressDao.observeRecent(limit).map { rows -> rows.map { it.toDomain() } }
-        } else {
-            observeAllReadingProgress(includeUnlocked).map { if (limit < 0) it else it.take(limit) }
+        when {
+            privateLibrary == null ->
+                readingProgressDao.observeRecent(limit).map { rows -> rows.map { it.toDomain() } }
+            libraryQueryDao != null && limit >= 0 ->
+                privateLibrary.observe(includeUnlocked).flatMapLatest { policy ->
+                    if (policy.restoring) {
+                        flowOf(emptyList())
+                    } else {
+                        val hidden = policy.hiddenSiteIds.map { it.value }
+                        libraryQueryDao.observeVisibleRecentReadingProgress(
+                            limit = limit,
+                            hiddenSites = hidden.ifEmpty { listOf("") },
+                            noHiddenSites = hidden.isEmpty(),
+                            revealPrivate = policy.revealPrivate,
+                        ).map { rows -> rows.map { it.toDomain() } }
+                    }
+                }
+            else ->
+                observeAllReadingProgress(includeUnlocked).map { if (limit < 0) it else it.take(limit) }
         }
 
     fun observeAllReadingProgress(includeUnlocked: Boolean = true): Flow<List<ReadingProgress>> =
@@ -113,9 +157,15 @@ class HistoryRepository(
             privateLibrary?.current()?.allowsMedia(siteId, it.workId) != false
         }
 
-    suspend fun saveReadingProgress(progress: ReadingProgress): ReadingProgress {
+    suspend fun saveReadingProgress(
+        progress: ReadingProgress,
+        bypassIncognito: Boolean = false,
+    ): ReadingProgress {
         require(progress.mediaId.isNotBlank()) { "ReadingProgress.mediaId must not be blank" }
         val resolved = CompletionPolicy.resolveReadingProgress(progress)
+        if (!bypassIncognito && isIncognito(resolved.siteId)) {
+            return resolved
+        }
         return transactionRunner {
             val previous = readingProgressDao.getOne(progress.siteId.value, progress.mediaId)
             if (previous != null && previous.updatedAt > resolved.updatedAt) return@transactionRunner previous.toDomain()

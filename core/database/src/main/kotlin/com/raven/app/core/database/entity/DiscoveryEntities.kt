@@ -27,6 +27,9 @@ data class TagSubscriptionEntity(
     @ColumnInfo(name = "scope") val scope: SearchScope,
     @ColumnInfo(name = "sort_order") val sortOrder: Int,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "last_checked_at") val lastCheckedAt: Long? = null,
+    @ColumnInfo(name = "avg_update_interval_ms") val avgUpdateIntervalMs: Long? = null,
+    @ColumnInfo(name = "next_check_after_ms") val nextCheckAfterMs: Long? = null,
 )
 
 @Entity(
@@ -129,4 +132,6 @@ data class SeriesFollowEntity(
     @ColumnInfo(name = "last_checked_at") val lastCheckedAt: Long? = null,
     @ColumnInfo(name = "seen_chapter_ids") val seenChapterIds: List<String> = emptyList(),
     @ColumnInfo(name = "auto_download", defaultValue = "0") val autoDownload: Boolean = false,
+    @ColumnInfo(name = "avg_update_interval_ms") val avgUpdateIntervalMs: Long? = null,
+    @ColumnInfo(name = "next_check_after_ms") val nextCheckAfterMs: Long? = null,
 )
