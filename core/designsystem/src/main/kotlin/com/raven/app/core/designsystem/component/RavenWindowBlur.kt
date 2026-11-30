@@ -58,15 +58,18 @@ data class RavenWindowBlurConfig(
     val dimAmountWhenBlurred: Float? = null,
 ) {
     companion object {
+        // Compose Dialog / ModalBottomSheet windows have transparent full-screen window frames
+        // while the rounded Obsidian surface is drawn inside Compose; apply FLAG_BLUR_BEHIND only
+        // instead of double-blurring the transparent window frame via setBackgroundBlurRadius.
         val Dialog: RavenWindowBlurConfig = RavenWindowBlurConfig(
             blurBehindRadius = RAVEN_DIALOG_BLUR_BEHIND_RADIUS,
-            backgroundBlurRadius = RAVEN_DIALOG_BACKGROUND_BLUR_RADIUS,
+            backgroundBlurRadius = 0.dp,
             dimAmountWhenBlurred = 0.50f,
         )
 
         val BottomSheet: RavenWindowBlurConfig = RavenWindowBlurConfig(
             blurBehindRadius = RAVEN_SHEET_BLUR_BEHIND_RADIUS,
-            backgroundBlurRadius = RAVEN_SHEET_BACKGROUND_BLUR_RADIUS,
+            backgroundBlurRadius = 0.dp,
             dimAmountWhenBlurred = null,
         )
 
@@ -279,9 +282,11 @@ private object Api31WindowBlurBridge {
             attrs.dimAmount = dim
         }
         window.attributes = attrs
-        window.setBackgroundBlurRadius(
-            if (resolved.enabled) resolved.backgroundBlurRadiusPx else 0,
-        )
+        if (resolved.enabled && resolved.backgroundBlurRadiusPx > 0) {
+            window.setBackgroundBlurRadius(resolved.backgroundBlurRadiusPx)
+        } else {
+            window.setBackgroundBlurRadius(0)
+        }
         previousDim
     }.getOrNull()
 

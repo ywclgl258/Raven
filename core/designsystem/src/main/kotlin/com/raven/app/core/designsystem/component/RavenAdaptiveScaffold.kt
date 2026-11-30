@@ -1,7 +1,6 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateBounds
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -68,7 +67,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -229,7 +227,6 @@ fun RavenAdaptiveScaffold(
         showNavigation = showNavigation,
         widthDp = maxOf(adaptiveInfo.windowSizeClass.minWidthDp, windowWidthDp),
     )
-    val boundsTransform = remember(motionReduced) { ravenAdaptiveBoundsTransform(motionReduced) }
     val layoutBoost = rememberRavenMotionBoost(trigger = layoutType)
 
     val navSurfaceColor = if (reduceTransparency) colors.surface1 else colors.floatingBarScrim
@@ -318,46 +315,33 @@ fun RavenAdaptiveScaffold(
             }
         },
     ) {
-        LookaheadScope {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    RavenIncognitoStrip(
-                        visible = isIncognito,
-                        motionReduced = motionReduced,
-                        onExitIncognito = onExitIncognito,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .animateBounds(
-                                lookaheadScope = this@LookaheadScope,
-                                boundsTransform = boundsTransform,
-                            )
-                            .then(
-                                if (isIncognito) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier,
-                            ),
-                    ) {
-                        content()
-                    }
-                    if (bottomOverlay != null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .animateBounds(
-                                    lookaheadScope = this@LookaheadScope,
-                                    boundsTransform = boundsTransform,
-                                ),
-                        ) {
-                            bottomOverlay(layoutType != NavigationSuiteType.NavigationBar)
-                        }
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                RavenIncognitoStrip(
+                    visible = isIncognito,
+                    motionReduced = motionReduced,
+                    onExitIncognito = onExitIncognito,
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(
+                            if (isIncognito) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier,
+                        ),
+                ) {
+                    content()
+                }
+                if (bottomOverlay != null) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        bottomOverlay(layoutType != NavigationSuiteType.NavigationBar)
                     }
                 }
-                RavenAdaptiveEdgeChrome(
-                    layoutType = layoutType,
-                    reduceTransparency = reduceTransparency,
-                )
             }
+            RavenAdaptiveEdgeChrome(
+                layoutType = layoutType,
+                reduceTransparency = reduceTransparency,
+            )
         }
     }
 }
