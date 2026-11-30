@@ -6,15 +6,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ManageAccounts
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -22,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,6 +75,9 @@ fun SiteQuickPrefsSheetHost(
         key = "site_functions_${siteId.value}",
         parameters = { parametersOf(RavenRoute.SiteFunctions(siteId.value)) },
     )
+    LaunchedEffect(siteId) {
+        viewModel.refreshAuthState()
+    }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     SiteQuickPrefsSheet(
         uiState = uiState,
@@ -77,6 +85,7 @@ fun SiteQuickPrefsSheetHost(
         onSelectLanguage = viewModel::setComicLanguage,
         onSelectReaderMode = viewModel::setReaderMode,
         onToggleTranslateTags = viewModel::setTranslateTags,
+        onToggleSiteIncognito = viewModel::setSiteIncognito,
         onSetStartupDefaultSite = viewModel::setStartupDefaultSite,
         onOpenSiteAccount = {
             onDismiss()
@@ -96,7 +105,7 @@ fun SiteQuickPrefsSheetHost(
 
 /**
  * 轻量站点快捷偏好弹窗（原 `SiteFunctionsScreen` 降级版）：
- * 语言筛选 / 默认阅读模式 / 标签翻译 / 账号直达 / 屏蔽词直达 / 镜像与访问状态 / 设为启动默认站点。
+ * 语言筛选 / 默认阅读模式 / 标签翻译 / 按站点无痕 / 账号直达 / 屏蔽词直达 / 镜像与访问状态 / 设为启动默认站点。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,6 +119,7 @@ fun SiteQuickPrefsSheet(
     onOpenSiteAccount: () -> Unit,
     onOpenBlockedTerms: () -> Unit,
     onOpenDiagnostics: () -> Unit = {},
+    onToggleSiteIncognito: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val site = uiState.site ?: return
@@ -125,12 +135,14 @@ fun SiteQuickPrefsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             SiteQuickStatus(site, uiState)
 
-            RavenGroupedSection(modifier = Modifier.padding(horizontal = 16.dp)) {
+            RavenGroupedSection {
                 if (!uiState.isActiveSite) {
                     RavenGroupedRow(
                         title = "切换为当前浏览站点",
@@ -170,11 +182,20 @@ fun SiteQuickPrefsSheet(
                     RavenGroupedRow(
                         title = "默认阅读模式",
                         value = uiState.readerMode.displayLabel(),
-                        icon = Icons.Outlined.MenuBook,
+                        icon = Icons.AutoMirrored.Outlined.MenuBook,
                         showChevron = true,
                         onClick = { activeSheet = SiteQuickPrefsSheetKind.READER_MODE },
                     )
                 }
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedSwitchRow(
+                    title = "本站点始终无痕",
+                    subtitle = "开启后不记录该站的观看/阅读进度、搜索历史与标签缓存",
+                    icon = Icons.Outlined.VisibilityOff,
+                    checked = uiState.isSiteIncognito,
+                    onCheckedChange = onToggleSiteIncognito,
+                    modifier = Modifier.testTag("site_quick_prefs_incognito"),
+                )
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedSwitchRow(
                     title = "全局标签中文翻译",
@@ -274,11 +295,10 @@ private fun <T> SitePreferencePicker(
 @Composable
 private fun SiteQuickStatus(site: SiteDescriptor, uiState: SiteFunctionsUiState) {
     val colors = LocalRavenColors.current
-    // 镜像 / 访问状态快捷态
+    // 镜像 / 访问状态快捷态（RavenBottomSheet 已提供 16.dp 水平内边距）
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
             .clip(RavenShapes.ControlShape)
             .background(colors.surface2)
             .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
@@ -295,8 +315,10 @@ private fun SiteQuickStatus(site: SiteDescriptor, uiState: SiteFunctionsUiState)
         Text(
             text = buildString {
                 append(if (site.mirrorHosts.isNotEmpty()) "${site.mirrorHosts.size + 1} 镜像节点" else "直连")
-                append(" · ")
-                append(if (uiState.authState.isAuthenticated) "已登录" else "未登录")
+                if (uiState.supportsAuth) {
+                    append(" · ")
+                    append(if (uiState.authState.isAuthenticated) "已登录" else "未登录")
+                }
             },
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkSecondary,
@@ -310,9 +332,7 @@ private fun SiteQuickStatus(site: SiteDescriptor, uiState: SiteFunctionsUiState)
     val accessNote = site.accessNote
     if (!accessNote.isNullOrBlank()) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

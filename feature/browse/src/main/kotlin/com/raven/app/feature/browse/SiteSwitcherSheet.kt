@@ -33,13 +33,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -118,6 +119,10 @@ fun SiteSwitcherSheet(
     dynamicSiteSorting: Boolean = true,
     onDynamicSiteSortingChange: (Boolean) -> Unit = {},
     onReorderPinnedSites: (List<SiteId>) -> Unit = {},
+    authenticatedSiteIds: Set<SiteId> = emptySet(),
+    unhealthySiteIds: Set<SiteId> = emptySet(),
+    safeCoverMode: Boolean = false,
+    onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     var editPinsMode by rememberSaveable { mutableStateOf(false) }
     var startupSiteMode by rememberSaveable { mutableStateOf(false) }
@@ -173,6 +178,10 @@ fun SiteSwitcherSheet(
                 onDismissRequest()
             },
             onTogglePinSite = onTogglePinSite,
+            authenticatedSiteIds = authenticatedSiteIds,
+            unhealthySiteIds = unhealthySiteIds,
+            safeCoverMode = safeCoverMode,
+            onToggleSafeCoverMode = onToggleSafeCoverMode,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
@@ -214,6 +223,10 @@ fun SiteSwitcherDrawerContent(
     onReorderPinnedSites: (List<SiteId>) -> Unit = {},
     onToggleStartupSiteMode: () -> Unit = {},
     onSelectStartupDefaultSite: (SiteId?) -> Unit = {},
+    authenticatedSiteIds: Set<SiteId> = emptySet(),
+    unhealthySiteIds: Set<SiteId> = emptySet(),
+    safeCoverMode: Boolean = false,
+    onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     var pinnedExpanded by rememberSaveable { mutableStateOf(true) }
@@ -253,7 +266,7 @@ fun SiteSwitcherDrawerContent(
     val orderedGroups = remember(visibleSites, siteOpenCounts, dynamicSiteSorting) {
         val baseGroups = listOf(
             SiteSwitcherGroupSpec(MediaKind.VIDEO, "视频", Icons.Outlined.Movie, visibleSites.filter { it.primaryKind == MediaKind.VIDEO }),
-            SiteSwitcherGroupSpec(MediaKind.COMIC, "漫画", Icons.Outlined.MenuBook, visibleSites.filter { it.primaryKind == MediaKind.COMIC }),
+            SiteSwitcherGroupSpec(MediaKind.COMIC, "漫画", Icons.AutoMirrored.Outlined.MenuBook, visibleSites.filter { it.primaryKind == MediaKind.COMIC }),
             SiteSwitcherGroupSpec(MediaKind.SERIAL_COMIC, "连载漫画", Icons.Outlined.AutoStories, visibleSites.filter { it.primaryKind == MediaKind.SERIAL_COMIC }),
             SiteSwitcherGroupSpec(MediaKind.PHOTO, "写真", Icons.Outlined.PhotoLibrary, visibleSites.filter { it.primaryKind == MediaKind.PHOTO }),
             SiteSwitcherGroupSpec(MediaKind.AUDIO, "音声", Icons.Outlined.Headphones, visibleSites.filter { it.primaryKind == MediaKind.AUDIO }),
@@ -319,6 +332,13 @@ fun SiteSwitcherDrawerContent(
                 pinnedCount = pinnedSiteIds.size,
                 onDynamicSiteSortingChange = onDynamicSiteSortingChange,
             )
+
+            if (onToggleSafeCoverMode != null) {
+                SafeCoverModeSwitcherRow(
+                    safeCoverMode = safeCoverMode,
+                    onToggleSafeCoverMode = onToggleSafeCoverMode,
+                )
+            }
 
             if (showPinnedSection) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -416,6 +436,8 @@ fun SiteSwitcherDrawerContent(
                                 editPinsMode = editPinsMode,
                                 startupSiteMode = startupSiteMode,
                                 reorderEnabled = reorderEnabled && displayedPinnedSites.size > 1,
+                                authenticatedSiteIds = authenticatedSiteIds,
+                                unhealthySiteIds = unhealthySiteIds,
                                 onSelectSite = onSelectSite,
                                 onSelectStartupDefaultSite = { siteId -> onSelectStartupDefaultSite(siteId) },
                                 onTogglePinSite = onTogglePinSite,
@@ -459,6 +481,8 @@ fun SiteSwitcherDrawerContent(
                     pinnedSet = pinnedSet,
                     editPinsMode = editPinsMode,
                     startupSiteMode = startupSiteMode,
+                    authenticatedSiteIds = authenticatedSiteIds,
+                    unhealthySiteIds = unhealthySiteIds,
                     onSelectSite = onSelectSite,
                     onSelectStartupDefaultSite = { siteId -> onSelectStartupDefaultSite(siteId) },
                     onTogglePinSite = onTogglePinSite,
@@ -485,6 +509,8 @@ private fun SiteSwitcherReorderablePinnedGrid(
     editPinsMode: Boolean,
     startupSiteMode: Boolean,
     reorderEnabled: Boolean,
+    authenticatedSiteIds: Set<SiteId>,
+    unhealthySiteIds: Set<SiteId>,
     onSelectSite: (SiteId) -> Unit,
     onSelectStartupDefaultSite: (SiteId) -> Unit,
     onTogglePinSite: (SiteId) -> Unit,
@@ -493,33 +519,16 @@ private fun SiteSwitcherReorderablePinnedGrid(
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val rowHeightPx = remember(density) { with(density) { 56.dp.toPx() } }
-    val columnWidthPx = remember(density) { with(density) { 96.dp.toPx() } }
+    val gapPx = remember(density) { with(density) { 8.dp.toPx() } }
+    var measuredRowHeightPx by remember(density) { mutableStateOf(with(density) { 56.dp.toPx() }) }
+    val rowStridePx = (measuredRowHeightPx + gapPx).coerceAtLeast(1f)
 
     var draggingIndex by remember { mutableStateOf<Int?>(null) }
+    var hoverTargetIndex by remember { mutableStateOf<Int?>(null) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
 
     val safeColumns = columns.coerceAtLeast(1)
     val rows = remember(sites, safeColumns) { sites.chunked(safeColumns) }
-
-    fun commit() {
-        val from = draggingIndex
-        if (from != null) {
-            val safeFrom = from.coerceIn(0, sites.lastIndex)
-            val targetRow = (safeFrom / safeColumns + (dragOffset.y / rowHeightPx).roundToInt())
-                .coerceIn(0, rows.lastIndex)
-            val targetCol = (safeFrom % safeColumns + (dragOffset.x / columnWidthPx).roundToInt())
-                .coerceIn(0, safeColumns - 1)
-            val target = (targetRow * safeColumns + targetCol).coerceIn(0, sites.lastIndex)
-            if (target != safeFrom) {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onReorder(SiteOrdering.moveGeneric(sites, safeFrom, target))
-            }
-        }
-        draggingIndex = null
-        dragOffset = Offset.Zero
-        onDragOrderChanged(null)
-    }
 
     // Accessibility fallback: expose move up/down per tile without breaking pin toggles.
     fun moveBySlots(site: SiteDescriptor, delta: Int) {
@@ -529,104 +538,156 @@ private fun SiteSwitcherReorderablePinnedGrid(
         if (to != from) onReorder(SiteOrdering.moveGeneric(sites, from, to))
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        rows.forEachIndexed { rowIndex, rowSites ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                rowSites.forEachIndexed { colIndex, site ->
-                    val flatIndex = rowIndex * safeColumns + colIndex
-                    val isDragging = draggingIndex == flatIndex
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .zIndex(if (isDragging) 1f else 0f)
-                            .graphicsLayer {
-                                if (isDragging) {
-                                    translationX = dragOffset.x
-                                    translationY = dragOffset.y
-                                    scaleX = 1.04f
-                                    scaleY = 1.04f
-                                    shadowElevation = with(density) { 8.dp.toPx() }
-                                }
-                            }
-                            .then(
-                                if (reorderEnabled) {
-                                    Modifier.pointerInput(sites, safeColumns, rowHeightPx, columnWidthPx) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = {
-                                                draggingIndex = flatIndex
-                                                dragOffset = Offset.Zero
-                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                onDragOrderChanged(sites.map { it.id })
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                dragOffset += dragAmount
-                                            },
-                                            onDragEnd = { commit() },
-                                            onDragCancel = {
-                                                draggingIndex = null
-                                                dragOffset = Offset.Zero
-                                                onDragOrderChanged(null)
-                                            },
-                                        )
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    ) {
-                        SiteSwitcherTile(
-                            site = site,
-                            isSelected = site.id == activeSiteId,
-                            isStartupDefault = site.id == startupDefaultSiteId,
-                            isPinned = site.id in pinnedSet,
-                            editPinsMode = editPinsMode,
-                            startupSiteMode = startupSiteMode,
-                            onClick = {
-                                when {
-                                    startupSiteMode -> onSelectStartupDefaultSite(site.id)
-                                    editPinsMode -> onTogglePinSite(site.id)
-                                    else -> onSelectSite(site.id)
-                                }
-                            },
-                            onLongClick = {
-                                // Reorder mode owns long-press for drag; otherwise it toggles the pin.
-                                if (!startupSiteMode && !reorderEnabled) onTogglePinSite(site.id)
-                            },
-                            accessibilityReorderActions = if (reorderEnabled) {
-                                buildList {
-                                    val index = sites.indexOfFirst { it.id == site.id }
-                                    if (index > 0) {
-                                        add(
-                                            CustomAccessibilityAction("上移 ${site.shortName}") {
-                                                moveBySlots(site, -1)
-                                                true
-                                            },
-                                        )
-                                    }
-                                    if (index in 0 until sites.lastIndex) {
-                                        add(
-                                            CustomAccessibilityAction("下移 ${site.shortName}") {
-                                                moveBySlots(site, 1)
-                                                true
-                                            },
-                                        )
-                                    }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val columnStridePx = remember(maxWidth, safeColumns, density) {
+            with(density) {
+                (((maxWidth - 8.dp * (safeColumns - 1)) / safeColumns).coerceAtLeast(64.dp) + 8.dp).toPx()
+            }.coerceAtLeast(1f)
+        }
+
+        fun computeTargetIndex(from: Int, offset: Offset): Int {
+            val safeFrom = from.coerceIn(0, sites.lastIndex)
+            val targetRow = (safeFrom / safeColumns + (offset.y / rowStridePx).roundToInt())
+                .coerceIn(0, rows.lastIndex)
+            val targetCol = (safeFrom % safeColumns + (offset.x / columnStridePx).roundToInt())
+                .coerceIn(0, safeColumns - 1)
+            return (targetRow * safeColumns + targetCol).coerceIn(0, sites.lastIndex)
+        }
+
+        fun commit() {
+            val from = draggingIndex
+            if (from != null) {
+                val safeFrom = from.coerceIn(0, sites.lastIndex)
+                val target = computeTargetIndex(safeFrom, dragOffset)
+                if (target != safeFrom) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onReorder(SiteOrdering.moveGeneric(sites, safeFrom, target))
+                }
+            }
+            draggingIndex = null
+            hoverTargetIndex = null
+            dragOffset = Offset.Zero
+            onDragOrderChanged(null)
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            rows.forEachIndexed { rowIndex, rowSites ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .then(
+                            if (rowIndex == 0) {
+                                Modifier.onSizeChanged { size ->
+                                    if (size.height > 0) measuredRowHeightPx = size.height.toFloat()
                                 }
                             } else {
-                                emptyList()
+                                Modifier
                             },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowSites.forEachIndexed { colIndex, site ->
+                        val flatIndex = rowIndex * safeColumns + colIndex
+                        val isDragging = draggingIndex == flatIndex
+                        val isDropTarget = hoverTargetIndex == flatIndex && draggingIndex != null && !isDragging
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .zIndex(if (isDragging) 1f else 0f)
+                                .graphicsLayer {
+                                    if (isDragging) {
+                                        translationX = dragOffset.x
+                                        translationY = dragOffset.y
+                                        scaleX = 1.04f
+                                        scaleY = 1.04f
+                                        shadowElevation = with(density) { 8.dp.toPx() }
+                                    }
+                                }
+                                .then(
+                                    if (reorderEnabled) {
+                                        Modifier.pointerInput(sites, safeColumns, rowStridePx, columnStridePx) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    draggingIndex = flatIndex
+                                                    hoverTargetIndex = flatIndex
+                                                    dragOffset = Offset.Zero
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onDragOrderChanged(sites.map { it.id })
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragOffset += dragAmount
+                                                    val nextTarget = computeTargetIndex(flatIndex, dragOffset)
+                                                    if (nextTarget != hoverTargetIndex) {
+                                                        hoverTargetIndex = nextTarget
+                                                    }
+                                                },
+                                                onDragEnd = { commit() },
+                                                onDragCancel = {
+                                                    draggingIndex = null
+                                                    hoverTargetIndex = null
+                                                    dragOffset = Offset.Zero
+                                                    onDragOrderChanged(null)
+                                                },
+                                            )
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) {
+                            SiteSwitcherTile(
+                                site = site,
+                                isSelected = site.id == activeSiteId,
+                                isStartupDefault = site.id == startupDefaultSiteId,
+                                isPinned = site.id in pinnedSet,
+                                editPinsMode = editPinsMode,
+                                startupSiteMode = startupSiteMode,
+                                isAuthenticated = site.id in authenticatedSiteIds,
+                                isUnhealthy = site.id in unhealthySiteIds,
+                                isDropTarget = isDropTarget,
+                                onClick = {
+                                    when {
+                                        startupSiteMode -> onSelectStartupDefaultSite(site.id)
+                                        editPinsMode -> onTogglePinSite(site.id)
+                                        else -> onSelectSite(site.id)
+                                    }
+                                },
+                                onLongClick = {
+                                    // Reorder mode owns long-press for drag; otherwise it toggles the pin.
+                                    if (!startupSiteMode && !reorderEnabled) onTogglePinSite(site.id)
+                                },
+                                accessibilityReorderActions = if (reorderEnabled) {
+                                    buildList {
+                                        val index = sites.indexOfFirst { it.id == site.id }
+                                        if (index > 0) {
+                                            add(
+                                                CustomAccessibilityAction("上移 ${site.shortName}") {
+                                                    moveBySlots(site, -1)
+                                                    true
+                                                },
+                                            )
+                                        }
+                                        if (index in 0 until sites.lastIndex) {
+                                            add(
+                                                CustomAccessibilityAction("下移 ${site.shortName}") {
+                                                    moveBySlots(site, 1)
+                                                    true
+                                                },
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    emptyList()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
-                }
-                repeat(safeColumns - rowSites.size) {
-                    Spacer(modifier = Modifier.weight(1f))
+                    repeat(safeColumns - rowSites.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -645,6 +706,8 @@ private fun SiteSwitcherGroupSection(
     pinnedSet: Set<SiteId>,
     editPinsMode: Boolean,
     startupSiteMode: Boolean,
+    authenticatedSiteIds: Set<SiteId>,
+    unhealthySiteIds: Set<SiteId>,
     onSelectSite: (SiteId) -> Unit,
     onSelectStartupDefaultSite: (SiteId) -> Unit,
     onTogglePinSite: (SiteId) -> Unit,
@@ -684,6 +747,8 @@ private fun SiteSwitcherGroupSection(
             pinnedSet = pinnedSet,
             editPinsMode = editPinsMode,
             startupSiteMode = startupSiteMode,
+            authenticatedSiteIds = authenticatedSiteIds,
+            unhealthySiteIds = unhealthySiteIds,
             onSelectSite = onSelectSite,
             onSelectStartupDefaultSite = onSelectStartupDefaultSite,
             onTogglePinSite = onTogglePinSite,
@@ -700,6 +765,8 @@ private fun SiteSwitcherCompactGrid(
     pinnedSet: Set<SiteId>,
     editPinsMode: Boolean,
     startupSiteMode: Boolean,
+    authenticatedSiteIds: Set<SiteId>,
+    unhealthySiteIds: Set<SiteId>,
     onSelectSite: (SiteId) -> Unit,
     onSelectStartupDefaultSite: (SiteId) -> Unit,
     onTogglePinSite: (SiteId) -> Unit,
@@ -723,6 +790,8 @@ private fun SiteSwitcherCompactGrid(
                         isPinned = isPinned,
                         editPinsMode = editPinsMode,
                         startupSiteMode = startupSiteMode,
+                        isAuthenticated = site.id in authenticatedSiteIds,
+                        isUnhealthy = site.id in unhealthySiteIds,
                         onClick = {
                             when {
                                 startupSiteMode -> onSelectStartupDefaultSite(site.id)
@@ -755,6 +824,9 @@ private fun SiteSwitcherTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isAuthenticated: Boolean = false,
+    isUnhealthy: Boolean = false,
+    isDropTarget: Boolean = false,
     accessibilityReorderActions: List<CustomAccessibilityAction> = emptyList(),
 ) {
     val colors = LocalRavenColors.current
@@ -770,6 +842,7 @@ private fun SiteSwitcherTile(
 
     val containerColor by animateColorAsState(
         targetValue = when {
+            isDropTarget -> colors.surface3
             startupSiteMode && isStartupDefault -> colors.surface3
             isSelected -> colors.surface3
             else -> colors.surface1
@@ -779,6 +852,7 @@ private fun SiteSwitcherTile(
     )
     val borderColor by animateColorAsState(
         targetValue = when {
+            isDropTarget -> colors.crimson
             isSelected -> colors.crimson.copy(alpha = 0.72f)
             startupSiteMode && isStartupDefault -> colors.crimson.copy(alpha = 0.72f)
             isStartupDefault -> colors.rimHighlight
@@ -795,7 +869,7 @@ private fun SiteSwitcherTile(
             .clip(RavenShapes.ControlShape)
             .background(containerColor)
             .border(
-                width = if (isSelected) 1.dp else 0.5.dp,
+                width = if (isSelected || isDropTarget) 1.dp else 0.5.dp,
                 color = borderColor,
                 shape = RavenShapes.ControlShape,
             )
@@ -827,6 +901,13 @@ private fun SiteSwitcherTile(
                         .clip(CircleShape)
                         .background(colors.crimson),
                 )
+            } else if (isUnhealthy) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(colors.warning),
+                )
             }
             Text(
                 text = site.shortName,
@@ -848,15 +929,19 @@ private fun SiteSwitcherTile(
                 )
             } else if (requiresAuth && site.networkProfile.requiresAuthGate) {
                 Icon(
-                    imageVector = Icons.Outlined.Lock,
-                    contentDescription = "需要登录",
-                    tint = colors.warning,
+                    imageVector = if (isAuthenticated) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                    contentDescription = if (isAuthenticated) "已登录" else "需要登录",
+                    tint = if (isAuthenticated) colors.success else colors.warning,
                     modifier = Modifier.size(13.dp),
                 )
             }
         }
 
-        val secondaryLine = accessNote?.takeIf { it.isNotBlank() } ?: site.defaultHost
+        val secondaryLine = when {
+            isUnhealthy -> "连接异常 · ${site.defaultHost}"
+            !accessNote.isNullOrBlank() -> accessNote
+            else -> site.defaultHost
+        }
         if (secondaryLine.isNotBlank() || isStartupDefault) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -867,7 +952,11 @@ private fun SiteSwitcherTile(
                     Text(
                         text = secondaryLine,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (!accessNote.isNullOrBlank()) colors.inkSecondary else colors.inkTertiary,
+                        color = when {
+                            isUnhealthy -> colors.warning
+                            !accessNote.isNullOrBlank() -> colors.inkSecondary
+                            else -> colors.inkTertiary
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),

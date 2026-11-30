@@ -4,8 +4,11 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 
@@ -44,11 +47,14 @@ internal fun serverExcludeFiltersFor(
     baseFilters: AdvancedSearchFilters,
     effectiveBlockedTerms: Collection<String>,
     tagDictionary: TagDictionary,
+    blockedTermsEnabled: Boolean = true,
 ): AdvancedSearchFilters {
+    if (!blockedTermsEnabled || effectiveBlockedTerms.isEmpty()) return baseFilters
     val searchSource = plugin.searchSource ?: return baseFilters
-    val supportsExclude = searchSource.supportsExcludeTags ||
+    val supportsExclude = plugin.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS) ||
+        searchSource.supportsExcludeTags ||
         AdvancedFilterField.EXCLUDE_TAGS in searchSource.supportedFilters
-    if (!supportsExclude || effectiveBlockedTerms.isEmpty()) return baseFilters
+    if (!supportsExclude) return baseFilters
     val merged = SearchViewModel.mergeBlockedExcludeTags(
         existingExcludeTags = baseFilters.excludeTags,
         effectiveBlockedTerms = effectiveBlockedTerms,
@@ -59,6 +65,22 @@ internal fun serverExcludeFiltersFor(
     } else {
         baseFilters.copy(excludeTags = merged)
     }
+}
+
+/**
+ * Determines whether a search result page represents directory jump entries rather than normal
+ * media cards. Uses scope-aware [SearchSource.isDirectorySearch] and inspects actual items so
+ * sites like GalleryEpic render directory cards for `ALL` searches and normal photo cards for
+ * `AUTHOR` / `CHARACTER` searches.
+ */
+internal fun resolveDirectoryResults(
+    searchSource: SearchSource,
+    scope: SearchScope,
+    items: List<MediaItem>,
+): Boolean = if (items.isEmpty()) {
+    searchSource.isDirectorySearch(scope)
+} else {
+    items.all { it.isDirectoryEntryItem() }
 }
 
 /** Falls back to the first available site when the preferred one is not registered. */

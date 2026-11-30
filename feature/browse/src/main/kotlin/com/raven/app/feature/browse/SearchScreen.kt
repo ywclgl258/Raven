@@ -3,8 +3,6 @@ package com.raven.app.feature.browse
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -13,70 +11,40 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
-import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tag
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -91,49 +59,28 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.common.TagSuggestion
 import com.raven.app.core.database.model.ShelfWithSummary
-import com.raven.app.core.designsystem.component.RavenBottomSheet
-import com.raven.app.core.designsystem.component.RavenBloubPresence
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
-import com.raven.app.core.designsystem.component.RavenEmptyState
-import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
-import com.raven.app.core.designsystem.component.RavenScrollToTopButton
-import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.component.RavenFilterChip
-import com.raven.app.core.designsystem.component.RavenFilterChipRow
-import com.raven.app.core.designsystem.component.RavenGalleryCard
-import com.raven.app.core.designsystem.component.RavenGroupedDivider
-import com.raven.app.core.designsystem.component.RavenGroupedRow
-import com.raven.app.core.designsystem.component.RavenGroupedSection
-import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
-import com.raven.app.core.designsystem.component.RavenPrimaryButton
-import com.raven.app.core.designsystem.component.RavenRankedVideoCard
 import com.raven.app.core.designsystem.component.RavenSearchField
-import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
-import com.raven.app.core.designsystem.component.RavenStatusPill
-import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.component.ravenSquashPress
-import com.raven.app.core.designsystem.motion.BloubMood
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
-import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
@@ -143,10 +90,8 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SearchHistoryEntry
 import com.raven.app.core.model.SearchScope
-import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
-import kotlinx.coroutines.flow.distinctUntilChanged
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -165,6 +110,8 @@ fun SearchScreen(
         key = "search_${route.initialQuery.orEmpty()}_${route.crossSite}_${route.sourceSiteId.orEmpty()}_${route.initialMediaKind.orEmpty()}",
         parameters = { parametersOf(route) },
     ),
+    safeCoverMode: Boolean = LocalSafeCoverMode.current,
+    onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val shelves by viewModel.shelfPickerShelves.collectAsStateWithLifecycle()
@@ -224,6 +171,8 @@ fun SearchScreen(
         onDownloadMedia = viewModel::downloadMedia,
         actionMessage = actionMessage,
         onDismissActionMessage = viewModel::clearActionMessage,
+        safeCoverMode = safeCoverMode,
+        onToggleSafeCoverMode = onToggleSafeCoverMode,
         modifier = modifier,
     )
 }
@@ -279,6 +228,8 @@ fun SearchScreenContent(
     onApplyDateRange: (String?, String?) -> Unit = { _, _ -> },
     onCompleteSearchTutorial: () -> Unit = {},
     onSkipAllTutorials: () -> Unit = {},
+    safeCoverMode: Boolean = LocalSafeCoverMode.current,
+    onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
@@ -416,6 +367,13 @@ fun SearchScreenContent(
                         onClick = { showSiteSwitcher = true },
                     )
                 }
+            }
+
+            if (onToggleSafeCoverMode != null) {
+                BossKeyTopBarButton(
+                    safeCoverMode = safeCoverMode,
+                    onToggle = onToggleSafeCoverMode,
+                )
             }
 
             IconButton(
@@ -581,28 +539,52 @@ fun SearchScreenContent(
                                     .clip(RavenShapes.PillShape)
                                     .background(colors.surface2)
                                     .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
-                                    .ravenSpringPress()
-                                    .clickable(role = Role.Button) {
-                                        feedback.perform(RavenFeedbackEffect.TAP)
-                                        onApplySuggestion(sug)
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                                     .testTag("tag_suggestion_${sug.slug}"),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tag,
-                                    contentDescription = null,
-                                    tint = colors.crimson,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = "${sug.localizedName} · ${sug.slug}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.inkPrimary,
-                                    maxLines = 1,
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .ravenSpringPress()
+                                        .clickable(role = Role.Button) {
+                                            feedback.perform(RavenFeedbackEffect.TAP)
+                                            onApplySuggestion(sug)
+                                        }
+                                        .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tag,
+                                        contentDescription = null,
+                                        tint = colors.crimson,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = "${sug.localizedName} · ${sug.slug}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.inkPrimary,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 40.dp, minHeight = 48.dp)
+                                        .clickable(role = Role.Button) {
+                                            feedback.perform(RavenFeedbackEffect.TAP)
+                                            controlsVisible = true
+                                            onQueryChange(appendExcludeTagToken(uiState.query, sug.slug))
+                                        }
+                                        .testTag("tag_suggestion_exclude_${sug.slug}"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.RemoveCircleOutline,
+                                        contentDescription = "排除标签 ${sug.localizedName}",
+                                        tint = colors.inkTertiary,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -622,7 +604,7 @@ fun SearchScreenContent(
                         ) {
                             item(key = "search_sort_chip") {
                                 RavenFilterChip(
-                                    label = "排序：${uiState.sort.displayLabel()}",
+                                    label = "排序：${uiState.sort.displayLabel(activeSite?.primaryKind)}",
                                     selected = isCustomSort,
                                     leadingIcon = Icons.AutoMirrored.Rounded.Sort,
                                     onClick = { showSortSheet = true },
@@ -636,6 +618,18 @@ fun SearchScreenContent(
                                     leadingIcon = Icons.Outlined.DateRange,
                                     onClick = { showDateRangeSheet = true },
                                     modifier = Modifier.testTag("search_date_chip"),
+                                )
+                            }
+                            item(key = "search_exclude_syntax_chip") {
+                                RavenFilterChip(
+                                    label = "-排除",
+                                    selected = false,
+                                    leadingIcon = Icons.Outlined.RemoveCircleOutline,
+                                    onClick = {
+                                        controlsVisible = true
+                                        onQueryChange(appendExcludeTagToken(uiState.query))
+                                    },
+                                    modifier = Modifier.testTag("search_exclude_syntax_chip"),
                                 )
                             }
                             if (uiState.supportedScopes.size > 1) {
@@ -663,6 +657,10 @@ fun SearchScreenContent(
                             onSelectAll = onSelectAllCrossSites,
                             onOpenSourceSheet = { showSourceSheet = true },
                             onToggleKind = onToggleCrossSitesByKind,
+                            onInsertExcludeSyntax = {
+                                controlsVisible = true
+                                onQueryChange(appendExcludeTagToken(uiState.query))
+                            },
                         )
                     }
                 }
@@ -710,7 +708,6 @@ fun SearchScreenContent(
                             },
                             onOpenMedia = { navigator.openSearchResultItem(pluginResolver(it.siteId), it) },
                             onLongClickMedia = { actionTargetItem = it },
-                            onAtTopChange = { resultsAtTop.value = it },
                         )
                     }
                     "single_results" -> {
@@ -758,6 +755,8 @@ fun SearchScreenContent(
             onSelectStartupDefaultSite = onSelectStartupDefaultSite,
             onSelectSite = onSelectActiveSite,
             onTogglePinSite = onTogglePinSite,
+            safeCoverMode = safeCoverMode,
+            onToggleSafeCoverMode = onToggleSafeCoverMode,
             onDismissRequest = { showSiteSwitcher = false },
         )
     }
@@ -815,6 +814,7 @@ fun SearchScreenContent(
             selectedSort = uiState.sort,
             nativeSorts = uiState.nativeSorts,
             localSorts = uiState.localSorts,
+            activeSitePrimaryKind = activeSite?.primaryKind,
             onSelectSort = { sort ->
                 onSelectSort(sort)
                 showSortSheet = false

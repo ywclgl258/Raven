@@ -600,14 +600,14 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun `auto-injects blocked terms into server excludeTags capped at 12 and filters global bilingual and cached-tag matches across single and cross-site search`() =
+    fun `auto-injects blocked terms into server excludeTags capped at 16 and filters global bilingual and cached-tag matches across single and cross-site search`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
 
-            // Seed Global Chinese blocked term ("触手" -> "tentacles") + per-site term + 14 extra ASCII terms to test 12-term cap
+            // Seed Global Chinese blocked term ("触手" -> "tentacles") + per-site term + 18 extra ASCII terms to test 16-term cap
             harness.blockedTermsRepository.addTerm(SiteId.GLOBAL, "触手")
             harness.blockedTermsRepository.addTerm(SiteId.R34V, "netorare")
-            for (i in 1..14) {
+            for (i in 1..18) {
                 harness.blockedTermsRepository.addTerm(SiteId.GLOBAL, "spam_tag_$i")
             }
 
@@ -733,7 +733,10 @@ class SearchViewModelTest {
 
                 val r34CrossReq = r34Plugin.searchRequests.last()
                 val nhCrossReq = nhentaiPlugin.searchRequests.last()
-                assertEquals(12, r34CrossReq.advancedFilters.excludeTags.size)
+                assertEquals(
+                    SearchViewModel.MAX_SERVER_EXCLUDE_BLOCKED_TERMS,
+                    r34CrossReq.advancedFilters.excludeTags.size,
+                )
                 assertTrue("tentacles" in r34CrossReq.advancedFilters.excludeTags)
                 assertTrue(nhCrossReq.advancedFilters.excludeTags.isEmpty())
 

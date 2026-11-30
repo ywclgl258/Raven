@@ -48,6 +48,7 @@ data class SiteFunctionsUiState(
     val supportsGalleryReader: Boolean = false,
     val readerMode: ReaderMode = ReaderMode.STRIP,
     val translateTags: Boolean = true,
+    val isSiteIncognito: Boolean = false,
     val supportsAuth: Boolean = false,
     val authState: AuthState = AuthState(isAuthenticated = false),
     val favoriteCount: Int = 0,
@@ -153,6 +154,7 @@ class SiteFunctionsViewModel(
             supportsGalleryReader = supportsGallery,
             readerMode = readerPrefs.mode,
             translateTags = settings.translateTags,
+            isSiteIncognito = siteId != null && siteId.value in settings.incognitoSiteIds,
             supportsAuth = supportsAuth,
             authState = auth,
             favoriteCount = counts.favorites,
@@ -219,6 +221,13 @@ class SiteFunctionsViewModel(
             preferencesRepository.setTranslateTags(enabled)
         }
     }
+
+    fun setSiteIncognito(enabled: Boolean) {
+        val id = siteId ?: return
+        viewModelScope.launch {
+            preferencesRepository.setSiteIncognito(id, enabled)
+        }
+    }
 }
 
 
@@ -238,6 +247,10 @@ fun SiteFunctionsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
+
+    androidx.compose.runtime.LaunchedEffect(route.siteId) {
+        viewModel.refreshAuthState()
+    }
 
     androidx.compose.runtime.LaunchedEffect(uiState.site) {
         if (uiState.site == null) {
@@ -259,6 +272,7 @@ fun SiteFunctionsScreen(
         onSelectLanguage = viewModel::setComicLanguage,
         onSelectReaderMode = viewModel::setReaderMode,
         onToggleTranslateTags = viewModel::setTranslateTags,
+        onToggleSiteIncognito = viewModel::setSiteIncognito,
         onSetStartupDefaultSite = viewModel::setStartupDefaultSite,
         onOpenSiteAccount = {
             navigator.navigateBack()

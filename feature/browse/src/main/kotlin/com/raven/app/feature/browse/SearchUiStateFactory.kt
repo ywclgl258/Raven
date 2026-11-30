@@ -76,14 +76,17 @@ internal fun buildSearchUiState(
     }
     val isLocalSortActive = input.mode == SearchMode.SINGLE_SITE && effectiveSort !in singleNativeSorts
 
-    // TagDictionary live suggestions from active trailing query token
+    // TagDictionary live suggestions from active trailing query token (hidden once query matches submitted)
     val activeToken = extractLastQueryToken(input.query)
-    val suggestions = if (activeToken.isNotEmpty()) {
+    val queryAlreadySubmitted = input.submittedQuery.isNotBlank() &&
+        input.query.trim() == input.submittedQuery
+    val suggestions = if (activeToken.isNotEmpty() && !queryAlreadySubmitted) {
         tagDictionary.suggest(activeToken, limit = 8)
     } else {
         emptyList()
     }
 
+    val blockedEnabled = settings.blockedTermsEnabled
     val blockedBySite = db.blockedTermsBySite
     val globalBlocked = blockedBySite[SiteId.GLOBAL].orEmpty()
     val activeSiteBlocked = db.activeSiteEffectiveBlocked
@@ -100,6 +103,7 @@ internal fun buildSearchUiState(
                     blockedTerms = activeSiteBlocked,
                     tagDictionary = tagDictionary,
                     extraTags = cachedTags[item.compositeKey].orEmpty(),
+                    enabled = blockedEnabled,
                 ) && MediaDateParser.matchesDateRange(
                     dateLabel = item.dateLabel,
                     publishedFrom = activeFromDate,
@@ -109,6 +113,11 @@ internal fun buildSearchUiState(
             .withLocalizedTags(tagDictionary, translateTags)
     } else {
         emptyList()
+    }
+    val singleFilteredOutCount = if (singleAligned) {
+        (single.rawItems.size - baseSingleItems.size).coerceAtLeast(0)
+    } else {
+        0
     }
     val filteredSingleItems = if (isLocalSortActive && !single.isDirectoryResults) {
         sortMediaItemsClientSide(baseSingleItems, effectiveSort)
@@ -131,6 +140,7 @@ internal fun buildSearchUiState(
                     blockedTerms = siteBlocked,
                     tagDictionary = tagDictionary,
                     extraTags = cachedTags[item.compositeKey].orEmpty(),
+                    enabled = blockedEnabled,
                 ) && MediaDateParser.matchesDateRange(
                     dateLabel = item.dateLabel,
                     publishedFrom = activeFromDate,
@@ -138,7 +148,17 @@ internal fun buildSearchUiState(
                 )
             }
             .withLocalizedTags(tagDictionary, translateTags)
-        rawBucket.copy(items = allowed)
+        val filteredOut = (rawBucket.items.size - allowed.size).coerceAtLeast(0)
+        val effectiveStatus = if (rawBucket.status == CrossSiteStatus.SUCCESS && allowed.isEmpty() && !rawBucket.hasMore) {
+            CrossSiteStatus.EMPTY
+        } else {
+            rawBucket.status
+        }
+        rawBucket.copy(
+            status = effectiveStatus,
+            items = allowed,
+            filteredOutCount = filteredOut,
+        )
     }
 
     val hotWorks = discovery.works
@@ -148,6 +168,7 @@ internal fun buildSearchUiState(
                 blockedTerms = activeSiteBlocked,
                 tagDictionary = tagDictionary,
                 extraTags = cachedTags[item.compositeKey].orEmpty(),
+                enabled = blockedEnabled,
             )
         }
         .distinctBy { it.compositeKey }
@@ -161,7 +182,24 @@ internal fun buildSearchUiState(
         blockedTerms = activeSiteBlocked,
         translateTags = translateTags,
         tagDictionary = tagDictionary,
+        blockedTermsEnabled = blockedEnabled,
     )
+
+    val showLimitedTagNotice = when (input.mode) {
+        SearchMode.SINGLE_SITE -> shouldShowLimitedTagBlockNotice(
+            descriptor = activeDescriptor,
+            blockedTermsEnabled = blockedEnabled,
+            effectiveBlockedTerms = activeSiteBlocked,
+        )
+        SearchMode.CROSS_SITE -> blockedEnabled && globalBlocked.isNotEmpty() &&
+            orderedCrossBuckets.any { bucket ->
+                shouldShowLimitedTagBlockNotice(
+                    descriptor = bucket.site,
+                    blockedTermsEnabled = true,
+                    effectiveBlockedTerms = globalBlocked,
+                )
+            }
+    }
 
     val directoryBuckets = orderedCrossBuckets.filter { it.isDirectorySearch }
     val mediaBuckets = orderedCrossBuckets.filterNot { it.isDirectorySearch }
@@ -223,6 +261,8 @@ internal fun buildSearchUiState(
         singleSiteError = if (singleAligned) single.errorMessage else null,
         singleSitePaginationError = if (singleAligned) single.paginationErrorMessage else null,
         hasSearchedSingleSite = singleAligned && single.hasSearched,
+        singleSiteFilteredOutCount = singleFilteredOutCount,
+        showLimitedTagBlockNotice = showLimitedTagNotice,
         selectedCrossSiteIds = selectedCrossIds,
         crossSiteBuckets = orderedCrossBuckets,
         crossSiteMediaItems = mixedMediaItems,

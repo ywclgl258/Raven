@@ -34,6 +34,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TagSubscription
+import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
@@ -76,6 +77,8 @@ data class SiteFeedUiState(
     val paginationErrorMessage: String? = null,
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
+    val filteredOutCount: Int = 0,
+    val showLimitedTagBlockNotice: Boolean = false,
 )
 
 private data class SiteFeedNetworkState(
@@ -196,19 +199,33 @@ class SiteFeedViewModel(
     private val cachedTagsFlow = siteId?.let { mediaTagCacheRepository?.observeTagsBySite(it) } ?: flowOf(emptyMap())
     private val dictRevisionFlow = tagDictionaryRepository?.observeRevision() ?: flowOf(0L)
 
+    private val readingProgressMapFlow = if (siteId != null) {
+        combine(
+            historyRepository.observeReadingProgressBySite(siteId),
+            historyRepository.observeReadingHistoryBySite(siteId),
+        ) { raw, grouped ->
+            buildMap {
+                raw.forEach { put(it.mediaId, it.progressFraction) }
+                grouped.forEach { put(it.workId, it.progressFraction) }
+            }
+        }
+    } else {
+        flowOf(emptyMap())
+    }
+
     private val localDataFlow = combine(
         combine(
             siteId?.let { blockedTermsRepository.observeEffectiveTermsBySite(it) } ?: flowOf(emptyList()),
             cachedTagsFlow,
             siteId?.let { historyRepository.observeWatchProgressBySite(it) } ?: flowOf(emptyList()),
-            siteId?.let { historyRepository.observeReadingProgressBySite(it) } ?: flowOf(emptyList()),
+            readingProgressMapFlow,
             shelfRepository.observeShelfItemKeys(Shelf.WATCH_LATER_ID),
-        ) { blocked, cachedTags, watches, readings, watchLater ->
+        ) { blocked, cachedTags, watches, readingMap, watchLater ->
             SiteFeedLocalData(
                 blockedTerms = blocked,
                 cachedTagsByKey = cachedTags,
                 watchProgressMap = watches.associate { it.mediaId to it.progressFraction },
-                readingProgressMap = readings.associate { it.mediaId to it.progressFraction },
+                readingProgressMap = readingMap,
                 watchLaterKeys = watchLater,
                 isSubscribed = false,
             )
@@ -226,6 +243,7 @@ class SiteFeedViewModel(
         networkState,
     ) { settings, sort, local, net ->
         val descriptor = plugin?.descriptor
+        val blockedEnabled = settings.blockedTermsEnabled
         val effectiveLanguage = if (supportsLanguage && siteId != null) settings.languageFor(siteId) else ComicLanguage.ALL
         val baseRequest = buildRequest(sort = sort, language = effectiveLanguage, page = 1, cursor = null)
         val availableSorts = plugin?.feedSource?.supportedSorts(baseRequest)
@@ -246,9 +264,11 @@ class SiteFeedViewModel(
                     blockedTerms = local.blockedTerms,
                     tagDictionary = tagDictionary,
                     extraTags = local.cachedTagsByKey[item.compositeKey].orEmpty(),
+                    enabled = blockedEnabled,
                 )
             }
             .withLocalizedTags(tagDictionary, settings.translateTags)
+        val filteredOutCount = (net.rawItems.size - filteredItems.size).coerceAtLeast(0)
 
         val resolvedTitle = resolveDisplayTitle(
             explicitTitle = route.title,
@@ -287,6 +307,12 @@ class SiteFeedViewModel(
             paginationErrorMessage = net.paginationErrorMessage,
             hasMore = net.hasMore,
             currentPage = net.currentPage,
+            filteredOutCount = filteredOutCount,
+            showLimitedTagBlockNotice = shouldShowLimitedTagBlockNotice(
+                descriptor = descriptor,
+                blockedTermsEnabled = blockedEnabled,
+                effectiveBlockedTerms = local.blockedTerms,
+            ),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -374,36 +400,67 @@ class SiteFeedViewModel(
         paginateJob?.cancel()
         paginateJob = viewModelScope.launch {
             networkState.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
-            val nextPageNumber = snap.nextPage ?: (snap.currentPage + 1)
-            val lang = if (supportsLanguage) {
-                preferencesRepository.currentSettings().languageFor(targetId)
+            val settings = preferencesRepository.currentSettings()
+            val blockedEnabled = settings.blockedTermsEnabled
+            val lang = if (supportsLanguage) settings.languageFor(targetId) else ComicLanguage.ALL
+            val effectiveBlocked = if (blockedEnabled) {
+                withContext(dispatchers.io) { resolveEffectiveBlockedTerms() }
             } else {
-                ComicLanguage.ALL
+                emptyList()
             }
-            val request = buildRequest(
-                sort = selectedSort.value,
-                language = lang,
-                page = nextPageNumber,
-                cursor = snap.nextCursor,
-                effectiveBlockedTerms = withContext(dispatchers.io) {
-                    resolveEffectiveBlockedTerms()
-                },
-            )
+            var currentRaw = snap.rawItems
+            var currentPageNum = snap.currentPage
+            var nextPageNumber = snap.nextPage ?: (snap.currentPage + 1)
+            var nextCursor = snap.nextCursor
+            var hasMore = snap.hasMore
+            var extraSkips = 0
+            var initialVisibleCount = -1
+
             try {
-                val page = withContext(dispatchers.io) { executeFeedOrSearch(targetPlugin, request) }
-                networkState.update { state ->
-                    val merged = mergeUniqueMediaItems(state.rawItems, page.items)
-                    val progressed = merged.size > state.rawItems.size ||
-                        (page.nextCursor != null && page.nextCursor != state.nextCursor)
-                    state.copy(
-                        isLoadingMore = false,
-                        paginationErrorMessage = null,
-                        rawItems = merged,
-                        currentPage = nextPageNumber,
-                        nextPage = page.nextPage,
-                        nextCursor = page.nextCursor,
-                        hasMore = page.hasMore && progressed,
+                while (true) {
+                    val request = buildRequest(
+                        sort = selectedSort.value,
+                        language = lang,
+                        page = nextPageNumber,
+                        cursor = nextCursor,
+                        effectiveBlockedTerms = effectiveBlocked,
+                        blockedTermsEnabled = blockedEnabled,
                     )
+                    val page = withContext(dispatchers.io) { executeFeedOrSearch(targetPlugin, request) }
+                    val merged = mergeUniqueMediaItems(currentRaw, page.items)
+                    val progressed = merged.size > currentRaw.size ||
+                        (page.nextCursor != null && page.nextCursor != nextCursor)
+                    val nextHasMore = page.hasMore && progressed
+                    val cachedTags = loadCachedTags(targetId, merged)
+                    if (initialVisibleCount < 0) {
+                        initialVisibleCount = countAllowed(currentRaw, effectiveBlocked, blockedEnabled, cachedTags)
+                    }
+                    val visibleAfter = countAllowed(merged, effectiveBlocked, blockedEnabled, cachedTags)
+
+                    currentRaw = merged
+                    currentPageNum = nextPageNumber
+                    nextPageNumber = page.nextPage ?: (currentPageNum + 1)
+                    nextCursor = page.nextCursor
+                    hasMore = nextHasMore
+
+                    val pageFilteredEmpty = page.items.isNotEmpty() && visibleAfter <= initialVisibleCount
+                    if (pageFilteredEmpty && hasMore && extraSkips < MAX_AUTO_SKIP_FILTERED_PAGES) {
+                        extraSkips++
+                        continue
+                    }
+
+                    networkState.update { state ->
+                        state.copy(
+                            isLoadingMore = false,
+                            paginationErrorMessage = null,
+                            rawItems = currentRaw,
+                            currentPage = currentPageNum,
+                            nextPage = page.nextPage,
+                            nextCursor = nextCursor,
+                            hasMore = hasMore,
+                        )
+                    }
+                    break
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -411,6 +468,10 @@ class SiteFeedViewModel(
                 networkState.update { state ->
                     state.copy(
                         isLoadingMore = false,
+                        rawItems = currentRaw,
+                        currentPage = currentPageNum,
+                        nextCursor = nextCursor,
+                        hasMore = hasMore,
                         paginationErrorMessage = error.toBrowseErrorMessage(),
                     )
                 }
@@ -440,35 +501,17 @@ class SiteFeedViewModel(
     fun createShelfAndAdd(name: String, item: MediaItem) =
         shelfController.createShelfAndAdd(name, item)
 
-    fun saveBrowsePosition(workId: String, throughPage: Int = uiState.value.currentPage) {
-        val targetId = siteId ?: return
-        val cleanId = workId.trim()
-        if (cleanId.isEmpty()) return
-        // Incognito pauses browse progress persistence.
-        if (latestSettings.value.incognitoMode) return
-        val clampedPage = throughPage.coerceAtLeast(1)
-        val key = "feed:${targetId.value}:${route.section.orEmpty()}:${route.category.orEmpty()}:${querySlug.orEmpty()}"
-        browsePositionJob?.cancel()
-        browsePositionJob = viewModelScope.launch {
-            delay(BROWSE_POSITION_DEBOUNCE_MS)
-            browsePositionRepository.save(
-                BrowsePosition(
-                    positionKey = key,
-                    siteId = targetId,
-                    workId = cleanId,
-                    throughPage = clampedPage,
-                    updatedAt = 0L,
-                ),
-            )
-        }
-    }
+    /** Kept for signature compatibility; SiteFeed does not restore scroll anchors so disk writes are skipped. */
+    @Suppress("UNUSED_PARAMETER")
+    fun saveBrowsePosition(workId: String, throughPage: Int = uiState.value.currentPage) = Unit
 
     private fun triggerLoad(sort: FeedSort, language: ComicLanguage, isRefresh: Boolean) {
         loadJob?.cancel()
         paginateJob?.cancel()
         loadJob = viewModelScope.launch {
             val targetPlugin = plugin
-            if (targetPlugin == null || (targetPlugin.feedSource == null && targetPlugin.searchSource == null)) {
+            val targetId = siteId
+            if (targetPlugin == null || targetId == null || (targetPlugin.feedSource == null && targetPlugin.searchSource == null)) {
                 networkState.value = SiteFeedNetworkState(
                     isLoading = false,
                     errorMessage = "未找到对应站点或该站点不支持列表浏览",
@@ -501,35 +544,69 @@ class SiteFeedViewModel(
                     }
                 }
 
-                // A share-link first load starts on its requested page; later sort/language changes
-                // reset to page 1 so pagination stays monotonic.
+                val settings = preferencesRepository.currentSettings()
+                val blockedEnabled = settings.blockedTermsEnabled
+                val effectiveBlocked = if (blockedEnabled) {
+                    withContext(dispatchers.io) { resolveEffectiveBlockedTerms() }
+                } else {
+                    emptyList()
+                }
                 val startPage = if (!isRefresh && !initialPageConsumed) initialPage else 1
-                val request = buildRequest(
-                    sort = sort,
-                    language = language,
-                    page = startPage,
-                    cursor = null,
-                    effectiveBlockedTerms = withContext(dispatchers.io) {
-                        resolveEffectiveBlockedTerms()
-                    },
-                )
-                val page = withContext(dispatchers.io) { executeFeedOrSearch(targetPlugin, request) }
-                initialPageConsumed = true
+                var currentRaw = emptyList<MediaItem>()
+                var currentPageNum = startPage
+                var nextPageNum: Int? = startPage
+                var nextCursor: String? = null
+                var hasMore = false
+                var serverTitle: String? = null
+                var autoSkipped = 0
+
+                while (true) {
+                    val pageToLoad = nextPageNum ?: (currentPageNum + 1)
+                    val request = buildRequest(
+                        sort = sort,
+                        language = language,
+                        page = pageToLoad,
+                        cursor = nextCursor,
+                        effectiveBlockedTerms = effectiveBlocked,
+                        blockedTermsEnabled = blockedEnabled,
+                    )
+                    val page = withContext(dispatchers.io) { executeFeedOrSearch(targetPlugin, request) }
+                    initialPageConsumed = true
+                    val merged = mergeUniqueMediaItems(currentRaw, page.items)
+                    val progressed = currentRaw.isEmpty() ||
+                        merged.size > currentRaw.size ||
+                        (page.nextCursor != null && page.nextCursor != nextCursor)
+                    currentRaw = merged
+                    currentPageNum = pageToLoad
+                    nextPageNum = page.nextPage
+                    nextCursor = page.nextCursor
+                    hasMore = page.hasMore && progressed
+                    if (serverTitle == null) serverTitle = page.title
+
+                    val cachedTags = loadCachedTags(targetId, currentRaw)
+                    val visibleCount = countAllowed(currentRaw, effectiveBlocked, blockedEnabled, cachedTags)
+                    if (currentRaw.isNotEmpty() && visibleCount == 0 && hasMore && autoSkipped < MAX_AUTO_SKIP_FILTERED_PAGES) {
+                        autoSkipped++
+                        continue
+                    }
+                    break
+                }
+
                 networkState.value = SiteFeedNetworkState(
                     isLoading = false,
                     isRefreshing = false,
                     authGateRequired = false,
-                    rawItems = page.items.distinctBy { it.compositeKey },
-                    serverTitle = page.title,
-                    currentPage = startPage,
-                    nextPage = page.nextPage,
-                    nextCursor = page.nextCursor,
-                    hasMore = page.hasMore,
+                    rawItems = currentRaw,
+                    serverTitle = serverTitle,
+                    currentPage = currentPageNum,
+                    nextPage = nextPageNum,
+                    nextCursor = nextCursor,
+                    hasMore = hasMore,
                 )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
-                val isAuth = error is SiteException.AuthRequired
+                val isAuth = error.isAuthError()
                 networkState.update { current ->
                     if (isRefresh && current.rawItems.isNotEmpty() && !isAuth) {
                         current.copy(
@@ -548,6 +625,34 @@ class SiteFeedViewModel(
                 }
             }
         }
+    }
+
+    private suspend fun loadCachedTags(
+        siteId: SiteId,
+        items: List<MediaItem>,
+    ): Map<String, List<TagRef>> {
+        val repo = mediaTagCacheRepository ?: return emptyMap()
+        if (items.isEmpty()) return emptyMap()
+        return runCatching {
+            withContext(dispatchers.io) {
+                repo.getTagsBySiteAndIds(siteId, items.map { it.id })
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun countAllowed(
+        items: List<MediaItem>,
+        blockedTerms: Collection<String>,
+        blockedEnabled: Boolean,
+        cachedTags: Map<String, List<TagRef>>,
+    ): Int = items.count { item ->
+        ContentFilter.isAllowed(
+            item = item,
+            blockedTerms = blockedTerms,
+            tagDictionary = tagDictionary,
+            extraTags = cachedTags[item.compositeKey].orEmpty(),
+            enabled = blockedEnabled,
+        )
     }
 
     private suspend fun resolveEffectiveBlockedTerms(): Collection<String> {
@@ -572,18 +677,22 @@ class SiteFeedViewModel(
         page: Int,
         cursor: String?,
         effectiveBlockedTerms: Collection<String> = emptyList(),
+        blockedTermsEnabled: Boolean = true,
     ): FeedRequest {
         val matchedSection = plugin?.descriptor?.sections?.firstOrNull { spec ->
             (!route.section.isNullOrBlank() && spec.id == route.section) ||
                 (!route.category.isNullOrBlank() && spec.category == route.category)
         }
-        // Sites like nhentai drop blocked works server-side only via `excludeTags`, and their
-        // listing payloads carry no tags, so client ContentFilter cannot match. Inject there too.
-        val filters = BlockedTermExcludeInjection.apply(
-            AdvancedSearchFilters(includeTags = routeIncludeTags),
-            effectiveBlockedTerms,
-            tagDictionary,
-        )
+        val baseFilters = AdvancedSearchFilters(includeTags = routeIncludeTags)
+        val filters = if (blockedTermsEnabled) {
+            BlockedTermExcludeInjection.apply(
+                baseFilters,
+                effectiveBlockedTerms,
+                tagDictionary,
+            )
+        } else {
+            baseFilters
+        }
         return FeedRequest(
             siteId = siteId ?: SiteId.of("unknown"),
             section = route.section,

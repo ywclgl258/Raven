@@ -400,7 +400,7 @@ class SearchViewModelDiscoveryTest {
         }
 
     @Test
-    fun `clearing history removes current site and GLOBAL but keeps other sites`() =
+    fun `clearing history removes all site and GLOBAL entries completely`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
             harness.preferencesRepository.setActiveSiteId(SiteId.R34V)
@@ -426,10 +426,7 @@ class SearchViewModelDiscoveryTest {
 
             assertTrue(harness.searchHistoryRepository.observeBySite(SiteId.R34V, limit = 20).first().isEmpty())
             assertTrue(harness.searchHistoryRepository.observeBySite(SiteId.GLOBAL, limit = 20).first().isEmpty())
-            assertEquals(
-                listOf("site b"),
-                harness.searchHistoryRepository.observeBySite(SiteId.NHENTAI, limit = 20).first().map { it.query },
-            )
+            assertTrue(harness.searchHistoryRepository.observeBySite(SiteId.NHENTAI, limit = 20).first().isEmpty())
         }
 
     @Test

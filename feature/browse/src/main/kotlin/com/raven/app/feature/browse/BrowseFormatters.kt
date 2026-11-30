@@ -10,14 +10,20 @@ import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
+import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 
-fun FeedSort.displayLabel(): String = when (this) {
+internal const val MAX_AUTO_SKIP_FILTERED_PAGES: Int = 3
+internal const val ASPECT_RATIO_CACHE_MAX_ENTRIES: Int = 300
+internal const val ASPECT_RATIO_CHANGE_EPSILON: Float = 0.04f
+
+fun FeedSort.displayLabel(mediaKind: MediaKind? = null): String = when (this) {
     FeedSort.DEFAULT -> "默认"
     FeedSort.RELEVANCE -> "相关度"
     FeedSort.NEWEST -> "最新"
     FeedSort.OLDEST -> "最旧"
-    FeedSort.VIEWS -> "最多播放"
+    FeedSort.VIEWS -> if (mediaKind != null && mediaKind.isGallery) "最多浏览" else "最多播放"
     FeedSort.LIKES -> "最多赞"
     FeedSort.POPULAR -> "最热门"
     FeedSort.TRENDING -> "趋势飙升"
@@ -54,29 +60,107 @@ fun Throwable.isAuthError(): Boolean = when (this) {
     else -> false
 }
 
+private val RAW_HTTP_URL_ERROR_REGEX = Regex("^HTTP\\s+(\\d{3})\\s+for\\s+https?://.*$", RegexOption.IGNORE_CASE)
+
+private fun sanitizeBrowseMessage(raw: String?, fallback: String): String {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return fallback
+    val httpMatch = RAW_HTTP_URL_ERROR_REGEX.matchEntire(text)
+    if (httpMatch != null) {
+        return "站点响应异常（HTTP ${httpMatch.groupValues[1]}），请稍后重试"
+    }
+    return text
+}
+
 fun Throwable.toBrowseErrorMessage(): String = when (this) {
-    is SiteException.AuthRequired -> message.ifBlank { "此站点需要登录后才能访问" }
+    is SiteException.AuthRequired -> sanitizeBrowseMessage(message, "此站点需要登录后才能访问")
     is SiteException.Forbidden -> if (isChallenge) {
-        message.ifBlank { "触发站点访问验证，请稍后重试或检查网络代理" }
+        sanitizeBrowseMessage(message, "触发站点访问验证，请稍后重试或检查网络代理")
     } else {
-        message.ifBlank { "暂无访问权限，请检查站点登录状态" }
+        sanitizeBrowseMessage(message, "暂无访问权限，请检查站点登录状态")
     }
     is SiteException.RateLimited -> {
         val retry = retryAfterSeconds
         if (retry != null && retry > 0L) {
             "请求过于频繁，请 ${retry} 秒后再试"
         } else {
-            message.ifBlank { "请求过于频繁，请稍后重试" }
+            sanitizeBrowseMessage(message, "请求过于频繁，请稍后重试")
         }
     }
-    is SiteException.NotFound -> message.ifBlank { "未找到对应内容" }
-    is SiteException.QuotaExceeded -> message.ifBlank { "站点配额已达上限，请稍后再试" }
-    is SiteException.TlsError -> message.ifBlank { "安全连接验证失败，请检查系统时间或网络环境" }
-    is SiteException.ParseError -> message.ifBlank { "页面解析异常，站点结构可能已更新" }
-    is SiteException.Unsupported -> message.ifBlank { "当前站点不支持此操作" }
-    is SiteException.Network -> message.ifBlank { "网络连接失败，请检查网络或代理设置" }
+    is SiteException.NotFound -> sanitizeBrowseMessage(message, "未找到对应内容")
+    is SiteException.QuotaExceeded -> sanitizeBrowseMessage(message, "站点配额已达上限，请稍后再试")
+    is SiteException.TlsError -> sanitizeBrowseMessage(message, "安全连接验证失败，请检查系统时间或网络环境")
+    is SiteException.ParseError -> sanitizeBrowseMessage(message, "页面解析异常，站点结构可能已更新")
+    is SiteException.Unsupported -> sanitizeBrowseMessage(message, "当前站点不支持此操作")
+    is SiteException.Network -> sanitizeBrowseMessage(message, "网络连接失败，请检查网络或代理设置")
     is SiteException.Cancelled -> "请求已取消"
-    else -> message?.takeIf { it.isNotBlank() } ?: "加载失败，请稍后重试"
+    else -> sanitizeBrowseMessage(message, "加载失败，请稍后重试")
+}
+
+/**
+ * Returns `true` when the active site neither exposes listing-level tags nor supports server-side
+ * exclude tags while the user has active blocked terms — so UI can honestly inform the user.
+ */
+internal fun shouldShowLimitedTagBlockNotice(
+    descriptor: SiteDescriptor?,
+    blockedTermsEnabled: Boolean,
+    effectiveBlockedTerms: Collection<String>,
+): Boolean {
+    if (descriptor == null || !blockedTermsEnabled || effectiveBlockedTerms.isEmpty()) return false
+    return !descriptor.hasCapability(SiteCapability.LISTING_TAGS) &&
+        !descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS)
+}
+
+/**
+ * Formats a concise remaining-time subtitle (`剩余 X 分钟`) for Continue Watching cards.
+ */
+internal fun formatContinueWatchingSubtitle(
+    positionMs: Long,
+    durationMs: Long,
+): String {
+    if (durationMs > 0L && durationMs > positionMs) {
+        val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
+        val remainingMins = (remainingMs + 30_000L) / 60_000L
+        return if (remainingMins <= 0L) "剩余不足 1 分钟" else "剩余 $remainingMins 分钟"
+    }
+    return com.raven.app.core.designsystem.component.RavenFormatters.formatDurationMs(positionMs)
+}
+
+/**
+ * Appends `-tag` (or a standalone `-` exclude prefix) to a search query cleanly without
+ * introducing duplicate whitespace or double hyphens.
+ */
+internal fun appendExcludeTagToken(query: String, tag: String = ""): String {
+    val cleanTag = tag.trim().removePrefix("-")
+    val trimmedEnd = query.trimEnd()
+    val token = when {
+        cleanTag.isEmpty() -> "-"
+        cleanTag.contains(' ') -> "-\"$cleanTag\""
+        else -> "-$cleanTag"
+    }
+    if (trimmedEnd.isEmpty()) return token
+    if (cleanTag.isEmpty() && (trimmedEnd.endsWith(" -") || trimmedEnd == "-")) {
+        return trimmedEnd
+    }
+    return "$trimmedEnd $token"
+}
+
+/**
+ * Updates a bounded masonry aspect-ratio cache, skipping tiny deltas to avoid layout jitter.
+ */
+internal fun recordBoundedAspectRatio(
+    cache: MutableMap<String, Float>,
+    key: String,
+    ratio: Float,
+    maxEntries: Int = ASPECT_RATIO_CACHE_MAX_ENTRIES,
+) {
+    if (!ratio.isFinite() || ratio <= 0f) return
+    val existing = cache[key]
+    if (existing != null && kotlin.math.abs(existing - ratio) < ASPECT_RATIO_CHANGE_EPSILON) return
+    if (cache.size >= maxEntries && key !in cache) {
+        cache.keys.firstOrNull()?.let { cache.remove(it) }
+    }
+    cache[key] = ratio
 }
 
 /**

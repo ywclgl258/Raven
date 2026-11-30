@@ -258,11 +258,10 @@ internal fun ExploreGalleryGrid(
                     onLongClick = { onItemLongClick(item) },
                     aspectRatioOverride = aspectRatioCache[item.compositeKey],
                     onAspectRatioResolved = { ratio ->
-                        aspectRatioCache[item.compositeKey] = ratio
+                        recordBoundedAspectRatio(aspectRatioCache, item.compositeKey, ratio)
                     },
                     progressFraction = readingProgressMap[item.id],
                     badgeText = badgeProvider?.invoke(item) ?: item.language?.takeIf { it.isNotBlank() },
-                    modifier = Modifier.animateItem(),
                 )
             }
 

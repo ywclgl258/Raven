@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -218,5 +220,84 @@ internal fun StartupDefaultSiteActionBar(
                 tone = if (hasCustomStartupSite) RavenStatusTone.ACCENT else RavenStatusTone.NEUTRAL,
             )
         }
+    }
+}
+
+/** Optional Boss Key toggle row for blurring covers from the site switcher. */
+@Composable
+internal fun SafeCoverModeSwitcherRow(
+    safeCoverMode: Boolean,
+    onToggleSafeCoverMode: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RavenShapes.ControlShape)
+            .background(if (safeCoverMode) colors.surface3 else colors.surface1)
+            .border(
+                width = if (safeCoverMode) 1.dp else 0.5.dp,
+                color = if (safeCoverMode) colors.crimson.copy(alpha = 0.72f) else colors.hairline,
+                shape = RavenShapes.ControlShape,
+            )
+            .toggleable(
+                value = safeCoverMode,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Switch,
+                onValueChange = { next ->
+                    feedback.perform(
+                        if (next) RavenFeedbackEffect.TOGGLE_ON else RavenFeedbackEffect.TOGGLE_OFF,
+                    )
+                    onToggleSafeCoverMode()
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("site_switcher_safe_cover_row"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = if (safeCoverMode) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+            contentDescription = null,
+            tint = if (safeCoverMode) colors.crimson else colors.inkSecondary,
+            modifier = Modifier.size(18.dp),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = "一键封面模糊（Boss Key）",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (safeCoverMode) "已开启安全封面模糊，点此恢复清晰封面" else "快速模糊列表与首页封面，防止旁人误瞥",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Switch(
+            checked = safeCoverMode,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.inkPrimary,
+                checkedTrackColor = colors.crimson,
+                checkedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                uncheckedThumbColor = colors.inkSecondary,
+                uncheckedTrackColor = colors.surface3,
+                uncheckedBorderColor = colors.outlineSubtle,
+            ),
+        )
     }
 }

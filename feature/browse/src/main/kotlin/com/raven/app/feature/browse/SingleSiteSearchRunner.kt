@@ -1,15 +1,19 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.ContentFilter
+import com.raven.app.core.common.MediaDateParser
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.repository.BlockedTermsRepository
+import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SearchScope
-import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
@@ -24,11 +28,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Single-site search pipeline: first page, "load more" pagination and the request builder
- * (scope/sort/language normalisation plus server-side blocked-term excludes).
- *
- * Extracted from [SearchViewModel]; the ViewModel reads [state] into its UI state and keeps the
- * monotonic intent-generation guard through the injected lambdas.
+ * Single-site search pipeline: first page, "load more" pagination, bounded auto-skip when
+ * client-side filters empty an entire page, and request snapshot preservation so mid-scroll edits
+ * cannot corrupt pagination.
  */
 internal class SingleSiteSearchRunner(
     private val scope: CoroutineScope,
@@ -39,22 +41,28 @@ internal class SingleSiteSearchRunner(
     private val tagDictionary: TagDictionary,
     private val inputState: () -> SearchInputState,
     private val currentGeneration: () -> Long,
+    private val mediaTagCache: MediaTagCacheRepository? = null,
 ) {
     private val _state = MutableStateFlow(SingleSiteResultState())
     val state: StateFlow<SingleSiteResultState> = _state.asStateFlow()
 
     private var searchJob: Job? = null
     private var paginateJob: Job? = null
+    private var activeSubmittedRequest: FeedRequest? = null
+    private var activeGeneration: Long = 0L
 
     fun current(): SingleSiteResultState = _state.value
 
     fun cancel() {
         searchJob?.cancel()
+        searchJob = null
         paginateJob?.cancel()
+        paginateJob = null
     }
 
     fun reset(siteId: SiteId?) {
         cancel()
+        activeSubmittedRequest = null
         _state.value = SingleSiteResultState(siteId = siteId)
     }
 
@@ -64,47 +72,118 @@ internal class SingleSiteSearchRunner(
         if (snap.isLoading || snap.isLoadingMore || snap.authRequired || !snap.hasMore) return
         val plugin = siteRegistry.get(siteId) ?: return
         val searchSource = plugin.searchSource ?: return
+        val runGeneration = activeGeneration.takeIf { it > 0L } ?: currentGeneration()
+        if (runGeneration != currentGeneration()) return
 
         paginateJob?.cancel()
         paginateJob = scope.launch {
+            if (runGeneration != currentGeneration()) return@launch
             _state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
-            val nextPageNumber = snap.nextPage ?: (snap.currentPage + 1)
-            val input = inputState()
             val settings = preferences.currentSettings()
-            val effectiveBlocked = blockedTerms.observeEffectiveTermsBySite(siteId).first()
-            val request = buildSingleSiteRequest(
+            val blockedEnabled = settings.blockedTermsEnabled
+            val effectiveBlocked = if (blockedEnabled) {
+                blockedTerms.observeEffectiveTermsBySite(siteId).first()
+            } else {
+                emptyList()
+            }
+            val baseRequest = activeSubmittedRequest ?: buildSingleSiteRequest(
                 plugin = plugin,
-                query = input.submittedQuery,
-                page = nextPageNumber,
-                cursor = snap.nextCursor,
-                inputSnapshot = input,
+                query = inputState().submittedQuery,
+                page = 1,
+                cursor = null,
+                inputSnapshot = inputState(),
                 siteLanguage = settings.languageFor(siteId),
                 effectiveBlockedTerms = effectiveBlocked,
+                blockedTermsEnabled = blockedEnabled,
             )
+
+            var currentRaw = snap.rawItems
+            var currentPageNum = snap.currentPage
+            var nextPageNum = snap.nextPage ?: (snap.currentPage + 1)
+            var nextCursor = snap.nextCursor
+            var hasMore = snap.hasMore
+            var extraSkips = 0
+            var initialVisibleCount = -1
+
             try {
-                val page = withContext(dispatchers.io) { searchSource.search(request) }
-                _state.update { cur ->
-                    if (cur.siteId != siteId) return@update cur
-                    val merged = mergeUniqueMediaItems(cur.rawItems, page.items)
-                    val progressed = merged.size > cur.rawItems.size ||
-                        (page.nextCursor != null && page.nextCursor != cur.nextCursor)
-                    cur.copy(
-                        isLoadingMore = false,
-                        paginationErrorMessage = null,
-                        rawItems = merged,
-                        currentPage = nextPageNumber,
-                        nextPage = page.nextPage,
-                        nextCursor = page.nextCursor,
-                        hasMore = page.hasMore && progressed,
+                while (true) {
+                    if (runGeneration != currentGeneration()) return@launch
+                    val request = baseRequest.copy(
+                        page = nextPageNum,
+                        cursor = nextCursor,
+                        advancedFilters = serverExcludeFiltersFor(
+                            plugin = plugin,
+                            baseFilters = baseRequest.advancedFilters.copy(excludeTags = inputState().advancedFilters.excludeTags),
+                            effectiveBlockedTerms = effectiveBlocked,
+                            tagDictionary = tagDictionary,
+                            blockedTermsEnabled = blockedEnabled,
+                        ),
                     )
+                    val page = withContext(dispatchers.io) { searchSource.search(request) }
+                    if (runGeneration != currentGeneration()) return@launch
+                    val merged = mergeUniqueMediaItems(currentRaw, page.items)
+                    val progressed = merged.size > currentRaw.size ||
+                        (page.nextCursor != null && page.nextCursor != nextCursor)
+                    val nextHasMore = page.hasMore && progressed
+                    val cachedTags = loadCachedTags(siteId, merged)
+                    if (initialVisibleCount < 0) {
+                        initialVisibleCount = countVisible(
+                            items = currentRaw,
+                            blockedTerms = effectiveBlocked,
+                            blockedEnabled = blockedEnabled,
+                            cachedTags = cachedTags,
+                            publishedFrom = baseRequest.advancedFilters.publishedFrom,
+                            publishedTo = baseRequest.advancedFilters.publishedTo,
+                        )
+                    }
+                    val visibleAfter = countVisible(
+                        items = merged,
+                        blockedTerms = effectiveBlocked,
+                        blockedEnabled = blockedEnabled,
+                        cachedTags = cachedTags,
+                        publishedFrom = baseRequest.advancedFilters.publishedFrom,
+                        publishedTo = baseRequest.advancedFilters.publishedTo,
+                    )
+
+                    currentRaw = merged
+                    currentPageNum = nextPageNum
+                    nextPageNum = page.nextPage ?: (currentPageNum + 1)
+                    nextCursor = page.nextCursor
+                    hasMore = nextHasMore
+
+                    val pageAddedRaw = page.items.isNotEmpty()
+                    val pageFilteredEmpty = pageAddedRaw && visibleAfter <= initialVisibleCount
+                    if (pageFilteredEmpty && hasMore && extraSkips < MAX_AUTO_SKIP_FILTERED_PAGES) {
+                        extraSkips++
+                        continue
+                    }
+
+                    _state.update { cur ->
+                        if (cur.siteId != siteId || runGeneration != currentGeneration()) return@update cur
+                        cur.copy(
+                            isLoadingMore = false,
+                            paginationErrorMessage = null,
+                            rawItems = currentRaw,
+                            currentPage = currentPageNum,
+                            nextPage = page.nextPage,
+                            nextCursor = nextCursor,
+                            hasMore = hasMore,
+                        )
+                    }
+                    break
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
+                if (runGeneration != currentGeneration()) return@launch
                 _state.update { cur ->
                     if (cur.siteId != siteId) return@update cur
                     cur.copy(
                         isLoadingMore = false,
+                        rawItems = currentRaw,
+                        currentPage = currentPageNum,
+                        nextCursor = nextCursor,
+                        hasMore = hasMore,
                         paginationErrorMessage = error.toBrowseErrorMessage(),
                     )
                 }
@@ -123,6 +202,7 @@ internal class SingleSiteSearchRunner(
         if (generation != currentGeneration()) return
         searchJob?.cancel()
         paginateJob?.cancel()
+        activeGeneration = generation
         searchJob = scope.launch {
             if (generation != currentGeneration()) return@launch
             val plugin = siteRegistry.get(targetSiteId)
@@ -157,8 +237,14 @@ internal class SingleSiteSearchRunner(
                     }
                 }
 
-                val effectiveBlocked = blockedTerms.observeEffectiveTermsBySite(targetSiteId).first()
-                val request = buildSingleSiteRequest(
+                val settings = preferences.currentSettings()
+                val blockedEnabled = settings.blockedTermsEnabled
+                val effectiveBlocked = if (blockedEnabled) {
+                    blockedTerms.observeEffectiveTermsBySite(targetSiteId).first()
+                } else {
+                    emptyList()
+                }
+                val baseRequest = buildSingleSiteRequest(
                     plugin = plugin,
                     query = query,
                     page = 1,
@@ -166,22 +252,62 @@ internal class SingleSiteSearchRunner(
                     inputSnapshot = inputSnapshot,
                     siteLanguage = siteLanguage,
                     effectiveBlockedTerms = effectiveBlocked,
+                    blockedTermsEnabled = blockedEnabled,
                 )
-                val page = withContext(dispatchers.io) { searchSource.search(request) }
-                // A newer submit/clear may have landed while the network call was running.
-                if (generation != currentGeneration()) return@launch
+                activeSubmittedRequest = baseRequest
+
+                var currentRaw = emptyList<MediaItem>()
+                var currentPageNum = 1
+                var nextPageNum: Int? = 1
+                var nextCursor: String? = null
+                var hasMore = false
+                var isDir = searchSource.isDirectorySearch(baseRequest.scope)
+                var autoSkipped = 0
+
+                while (true) {
+                    val pageToLoad = nextPageNum ?: (currentPageNum + 1)
+                    val request = baseRequest.copy(page = pageToLoad, cursor = nextCursor)
+                    val page = withContext(dispatchers.io) { searchSource.search(request) }
+                    if (generation != currentGeneration()) return@launch
+
+                    val merged = mergeUniqueMediaItems(currentRaw, page.items)
+                    val progressed = currentRaw.isEmpty() ||
+                        merged.size > currentRaw.size ||
+                        (page.nextCursor != null && page.nextCursor != nextCursor)
+                    currentRaw = merged
+                    currentPageNum = pageToLoad
+                    nextPageNum = page.nextPage
+                    nextCursor = page.nextCursor
+                    hasMore = page.hasMore && progressed
+                    isDir = resolveDirectoryResults(searchSource, baseRequest.scope, currentRaw)
+
+                    val cachedTags = loadCachedTags(targetSiteId, currentRaw)
+                    val visibleCount = countVisible(
+                        items = currentRaw,
+                        blockedTerms = effectiveBlocked,
+                        blockedEnabled = blockedEnabled,
+                        cachedTags = cachedTags,
+                        publishedFrom = baseRequest.advancedFilters.publishedFrom,
+                        publishedTo = baseRequest.advancedFilters.publishedTo,
+                    )
+                    if (currentRaw.isNotEmpty() && visibleCount == 0 && hasMore && autoSkipped < MAX_AUTO_SKIP_FILTERED_PAGES) {
+                        autoSkipped++
+                        continue
+                    }
+                    break
+                }
+
                 _state.value = SingleSiteResultState(
                     siteId = targetSiteId,
                     isLoading = false,
                     hasSearched = true,
-                    rawItems = page.items.distinctBy { it.compositeKey },
-                    fetchedSort = request.sort,
-                    isDirectoryResults = searchSource.isDirectorySearch ||
-                        page.items.any { it.isDirectoryEntryItem() },
-                    currentPage = 1,
-                    nextPage = page.nextPage,
-                    nextCursor = page.nextCursor,
-                    hasMore = page.hasMore,
+                    rawItems = currentRaw,
+                    fetchedSort = baseRequest.sort,
+                    isDirectoryResults = isDir,
+                    currentPage = currentPageNum,
+                    nextPage = nextPageNum,
+                    nextCursor = nextCursor,
+                    hasMore = hasMore,
                 )
             } catch (ce: CancellationException) {
                 throw ce
@@ -191,11 +317,45 @@ internal class SingleSiteSearchRunner(
                     siteId = targetSiteId,
                     isLoading = false,
                     hasSearched = true,
-                    authRequired = error is SiteException.AuthRequired,
+                    authRequired = error.isAuthError(),
                     errorMessage = error.toBrowseErrorMessage(),
                 )
             }
         }
+    }
+
+    private suspend fun loadCachedTags(
+        siteId: SiteId,
+        items: List<MediaItem>,
+    ): Map<String, List<TagRef>> {
+        val repo = mediaTagCache ?: return emptyMap()
+        if (items.isEmpty()) return emptyMap()
+        return runCatching {
+            withContext(dispatchers.io) {
+                repo.getTagsBySiteAndIds(siteId, items.map { it.id })
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun countVisible(
+        items: List<MediaItem>,
+        blockedTerms: Collection<String>,
+        blockedEnabled: Boolean,
+        cachedTags: Map<String, List<TagRef>>,
+        publishedFrom: String?,
+        publishedTo: String?,
+    ): Int = items.count { item ->
+        ContentFilter.isAllowed(
+            item = item,
+            blockedTerms = blockedTerms,
+            tagDictionary = tagDictionary,
+            extraTags = cachedTags[item.compositeKey].orEmpty(),
+            enabled = blockedEnabled,
+        ) && MediaDateParser.matchesDateRange(
+            dateLabel = item.dateLabel,
+            publishedFrom = publishedFrom,
+            publishedTo = publishedTo,
+        )
     }
 
     private fun buildSingleSiteRequest(
@@ -206,6 +366,7 @@ internal class SingleSiteSearchRunner(
         inputSnapshot: SearchInputState,
         siteLanguage: ComicLanguage,
         effectiveBlockedTerms: Collection<String> = emptyList(),
+        blockedTermsEnabled: Boolean = true,
     ): FeedRequest {
         val searchSource = plugin.searchSource
         val supportedScopes = searchSource?.supportedScopes ?: setOf(SearchScope.ALL)
@@ -223,6 +384,7 @@ internal class SingleSiteSearchRunner(
             baseFilters = inputSnapshot.advancedFilters,
             effectiveBlockedTerms = effectiveBlockedTerms,
             tagDictionary = tagDictionary,
+            blockedTermsEnabled = blockedTermsEnabled,
         )
         return FeedRequest(
             siteId = plugin.id,
@@ -236,6 +398,4 @@ internal class SingleSiteSearchRunner(
             advancedFilters = effectiveFilters,
         )
     }
-
-
 }

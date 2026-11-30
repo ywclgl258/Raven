@@ -56,7 +56,6 @@ internal class CrossSiteSearchRunner(
 
     /** Drops all buckets and in-flight work (used by `clearQuery` and mode switches). */
     fun reset() {
-        searchJob?.cancel()
         cancelAll()
         _state.value = CrossSiteResultState()
     }
@@ -74,7 +73,7 @@ internal class CrossSiteSearchRunner(
             updateBucket(siteId) { existing ->
                 (existing ?: CrossSiteBucketState(
                     site = plugin.descriptor,
-                    isDirectorySearch = searchSource.isDirectorySearch,
+                    isDirectorySearch = searchSource.isDirectorySearch(SearchScope.ALL),
                 )).copy(
                     status = CrossSiteStatus.LOADING,
                     errorMessage = null,
@@ -121,12 +120,17 @@ internal class CrossSiteSearchRunner(
                 try {
                     val settings = preferences.currentSettings()
                     val lang = requestLanguage(plugin, inputState(), settings.languageFor(siteId))
-                    val effectiveBlocked = blockedTerms.observeEffectiveTermsBySite(siteId).first()
+                    val effectiveBlocked = if (settings.blockedTermsEnabled) {
+                        blockedTerms.observeEffectiveTermsBySite(siteId).first()
+                    } else {
+                        emptyList()
+                    }
                     val crossFilters = serverExcludeFiltersFor(
                         plugin = plugin,
                         baseFilters = AdvancedSearchFilters(),
                         effectiveBlockedTerms = effectiveBlocked,
                         tagDictionary = tagDictionary,
+                        blockedTermsEnabled = settings.blockedTermsEnabled,
                     )
                     val req = FeedRequest(
                         siteId = siteId,
@@ -204,7 +208,7 @@ internal class CrossSiteSearchRunner(
             plugin.id to CrossSiteBucketState(
                 site = plugin.descriptor,
                 status = CrossSiteStatus.LOADING,
-                isDirectorySearch = plugin.searchSource?.isDirectorySearch == true,
+                isDirectorySearch = plugin.searchSource?.isDirectorySearch(SearchScope.ALL) == true,
             )
         }
         _state.value = CrossSiteResultState(
@@ -247,7 +251,7 @@ internal class CrossSiteSearchRunner(
             status = CrossSiteStatus.ERROR,
             errorMessage = "不支持搜索",
         )
-        val isDir = searchSource.isDirectorySearch
+        val isDir = searchSource.isDirectorySearch(SearchScope.ALL)
         val siteSort = SearchViewModel.resolveCompatibleServerSort(
             nativeSorts = SearchViewModel.resolveNativeSearchSorts(plugin, SearchScope.ALL),
             requested = requestedSort,
@@ -269,12 +273,17 @@ internal class CrossSiteSearchRunner(
 
                 val settings = preferences.currentSettings()
                 val language = requestLanguage(plugin, inputState(), settings.languageFor(plugin.id))
-                val effectiveBlocked = blockedTerms.observeEffectiveTermsBySite(plugin.id).first()
+                val effectiveBlocked = if (settings.blockedTermsEnabled) {
+                    blockedTerms.observeEffectiveTermsBySite(plugin.id).first()
+                } else {
+                    emptyList()
+                }
                 val crossFilters = serverExcludeFiltersFor(
                     plugin = plugin,
                     baseFilters = AdvancedSearchFilters(),
                     effectiveBlockedTerms = effectiveBlocked,
                     tagDictionary = tagDictionary,
+                    blockedTermsEnabled = settings.blockedTermsEnabled,
                 )
                 val request = FeedRequest(
                     siteId = plugin.id,
@@ -291,7 +300,7 @@ internal class CrossSiteSearchRunner(
                 CrossSiteBucketState(
                     site = plugin.descriptor,
                     status = if (unique.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
-                    isDirectorySearch = isDir || unique.any { it.isDirectoryEntryItem() },
+                    isDirectorySearch = resolveDirectoryResults(searchSource, SearchScope.ALL, unique),
                     items = unique,
                     currentPage = page,
                     nextPage = result.nextPage,
@@ -303,7 +312,7 @@ internal class CrossSiteSearchRunner(
             } catch (error: Throwable) {
                 CrossSiteBucketState(
                     site = plugin.descriptor,
-                    status = if (error is SiteException.AuthRequired) {
+                    status = if (error.isAuthError()) {
                         CrossSiteStatus.AUTH_REQUIRED
                     } else {
                         CrossSiteStatus.ERROR
@@ -327,8 +336,24 @@ internal class CrossSiteSearchRunner(
     }
 
     fun cancelAll() {
+        searchJob?.cancel()
+        searchJob = null
         perSiteJobs.values.forEach { it.cancel() }
         perSiteJobs.clear()
+        _state.update { current ->
+            if (current.bucketsBySite.values.none { it.status == CrossSiteStatus.LOADING || it.isLoadingMore }) {
+                current
+            } else {
+                current.copy(
+                    bucketsBySite = current.bucketsBySite.mapValues { (_, bucket) ->
+                        bucket.copy(
+                            status = if (bucket.status == CrossSiteStatus.LOADING) CrossSiteStatus.IDLE else bucket.status,
+                            isLoadingMore = false,
+                        )
+                    },
+                )
+            }
+        }
     }
 
 

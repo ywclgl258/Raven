@@ -1,5 +1,8 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,10 +21,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,23 +35,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+import coil3.compose.LocalPlatformContext
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenErrorState
-import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenHeroBanner
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.designsystem.component.RavenRankedVideoCard
@@ -58,15 +65,21 @@ import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.extractAmbientCoverColor
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
-import com.raven.app.core.model.workId
 import com.raven.app.core.model.SiteDescriptor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 影院式视频首页：全出血 Hero 轮播、继续观看、Top 10 与横向片单货架。从 `HomeScreen.kt` 拆出，包名与 `testTag` 契约不变。 */
 
@@ -87,15 +100,59 @@ internal fun CinemaVideoHome(
     onDismissRestoredPosition: () -> Unit,
     onItemLongClick: (MediaItem) -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    safeCoverMode: Boolean = LocalSafeCoverMode.current,
+    onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
+    val motionReduced = LocalMotionReduced.current
+    val platformContext = LocalPlatformContext.current
+    val imageDecorator = LocalRavenImageRequestDecorator.current
     val listState = key(activeSite.id) { rememberLazyListState() }
     val coroutineScope = rememberCoroutineScope()
     val pullState = rememberPullToRefreshState()
     val restoredHost = snackbarHostState
     var showQuickPrefsSheet by rememberSaveable { mutableStateOf(false) }
     var isRestoringPosition by remember(activeSite.id) { mutableStateOf(false) }
+    var dismissedLimitedNotice by rememberSaveable(activeSite.id.value) { mutableStateOf(false) }
+    val isAudioSite = activeSite.primaryKind == MediaKind.AUDIO
+    val showSiteSwitchCard = uiState.showSiteSwitchTutorial && !uiState.showHomeTutorial
+    val showLimitedNotice = uiState.showLimitedTagBlockNotice && !dismissedLimitedNotice
+
+    // Phase 3: Sample low-saturation dominant ambient color from the lead Hero cover (alpha <= 0.18f).
+    val leadHero = uiState.heroItems.firstOrNull()
+    var sampledAmbientColor by remember(activeSite.id) { mutableStateOf(colors.crimson) }
+    LaunchedEffect(leadHero?.coverUrl, activeSite.id, motionReduced, safeCoverMode) {
+        val coverUrl = leadHero?.coverUrl.orEmpty()
+        if (coverUrl.isBlank() || motionReduced || safeCoverMode) {
+            sampledAmbientColor = colors.crimson
+            return@LaunchedEffect
+        }
+        val extracted = withContext(Dispatchers.Default) {
+            runCatching {
+                val request = imageDecorator(
+                    ImageRequest.Builder(platformContext)
+                        .data(coverUrl)
+                        .size(64, 64)
+                        .allowHardware(false),
+                    activeSite.id,
+                ).build()
+                val result = platformContext.imageLoader.execute(request) as? SuccessResult
+                val bitmap = result?.image?.toBitmap()
+                extractAmbientCoverColor(bitmap, fallback = colors.crimson)
+            }.getOrDefault(colors.crimson)
+        }
+        sampledAmbientColor = extracted
+    }
+    val heroAmbientTint by animateColorAsState(
+        targetValue = sampledAmbientColor,
+        animationSpec = if (motionReduced) {
+            snap()
+        } else {
+            tween(durationMillis = RavenMotion.CONTENT_REVEAL_MS)
+        },
+        label = "heroAmbientTint",
+    )
 
     // Keyed on `listState` so switching sites (which rebuilds the state via `key(activeSite.id)`)
     // never leaves the top bar bound to the previous site's scroll position.
@@ -123,14 +180,17 @@ internal fun CinemaVideoHome(
             }
     }
 
-    // Persist browse position anchor when scrolling through primary video stream.
-    // Resolve the anchor from the LazyColumn item *key* instead of `firstVisibleItemIndex`: the list
-    // index counts the hero banner, tutorial, restored-anchor banner, continue-watching shelf,
-    // ranked shelves and the section header, so a raw index would select the wrong flat item.
+    // Persist browse position anchor when scrolling through primary stream.
     val currentPrimaryItems by rememberUpdatedState(uiState.primaryItems)
     val currentPageNum by rememberUpdatedState(uiState.currentPage)
     val currentHasMore by rememberUpdatedState(uiState.hasMore)
     val currentIsLoadingMore by rememberUpdatedState(uiState.isLoadingMore)
+    val currentPaginationError by rememberUpdatedState(uiState.paginationErrorMessage)
+    val currentRestoredPosition by rememberUpdatedState(uiState.restoredPosition)
+    val currentShowSiteSwitch by rememberUpdatedState(showSiteSwitchCard)
+    val currentShowLimitedNotice by rememberUpdatedState(showLimitedNotice)
+    val currentContinueWatchingCount by rememberUpdatedState(uiState.continueWatching.size)
+    val currentSectionsCount by rememberUpdatedState(uiState.sections.size)
     LaunchedEffect(listState, activeSite.id) {
         snapshotFlow {
             listState.layoutInfo.visibleItemsInfo
@@ -139,9 +199,8 @@ internal fun CinemaVideoHome(
         }
             .distinctUntilChanged()
             .collect { rowKey ->
-                if (rowKey == null) return@collect
-                // Key shape is "vrow_<rowIdx>_<firstItemCompositeKey>" where compositeKey is
-                // "site:id". Match by suffix so IDs containing underscores stay unambiguous.
+                if (rowKey == null || isRestoringPosition) return@collect
+                if (currentRestoredPosition != null && currentPageNum <= 1) return@collect
                 val anchor = currentPrimaryItems.firstOrNull { rowKey.endsWith("_${it.compositeKey}") }
                     ?: return@collect
                 onSaveBrowsePosition(anchor.id, currentPageNum, "latest")
@@ -224,12 +283,21 @@ internal fun CinemaVideoHome(
                                 .statusBarsPadding()
                                 .padding(top = 64.dp),
                         ) {
-                            RavenEmptyState(
-                                title = "暂无推荐视频",
-                                message = "当前筛选或屏蔽词过滤后暂无可展示内容，下拉可重新刷新。",
-                                actionLabel = "重新加载",
-                                onActionClick = onRefresh,
-                            )
+                            if (uiState.filteredOutCount > 0 && uiState.hasMore) {
+                                FilteredEmptyWithMoreState(
+                                    filteredOutCount = uiState.filteredOutCount,
+                                    isLoadingMore = uiState.isLoadingMore,
+                                    onLoadNextPage = onLoadNextPage,
+                                    onManageBlockedTerms = { navigator.openBlockedTerms(activeSite.id) },
+                                )
+                            } else {
+                                RavenEmptyState(
+                                    title = if (isAudioSite) "暂无推荐音声" else "暂无推荐视频",
+                                    message = "当前筛选或屏蔽词过滤后暂无可展示内容，下拉可重新刷新。",
+                                    actionLabel = "重新加载",
+                                    onActionClick = onRefresh,
+                                )
+                            }
                         }
                     }
                     HomeStreamStage.CONTENT -> {
@@ -256,6 +324,9 @@ internal fun CinemaVideoHome(
                                         onWatchLaterClick = onToggleWatchLater,
                                         onItemClick = { navigator.openMedia(it) },
                                         isInWatchLater = { it.compositeKey in uiState.watchLaterKeys },
+                                        primaryActionLabel = if (isAudioSite) "立即收听" else "播放",
+                                        ambientTint = heroAmbientTint,
+                                        ambientGlowAlpha = RavenMotion.clampAmbientGlowAlpha(0.15f),
                                         modifier = Modifier.testTag("hero_play_button"),
                                     )
                                 }
@@ -269,13 +340,21 @@ internal fun CinemaVideoHome(
                                 }
                             }
 
-                            if (uiState.showSiteSwitchTutorial) {
+                            if (showSiteSwitchCard) {
                                 item(key = "cinema_site_switch_tutorial") {
                                     SiteSwitchTutorialCard(
                                         siteCount = uiState.allSites.size,
                                         onOpenSwitcher = onOpenSiteSwitcher,
                                         onDismiss = onDismissTutorial,
                                         modifier = Modifier.padding(horizontal = 16.dp),
+                                    )
+                                }
+                            }
+
+                            if (showLimitedNotice) {
+                                item(key = "cinema_limited_tag_notice") {
+                                    LimitedTagBlockNoticeBanner(
+                                        onDismiss = { dismissedLimitedNotice = true },
                                     )
                                 }
                             }
@@ -297,14 +376,16 @@ internal fun CinemaVideoHome(
                                                             readItems = { currentPrimaryItems },
                                                             hasMore = { currentHasMore },
                                                             isLoadingMore = { currentIsLoadingMore },
+                                                            paginationError = { currentPaginationError },
                                                             onLoadNextPage = onLoadNextPage,
                                                             onFound = { itemIndex ->
                                                                 val rowIdx = itemIndex / gridColumns
                                                                 val headerCount = 1 +
-                                                                    (if (uiState.showSiteSwitchTutorial) 1 else 0) +
-                                                                    1 +
-                                                                    (if (uiState.continueWatching.isNotEmpty()) 1 else 0) +
-                                                                    uiState.sections.size +
+                                                                    (if (currentShowSiteSwitch) 1 else 0) +
+                                                                    (if (currentShowLimitedNotice) 1 else 0) +
+                                                                    (if (currentRestoredPosition != null) 1 else 0) +
+                                                                    (if (currentContinueWatchingCount > 0) 1 else 0) +
+                                                                    currentSectionsCount +
                                                                     1
                                                                 scope.launch { listState.animateScrollToItem(headerCount + rowIdx) }
                                                             },
@@ -344,13 +425,10 @@ internal fun CinemaVideoHome(
                                                 coverUrl = wp.coverUrl,
                                                 durationSeconds = (wp.durationMs / 1000L).toInt().takeIf { it > 0 },
                                             )
-                                            val subtitle = buildString {
-                                                append(RavenFormatters.formatDurationMs(wp.positionMs))
-                                                if (wp.durationMs > 0L) {
-                                                    append(" / ")
-                                                    append(RavenFormatters.formatDurationMs(wp.durationMs))
-                                                }
-                                            }
+                                            val subtitle = formatContinueWatchingSubtitle(
+                                                positionMs = wp.positionMs,
+                                                durationMs = wp.durationMs,
+                                            )
                                             RavenVideoCard(
                                                 item = item,
                                                 onClick = {
@@ -422,7 +500,7 @@ internal fun CinemaVideoHome(
                             if (primaryRows.isNotEmpty()) {
                                 item(key = "cinema_latest_grid_header") {
                                     RavenSectionHeader(
-                                        title = "更多精彩",
+                                        title = if (isAudioSite) "更多音声" else "更多精彩",
                                         subtitle = "${activeSite.displayName} · 持续更新",
                                     )
                                 }
@@ -489,6 +567,12 @@ internal fun CinemaVideoHome(
                 }
             },
             actions = {
+                if (onToggleSafeCoverMode != null) {
+                    BossKeyTopBarButton(
+                        safeCoverMode = safeCoverMode,
+                        onToggle = onToggleSafeCoverMode,
+                    )
+                }
                 IconButton(
                     onClick = {
                         feedback.perform(RavenFeedbackEffect.TAP)
