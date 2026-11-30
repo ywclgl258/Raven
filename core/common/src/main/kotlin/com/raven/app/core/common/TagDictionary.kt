@@ -256,6 +256,8 @@ class TagDictionary(
     /**
      * Expands a blocked term or tag into normalized bilingual English <-> Chinese equivalents
      * (e.g. `"触手"` -> `{"触手", "tentacles"}`, `"female:stockings"` -> `{"female:stockings", "stockings", "丝袜"}`).
+     * Performs bidirectional expansion so singular/plural inflections (`tentacle` <-> `tentacles`)
+     * and shared-translation English synonyms (`futa` <-> `futanari`) match consistently.
      */
     fun expandSynonyms(term: String): Set<String> {
         val (ns, bareRaw) = splitNamespace(term)
@@ -264,20 +266,32 @@ class TagDictionary(
 
         val custom = customLayer
         val community = communityLayer
-        val result = LinkedHashSet<String>(4)
+        val result = LinkedHashSet<String>(6)
         if (ns.isNotEmpty()) {
             result.add("$ns:$bare")
         }
         result.add(bare)
 
         // Forward lookup (English -> Chinese) using exact/inflection layers only (no compound noise)
-        lookupDirect(custom, community, bare, ns)?.let { zh ->
+        lookupDirectWithKey(custom, community, bare, ns)?.let { (matchedKey, zh) ->
+            if (matchedKey.isNotEmpty() && matchedKey != bare) {
+                result.add(matchedKey)
+            }
             val zhNorm = normalizeChineseKey(zh)
-            if (zhNorm.isNotEmpty()) result.add(zhNorm)
+            if (zhNorm.isNotEmpty()) {
+                result.add(zhNorm)
+                // Backfill peer English synonyms sharing the same Chinese translation (e.g. futa <-> futanari)
+                custom.reverseZhToEn[zhNorm]?.forEach(result::add)
+                builtInReverseZhToEn[zhNorm]?.forEach(result::add)
+                community.reverseZhToEn[zhNorm]?.forEach(result::add)
+            }
         }
 
         // Reverse lookup (Chinese -> English) across Custom -> Built-in -> Community
         val zhKey = normalizeChineseKey(bare)
+        if (zhKey != bare && zhKey.isNotEmpty()) {
+            result.add(zhKey)
+        }
         custom.reverseZhToEn[zhKey]?.forEach(result::add)
         builtInReverseZhToEn[zhKey]?.forEach(result::add)
         community.reverseZhToEn[zhKey]?.forEach(result::add)
@@ -449,36 +463,47 @@ class TagDictionary(
         community: CommunityLayer,
         bare: String,
         ns: String,
-    ): String? {
+    ): String? = lookupDirectWithKey(custom, community, bare, ns)?.second
+
+    private fun lookupDirectWithKey(
+        custom: CustomLayer,
+        community: CommunityLayer,
+        bare: String,
+        ns: String,
+    ): Pair<String, String>? {
         // Tier 1: User Custom (namespaced -> bare -> singular/plural)
         if (ns.isNotEmpty()) {
-            lookupWithInflection(custom.namespaced, bare, ns)?.let { return it }
+            lookupWithInflectionEntry(custom.namespaced, bare, ns)?.let { return it }
         }
-        lookupWithInflection(custom.bare, bare, "")?.let { return it }
+        lookupWithInflectionEntry(custom.bare, bare, "")?.let { return it }
 
         // Tier 2: Community EhTagTranslation (namespaced -> bare -> singular/plural)
         if (ns.isNotEmpty()) {
-            lookupWithInflection(community.namespaced, bare, ns)?.let { return it }
+            lookupWithInflectionEntry(community.namespaced, bare, ns)?.let { return it }
         }
-        lookupWithInflection(community.bare, bare, "")?.let { return it }
+        lookupWithInflectionEntry(community.bare, bare, "")?.let { return it }
 
-        // Tier 3: Built-in 165 (bare -> singular/plural)
-        lookupWithInflection(builtInNormalizedMap, bare, "")?.let { return it }
+        // Tier 3: Built-in (bare -> singular/plural)
+        lookupWithInflectionEntry(builtInNormalizedMap, bare, "")?.let { return it }
 
         return null
     }
 
-    private fun lookupWithInflection(map: Map<String, String>, bare: String, ns: String): String? {
+    private fun lookupWithInflectionEntry(
+        map: Map<String, String>,
+        bare: String,
+        ns: String,
+    ): Pair<String, String>? {
         if (map.isEmpty()) return null
         fun key(candidate: String): String = if (ns.isNotEmpty()) "$ns:$candidate" else candidate
 
-        map[key(bare)]?.let { return it }
+        map[key(bare)]?.let { return bare to it }
 
         for (variant in singularCandidates(bare)) {
-            map[key(variant)]?.let { return it }
+            map[key(variant)]?.let { return variant to it }
         }
         for (variant in pluralCandidates(bare)) {
-            map[key(variant)]?.let { return it }
+            map[key(variant)]?.let { return variant to it }
         }
         return null
     }
@@ -651,7 +676,7 @@ class TagDictionary(
         fun normalizeBareSlug(raw: String): String {
             val stripped = raw.trim().removePrefix("-").trim()
             if (stripped.isEmpty()) return ""
-            return stripped
+            return ChineseScriptNormalizer.toSimplified(stripped)
                 .replace(SEPARATOR_REGEX, " ")
                 .replace(MULTI_SPACE_REGEX, " ")
                 .trim()
@@ -664,7 +689,9 @@ class TagDictionary(
         }
 
         private fun normalizeChineseKey(raw: String): String =
-            raw.trim().replace(MULTI_SPACE_REGEX, " ").lowercase(Locale.ROOT)
+            ChineseScriptNormalizer.toSimplified(raw.trim())
+                .replace(MULTI_SPACE_REGEX, " ")
+                .lowercase(Locale.ROOT)
 
         private fun containsCjk(text: String): Boolean = text.any { ch ->
             val code = ch.code

@@ -139,6 +139,25 @@ class PreferencesRepository(
 
     suspend fun setBlockTagsGlobally(enabled: Boolean) = settingsDataStore.setBlockTagsGlobally(enabled)
 
+    suspend fun setBlockedTermsEnabled(enabled: Boolean) = settingsDataStore.setBlockedTermsEnabled(enabled)
+
+    suspend fun setSubtitleFontScale(scale: Float) = settingsDataStore.setSubtitleFontScale(scale)
+
+    suspend fun setSubtitleBottomMarginFraction(fraction: Float) =
+        settingsDataStore.setSubtitleBottomMarginFraction(fraction)
+
+    suspend fun setSubtitleStrokeAlpha(alpha: Float) = settingsDataStore.setSubtitleStrokeAlpha(alpha)
+
+    suspend fun setDefaultResizeMode(mode: String) = settingsDataStore.setDefaultResizeMode(mode)
+
+    suspend fun setVolumeBoostPercent(percent: Int) = settingsDataStore.setVolumeBoostPercent(percent)
+
+    suspend fun setSeriesRetentionMaxChapters(maxChapters: Int) =
+        settingsDataStore.setSeriesRetentionMaxChapters(maxChapters)
+
+    suspend fun setAutoDeleteReadChapters(enabled: Boolean) =
+        settingsDataStore.setAutoDeleteReadChapters(enabled)
+
     suspend fun setAutoplayVideo(enabled: Boolean) = settingsDataStore.setAutoplayVideo(enabled)
 
     suspend fun setAutoContinueQueue(enabled: Boolean) = settingsDataStore.setAutoContinueQueue(enabled)
@@ -180,6 +199,18 @@ class PreferencesRepository(
 
     suspend fun setIncognitoMode(enabled: Boolean) =
         settingsDataStore.setIncognitoMode(enabled)
+
+    suspend fun setIncognitoSiteIds(siteIds: Set<String>) =
+        settingsDataStore.setIncognitoSiteIds(siteIds)
+
+    suspend fun setSiteIncognito(siteId: SiteId, enabled: Boolean) =
+        settingsDataStore.setSiteIncognito(siteId, enabled)
+
+    fun isIncognitoForSite(siteId: String? = null): Boolean =
+        settingsDataStore.isIncognitoForSite(siteId)
+
+    fun isIncognitoForSite(siteId: SiteId?): Boolean =
+        settingsDataStore.isIncognitoForSite(siteId)
 
     suspend fun setWebDavSyncCompleted(epochMs: Long, state: WebDavAutoSyncState) =
         settingsDataStore.setWebDavSyncCompleted(epochMs, state)

@@ -141,9 +141,12 @@ class BackupDataRepository(
                         if (value.isBlank() || policy.allowsSite(SiteId.of(value))) put(key, value)
                     }
                     SettingsDataStore.KEY_PINNED_SITE_IDS,
-                    SettingsDataStore.KEY_CROSS_SEARCH_SITE_IDS -> {
+                    SettingsDataStore.KEY_CROSS_SEARCH_SITE_IDS,
+                    SettingsDataStore.KEY_INCOGNITO_SITE_IDS -> {
                         val visible = SettingsDataStore.decodeSiteIdList(value).filter { policy.allowsSite(it) }
-                        put(key, visible.joinToString(",") { it.value })
+                        if (key != SettingsDataStore.KEY_INCOGNITO_SITE_IDS || visible.isNotEmpty()) {
+                            put(key, SettingsDataStore.encodeSiteIdList(visible))
+                        }
                     }
                     else -> put(key, value)
                 }
@@ -217,7 +220,7 @@ class BackupDataRepository(
             val hiddenSites = SettingsDataStore.decodeSiteIdList(
                 incoming.settings[SettingsDataStore.KEY_HIDDEN_SITE_IDS],
             ).toSet()
-            val apply = suspend { applyBackupLocked(incoming, appVersion, hiddenSites) }
+            val apply = suspend { applyBackupLocked(incoming, appVersion) }
             val needsPrivacyBarrier = hiddenSites.isNotEmpty() || incoming.shelves.any { it.isHidden } ||
                 privateLibrary?.current(includeUnlocked = false)?.hasPrivateData == true
             if (needsPrivacyBarrier && privateLibrary != null) privateLibrary.duringRestore(apply) else apply()
@@ -227,14 +230,12 @@ class BackupDataRepository(
     private suspend fun applyBackupLocked(
         incoming: RavenBackupPayload,
         appVersion: String,
-        hiddenSites: Set<SiteId>,
     ): BackupSummary {
-        settingsDataStore.applyBackupHiddenSites(hiddenSites)
         val now = clock()
         val appSettings = settingsDataStore.readPersistedSettings()
         val portableSettings = settingsDataStore.exportPortableSettings()
 
-        val (merged, restoreId) = transactionRunner {
+        val (merged, restoreId) = transactionRunner.runWithoutFtsTriggers {
             val local = readLocalSnapshot(
                 appVersion = appVersion,
                 now = now,

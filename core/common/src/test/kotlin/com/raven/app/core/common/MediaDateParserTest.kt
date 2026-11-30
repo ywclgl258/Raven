@@ -18,6 +18,10 @@ class MediaDateParserTest {
         assertEquals(anchorDay, MediaDateParser.parseMediaDateLabelToEpochDay("2026年5月15日", anchorDay))
         assertEquals(anchorDay, MediaDateParser.parseMediaDateLabelToEpochDay("May 15, 2026", anchorDay))
         assertEquals(anchorDay, MediaDateParser.parseMediaDateLabelToEpochDay("15 May 2026", anchorDay))
+        assertEquals(anchorDay, MediaDateParser.parseMediaDateLabelToEpochDay("05/15/2026", anchorDay))
+        assertEquals(anchorDay, MediaDateParser.parseMediaDateLabelToEpochDay("5/15/2026", anchorDay))
+        assertEquals(anchorDay, MediaDateParser.parseMediaDateLabelToEpochDay("Posted 05/15/2026 10:20", anchorDay))
+        assertEquals(anchorDay, MediaDateParser.parseMediaDateLabelToEpochDay("15/05/2026", anchorDay))
     }
 
     @Test

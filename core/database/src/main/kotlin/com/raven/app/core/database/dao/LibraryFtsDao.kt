@@ -4,6 +4,10 @@ import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Transaction
+import com.raven.app.core.database.entity.SmartShelfEntity
+import com.raven.app.core.database.mapper.toDomain
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SmartShelf
 
 /** A result from one library table. Use [rowId] to distinguish multiple records for the same work. */
 data class LibrarySearchHit(
@@ -36,9 +40,37 @@ abstract class LibraryFtsDao {
         val boundedLimit = limit.coerceAtMost(200)
         val prefix = searchPrefix(matchQuery, boundedLimit, hiddenSites, revealPrivate)
         val remaining = boundedLimit - prefix.size
-        if (remaining == 0) return prefix
-        return prefix + searchInfix(fragment, prefix.map(LibrarySearchHit::rowId), remaining, hiddenSites, revealPrivate)
+        val combined = if (remaining == 0) {
+            prefix
+        } else {
+            prefix + searchInfix(fragment, prefix.map(LibrarySearchHit::rowId), remaining, hiddenSites, revealPrivate)
+        }
+        return filterMultiSiteSmartShelves(combined, hiddenSites, revealPrivate)
     }
+
+    private suspend fun filterMultiSiteSmartShelves(
+        hits: List<LibrarySearchHit>,
+        hiddenSites: List<String>,
+        revealPrivate: Boolean,
+    ): List<LibrarySearchHit> {
+        if (revealPrivate || hiddenSites.isEmpty()) return hits
+        val smartShelfIds = hits.asSequence()
+            .filter { it.source == "smart_shelves" }
+            .map { it.targetId }
+            .distinct()
+            .toList()
+        if (smartShelfIds.isEmpty()) return hits
+        val hiddenSiteSet = hiddenSites.mapTo(hashSetOf()) { SiteId.of(it) }
+        val shelvesById = loadSmartShelvesByIds(smartShelfIds).associateBy { it.id }
+        return hits.filter { hit ->
+            if (hit.source != "smart_shelves") return@filter true
+            val entity = shelvesById[hit.targetId] ?: return@filter false
+            isSmartShelfVisibleForHiddenSites(entity.toDomain(), hiddenSiteSet)
+        }
+    }
+
+    @Query("SELECT * FROM smart_shelves WHERE id IN (:ids)")
+    protected abstract suspend fun loadSmartShelvesByIds(ids: List<String>): List<SmartShelfEntity>
 
     @Query(LIBRARY_PREFIX_SQL)
     protected abstract suspend fun searchPrefix(
@@ -56,6 +88,16 @@ abstract class LibraryFtsDao {
         hiddenSites: List<String>,
         revealPrivate: Boolean,
     ): List<LibrarySearchHit>
+}
+
+internal fun isSmartShelfVisibleForHiddenSites(
+    shelf: SmartShelf,
+    hiddenSiteIds: Set<SiteId>,
+): Boolean {
+    if (hiddenSiteIds.isEmpty()) return true
+    val singleSite = shelf.siteIdFilter
+    if (singleSite != null && singleSite in hiddenSiteIds) return false
+    return shelf.filterSpec.siteIds.none { raw -> SiteId.of(raw) in hiddenSiteIds }
 }
 
 // Keep query syntax separate from user text. CJK words can also match within a token via infix search.

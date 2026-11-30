@@ -15,6 +15,7 @@ object MediaDateParser {
 
     private val isoDateRegex = Regex("^(\\d{4})-(\\d{1,2})-(\\d{1,2})$")
     private val ymdRegex = Regex("(\\d{4})[-/.年](\\d{1,2})[-/.月](\\d{1,2})日?")
+    private val mdySlashRegex = Regex("(?<!\\d)(\\d{1,2})/(\\d{1,2})/(\\d{4})(?!\\d)")
     private val englishMonthFirstRegex = Regex(
         "\\b([A-Za-z]{3,9})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})\\b",
         RegexOption.IGNORE_CASE,
@@ -82,6 +83,21 @@ object MediaDateParser {
         ymdRegex.find(raw)?.let { m ->
             val (year, month, day) = m.destructured
             return toUtcEpochDay(year.toInt(), month.toInt(), day.toInt())
+        }
+
+        // 1b. Explicit numeric MM/DD/YYYY (with unambiguous DD/MM/YYYY fallback when first > 12)
+        mdySlashRegex.find(raw)?.let { m ->
+            val first = m.groupValues[1].toIntOrNull()
+            val second = m.groupValues[2].toIntOrNull()
+            val year = m.groupValues[3].toIntOrNull()
+            if (first != null && second != null && year != null) {
+                val parsed = when {
+                    first in 1..12 -> toUtcEpochDay(year, first, second)
+                    second in 1..12 -> toUtcEpochDay(year, second, first)
+                    else -> null
+                }
+                if (parsed != null) return parsed
+            }
         }
 
         // 2. English month name formats

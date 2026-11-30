@@ -162,6 +162,8 @@ enum class SiteCapability {
     STREAM_QUALITIES,
     DUAL_MEDIA,
     PREVIEW_ONLY,
+    LISTING_TAGS,
+    SERVER_EXCLUDE_TAGS,
 }
 
 @Serializable

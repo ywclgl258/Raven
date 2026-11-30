@@ -4,6 +4,7 @@ import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.withLibraryVisibility
+import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.SavedSearchDao
 import com.raven.app.core.database.dao.TagSubscriptionDao
 import com.raven.app.core.database.dao.SeriesFollowDao
@@ -20,7 +21,10 @@ import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.UpdateInboxItem
 import java.util.UUID
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /**
@@ -36,6 +40,7 @@ class SubscriptionRepository(
     private val seriesFollowDao: SeriesFollowDao? = null,
     private val inboxDismissedDao: InboxDismissedDao? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
+    private val libraryQueryDao: LibraryQueryDao? = null,
 ) {
     // ---- Tag subscriptions ----
 
@@ -180,6 +185,39 @@ class SubscriptionRepository(
         tagSubscriptionDao.deleteBySite(siteId.value)
     }
 
+    suspend fun updateTagSubscriptionSchedule(
+        siteId: SiteId,
+        slug: String,
+        scope: SearchScope = SearchScope.TAG,
+        lastCheckedAt: Long?,
+        avgUpdateIntervalMs: Long?,
+        nextCheckAfterMs: Long?,
+    ) {
+        val cleanSlug = slug.trim()
+        if (cleanSlug.isEmpty()) return
+        if (libraryQueryDao != null) {
+            libraryQueryDao.updateTagSubscriptionSchedule(
+                siteId = siteId.value,
+                slug = cleanSlug,
+                scope = scope,
+                lastCheckedAt = lastCheckedAt,
+                avgUpdateIntervalMs = avgUpdateIntervalMs,
+                nextCheckAfterMs = nextCheckAfterMs,
+            )
+        } else {
+            transactionRunner {
+                val existing = tagSubscriptionDao.getOne(siteId.value, cleanSlug, scope) ?: return@transactionRunner
+                tagSubscriptionDao.upsert(
+                    existing.copy(
+                        lastCheckedAt = lastCheckedAt,
+                        avgUpdateIntervalMs = avgUpdateIntervalMs,
+                        nextCheckAfterMs = nextCheckAfterMs,
+                    ),
+                )
+            }
+        }
+    }
+
     // ---- Saved searches ----
 
     fun observeSavedSearches(): Flow<List<SavedSearch>> =
@@ -239,13 +277,42 @@ class SubscriptionRepository(
         updateInboxDao.observeUnread().map { rows -> rows.map { it.toDomain() } }
             .filterInboxVisibility(includeUnlocked = includeUnlocked)
 
-    fun observeUnreadCount(includeUnlocked: Boolean = true): Flow<Int> =
-        if (privateLibrary == null) updateInboxDao.observeUnreadCount()
-        else observeUnreadInbox(includeUnlocked).map { rows -> rows.size }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeUnreadCount(includeUnlocked: Boolean = true): Flow<Int> = when {
+        privateLibrary == null -> updateInboxDao.observeUnreadCount()
+        libraryQueryDao != null -> privateLibrary.observe(includeUnlocked).flatMapLatest { policy ->
+            if (policy.restoring) {
+                flowOf(0)
+            } else {
+                val hidden = policy.hiddenSiteIds.map { it.value }
+                libraryQueryDao.observeVisibleUnreadInboxCount(
+                    hiddenSites = hidden.ifEmpty { listOf("") },
+                    noHiddenSites = hidden.isEmpty(),
+                    revealPrivate = policy.revealPrivate,
+                )
+            }
+        }
+        else -> observeUnreadInbox(includeUnlocked).map { rows -> rows.size }
+    }
 
-    fun observeUnreadCountBySourceKind(sourceKind: InboxSourceKind): Flow<Int> =
-        if (privateLibrary == null) updateInboxDao.observeUnreadCountBySourceKind(sourceKind)
-        else observeUnreadInbox().map { rows -> rows.count { it.sourceKind == sourceKind } }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeUnreadCountBySourceKind(sourceKind: InboxSourceKind): Flow<Int> = when {
+        privateLibrary == null -> updateInboxDao.observeUnreadCountBySourceKind(sourceKind)
+        libraryQueryDao != null -> privateLibrary.observe(includeUnlocked = true).flatMapLatest { policy ->
+            if (policy.restoring) {
+                flowOf(0)
+            } else {
+                val hidden = policy.hiddenSiteIds.map { it.value }
+                libraryQueryDao.observeVisibleUnreadInboxCountBySourceKind(
+                    sourceKind = sourceKind,
+                    hiddenSites = hidden.ifEmpty { listOf("") },
+                    noHiddenSites = hidden.isEmpty(),
+                    revealPrivate = policy.revealPrivate,
+                )
+            }
+        }
+        else -> observeUnreadInbox().map { rows -> rows.count { it.sourceKind == sourceKind } }
+    }
 
     fun observeInboxBySource(
         sourceKind: InboxSourceKind,
@@ -462,6 +529,37 @@ class SubscriptionRepository(
     suspend fun setSeriesAutoDownload(siteId: SiteId, seriesId: String, autoDownload: Boolean) {
         val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }
         dao.setAutoDownload(siteId.value, seriesId, autoDownload)
+    }
+
+    suspend fun updateSeriesFollowSchedule(
+        siteId: SiteId,
+        seriesId: String,
+        lastCheckedAt: Long? = null,
+        avgUpdateIntervalMs: Long?,
+        nextCheckAfterMs: Long?,
+    ) {
+        if (seriesId.isBlank()) return
+        if (libraryQueryDao != null) {
+            libraryQueryDao.updateSeriesFollowSchedule(
+                siteId = siteId.value,
+                seriesId = seriesId,
+                lastCheckedAt = lastCheckedAt,
+                avgUpdateIntervalMs = avgUpdateIntervalMs,
+                nextCheckAfterMs = nextCheckAfterMs,
+            )
+        } else {
+            val dao = seriesFollowDao ?: return
+            transactionRunner {
+                val existing = dao.getOne(siteId.value, seriesId) ?: return@transactionRunner
+                dao.upsert(
+                    existing.copy(
+                        lastCheckedAt = lastCheckedAt ?: existing.lastCheckedAt,
+                        avgUpdateIntervalMs = avgUpdateIntervalMs,
+                        nextCheckAfterMs = nextCheckAfterMs,
+                    ),
+                )
+            }
+        }
     }
 
     suspend fun unfollowSeries(siteId: com.raven.app.core.model.SiteId, seriesId: String) {

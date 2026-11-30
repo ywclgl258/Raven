@@ -17,6 +17,7 @@ class BrowsePositionRepository(
     private val transactionRunner: DatabaseTransactionRunner,
     private val maxPositions: Int = BrowsePositionDao.MAX_BROWSE_POSITIONS,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val isIncognito: suspend (SiteId?) -> Boolean = { false },
 ) {
     fun observe(positionKey: String): Flow<BrowsePosition?> =
         browsePositionDao.observeByKey(positionKey).map { it?.toDomain() }
@@ -27,9 +28,10 @@ class BrowsePositionRepository(
     suspend fun get(positionKey: String): BrowsePosition? =
         browsePositionDao.getByKey(positionKey)?.toDomain()
 
-    suspend fun save(position: BrowsePosition) {
+    suspend fun save(position: BrowsePosition, bypassIncognito: Boolean = false) {
         require(position.positionKey.isNotBlank()) { "BrowsePosition.positionKey must not be blank" }
         require(position.workId.isNotBlank()) { "BrowsePosition.workId must not be blank" }
+        if (!bypassIncognito && isIncognito(position.siteId)) return
         val stamped = position.copy(
             throughPage = position.throughPage.coerceAtLeast(1),
             updatedAt = position.updatedAt.takeIf { it > 0L } ?: clock(),

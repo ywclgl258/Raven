@@ -111,8 +111,10 @@ interface DownloadItemDao {
 
     @Transaction
     suspend fun upsertProjections(entities: List<DownloadItemEntity>) {
+        if (entities.isEmpty()) return
+        val existingPinned = getAll().associate { it.id to it.pinnedKeep }
         upsertAll(entities.map { entity ->
-            val pinnedKeep = getById(entity.id)?.pinnedKeep ?: entity.pinnedKeep
+            val pinnedKeep = existingPinned[entity.id] ?: entity.pinnedKeep
             entity.copy(pinnedKeep = pinnedKeep)
         })
     }

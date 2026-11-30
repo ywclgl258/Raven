@@ -7,7 +7,8 @@ import androidx.room.Fts4
 @Fts4(
     tokenizer = "unicode" + "61",
     notIndexed = [
-        "source", "site_id", "target_id", "media_id", "kind", "title", "subtitle", "url", "page_number", "position_ms",
+        "source", "site_id", "target_id", "media_id", "kind", "title", "subtitle", "url",
+        "page_number", "position_ms", "sync_key",
     ],
     prefix = [2, 3, 4],
 )

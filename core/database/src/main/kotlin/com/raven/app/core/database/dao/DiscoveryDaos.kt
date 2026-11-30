@@ -2,6 +2,7 @@ package com.raven.app.core.database.dao
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import com.raven.app.core.database.entity.BlockedTermEntity
 import com.raven.app.core.database.entity.InboxDismissedEntity
@@ -238,6 +239,19 @@ interface SearchHistoryDao {
 
     @Query("DELETE FROM search_history")
     suspend fun deleteAll()
+
+    suspend fun clearAll() {
+        deleteAll()
+    }
+
+    @Transaction
+    suspend fun removeByQueryAndScope(query: String, scope: SearchScope) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        getAll()
+            .filter { it.query == trimmed && it.scope == scope }
+            .forEach { delete(it.siteId, it.query, it.scope) }
+    }
 
     @Query(
         """

@@ -18,7 +18,9 @@ object ContentFilter {
     private val SEPARATOR_REGEX = Regex("[_\\-]+")
 
     fun normalizeTerm(raw: String): String =
-        raw.trim().replace(MULTI_SPACE_REGEX, " ").lowercase()
+        ChineseScriptNormalizer.toSimplified(raw.trim())
+            .replace(MULTI_SPACE_REGEX, " ")
+            .lowercase()
 
     fun canonicalizeForMatching(raw: String): String {
         val (_, bareRaw) = TagDictionary.splitNamespace(raw)
@@ -30,36 +32,75 @@ object ContentFilter {
         blockedTerms: Collection<String>,
         tagDictionary: TagDictionary = TagDictionary.default,
         extraTags: Collection<TagRef> = emptyList(),
+        enabled: Boolean = true,
     ): Boolean {
-        if (blockedTerms.isEmpty()) return true
+        if (!enabled || blockedTerms.isEmpty()) return true
 
-        val normalizedTitle = item.title
+        val simplifiedTitle = ChineseScriptNormalizer.toSimplified(item.title)
+        val normalizedTitle = simplifiedTitle
             .replace(SEPARATOR_REGEX, " ")
             .replace(MULTI_SPACE_REGEX, " ")
             .lowercase()
-        val rawLowerTitle = item.title.lowercase()
+        val rawLowerTitle = simplifiedTitle.lowercase()
         val lowerUrl = item.url.lowercase()
         val normalizedUrl = lowerUrl.replace(SEPARATOR_REGEX, " ")
 
+        val authorTokens = item.author?.let { author ->
+            buildList(4) {
+                val nameSimp = ChineseScriptNormalizer.toSimplified(author.name).trim()
+                if (nameSimp.isNotEmpty()) {
+                    add(nameSimp.lowercase())
+                    add(nameSimp.replace(SEPARATOR_REGEX, " ").replace(MULTI_SPACE_REGEX, " ").lowercase())
+                }
+                val idSimp = ChineseScriptNormalizer.toSimplified(author.id).trim()
+                if (idSimp.isNotEmpty()) {
+                    add(idSimp.lowercase())
+                    add(idSimp.replace(SEPARATOR_REGEX, " ").replace(MULTI_SPACE_REGEX, " ").lowercase())
+                }
+            }
+        }.orEmpty()
+
         val allTags = if (extraTags.isEmpty()) item.tags else item.tags + extraTags
-        val normalizedTagTokens = if (allTags.isEmpty()) {
-            emptySet()
-        } else {
-            buildSet(allTags.size * 3) {
-                for (tag in allTags) {
-                    val slugNorm = normalizeTerm(tag.slug)
-                    if (slugNorm.isNotEmpty()) add(slugNorm)
-                    val slugBare = canonicalizeForMatching(tag.slug)
-                    if (slugBare.isNotEmpty()) {
-                        add(slugBare)
-                        if (tag.namespace.isNotBlank()) {
-                            add("${tag.namespace.trim().lowercase()}:$slugBare")
+        val bareTagTokens = HashSet<String>(allTags.size * 4)
+        val namespacedTagTokens = HashSet<String>(allTags.size * 3)
+        val unnamespacedTagTokens = HashSet<String>(allTags.size * 2)
+        if (allTags.isNotEmpty()) {
+            for (tag in allTags) {
+                val (slugNs, slugBareRaw) = TagDictionary.splitNamespace(tag.slug)
+                val effectiveNs = tag.namespace.trim().lowercase().ifEmpty { slugNs }
+                val tokens = LinkedHashSet<String>(6)
+
+                val slugNorm = normalizeTerm(tag.slug)
+                if (slugNorm.isNotEmpty()) tokens.add(slugNorm)
+                val slugBare = TagDictionary.normalizeBareSlug(slugBareRaw)
+                if (slugBare.isNotEmpty()) tokens.add(slugBare)
+                val labelNorm = normalizeTerm(tag.label)
+                if (labelNorm.isNotEmpty()) tokens.add(labelNorm)
+                val labelBare = canonicalizeForMatching(tag.label)
+                if (labelBare.isNotEmpty()) tokens.add(labelBare)
+
+                // Bidirectional expansion so list filtering agrees with detail-page tag pills
+                if (slugBare.isNotEmpty()) {
+                    tagDictionary.expandSynonyms(if (effectiveNs.isNotEmpty()) "$effectiveNs:$slugBare" else slugBare)
+                        .forEach { syn ->
+                            val (_, synBare) = TagDictionary.splitNamespace(syn)
+                            if (synBare.isNotEmpty()) tokens.add(synBare)
                         }
+                }
+                if (labelBare.isNotEmpty() && labelBare != slugBare) {
+                    tagDictionary.expandSynonyms(labelBare).forEach { syn ->
+                        val (_, synBare) = TagDictionary.splitNamespace(syn)
+                        if (synBare.isNotEmpty()) tokens.add(synBare)
                     }
-                    val labelNorm = normalizeTerm(tag.label)
-                    if (labelNorm.isNotEmpty()) add(labelNorm)
-                    val labelBare = canonicalizeForMatching(tag.label)
-                    if (labelBare.isNotEmpty()) add(labelBare)
+                }
+
+                for (token in tokens) {
+                    bareTagTokens.add(token)
+                    if (effectiveNs.isNotEmpty()) {
+                        namespacedTagTokens.add("$effectiveNs:$token")
+                    } else {
+                        unnamespacedTagTokens.add(token)
+                    }
                 }
             }
         }
@@ -68,20 +109,37 @@ object ContentFilter {
             val rawTerm = normalizeTerm(raw)
             if (rawTerm.isEmpty()) return@none false
 
-            val candidates = LinkedHashSet<String>(4)
+            val (termNs, termBareRaw) = TagDictionary.splitNamespace(rawTerm)
+            val bare = TagDictionary.normalizeBareSlug(termBareRaw)
+            val candidates = LinkedHashSet<String>(6)
             candidates.add(rawTerm)
-            val bare = canonicalizeForMatching(rawTerm)
             if (bare.isNotEmpty()) candidates.add(bare)
             candidates.addAll(tagDictionary.expandSynonyms(rawTerm))
 
             candidates.any { candidate ->
                 if (candidate.isEmpty()) return@any false
-                val spaced = candidate.replace(SEPARATOR_REGEX, " ").replace(MULTI_SPACE_REGEX, " ").trim()
+                val (_, candBareRaw) = TagDictionary.splitNamespace(candidate)
+                val candBare = TagDictionary.normalizeBareSlug(candBareRaw).ifEmpty { candidate }
+                val spaced = candBare.replace(SEPARATOR_REGEX, " ").replace(MULTI_SPACE_REGEX, " ").trim()
                 val hyphenated = spaced.replace(' ', '-')
                 val underscored = spaced.replace(' ', '_')
 
-                if (normalizedTagTokens.isNotEmpty()) {
-                    if (candidate in normalizedTagTokens || spaced in normalizedTagTokens) {
+                if (bareTagTokens.isNotEmpty()) {
+                    val matchedTag = if (termNs.isNotEmpty()) {
+                        // Explicit namespace constraint: match same namespace OR untagged (no-namespace) tags
+                        "$termNs:$candBare" in namespacedTagTokens ||
+                            "$termNs:$spaced" in namespacedTagTokens ||
+                            candBare in unnamespacedTagTokens ||
+                            spaced in unnamespacedTagTokens
+                    } else {
+                        candidate in bareTagTokens ||
+                            candBare in bareTagTokens ||
+                            spaced in bareTagTokens
+                    }
+                    if (matchedTag) return@any true
+                }
+                if (authorTokens.isNotEmpty() && spaced.isNotEmpty()) {
+                    if (authorTokens.any { it.contains(spaced) || it.contains(candBare) }) {
                         return@any true
                     }
                 }
@@ -100,8 +158,9 @@ object ContentFilter {
         blockedTermsBySite: Map<SiteId, Collection<String>>,
         tagDictionary: TagDictionary = TagDictionary.default,
         extraTagsByMediaKey: Map<String, Collection<TagRef>> = emptyMap(),
+        enabled: Boolean = true,
     ): List<MediaItem> {
-        if (items.isEmpty() || blockedTermsBySite.isEmpty()) return items
+        if (!enabled || items.isEmpty() || blockedTermsBySite.isEmpty()) return items
         val globalTerms = blockedTermsBySite[SiteId.GLOBAL].orEmpty()
         return items.filter { item ->
             val siteTerms = blockedTermsBySite[item.siteId].orEmpty()
@@ -119,6 +178,7 @@ object ContentFilter {
                     blockedTerms = effectiveTerms,
                     tagDictionary = tagDictionary,
                     extraTags = extra,
+                    enabled = true,
                 )
             }
         }
@@ -129,14 +189,16 @@ object ContentFilter {
         blockedTerms: Collection<BlockedTerm>,
         tagDictionary: TagDictionary = TagDictionary.default,
         extraTagsByMediaKey: Map<String, Collection<TagRef>> = emptyMap(),
+        enabled: Boolean = true,
     ): List<MediaItem> {
-        if (items.isEmpty() || blockedTerms.isEmpty()) return items
+        if (!enabled || items.isEmpty() || blockedTerms.isEmpty()) return items
         val grouped = blockedTerms.groupBy(BlockedTerm::siteId) { it.term }
         return filterAllowed(
             items = items,
             blockedTermsBySite = grouped,
             tagDictionary = tagDictionary,
             extraTagsByMediaKey = extraTagsByMediaKey,
+            enabled = true,
         )
     }
 }

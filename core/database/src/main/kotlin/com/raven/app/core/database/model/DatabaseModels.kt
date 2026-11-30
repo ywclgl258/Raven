@@ -98,6 +98,7 @@ data class AppSettings(
     val tagDictReleaseTag: String = "",
     val tagDictUpdatedAt: Long = 0L,
     val blockTagsGlobally: Boolean = true,
+    val blockedTermsEnabled: Boolean = true,
     // Phase B / C playback, reader & background sync settings
     val autoplayVideo: Boolean = true,
     /** Automatically advances sequential playback queues after a short foreground countdown. */
@@ -115,11 +116,26 @@ data class AppSettings(
     val appLockEnabled: Boolean = false,
     val appLockTimeoutSeconds: Int = 0,
     val incognitoMode: Boolean = false,
+    val incognitoSiteIds: Set<String> = emptySet(),
     val webDavLastSyncAt: Long = 0L,
     val updateNotificationsEnabled: Boolean = false,
     val webDavAutoSync: WebDavAutoSyncState = WebDavAutoSyncState(),
     val hiddenSiteIds: Set<SiteId> = emptySet(),
+    // Phase 3 / 4 persisted player subtitle, audio, resize & retention settings
+    val subtitleFontScale: Float = DEFAULT_SUBTITLE_FONT_SCALE,
+    val subtitleBottomMarginFraction: Float = DEFAULT_SUBTITLE_BOTTOM_MARGIN_FRACTION,
+    val subtitleStrokeAlpha: Float = DEFAULT_SUBTITLE_STROKE_ALPHA,
+    val defaultResizeMode: String = DEFAULT_RESIZE_MODE,
+    val volumeBoostPercent: Int = DEFAULT_VOLUME_BOOST_PERCENT,
+    val seriesRetentionMaxChapters: Int = 0,
+    val autoDeleteReadChapters: Boolean = false,
 ) {
+    fun isIncognitoForSite(siteId: String?): Boolean =
+        incognitoMode || (siteId != null && siteId in incognitoSiteIds)
+
+    fun isIncognitoForSite(siteId: SiteId?): Boolean =
+        isIncognitoForSite(siteId?.value)
+
     fun languageFor(siteId: SiteId): ComicLanguage = siteLanguages[siteId] ?: ComicLanguage.ALL
 
     fun exploreFilterFor(siteId: SiteId): ExploreFilterState =
@@ -186,6 +202,19 @@ data class AppSettings(
         const val DEFAULT_IMAGE_CONCURRENCY: Int = 3
         const val MIN_IMAGE_CONCURRENCY: Int = 2
         const val MAX_IMAGE_CONCURRENCY: Int = 3
+        const val DEFAULT_SUBTITLE_FONT_SCALE: Float = 1.0f
+        const val MIN_SUBTITLE_FONT_SCALE: Float = 0.5f
+        const val MAX_SUBTITLE_FONT_SCALE: Float = 2.0f
+        const val DEFAULT_SUBTITLE_BOTTOM_MARGIN_FRACTION: Float = 0.08f
+        const val MIN_SUBTITLE_BOTTOM_MARGIN_FRACTION: Float = 0.0f
+        const val MAX_SUBTITLE_BOTTOM_MARGIN_FRACTION: Float = 0.30f
+        const val DEFAULT_SUBTITLE_STROKE_ALPHA: Float = 0.75f
+        const val MIN_SUBTITLE_STROKE_ALPHA: Float = 0.0f
+        const val MAX_SUBTITLE_STROKE_ALPHA: Float = 1.0f
+        const val DEFAULT_RESIZE_MODE: String = "FIT"
+        const val DEFAULT_VOLUME_BOOST_PERCENT: Int = 100
+        const val MIN_VOLUME_BOOST_PERCENT: Int = 100
+        const val MAX_VOLUME_BOOST_PERCENT: Int = 200
     }
 }
 

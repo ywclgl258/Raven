@@ -413,6 +413,34 @@ class BackupValidator(
                 val parsed = value.toIntOrNull()
                 checkRule(parsed != null && parsed in 1..20) { "预读页数设置无效：$value" }
             }
+            if (key == "offline_cleanup_days") {
+                val parsed = value.toIntOrNull()
+                checkRule(parsed != null && parsed in 0..365) { "离线清理天数设置无效：$value" }
+            }
+            if (key == "series_auto_cache_count") {
+                val parsed = value.toIntOrNull()
+                checkRule(parsed != null && parsed in 1..20) { "连载自动预缓存数设置无效：$value" }
+            }
+            if (key == "subtitle_font_scale") {
+                val parsed = value.toFloatOrNull()
+                checkRule(parsed != null && parsed in 0.5f..2.0f) { "字幕缩放设置无效：$value" }
+            }
+            if (key == "subtitle_bottom_margin_fraction") {
+                val parsed = value.toFloatOrNull()
+                checkRule(parsed != null && parsed in 0.0f..0.30f) { "字幕底部边距设置无效：$value" }
+            }
+            if (key == "subtitle_stroke_alpha") {
+                val parsed = value.toFloatOrNull()
+                checkRule(parsed != null && parsed in 0.0f..1.0f) { "字幕描边透明度设置无效：$value" }
+            }
+            if (key == "volume_boost_percent") {
+                val parsed = value.toIntOrNull()
+                checkRule(parsed != null && parsed in 100..200) { "音量放大设置无效：$value" }
+            }
+            if (key == "series_retention_max_chapters") {
+                val parsed = value.toIntOrNull()
+                checkRule(parsed != null && parsed in 0..1000) { "连载留存章节数设置无效：$value" }
+            }
         }
 
         // 17. Custom tag translations
@@ -576,6 +604,7 @@ class BackupValidator(
             "seek_cache",
             "tag_dict_auto_sync",
             "block_tags_globally",
+            "blocked_terms_enabled",
             // Pinned-site display order toggle; exported by exportPortableSettings and re-applied
             // by applyPortableEntries, so the validator must accept it or backups fail to export.
             "dynamic_site_sorting",
@@ -586,6 +615,7 @@ class BackupValidator(
             "reader_show_status_bar",
             "reader_auto_split_wide_pages",
             "background_subscription_sync",
+            "auto_delete_read_chapters",
         )
 
         private val SITE_LIST_SETTINGS_KEYS = setOf(
@@ -593,6 +623,7 @@ class BackupValidator(
             "cross_search_site_ids",
             "cross_search_sites",
             "hidden_site_ids",
+            "incognito_site_ids",
         )
 
         val STRING_SETTINGS_KEYS: Set<String> = SITE_LIST_SETTINGS_KEYS + setOf(
@@ -604,6 +635,14 @@ class BackupValidator(
             "native_speed",
             "download_view",
             "reader_prefetch_pages",
+            "offline_cleanup_days",
+            "series_auto_cache_count",
+            "subtitle_font_scale",
+            "subtitle_bottom_margin_fraction",
+            "subtitle_stroke_alpha",
+            "default_resize_mode",
+            "volume_boost_percent",
+            "series_retention_max_chapters",
         )
 
         val ALLOWED_SETTINGS_KEYS: Set<String> = BOOLEAN_SETTINGS_KEYS + STRING_SETTINGS_KEYS

@@ -1,18 +1,25 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.database.dao.BlockedTermDao
+import com.raven.app.core.database.dao.DownloadCatalogRow
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.FavoriteDao
+import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.ShelfDao
 import com.raven.app.core.database.dao.ShelfItemDao
 import com.raven.app.core.database.dao.SmartShelfDao
 import com.raven.app.core.database.dao.WatchProgressDao
+import com.raven.app.core.database.dao.isSmartShelfVisibleForHiddenSites
+import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.domain.SmartShelfEvaluator
 import com.raven.app.core.database.entity.ShelfEntity
 import com.raven.app.core.database.mapper.sanitized
@@ -20,19 +27,26 @@ import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.model.SmartShelfEntry
+import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.shareIn
 
 /**
  * Manages built-in `"watch-later"` shelf, custom shelves (notes, pinning, custom cover, manual reorder,
@@ -51,6 +65,12 @@ class ShelfRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val mediaTagCacheRepository: MediaTagCacheRepository? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
+    private val libraryQueryDao: LibraryQueryDao? = null,
+    private val settingsDataStore: SettingsDataStore? = null,
+    private val tagDictionary: TagDictionary = TagDictionary.default,
+    private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
+    private val catalogScope: CoroutineScope? = null,
+    private val catalogDebounceMs: Long = 0L,
 ) {
     // ---- Built-in Watch Later guarantee ----
 
@@ -405,14 +425,14 @@ class ShelfRepository(
             row?.toDomain()?.takeIf { shelf -> isSmartShelfVisible(shelf, policy) }
         }
 
-    private fun isSmartShelfVisible(
+    internal fun isSmartShelfVisible(
         shelf: SmartShelf,
         policy: com.raven.app.core.database.PrivateLibraryVisibility?,
     ): Boolean {
         if (policy == null) return true
-        val singleSite = shelf.siteIdFilter
-        if (singleSite != null && !policy.allowsSite(singleSite)) return false
-        return shelf.filterSpec.siteIds.none { raw -> !policy.allowsSite(SiteId.of(raw)) }
+        if (policy.restoring) return false
+        if (policy.revealPrivate) return true
+        return isSmartShelfVisibleForHiddenSites(shelf, policy.hiddenSiteIds)
     }
 
     suspend fun saveSmartShelf(smartShelf: SmartShelf): SmartShelf {
@@ -434,32 +454,104 @@ class ShelfRepository(
         smartShelfDao.deleteById(id)
     }
 
-    fun observeCatalog(): Flow<List<SmartShelfEntry>> {
+    @OptIn(FlowPreview::class)
+    private fun buildCatalogFlow(): Flow<List<SmartShelfEntry>> {
         val progressAndFavs = combine(
             watchProgressDao.observeAll().map { rows -> rows.map { it.toDomain() } },
             readingProgressDao.observeAll().map { rows -> rows.map { it.toDomain() } },
             favoriteDao.observeMediaFavorites().map { rows -> rows.map { it.toDomain() } },
         ) { watches, readings, favs -> Triple(watches, readings, favs) }
 
+        val catalogDownloads = (
+            libraryQueryDao?.observeDownloadCatalogRows()
+                ?: downloadItemDao.observeAll().map { rows ->
+                    rows.map { row ->
+                        DownloadCatalogRow(
+                            id = row.id,
+                            siteId = row.siteId,
+                            mediaId = row.mediaId,
+                            url = row.url,
+                            title = row.title,
+                            coverUrl = row.coverUrl,
+                            kind = row.kind,
+                            status = row.status,
+                            createdAt = row.createdAt,
+                            updatedAt = if (row.status == DownloadStatus.COMPLETED) row.updatedAt else row.createdAt,
+                        )
+                    }
+                }
+            ).distinctUntilChanged()
+            .map { rows -> rows.map(DownloadCatalogRow::toCatalogDownloadItem) }
+
         val shelvesDownloadsBlocked = combine(
             shelfItemDao.observeAll().map { rows -> rows.map { it.toDomain() } },
-            downloadItemDao.observeAll().map { rows -> rows.map { it.toDomain() } },
+            catalogDownloads,
             blockedTermDao.observeAll().map { rows -> rows.map { it.toDomain() } },
         ) { shelfItems, downloads, blocked -> Triple(shelfItems, downloads, blocked) }
 
         val cachedTags = mediaTagCacheRepository?.observeAllTags() ?: flowOf(emptyMap())
-        return combine(progressAndFavs, shelvesDownloadsBlocked, cachedTags) { left, right, tags ->
-            SmartShelfEvaluator.buildCatalog(
-                watchProgress = left.first,
-                readingProgress = left.second,
+        val blockedEnabled = settingsDataStore?.settings
+            ?.map { it.blockedTermsEnabled }
+            ?.distinctUntilChanged()
+            ?: flowOf(true)
+
+        val rawCombined = combine(
+            progressAndFavs,
+            shelvesDownloadsBlocked,
+            cachedTags,
+            blockedEnabled,
+        ) { left, right, tags, enabled ->
+            CatalogInputs(
+                watches = left.first,
+                readings = left.second,
                 favorites = left.third,
                 shelfItems = right.first,
                 downloads = right.second,
                 blockedTerms = right.third,
                 cachedTags = tags,
+                blockedTermsEnabled = enabled,
             )
-        }.filterLibraryMedia(privateLibrary, SmartShelfEntry::siteId, SmartShelfEntry::mediaId)
+        }
+        val debounced = if (catalogDebounceMs > 0L) rawCombined.debounce(catalogDebounceMs) else rawCombined
+        return debounced
+            .map { input ->
+                SmartShelfEvaluator.buildCatalog(
+                    watchProgress = input.watches,
+                    readingProgress = input.readings,
+                    favorites = input.favorites,
+                    shelfItems = input.shelfItems,
+                    downloads = input.downloads,
+                    blockedTerms = input.blockedTerms,
+                    cachedTags = input.cachedTags,
+                    tagDictionary = tagDictionary,
+                    blockedTermsEnabled = input.blockedTermsEnabled,
+                )
+            }
+            .filterLibraryMedia(privateLibrary, SmartShelfEntry::siteId, SmartShelfEntry::mediaId)
+            .distinctUntilChanged()
+            .flowOn(dispatchers.default)
     }
+
+    private val sharedCatalog: Flow<List<SmartShelfEntry>>? = catalogScope?.let { scope ->
+        buildCatalogFlow().shareIn(
+            scope = scope,
+            started = SharingStarted.WhileSubscribed(CATALOG_SHARE_STOP_TIMEOUT_MS),
+            replay = 1,
+        )
+    }
+
+    fun observeCatalog(): Flow<List<SmartShelfEntry>> = sharedCatalog ?: buildCatalogFlow()
+
+    private class CatalogInputs(
+        val watches: List<com.raven.app.core.model.WatchProgress>,
+        val readings: List<com.raven.app.core.model.ReadingProgress>,
+        val favorites: List<com.raven.app.core.model.FavoriteItem>,
+        val shelfItems: List<ShelfItem>,
+        val downloads: List<com.raven.app.core.model.DownloadItem>,
+        val blockedTerms: List<com.raven.app.core.model.BlockedTerm>,
+        val cachedTags: Map<String, List<com.raven.app.core.model.TagRef>>,
+        val blockedTermsEnabled: Boolean,
+    )
 
     fun observeSmartShelfEntries(
         smartShelf: SmartShelf,
@@ -489,5 +581,7 @@ class ShelfRepository(
     companion object {
         const val MAX_SHELF_NAME_LENGTH: Int = 80
         const val MAX_SHELF_NOTE_LENGTH: Int = 1_000
+        const val DEFAULT_CATALOG_DEBOUNCE_MS: Long = 150L
+        private const val CATALOG_SHARE_STOP_TIMEOUT_MS: Long = 5_000L
     }
 }

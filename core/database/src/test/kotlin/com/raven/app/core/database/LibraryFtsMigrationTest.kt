@@ -6,6 +6,9 @@ import com.raven.app.core.database.dao.LIBRARY_INFIX_SQL
 import com.raven.app.core.database.dao.LIBRARY_PREFIX_SQL
 import com.raven.app.core.database.dao.LibraryFtsDao
 import com.raven.app.core.database.dao.LibrarySearchHit
+import com.raven.app.core.database.entity.SmartShelfEntity
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SmartShelfRule
 import java.lang.reflect.Proxy
 import java.sql.Connection
 import java.sql.DriverManager
@@ -118,6 +121,129 @@ class LibraryFtsMigrationTest {
         }
     }
 
+    @Test
+    fun `migration 10 to 11 adds v11 schema columns, series_skip_rules, fixes image favorite page offset, hides multi-site smart shelves and unread hidden serial parent`() = runTest {
+        v10Database().use { db ->
+            // Seed v10 data before migration
+            db.execute(
+                "INSERT INTO reader_preferences (site_id, media_id, mode, fit, start_position, crop_percent, " +
+                    "combine_cover, prefer_original_images, volume_key_paging, reverse_volume_keys, keep_screen_on, " +
+                    "brightness_percent, color_filter, color_filter_intensity, auto_trim_margins, auto_scroll_speed_dp, " +
+                    "spread_page_offset, spread_solo_wide_pages) " +
+                    "VALUES ('*', '', 'STRIP', 'WIDTH', 'RESUME', 0, 0, 0, 0, 0, 1, -1, 'NONE', 100, 0, 80, 0, 1)",
+            )
+            db.execute(
+                "INSERT INTO tag_subscriptions (site_id, slug, label, url, scope, sort_order, created_at) " +
+                    "VALUES ('ehentai', 'elf', '精灵', 'https://e-hentai.org/tag/elf', 'TAG', 0, 100)",
+            )
+            db.execute(
+                "INSERT INTO series_follows (site_id, series_id, title, url, cover_url, created_at, last_checked_at, seen_chapter_ids, auto_download) " +
+                    "VALUES ('mangacopy', 'series99', 'Secret Serial', 'https://mangacopy.com/s/99', '', 100, 200, '[]', 0)",
+            )
+            db.execute(
+                "INSERT INTO image_favorites (id, site_id, media_id, media_title, page_url, image_url, page_index, added_at) " +
+                    "VALUES ('img1', 'nhentai', 'g42', 'Moonlight Cover', 'https://nhentai.net/g/42/5/', 'https://i.nhentai.net/5.jpg', 5, 100)",
+            )
+            // Multi-site smart shelf whose site_id_filter is NULL and hidden site 'nhentai' is inside filter_json
+            db.execute(
+                "INSERT INTO smart_shelves (id, name, rule, media_kind_filter, site_id_filter, is_pinned, created_at, filter_json) " +
+                    "VALUES ('ss-multi', 'Vault Mix', 'RECENT', NULL, NULL, 0, 100, '{\"siteIds\":[\"ehentai\",\"nhentai\"]}')",
+            )
+            db.execute(
+                "INSERT INTO smart_shelves (id, name, rule, media_kind_filter, site_id_filter, is_pinned, created_at, filter_json) " +
+                    "VALUES ('ss-public', 'Public Mix', 'RECENT', NULL, NULL, 0, 100, '{\"siteIds\":[\"ehentai\"]}')",
+            )
+            // Unread serial chapter added to hidden shelf (NO reading_progress row exists!)
+            db.execute(
+                "INSERT INTO shelves (id, name, note, is_pinned, is_system, cover_composite_key, created_at, modified_at, is_hidden) " +
+                    "VALUES ('secret-shelf', 'Secret Shelf', '', 0, 0, NULL, 1, 1, 1)",
+            )
+            db.execute(
+                "INSERT INTO shelf_items (shelf_id, site_id, media_id, url, kind, title, cover_url, position, added_at, completed, completion_changed_at, duration_seconds, page_count) " +
+                    "VALUES ('secret-shelf', 'mangacopy', 'series99:ch1', '', 'SERIAL_COMIC', 'Chapter 1', '', 0, 1, 0, NULL, NULL, NULL)",
+            )
+
+            db.migrate(RavenDatabase.MIGRATION_10_11)
+
+            // Verify new columns & defaults on reader_preferences
+            db.createStatement().use { st ->
+                st.executeQuery(
+                    "SELECT spread_page_shift, tap_zone_preset, strip_page_gap_dp, smart_edge_background, auto_webtoon_detect " +
+                        "FROM reader_preferences WHERE site_id = '*'",
+                ).use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(0, rs.getInt("spread_page_shift"))
+                    assertEquals("CLASSIC", rs.getString("tap_zone_preset"))
+                    assertEquals(0, rs.getInt("strip_page_gap_dp"))
+                    assertEquals(0, rs.getInt("smart_edge_background"))
+                    assertEquals(1, rs.getInt("auto_webtoon_detect"))
+                }
+            }
+
+            // Verify new schedule columns on tag_subscriptions & series_follows and series_skip_rules table
+            db.execute(
+                "UPDATE tag_subscriptions SET last_checked_at = 500, avg_update_interval_ms = 3600, next_check_after_ms = 4100 WHERE slug = 'elf'",
+            )
+            db.execute(
+                "UPDATE series_follows SET avg_update_interval_ms = 86400, next_check_after_ms = 90000 WHERE series_id = 'series99'",
+            )
+            db.execute(
+                "INSERT INTO series_skip_rules (site_id, series_key, intro_start_ms, intro_end_ms, outro_start_ms, auto_skip, updated_at) " +
+                    "VALUES ('hanime1', 'anime-1', 0, 90000, 1320000, 1, 1000)",
+            )
+
+            // Verify FTS4 table definition excludes sync_key from indexing
+            db.createStatement().use { st ->
+                st.executeQuery("SELECT sql FROM sqlite_master WHERE name = 'library_search_fts'").use { rs ->
+                    assertTrue(rs.next())
+                    assertTrue(rs.getString(1).contains("notindexed=`sync_key`"))
+                }
+            }
+
+            val search = JdbcLibraryFtsDao(db)
+
+            // ImageFavorite page_number MUST equal 5 (not 6!)
+            val imgHit = search.search("Moonlight").single()
+            assertEquals("image_favorites", imgHit.source)
+            assertEquals(5, imgHit.pageNumber)
+
+            // Update & delete triggers still work cleanly with notindexed=sync_key
+            db.execute("UPDATE image_favorites SET media_title = 'Starlight Cover', page_index = 7 WHERE id = 'img1'")
+            assertTrue(search.search("Moonlight").isEmpty())
+            val updatedImgHit = search.search("Starlight").single()
+            assertEquals(7, updatedImgHit.pageNumber)
+
+            // Multi-site smart shelf referencing hidden site 'nhentai' in filter_json is blocked when locked
+            val lockedSmartHits = search.search("Mix", hiddenSites = listOf("nhentai"), revealPrivate = false)
+            assertEquals(listOf("ss-public"), lockedSmartHits.map { it.targetId })
+            val unlockedSmartHits = search.search("Mix", hiddenSites = listOf("nhentai"), revealPrivate = true)
+            assertEquals(setOf("ss-public", "ss-multi"), unlockedSmartHits.map { it.targetId }.toSet())
+
+            // Unread hidden serial chapter 'series99:ch1' derives parent 'series99' and hides series_follows even without reading_progress!
+            assertTrue(search.search("Secret Serial", revealPrivate = false).isEmpty())
+            assertEquals("series99", search.search("Secret Serial", revealPrivate = true).single().mediaId)
+        }
+    }
+
+    private fun v10Database(): Connection {
+        val db = DriverManager.getConnection("jdbc:sqlite::memory:")
+        try {
+            db.execute("PRAGMA foreign_keys = ON")
+            val resource = checkNotNull(javaClass.getResourceAsStream("/com.raven.app.core.database.RavenDatabase/10.json"))
+            val schema = Json.parseToJsonElement(resource.bufferedReader().use { it.readText() }).jsonObject
+            val entities = schema.getValue("database").jsonObject.getValue("entities").jsonArray
+            for (item in entities) {
+                val entity = item.jsonObject
+                val table = entity.getValue("tableName").jsonPrimitive.content
+                db.execute(entity.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+            }
+            return db
+        } catch (error: Throwable) {
+            db.close()
+            throw error
+        }
+    }
+
     private fun v8Database(): Connection {
         val db = DriverManager.getConnection("jdbc:sqlite::memory:")
         try {
@@ -165,6 +291,34 @@ class LibraryFtsMigrationTest {
     }
 
     private class JdbcLibraryFtsDao(private val db: Connection) : LibraryFtsDao() {
+        override suspend fun loadSmartShelvesByIds(ids: List<String>): List<SmartShelfEntity> {
+            if (ids.isEmpty()) return emptyList()
+            val placeholders = ids.joinToString(",") { "?" }
+            val sql = "SELECT id, name, rule, media_kind_filter, site_id_filter, is_pinned, created_at, filter_json " +
+                "FROM smart_shelves WHERE id IN ($placeholders)"
+            return db.prepareStatement(sql).use { statement ->
+                ids.forEachIndexed { index, id -> statement.setString(index + 1, id) }
+                statement.executeQuery().use { rows ->
+                    buildList {
+                        while (rows.next()) {
+                            add(
+                                SmartShelfEntity(
+                                    id = rows.getString("id"),
+                                    name = rows.getString("name"),
+                                    rule = SmartShelfRule.valueOf(rows.getString("rule")),
+                                    mediaKindFilter = rows.getString("media_kind_filter")?.let(MediaKind::valueOf),
+                                    siteIdFilter = rows.getString("site_id_filter"),
+                                    isPinned = rows.getInt("is_pinned") != 0,
+                                    createdAt = rows.getLong("created_at"),
+                                    filterJson = rows.getString("filter_json") ?: "",
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         override suspend fun searchPrefix(
             matchQuery: String,
             limit: Int,

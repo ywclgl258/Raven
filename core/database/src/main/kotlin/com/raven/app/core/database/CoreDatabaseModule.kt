@@ -2,6 +2,8 @@ package com.raven.app.core.database
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.repository.BackupDataRepository
@@ -11,13 +13,16 @@ import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.database.repository.LibrarySearchRepository
 import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
+import com.raven.app.core.database.repository.SeriesSkipRuleRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
+import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,22 +63,32 @@ val coreDatabaseModule: Module = module {
     single { get<RavenDatabase>().backupRestoreJournalDao() }
     single { get<RavenDatabase>().seriesFollowDao() }
     single { get<RavenDatabase>().libraryFtsDao() }
+    single { get<RavenDatabase>().libraryQueryDao() }
     single { get<RavenDatabase>().localMediaMetadataDao() }
+    single { get<RavenDatabase>().seriesSkipRuleDao() }
 
     // Preferences DataStore
     single<DataStore<Preferences>> { SettingsDataStore.createDataStore(androidContext()) }
     single { SettingsDataStore(get()) }
     single {
-        PrivateLibraryAccess(get(), get<RavenDatabase>().privateLibraryDao(), CoroutineScope(SupervisorJob() + Dispatchers.IO))
+        val dispatchers = getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
+        PrivateLibraryAccess(
+            get(),
+            get<RavenDatabase>().privateLibraryDao(),
+            CoroutineScope(SupervisorJob() + dispatchers.io),
+        )
     }
 
     // Domain Repositories
     single {
+        val settingsStore = get<SettingsDataStore>()
         HistoryRepository(
             watchProgressDao = get(),
             readingProgressDao = get(),
             transactionRunner = get(),
             privateLibrary = get(),
+            isIncognito = { siteId: SiteId? -> settingsStore.isIncognitoForSiteAsync(siteId?.value) },
+            libraryQueryDao = get(),
         )
     }
     single {
@@ -91,6 +106,7 @@ val coreDatabaseModule: Module = module {
         )
     }
     single {
+        val dispatchers = getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
         ShelfRepository(
             shelfDao = get(),
             shelfItemDao = get(),
@@ -103,6 +119,12 @@ val coreDatabaseModule: Module = module {
             transactionRunner = get(),
             mediaTagCacheRepository = get(),
             privateLibrary = get(),
+            libraryQueryDao = get(),
+            settingsDataStore = get(),
+            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
+            dispatchers = dispatchers,
+            catalogScope = CoroutineScope(SupervisorJob() + dispatchers.default),
+            catalogDebounceMs = ShelfRepository.DEFAULT_CATALOG_DEBOUNCE_MS,
         )
     }
     single {
@@ -123,6 +145,7 @@ val coreDatabaseModule: Module = module {
             seriesFollowDao = get(),
             inboxDismissedDao = get(),
             privateLibrary = get(),
+            libraryQueryDao = get(),
         )
     }
     single {
@@ -132,21 +155,28 @@ val coreDatabaseModule: Module = module {
         )
     }
     single {
+        val settingsStore = get<SettingsDataStore>()
         SearchHistoryRepository(
             searchHistoryDao = get(),
             transactionRunner = get(),
             privateLibrary = get(),
+            isIncognito = { siteId: SiteId? -> settingsStore.isIncognitoForSiteAsync(siteId?.value) },
+            libraryQueryDao = get(),
         )
     }
     single {
         DownloadStateRepository(
             downloadItemDao = get(),
+            privateLibrary = get(),
+            libraryQueryDao = get(),
         )
     }
     single {
+        val settingsStore = get<SettingsDataStore>()
         BrowsePositionRepository(
             browsePositionDao = get(),
             transactionRunner = get(),
+            isIncognito = { siteId: SiteId? -> settingsStore.isIncognitoForSiteAsync(siteId?.value) },
         )
     }
     single {
@@ -164,9 +194,24 @@ val coreDatabaseModule: Module = module {
         )
     }
     single {
+        val settingsStore = get<SettingsDataStore>()
         MediaTagCacheRepository(
             mediaTagCacheDao = get(),
             transactionRunner = get(),
+            isIncognito = { siteId: SiteId? -> settingsStore.isIncognitoForSiteAsync(siteId?.value) },
+            libraryQueryDao = get(),
+        )
+    }
+    single {
+        SeriesSkipRuleRepository(
+            seriesSkipRuleDao = get(),
+        )
+    }
+    single {
+        LibrarySearchRepository(
+            libraryFtsDao = get(),
+            smartShelfDao = get(),
+            privateLibrary = get(),
         )
     }
     single {

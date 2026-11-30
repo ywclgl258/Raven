@@ -1,5 +1,6 @@
 package com.raven.app.core.common
 
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.BlockedTerm
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -181,5 +182,84 @@ class TagDictionaryAndContentFilterTest {
         // itemWithNsTag blocked by EHENTAI "巨乳"; itemWithNoCardTags blocked by GLOBAL "触手" via cache;
         // itemWithChineseTitle survives because "巨乳" was EHENTAI-only and "触手" doesn't match
         assertEquals(listOf(itemWithChineseTitle), filtered)
+    }
+
+    @Test
+    fun `content filter handles author matching, bidirectional synonyms, traditional Chinese, namespace constraints, and master toggle`() {
+        val dict = testDictionary()
+
+        // 1. Author matching (name and id)
+        val authoredItem = MediaItem(
+            siteId = SiteId.EHENTAI,
+            id = "a1",
+            url = "https://e-hentai.org/g/10/xyz/",
+            kind = MediaKind.COMIC,
+            title = "Quiet Garden",
+            author = AuthorRef(id = "artist_shindo", name = "Shindo L"),
+        )
+        assertFalse(ContentFilter.isAllowed(authoredItem, listOf("shindo l"), dict))
+        assertFalse(ContentFilter.isAllowed(authoredItem, listOf("artist_shindo"), dict))
+        assertTrue(ContentFilter.isAllowed(authoredItem, listOf("shindo l"), dict, enabled = false))
+
+        // 2. Bidirectional synonym expansion: futa <-> futanari & tentacle <-> tentacles
+        val futaItem = MediaItem(
+            siteId = SiteId.R34V,
+            id = "f1",
+            url = "https://rule34video.com/v/f1/",
+            kind = MediaKind.VIDEO,
+            title = "Untitled",
+            tags = listOf(TagRef(slug = "futa", label = "futa")),
+        )
+        assertFalse(ContentFilter.isAllowed(futaItem, listOf("futanari"), dict))
+        assertFalse(ContentFilter.isAllowed(futaItem, listOf("扶她"), dict))
+
+        val singularTentacleItem = MediaItem(
+            siteId = SiteId.IWARA,
+            id = "t1",
+            url = "https://www.iwara.tv/video/t1",
+            kind = MediaKind.VIDEO,
+            title = "Untitled",
+            tags = listOf(TagRef(slug = "tentacle", label = "tentacle")),
+        )
+        assertFalse(ContentFilter.isAllowed(singularTentacleItem, listOf("触手"), dict))
+        assertFalse(ContentFilter.isAllowed(singularTentacleItem, listOf("tentacles"), dict))
+
+        // 3. Traditional <-> Simplified Chinese normalization (e.g. Hanime/Baozimh/JMComic)
+        val tradItem = MediaItem(
+            siteId = SiteId.BAOZIMH,
+            id = "tw1",
+            url = "https://baozimh.com/comic/tw1",
+            kind = MediaKind.SERIAL_COMIC,
+            title = "無修正 絲襪 觸手",
+            tags = listOf(TagRef(slug = "觸手", label = "觸手"), TagRef(slug = "絲襪", label = "絲襪")),
+        )
+        assertFalse(ContentFilter.isAllowed(tradItem, listOf("触手"), dict))
+        assertFalse(ContentFilter.isAllowed(tradItem, listOf("丝袜"), dict))
+        assertFalse(ContentFilter.isAllowed(tradItem, listOf("tentacles"), dict))
+        assertFalse(ContentFilter.isAllowed(tradItem, listOf("無修正"), dict))
+
+        // 4. Explicit namespace constraint: blocking male:tentacles should not block female:tentacles
+        val femaleTentacle = MediaItem(
+            siteId = SiteId.EHENTAI,
+            id = "ns1",
+            url = "https://e-hentai.org/g/20/ns1/",
+            kind = MediaKind.COMIC,
+            title = "Clean Title",
+            tags = listOf(TagRef(slug = "female:tentacles", label = "tentacles", namespace = "female")),
+        )
+        assertTrue(ContentFilter.isAllowed(femaleTentacle, listOf("male:tentacles"), dict))
+        assertFalse(ContentFilter.isAllowed(femaleTentacle, listOf("female:tentacles"), dict))
+        assertFalse(ContentFilter.isAllowed(femaleTentacle, listOf("tentacles"), dict))
+
+        // 5. Master toggle disabled bypasses filterAllowed
+        assertEquals(
+            listOf(authoredItem, futaItem),
+            ContentFilter.filterAllowed(
+                items = listOf(authoredItem, futaItem),
+                blockedTerms = listOf(BlockedTerm(SiteId.GLOBAL, "shindo l"), BlockedTerm(SiteId.GLOBAL, "futanari")),
+                tagDictionary = dict,
+                enabled = false,
+            ),
+        )
     }
 }

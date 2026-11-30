@@ -12,7 +12,7 @@ internal object LibrarySearchIndex {
         "`search_text` TEXT NOT NULL, `sync_key` TEXT NOT NULL, tokenize=$TOKENIZER, " +
         "notindexed=`source`, notindexed=`site_id`, notindexed=`target_id`, notindexed=`media_id`, " +
         "notindexed=`kind`, notindexed=`title`, notindexed=`subtitle`, notindexed=`url`, " +
-        "notindexed=`page_number`, notindexed=`position_ms`, prefix=`2,3,4`)"
+        "notindexed=`page_number`, notindexed=`position_ms`, notindexed=`sync_key`, prefix=`2,3,4`)"
 
     private const val INSERT = "INSERT INTO library_search_fts " +
         "(source, site_id, target_id, media_id, kind, title, subtitle, url, page_number, position_ms, search_text, sync_key)"
@@ -63,7 +63,7 @@ internal object LibrarySearchIndex {
         Source("shelf_items", listOf("shelf_id", "site_id", "media_id"), kind = "src.kind"),
         Source("page_bookmarks", listOf("id"), target = "src.id", subtitle = "src.note", page = "src.page"),
         Source("time_bookmarks", listOf("id"), target = "src.id", kind = "'VIDEO'", subtitle = "src.label", position = "src.position_ms"),
-        Source("image_favorites", listOf("id"), target = "src.id", title = "src.media_title", url = "''", page = "src.page_index + 1"),
+        Source("image_favorites", listOf("id"), target = "src.id", title = "src.media_title", url = "''", page = "src.page_index"),
         Source("download_items", listOf("id"), target = "src.id", kind = "src.kind"),
         Source("media_likes", listOf("site_id", "media_id"), kind = "src.kind", subtitle = "src.author_name"),
         Source(
@@ -89,6 +89,8 @@ internal object LibrarySearchIndex {
             "COALESCE(src.series, '') || ' ' || COALESCE(src.language, '') || ' ' || COALESCE(src.tags_json, '')",
     )
 
+    private val allSources: List<Source> = legacySources + localMetadataSource
+
     fun migrateFrom8(db: SupportSQLiteDatabase) {
         db.execSQL(CREATE_TABLE)
         for (source in legacySources) {
@@ -101,9 +103,32 @@ internal object LibrarySearchIndex {
         installSource(db, localMetadataSource)
     }
 
+    fun migrateFrom10(db: SupportSQLiteDatabase) {
+        dropTriggers(db)
+        db.execSQL("DROP TABLE IF EXISTS `library_search_fts`")
+        db.execSQL(CREATE_TABLE)
+        installTriggers(db)
+        rebuildIndex(db)
+    }
+
     fun installTriggers(db: SupportSQLiteDatabase) {
-        legacySources.forEach { installSource(db, it) }
-        installSource(db, localMetadataSource)
+        allSources.forEach { installSource(db, it) }
+    }
+
+    fun dropTriggers(db: SupportSQLiteDatabase) {
+        for (source in allSources) {
+            val trigger = "library_search_sync_${source.table}"
+            db.execSQL("DROP TRIGGER IF EXISTS ${trigger}_insert")
+            db.execSQL("DROP TRIGGER IF EXISTS ${trigger}_update")
+            db.execSQL("DROP TRIGGER IF EXISTS ${trigger}_delete")
+        }
+    }
+
+    fun rebuildIndex(db: SupportSQLiteDatabase) {
+        db.execSQL("DELETE FROM `library_search_fts`")
+        for (source in allSources) {
+            db.execSQL("$INSERT SELECT ${source.projection} FROM `${source.table}` AS src")
+        }
     }
 
     private fun installSource(db: SupportSQLiteDatabase, source: Source) {
@@ -112,8 +137,7 @@ internal object LibrarySearchIndex {
         val insert = "$INSERT VALUES (${source.projection.replace("src.", "NEW.")});"
         fun delete(row: String): String {
             val key = source.syncKey.replace("src.", "$row.")
-            return "DELETE FROM library_search_fts WHERE rowid IN (" +
-                "SELECT rowid FROM library_search_fts WHERE library_search_fts MATCH 'sync_key:' || $key);"
+            return "DELETE FROM library_search_fts WHERE sync_key = $key;"
         }
         // An INSERT OR REPLACE may skip the source's DELETE trigger with recursive triggers off.
         db.execSQL(

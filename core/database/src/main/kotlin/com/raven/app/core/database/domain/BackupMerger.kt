@@ -674,6 +674,9 @@ object BackupMerger {
                     label = preferredLabel,
                     url = existing.url.ifBlank { sub.url },
                     createdAt = minPositive(existing.createdAt, sub.createdAt),
+                    lastCheckedAt = maxOf(existing.lastCheckedAt ?: 0L, sub.lastCheckedAt ?: 0L).takeIf { it > 0L },
+                    avgUpdateIntervalMs = existing.avgUpdateIntervalMs ?: sub.avgUpdateIntervalMs,
+                    nextCheckAfterMs = existing.nextCheckAfterMs ?: sub.nextCheckAfterMs,
                 )
             }
         }
@@ -711,6 +714,8 @@ object BackupMerger {
                     lastCheckedAt = maxOf(existing.lastCheckedAt ?: 0L, follow.lastCheckedAt ?: 0L).takeIf { it > 0L },
                     seenChapterIds = (existing.seenChapterIds + follow.seenChapterIds).distinct(),
                     autoDownload = existing.autoDownload || follow.autoDownload,
+                    avgUpdateIntervalMs = existing.avgUpdateIntervalMs ?: follow.avgUpdateIntervalMs,
+                    nextCheckAfterMs = existing.nextCheckAfterMs ?: follow.nextCheckAfterMs,
                 )
             }
         }
