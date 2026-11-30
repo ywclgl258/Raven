@@ -10,9 +10,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -23,13 +27,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,16 +57,16 @@ import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenFloatingToolbar
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
-import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenToolbarAction
-import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.storage.LocalBook
@@ -466,6 +477,7 @@ fun LocalLibraryScreen(
     modifier: Modifier = Modifier,
     embedded: Boolean = false,
     viewModel: LocalLibraryViewModel = koinViewModel(),
+    onScrollFractionChange: ((Float) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
@@ -475,6 +487,16 @@ fun LocalLibraryScreen(
     var editingBook by remember { mutableStateOf<LocalBook?>(null) }
     var showShelfPicker by remember { mutableStateOf(false) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    val effectiveSearchExpanded = searchExpanded || uiState.searchQuery.isNotEmpty()
+    val gridState = rememberLazyStaggeredGridState()
+    val scrollFraction by rememberRavenTopBarScrollFraction(gridState)
+    val effectiveScrollSink = onScrollFractionChange ?: LocalLibraryHubScrollSink.current
+    LaunchedEffect(embedded, scrollFraction, effectiveScrollSink) {
+        if (embedded) {
+            effectiveScrollSink?.invoke(scrollFraction)
+        }
+    }
 
     val archiveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -502,31 +524,116 @@ fun LocalLibraryScreen(
         )
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.canvas)
-            .testTag("local_library_screen"),
-    ) {
-        LocalLibraryHeader(
-            embedded = embedded,
-            uiState = uiState,
-            onNavigateBack = navigator::navigateBack,
-            onToggleSelectionMode = viewModel::toggleSelectionMode,
-        )
+    val capacitySummary = buildString {
+        append("${uiState.totalCount} 项 · 已用 ${RavenFormatters.formatByteSize(uiState.totalBytes)}")
+        uiState.availableBytes?.let { available ->
+            append(" · 可用 ${RavenFormatters.formatByteSize(available)}")
+        }
+    }
 
-        LocalLibraryContents(
-            uiState = uiState,
-            viewModel = viewModel,
-            navigator = navigator,
-            launchArchivePicker = launchArchivePicker,
-            launchFolderPicker = { folderLauncher.launch(null) },
-            launchVideoPicker = { videoLauncher.launch(arrayOf("video/*")) },
-            onBookActions = { bookActions = it },
-            onAddToShelf = { showShelfPicker = true },
-            onDeleteBatch = { showBatchDeleteConfirm = true },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        )
+    if (!embedded) {
+        val density = LocalDensity.current
+        var topBarHeightPx by remember { mutableIntStateOf(0) }
+        val fallbackTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+        val gridTopPadding = if (topBarHeightPx > 0) {
+            with(density) { topBarHeightPx.toDp() } + 8.dp
+        } else {
+            fallbackTopPadding
+        }
+        val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
+
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(colors.canvas)
+                .testTag("local_library_screen"),
+        ) {
+            LocalLibraryContents(
+                uiState = uiState,
+                viewModel = viewModel,
+                navigator = navigator,
+                gridState = gridState,
+                contentTopPadding = gridTopPadding,
+                launchArchivePicker = launchArchivePicker,
+                launchFolderPicker = { folderLauncher.launch(null) },
+                launchVideoPicker = { videoLauncher.launch(arrayOf("video/*")) },
+                onBookActions = { bookActions = it },
+                onAddToShelf = { showShelfPicker = true },
+                onDeleteBatch = { showBatchDeleteConfirm = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            RavenExpandableSearchTopBar(
+                title = "本地库管理",
+                subtitle = capacitySummary,
+                searchQuery = uiState.searchQuery,
+                onSearchQueryChange = viewModel::updateSearchQuery,
+                searchExpanded = effectiveSearchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                searchPlaceholder = "搜索本地漫画或视频…",
+                frostedFraction = topBarFrostedFraction,
+                showBottomHairline = topBarFrostedFraction > 0.05f,
+                collapseFraction = scrollFraction,
+                ambientTint = colors.crimson,
+                ambientGlowAlpha = 0.08f,
+                navigationIcon = {
+                    IconButton(onClick = navigator::navigateBack) {
+                        Icon(
+                            imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                            contentDescription = "返回",
+                            tint = colors.inkPrimary,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = viewModel::toggleSelectionMode,
+                        modifier = Modifier.testTag("local_library_multiselect_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
+                            contentDescription = "批量管理",
+                            tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
+                        )
+                    }
+                },
+                searchButtonTestTag = "local_library_search_button",
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .onSizeChanged { topBarHeightPx = it.height },
+            )
+        }
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(colors.canvas)
+                .testTag("local_library_screen"),
+        ) {
+            LocalLibraryEmbeddedHeader(
+                capacitySummary = capacitySummary,
+                uiState = uiState,
+                searchExpanded = effectiveSearchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                onSearchQueryChange = viewModel::updateSearchQuery,
+                onToggleSelectionMode = viewModel::toggleSelectionMode,
+            )
+
+            LocalLibraryContents(
+                uiState = uiState,
+                viewModel = viewModel,
+                navigator = navigator,
+                gridState = gridState,
+                contentTopPadding = 4.dp,
+                launchArchivePicker = launchArchivePicker,
+                launchFolderPicker = { folderLauncher.launch(null) },
+                launchVideoPicker = { videoLauncher.launch(arrayOf("video/*")) },
+                onBookActions = { bookActions = it },
+                onAddToShelf = { showShelfPicker = true },
+                onDeleteBatch = { showBatchDeleteConfirm = true },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        }
     }
 
     bookActions?.let { book ->
@@ -599,6 +706,8 @@ private fun LocalLibraryContents(
     uiState: LocalLibraryUiState,
     viewModel: LocalLibraryViewModel,
     navigator: LibraryNavigator,
+    gridState: LazyStaggeredGridState,
+    contentTopPadding: Dp,
     launchArchivePicker: () -> Unit,
     launchFolderPicker: () -> Unit,
     launchVideoPicker: () -> Unit,
@@ -610,7 +719,6 @@ private fun LocalLibraryContents(
     Box(modifier = modifier) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val columns = computeLibraryGridColumns(maxWidth.value.toInt())
-            val gridState = rememberLazyStaggeredGridState()
             val orderedBookIds = remember(uiState.books) { uiState.books.map { it.id } }
             LazyVerticalStaggeredGrid(
                 columns = StaggeredGridCells.Fixed(columns),
@@ -626,7 +734,7 @@ private fun LocalLibraryContents(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = 10.dp,
+                    top = contentTopPadding,
                     bottom = if (uiState.selectionMode) 96.dp else 28.dp,
                 ),
                 verticalItemSpacing = 10.dp,
@@ -651,14 +759,6 @@ private fun LocalLibraryContents(
                         onDismissStatus = viewModel::clearImportStatus,
                         onCancelImport = viewModel::cancelImport,
                         onRetryImport = viewModel::retryImport,
-                    )
-                }
-
-                item(key = "local_search", span = StaggeredGridItemSpan.FullLine) {
-                    RavenSearchField(
-                        query = uiState.searchQuery,
-                        onQueryChange = viewModel::updateSearchQuery,
-                        placeholder = "搜索本地漫画或视频…",
                     )
                 }
 
@@ -765,59 +865,34 @@ private fun LocalLibraryContents(
 }
 
 @Composable
-private fun LocalLibraryHeader(
-    embedded: Boolean,
+private fun LocalLibraryEmbeddedHeader(
+    capacitySummary: String,
     uiState: LocalLibraryUiState,
-    onNavigateBack: () -> Unit,
+    searchExpanded: Boolean,
+    onSearchExpandedChange: (Boolean) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
     onToggleSelectionMode: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val capacitySummary = buildString {
-        append("${uiState.totalCount} 项 · 已用 ${RavenFormatters.formatByteSize(uiState.totalBytes)}")
-        uiState.availableBytes?.let { available ->
-            append(" · 可用 ${RavenFormatters.formatByteSize(available)}")
-        }
-    }
-    if (!embedded) {
-        RavenTopBar(
-            title = "本地库管理",
-            subtitle = capacitySummary,
-            navigationIcon = {
-                IconButton(onClick = onNavigateBack) {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-            actions = {
-                IconButton(
-                    onClick = onToggleSelectionMode,
-                    modifier = Modifier.testTag("local_library_multiselect_button"),
-                ) {
-                    Icon(
-                        imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
-                        contentDescription = "批量管理",
-                        tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
-                    )
-                }
-            },
-        )
-    } else {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    LibraryExpandableInlineSearchRow(
+        query = uiState.searchQuery,
+        onQueryChange = onSearchQueryChange,
+        expanded = searchExpanded,
+        onExpandedChange = onSearchExpandedChange,
+        placeholder = "搜索本地漫画或视频…",
+        searchButtonTestTag = "local_library_search_button",
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        leadingContent = {
             Text(
                 text = capacitySummary,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+        },
+        trailingActions = {
             IconButton(
                 onClick = onToggleSelectionMode,
                 modifier = Modifier.testTag("local_library_multiselect_button"),
@@ -828,6 +903,6 @@ private fun LocalLibraryHeader(
                     tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
                 )
             }
-        }
-    }
+        },
+    )
 }

@@ -10,10 +10,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +23,9 @@ import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -30,13 +33,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +54,7 @@ import com.raven.app.core.common.TagSuggestion
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
@@ -55,7 +63,7 @@ import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
-import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -113,14 +121,42 @@ fun BlockedTermsScreenContent(
     onToggleBlockedTermsEnabled: (Boolean) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
+    val density = LocalDensity.current
+    val listState = rememberLazyListState()
+    val scrollFrostedFraction by rememberRavenTopBarScrollFraction(listState = listState)
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var measuredTopBarHeightDp by remember { mutableStateOf(0.dp) }
+    val topBarClearance = if (measuredTopBarHeightDp > 0.dp) {
+        measuredTopBarHeightDp
+    } else {
+        statusBarTop + 60.dp
+    }
     var showClearConfirmSheet by rememberSaveable { mutableStateOf(false) }
+    var filterQuery by rememberSaveable(uiState.selectedScope) { mutableStateOf("") }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(filterQuery) {
+        if (filterQuery.isNotEmpty()) {
+            searchExpanded = true
+        }
+    }
 
     val isGlobalScope = uiState.selectedScope == BlockedTermsScope.GLOBAL
     val siteShortName = uiState.site?.shortName ?: uiState.siteId.value
     val siteDisplayName = uiState.site?.displayName ?: uiState.siteId.value
     val scopeTargetLabel = if (isGlobalScope) "全部站点" else siteDisplayName
+    val filteredTerms = remember(uiState.terms, filterQuery) {
+        val needle = filterQuery.trim().lowercase()
+        if (needle.isEmpty()) {
+            uiState.terms
+        } else {
+            uiState.terms.filter { item ->
+                item.term.lowercase().contains(needle) ||
+                    item.localizedHint?.lowercase()?.contains(needle) == true
+            }
+        }
+    }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
@@ -128,43 +164,17 @@ fun BlockedTermsScreenContent(
             .imePadding()
             .testTag("blocked_terms_screen"),
     ) {
-        RavenTopBar(
-            title = "屏蔽词管理",
-            subtitle = if (isGlobalScope) "全局屏蔽 · 全站生效" else "$siteDisplayName · 单站规则",
-            navigationIcon = {
-                IconButton(
-                    onClick = navigator::navigateBack,
-                    modifier = Modifier.testTag("blocked_terms_back_button"),
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-            actions = {
-                if (uiState.terms.isNotEmpty()) {
-                    IconButton(
-                        onClick = { showClearConfirmSheet = true },
-                        modifier = Modifier.testTag("blocked_terms_clear_all_button"),
-                    ) {
-                        Icon(
-                            imageVector = RavenIcons.Outlined.DeleteSweep,
-                            contentDescription = "清空全部屏蔽词",
-                            tint = colors.error,
-                        )
-                    }
-                }
-            },
-        )
-
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            state = listState,
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = topBarClearance + 14.dp,
+                bottom = 14.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .imeNestedScroll(),
         ) {
             if (!uiState.siteId.isGlobal) {
@@ -291,13 +301,26 @@ fun BlockedTermsScreenContent(
                         icon = RavenIcons.Outlined.Block,
                     )
                 }
+            } else if (filteredTerms.isEmpty()) {
+                item(key = "blocked_terms_filter_empty") {
+                    RavenEmptyState(
+                        title = "未找到匹配的屏蔽词",
+                        message = "没有包含「${filterQuery.trim()}」的屏蔽规则。",
+                        icon = RavenIcons.Outlined.Search,
+                    )
+                }
             } else {
                 item(key = "blocked_terms_list") {
+                    val countLabel = if (filterQuery.isBlank()) {
+                        "${uiState.terms.size}"
+                    } else {
+                        "${filteredTerms.size} / ${uiState.terms.size}"
+                    }
                     RavenGroupedSection(
                         title = if (isGlobalScope) {
-                            "全局屏蔽规则（${uiState.terms.size}）"
+                            "全局屏蔽规则（$countLabel）"
                         } else {
-                            "$siteShortName 屏蔽规则（${uiState.terms.size}）"
+                            "$siteShortName 屏蔽规则（$countLabel）"
                         },
                         footer = if (isGlobalScope) {
                             "全局屏蔽规则会与各站点规则自动合并，并在支持排除语法的站点搜索时注入服务端过滤。"
@@ -305,7 +328,7 @@ fun BlockedTermsScreenContent(
                             "单站规则仅影响 $siteDisplayName，并与全局屏蔽规则叠加生效，可随加密备份迁移。"
                         },
                     ) {
-                        uiState.terms.forEachIndexed { idx, item ->
+                        filteredTerms.forEachIndexed { idx, item ->
                             if (idx > 0) RavenGroupedDivider(insetWithIcon = true)
                             RavenGroupedRow(
                                 title = item.term,
@@ -332,6 +355,50 @@ fun BlockedTermsScreenContent(
                 }
             }
         }
+
+        RavenExpandableSearchTopBar(
+            title = "屏蔽词管理",
+            subtitle = if (isGlobalScope) "全局屏蔽 · 全站生效" else "$siteDisplayName · 单站规则",
+            searchQuery = filterQuery,
+            onSearchQueryChange = { filterQuery = it },
+            searchExpanded = searchExpanded,
+            onSearchExpandedChange = { searchExpanded = it },
+            searchPlaceholder = "筛选已添加屏蔽词…",
+            frostedFraction = if (searchExpanded) 1f else scrollFrostedFraction,
+            navigationIcon = {
+                IconButton(
+                    onClick = navigator::navigateBack,
+                    modifier = Modifier.testTag("blocked_terms_back_button"),
+                ) {
+                    Icon(
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                        contentDescription = "返回",
+                        tint = colors.inkPrimary,
+                    )
+                }
+            },
+            actions = {
+                if (uiState.terms.isNotEmpty()) {
+                    IconButton(
+                        onClick = { showClearConfirmSheet = true },
+                        modifier = Modifier.testTag("blocked_terms_clear_all_button"),
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.Outlined.DeleteSweep,
+                            contentDescription = "清空全部屏蔽词",
+                            tint = colors.error,
+                        )
+                    }
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { size ->
+                    if (size.height > 0) {
+                        measuredTopBarHeightDp = with(density) { size.height.toDp() }
+                    }
+                },
+        )
     }
 
     if (showClearConfirmSheet) {

@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -111,6 +112,7 @@ fun RavenHeroBanner(
     ambientTint: Color = RavenColors.Crimson,
     ambientGlowAlpha: Float = 0.15f,
     autoAdvanceMillis: Long = 6_000L,
+    onCurrentPageChanged: ((Int) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
 
@@ -131,6 +133,15 @@ fun RavenHeroBanner(
     val pagerState = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
     var paused by rememberSaveable { mutableStateOf(false) }
+
+    val latestOnCurrentPageChanged by rememberUpdatedState(onCurrentPageChanged)
+    val hasPageChangeListener = onCurrentPageChanged != null
+    LaunchedEffect(hasPageChangeListener, pagerState.currentPage, items.size) {
+        if (hasPageChangeListener && items.isNotEmpty()) {
+            val safePage = pagerState.currentPage.coerceIn(0, items.lastIndex)
+            latestOnCurrentPageChanged?.invoke(safePage)
+        }
+    }
 
     val canAutoAdvance = items.size > 1 &&
         !paused &&

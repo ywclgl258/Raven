@@ -1,23 +1,18 @@
 package com.raven.app.feature.browse
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -32,17 +27,20 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -56,13 +54,12 @@ import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
-import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.workId
@@ -155,6 +152,8 @@ internal fun GalleryMasonryHome(
     val currentGalleryIsLoadingMore by rememberUpdatedState(uiState.isLoadingMore)
     val currentGalleryPaginationError by rememberUpdatedState(uiState.paginationErrorMessage)
     val currentGalleryRestored by rememberUpdatedState(uiState.restoredPosition)
+    val currentShowSiteSwitch by rememberUpdatedState(showSiteSwitchCard)
+    val currentShowLimitedNotice by rememberUpdatedState(showLimitedNotice)
     val currentHasResume by rememberUpdatedState(uiState.resumeReading != null)
     val currentHasAdditionalReading by rememberUpdatedState(uiState.continueReading.size > 1)
     LaunchedEffect(gridState, activeSite.id, uiState.comicLanguage) {
@@ -171,114 +170,50 @@ internal fun GalleryMasonryHome(
             }
     }
 
-    Column(
+    val density = LocalDensity.current
+    val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val fallbackTopBarHeightDp = statusBarTopDp + 60.dp
+    val fallbackLanguageBarHeightDp = 44.dp
+    var measuredTopBarHeightPx by remember(density) { mutableIntStateOf(0) }
+    var measuredLanguageBarHeightPx by remember(activeSite.id, uiState.supportsLanguageFilter, density) {
+        mutableIntStateOf(0)
+    }
+    val topBarHeightDp = if (measuredTopBarHeightPx > 0) {
+        with(density) { measuredTopBarHeightPx.toDp() }
+    } else {
+        fallbackTopBarHeightDp
+    }
+    val languageBarReservedHeightDp = if (!uiState.supportsLanguageFilter) {
+        0.dp
+    } else if (measuredLanguageBarHeightPx > 0) {
+        with(density) { measuredLanguageBarHeightPx.toDp() }
+    } else {
+        fallbackLanguageBarHeightDp
+    }
+    val topChromeReservedHeightDp = topBarHeightDp + languageBarReservedHeightDp
+
+    val galleryStage = when {
+        uiState.authGateRequired -> HomeStreamStage.AUTH_GATE
+        uiState.isLoading && uiState.primaryItems.isEmpty() -> HomeStreamStage.LOADING
+        uiState.errorMessage != null && uiState.primaryItems.isEmpty() -> HomeStreamStage.ERROR
+        uiState.primaryItems.isEmpty() -> HomeStreamStage.EMPTY
+        else -> HomeStreamStage.CONTENT
+    }
+    val scrollFraction by rememberRavenTopBarScrollFraction(gridState, thresholdDp = 56.dp)
+    val effectiveScrollFraction = if (galleryStage == HomeStreamStage.CONTENT) scrollFraction else 0f
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
     ) {
-        RavenTopBar(
-            frosted = false,
-            showBottomHairline = !uiState.supportsLanguageFilter || !languageBarVisible,
-            titleContent = {
-                Box(modifier = Modifier.testTag("site_switcher_pill")) {
-                    RavenSiteSwitcherPill(
-                        site = activeSite,
-                        frosted = false,
-                        onClick = onOpenSiteSwitcher,
-                    )
-                }
-            },
-            actions = {
-                if (onToggleSafeCoverMode != null) {
-                    BossKeyTopBarButton(
-                        safeCoverMode = safeCoverMode,
-                        onToggle = onToggleSafeCoverMode,
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        feedback.perform(RavenFeedbackEffect.TAP)
-                        showQuickPrefsSheet = true
-                    },
-                    modifier = Modifier.testTag("home_site_functions_button"),
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.Outlined.Tune,
-                        contentDescription = "站点快捷偏好",
-                        tint = colors.inkPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        feedback.perform(RavenFeedbackEffect.TAP)
-                        navigator.openSearch()
-                    },
-                    modifier = Modifier.testTag("home_search_button"),
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.Outlined.Search,
-                        contentDescription = "搜索",
-                        tint = colors.inkPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            },
-        )
-
-        if (uiState.supportsLanguageFilter) {
-            RavenLanguageBar(
-                selected = uiState.comicLanguage,
-                onSelected = onSelectLanguage,
-                visible = languageBarVisible,
-                modifier = Modifier.testTag("home_language_bar"),
-            )
-        }
-
-        val motionReduced = LocalMotionReduced.current
-        AnimatedVisibility(
-            visible = showSiteSwitchCard,
-            enter = if (motionReduced) {
-                EnterTransition.None
-            } else {
-                expandVertically(tween(200, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                    fadeIn(tween(180, easing = RavenMotion.HarmonyDecelerationEasing))
-            },
-            exit = if (motionReduced) {
-                ExitTransition.None
-            } else {
-                shrinkVertically(tween(180, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                    fadeOut(tween(140, easing = RavenMotion.HarmonyDecelerationEasing))
-            },
-        ) {
-            SiteSwitchTutorialCard(
-                siteCount = uiState.allSites.size,
-                onOpenSwitcher = onOpenSiteSwitcher,
-                onDismiss = onDismissTutorial,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-
-        if (showLimitedNotice) {
-            LimitedTagBlockNoticeBanner(
-                onDismiss = { dismissedLimitedNotice = true },
-            )
-        }
-
         RavenPullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefresh,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+            applyStatusBarsPadding = false,
+            indicatorTopPadding = topChromeReservedHeightDp,
+            modifier = Modifier.fillMaxSize(),
         ) {
-            val galleryStage = when {
-                uiState.authGateRequired -> HomeStreamStage.AUTH_GATE
-                uiState.isLoading && uiState.primaryItems.isEmpty() -> HomeStreamStage.LOADING
-                uiState.errorMessage != null && uiState.primaryItems.isEmpty() -> HomeStreamStage.ERROR
-                uiState.primaryItems.isEmpty() -> HomeStreamStage.EMPTY
-                else -> HomeStreamStage.CONTENT
-            }
             RavenContentCrossfade(
                 targetState = galleryStage,
                 modifier = Modifier.fillMaxSize(),
@@ -286,48 +221,72 @@ internal fun GalleryMasonryHome(
             ) { stage ->
                 when (stage) {
                     HomeStreamStage.AUTH_GATE -> {
-                        BrowseAuthGateCard(
-                            site = activeSite,
-                            detailMessage = uiState.errorMessage,
-                            onOpenAccount = { navigator.openSiteAccount(activeSite.id) },
-                            onRefreshStatus = onRefresh,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = topChromeReservedHeightDp),
+                        ) {
+                            BrowseAuthGateCard(
+                                site = activeSite,
+                                detailMessage = uiState.errorMessage,
+                                onOpenAccount = { navigator.openSiteAccount(activeSite.id) },
+                                onRefreshStatus = onRefresh,
+                            )
+                        }
                     }
                     HomeStreamStage.LOADING -> {
-                        GalleryMasonrySkeleton()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = topChromeReservedHeightDp),
+                        ) {
+                            GalleryMasonrySkeleton()
+                        }
                     }
                     HomeStreamStage.ERROR -> {
-                        val canVerifyChallenge = com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in activeSite.capabilities
-                        RavenErrorState(
-                            message = uiState.errorMessage.orEmpty(),
-                            onRetry = onRefresh,
-                            secondaryActionLabel = when {
-                                canVerifyChallenge -> "打开安全验证"
-                                activeSite.networkProfile.requiresAuthGate -> "前往登录"
-                                else -> null
-                            },
-                            onSecondaryActionClick = when {
-                                canVerifyChallenge -> { { navigator.openSiteChallenge(activeSite.id) } }
-                                activeSite.networkProfile.requiresAuthGate -> { { navigator.openSiteAccount(activeSite.id) } }
-                                else -> null
-                            },
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = topChromeReservedHeightDp),
+                        ) {
+                            val canVerifyChallenge = com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in activeSite.capabilities
+                            RavenErrorState(
+                                message = uiState.errorMessage.orEmpty(),
+                                onRetry = onRefresh,
+                                secondaryActionLabel = when {
+                                    canVerifyChallenge -> "打开安全验证"
+                                    activeSite.networkProfile.requiresAuthGate -> "前往登录"
+                                    else -> null
+                                },
+                                onSecondaryActionClick = when {
+                                    canVerifyChallenge -> { { navigator.openSiteChallenge(activeSite.id) } }
+                                    activeSite.networkProfile.requiresAuthGate -> { { navigator.openSiteAccount(activeSite.id) } }
+                                    else -> null
+                                },
+                            )
+                        }
                     }
                     HomeStreamStage.EMPTY -> {
-                        if (uiState.filteredOutCount > 0 && uiState.hasMore) {
-                            FilteredEmptyWithMoreState(
-                                filteredOutCount = uiState.filteredOutCount,
-                                isLoadingMore = uiState.isLoadingMore,
-                                onLoadNextPage = onLoadNextPage,
-                                onManageBlockedTerms = { navigator.openBlockedTerms(activeSite.id) },
-                            )
-                        } else {
-                            RavenEmptyState(
-                                title = "暂无作品",
-                                message = "当前语言或屏蔽词条件下暂无内容，可切换语言或下拉刷新。",
-                                actionLabel = "重新加载",
-                                onActionClick = onRefresh,
-                            )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = topChromeReservedHeightDp),
+                        ) {
+                            if (uiState.filteredOutCount > 0 && uiState.hasMore) {
+                                FilteredEmptyWithMoreState(
+                                    filteredOutCount = uiState.filteredOutCount,
+                                    isLoadingMore = uiState.isLoadingMore,
+                                    onLoadNextPage = onLoadNextPage,
+                                    onManageBlockedTerms = { navigator.openBlockedTerms(activeSite.id) },
+                                )
+                            } else {
+                                RavenEmptyState(
+                                    title = "暂无作品",
+                                    message = "当前语言或屏蔽词条件下暂无内容，可切换语言或下拉刷新。",
+                                    actionLabel = "重新加载",
+                                    onActionClick = onRefresh,
+                                )
+                            }
                         }
                     }
                     HomeStreamStage.CONTENT -> {
@@ -340,7 +299,7 @@ internal fun GalleryMasonryHome(
                             contentPadding = PaddingValues(
                                 start = 12.dp,
                                 end = 12.dp,
-                                top = 10.dp,
+                                top = topChromeReservedHeightDp + 10.dp,
                                 bottom = 28.dp,
                             ),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -349,6 +308,29 @@ internal fun GalleryMasonryHome(
                                 .fillMaxSize()
                                 .testTag("gallery_masonry_grid"),
                         ) {
+                            if (showSiteSwitchCard) {
+                                item(
+                                    key = "gallery_site_switch_tutorial",
+                                    span = StaggeredGridItemSpan.FullLine,
+                                ) {
+                                    SiteSwitchTutorialCard(
+                                        siteCount = uiState.allSites.size,
+                                        onOpenSwitcher = onOpenSiteSwitcher,
+                                        onDismiss = onDismissTutorial,
+                                    )
+                                }
+                            }
+
+                            if (showLimitedNotice) {
+                                item(
+                                    key = "gallery_limited_tag_notice",
+                                    span = StaggeredGridItemSpan.FullLine,
+                                ) {
+                                    LimitedTagBlockNoticeBanner(
+                                        onDismiss = { dismissedLimitedNotice = true },
+                                    )
+                                }
+                            }
                             val resume = uiState.resumeReading
                             if (resume != null) {
                                 item(
@@ -449,7 +431,9 @@ internal fun GalleryMasonryHome(
                                                             paginationError = { currentGalleryPaginationError },
                                                             onLoadNextPage = onLoadNextPage,
                                                             onFound = { itemIndex ->
-                                                                val headerCount = (if (currentHasResume) 1 else 0) +
+                                                                val headerCount = (if (currentShowSiteSwitch) 1 else 0) +
+                                                                    (if (currentShowLimitedNotice) 1 else 0) +
+                                                                    (if (currentHasResume) 1 else 0) +
                                                                     (if (currentHasAdditionalReading) 1 else 0) +
                                                                     (if (currentGalleryRestored != null) 1 else 0)
                                                                 scope.launch { gridState.animateScrollToItem(headerCount + itemIndex) }
@@ -512,6 +496,83 @@ internal fun GalleryMasonryHome(
                 onRetry = onRefresh,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+        }
+
+        // Floating frosted top bar and collapsible language strip overlaying the masonry grid
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter),
+        ) {
+            RavenTopBar(
+                frostedFraction = effectiveScrollFraction,
+                showBottomHairline = !uiState.supportsLanguageFilter || !languageBarVisible,
+                titleContent = {
+                    Box(modifier = Modifier.testTag("site_switcher_pill")) {
+                        RavenSiteSwitcherPill(
+                            site = activeSite,
+                            frosted = false,
+                            onClick = onOpenSiteSwitcher,
+                        )
+                    }
+                },
+                actions = {
+                    if (onToggleSafeCoverMode != null) {
+                        BossKeyTopBarButton(
+                            safeCoverMode = safeCoverMode,
+                            onToggle = onToggleSafeCoverMode,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            feedback.perform(RavenFeedbackEffect.TAP)
+                            showQuickPrefsSheet = true
+                        },
+                        modifier = Modifier.testTag("home_site_functions_button"),
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.Outlined.Tune,
+                            contentDescription = "站点快捷偏好",
+                            tint = colors.inkPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            feedback.perform(RavenFeedbackEffect.TAP)
+                            navigator.openSearch()
+                        },
+                        modifier = Modifier.testTag("home_search_button"),
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.Outlined.Search,
+                            contentDescription = "搜索",
+                            tint = colors.inkPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                },
+                modifier = Modifier.onSizeChanged { size ->
+                    if (size.height > 0) {
+                        measuredTopBarHeightPx = size.height
+                    }
+                },
+            )
+
+            if (uiState.supportsLanguageFilter) {
+                RavenLanguageBar(
+                    selected = uiState.comicLanguage,
+                    onSelected = onSelectLanguage,
+                    visible = languageBarVisible,
+                    modifier = Modifier
+                        .onSizeChanged { size ->
+                            if (languageBarVisible && size.height > measuredLanguageBarHeightPx) {
+                                measuredLanguageBarHeightPx = size.height
+                            }
+                        }
+                        .testTag("home_language_bar"),
+                )
+            }
         }
     }
 

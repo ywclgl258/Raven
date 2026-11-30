@@ -17,18 +17,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +54,7 @@ import com.raven.app.core.designsystem.component.RavenListDetailLayout
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -69,6 +74,9 @@ private enum class ShelvesPane(val label: String) {
     SHELF_MANAGER("片单"),
     ALL_FAVORITES("全部收藏"),
 }
+
+/** 供嵌入式子页向「鸦巢」顶栏汇报连续滚动磨砂进度（0f..1f），避免跨 Tab 滚动状态错乱。 */
+internal val LocalLibraryHubScrollSink = staticCompositionLocalOf<((Float) -> Unit)?> { null }
 
 /**
  * 「鸦巢」 Asset & Management Hub (`LibraryHubScreen`).
@@ -390,6 +398,10 @@ private fun LibraryHubLayout(
     shelvesContent: @Composable () -> Unit,
 ) {
     var collectionLayout by rememberSaveable { mutableStateOf(defaultCollectionLayout()) }
+    var activeScrollFraction by remember(selectedTab, favoritesSelected) { mutableFloatStateOf(0f) }
+    val scrollSink: (Float) -> Unit = remember(selectedTab, favoritesSelected) {
+        { fraction -> activeScrollFraction = fraction }
+    }
     val colors = LocalRavenColors.current
     Column(
         modifier = modifier
@@ -399,6 +411,11 @@ private fun LibraryHubLayout(
     ) {
         RavenTopBar(
             title = "鸦巢",
+            frostedFraction = activeScrollFraction,
+            collapseFraction = activeScrollFraction,
+            showBottomHairline = activeScrollFraction > 0.05f,
+            ambientTint = colors.crimson,
+            ambientGlowAlpha = 0.08f,
             actions = {
                 topBarSearchAction?.invoke()
                 if ((selectedTab == LibraryHubTab.SHELVES && favoritesSelected) || selectedTab == LibraryHubTab.DOWNLOADS) {
@@ -454,7 +471,7 @@ private fun LibraryHubLayout(
                         labelProvider = LibraryHubTab::label,
                         onItemSelected = onSelectTab,
                         modifier = Modifier
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
                             .heightIn(max = maxTabHeight)
                             .testTag("library_hub_tabs"),
                     )
@@ -482,30 +499,38 @@ private fun LibraryHubLayout(
                         }
                     }
                 }
-                Box(Modifier.weight(1f)) {
-                    when (selectedTab) {
-                        LibraryHubTab.SHELVES -> if (favoritesSelected) {
-                            favoritesViewModel?.let {
-                                FavoritesScreen(
+                CompositionLocalProvider(LocalLibraryHubScrollSink provides scrollSink) {
+                    Box(Modifier.weight(1f)) {
+                        when (selectedTab) {
+                            LibraryHubTab.SHELVES -> if (favoritesSelected) {
+                                favoritesViewModel?.let {
+                                    FavoritesScreen(
+                                        navigator = navigator,
+                                        siteId = siteId,
+                                        embedded = true,
+                                        collectionLayout = collectionLayout,
+                                        viewModel = it,
+                                        onScrollFractionChange = scrollSink,
+                                    )
+                                }
+                            } else shelvesContent()
+                            LibraryHubTab.DOWNLOADS -> downloadsViewModel?.let {
+                                DownloadsScreen(
                                     navigator = navigator,
                                     siteId = siteId,
                                     embedded = true,
                                     collectionLayout = collectionLayout,
                                     viewModel = it,
+                                    onScrollFractionChange = scrollSink,
                                 )
                             }
-                        } else shelvesContent()
-                        LibraryHubTab.DOWNLOADS -> downloadsViewModel?.let {
-                            DownloadsScreen(
+                            LibraryHubTab.LOCAL -> localLibrary()
+                            LibraryHubTab.IMAGE_FAVORITES -> ImageFavoritesScreen(
                                 navigator = navigator,
-                                siteId = siteId,
                                 embedded = true,
-                                collectionLayout = collectionLayout,
-                                viewModel = it,
+                                onScrollFractionChange = scrollSink,
                             )
                         }
-                        LibraryHubTab.LOCAL -> localLibrary()
-                        LibraryHubTab.IMAGE_FAVORITES -> ImageFavoritesScreen(navigator, embedded = true)
                     }
                 }
             }
@@ -527,9 +552,16 @@ private fun LibraryShelfList(
     onDeleteSmartShelf: (SmartShelf) -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val listState = rememberLazyListState()
+    val scrollFraction by rememberRavenTopBarScrollFraction(listState)
+    val hubScrollSink = LocalLibraryHubScrollSink.current
+    LaunchedEffect(scrollFraction, hubScrollSink) {
+        hubScrollSink?.invoke(scrollFraction)
+    }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (uiState.message != null) {

@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -95,6 +97,7 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenToolbarAction
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.computeScrollChromeFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -373,6 +376,7 @@ fun ImageFavoritesScreen(
     modifier: Modifier = Modifier,
     embedded: Boolean = false,
     viewModel: ImageFavoritesViewModel = koinViewModel(),
+    onScrollFractionChange: ((Float) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
@@ -432,6 +436,7 @@ fun ImageFavoritesScreen(
                 onPlay = { startSlideshow(null) },
                 onFilterTags = { showTagFilter = true },
                 onClear = confirmClear.takeIf { embedded && uiState.totalCount > 0 },
+                onScrollFractionChange = if (embedded) (onScrollFractionChange ?: LocalLibraryHubScrollSink.current) else null,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -594,10 +599,24 @@ private fun ImageFavoritesGrid(
     onPlay: () -> Unit,
     onFilterTags: () -> Unit,
     onClear: (() -> Unit)?,
+    onScrollFractionChange: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val selection = uiState.selection
     val gridState = rememberLazyGridState()
+    val thresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+    val scrollFraction by remember(gridState, thresholdPx) {
+        derivedStateOf {
+            computeScrollChromeFraction(
+                firstVisibleItemIndex = gridState.firstVisibleItemIndex,
+                firstVisibleItemScrollOffset = gridState.firstVisibleItemScrollOffset,
+                thresholdPx = thresholdPx,
+            )
+        }
+    }
+    LaunchedEffect(scrollFraction, onScrollFractionChange) {
+        onScrollFractionChange?.invoke(scrollFraction)
+    }
     val orderedIds = remember(sections) { sections.values.flatten().map(ImageFavorite::id) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         LazyVerticalGrid(

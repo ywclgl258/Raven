@@ -1,0 +1,622 @@
+package com.raven.app.core.designsystem.component
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.motion.MorphSpringPreset
+import com.raven.app.core.designsystem.motion.RavenMorphIcons
+import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.rememberRavenInterpolatedTextStyle
+import com.raven.app.core.designsystem.theme.tabular
+import kotlinx.coroutines.yield
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private const val LARGE_TITLE_FADE_OUT_END = 0.72f
+private const val COLLAPSED_TITLE_FADE_IN_START = 0.45f
+private const val COLLAPSED_TITLE_FADE_IN_SPAN = 0.50f
+private const val LARGE_TITLE_SEMANTICS_HANDOFF_FRACTION = 0.5f
+
+/**
+ * Pure helper computing a `0f..1f` large-title collapse fraction from scroll state.
+ *
+ * - Returns `0f` at the top of item `0`.
+ * - Linearly ramps across `0..[rangePx]` as item `0` scrolls off.
+ * - Saturates at `1f` once scrolled past [rangePx] or past item `0`.
+ */
+fun computeLargeTitleCollapseFraction(
+    firstVisibleItemIndex: Int,
+    firstVisibleItemScrollOffset: Int,
+    rangePx: Float,
+): Float {
+    if (firstVisibleItemIndex < 0) return 0f
+    if (!rangePx.isFinite() || rangePx <= 0f) {
+        return if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0) 1f else 0f
+    }
+    if (firstVisibleItemIndex > 0) return 1f
+    if (firstVisibleItemScrollOffset <= 0) return 0f
+    return (firstVisibleItemScrollOffset.toFloat() / rangePx).coerceIn(0f, 1f)
+}
+
+/**
+ * Computes the opacity (`1f -> 0f`) of [RavenLargeTitleHeader] as [collapseFraction] advances.
+ * Fades out before the collapsed top-bar title reaches full opacity to avoid mid-scroll double text.
+ */
+fun computeLargeTitleHeaderAlpha(collapseFraction: Float): Float {
+    val clamped = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+    return (1f - clamped / LARGE_TITLE_FADE_OUT_END).coerceIn(0f, 1f)
+}
+
+/**
+ * Computes the opacity (`0f -> 1f`) of the inline collapsed title inside [RavenTopBar] when paired
+ * with [RavenLargeTitleHeader].
+ */
+fun computeCollapsedTopBarTitleAlpha(collapseFraction: Float): Float {
+    val clamped = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+    return ((clamped - COLLAPSED_TITLE_FADE_IN_START) / COLLAPSED_TITLE_FADE_IN_SPAN).coerceIn(0f, 1f)
+}
+
+/**
+ * Determines whether the collapsed top-bar title owns heading semantics (`true` when
+ * `collapseFraction >= 0.5f`) vs. [RavenLargeTitleHeader] (`false` when `< 0.5f`).
+ *
+ * Sharing one exact handoff threshold guarantees zero semantic gap and zero duplicate title
+ * nodes across the entire `0f..1f` scroll range.
+ */
+fun shouldCollapsedTopBarOwnTitleSemantics(collapseFraction: Float): Boolean {
+    val clamped = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+    return clamped >= LARGE_TITLE_SEMANTICS_HANDOFF_FRACTION
+}
+
+/**
+ * Computes the current pixel width of the right-anchored expanding search pill for [progress]
+ * (`0f..1f`) between [collapsedWidthPx] (search button size) and [expandedWidthPx] (full slot).
+ */
+fun computeExpandingSearchWidthPx(
+    progress: Float,
+    collapsedWidthPx: Int,
+    expandedWidthPx: Int,
+): Int {
+    val minWidth = collapsedWidthPx.coerceAtLeast(0)
+    val maxWidth = expandedWidthPx.coerceAtLeast(minWidth)
+    val clamped = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+    return (minWidth + ((maxWidth - minWidth) * clamped).roundToInt()).coerceIn(minWidth, maxWidth)
+}
+
+/**
+ * Remembers a [derivedStateOf] large-title collapse fraction (`0f..1f`) for a [LazyListState].
+ */
+@Composable
+fun rememberRavenLargeTitleCollapseFraction(
+    listState: LazyListState,
+    collapseRangeDp: Dp = 64.dp,
+): State<Float> {
+    val rangePx = with(LocalDensity.current) { collapseRangeDp.toPx() }
+    return remember(listState, rangePx) {
+        derivedStateOf {
+            computeLargeTitleCollapseFraction(
+                firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                rangePx = rangePx,
+            )
+        }
+    }
+}
+
+/**
+ * Remembers a [derivedStateOf] large-title collapse fraction (`0f..1f`) for a [LazyStaggeredGridState].
+ */
+@Composable
+fun rememberRavenLargeTitleCollapseFraction(
+    gridState: LazyStaggeredGridState,
+    collapseRangeDp: Dp = 64.dp,
+): State<Float> {
+    val rangePx = with(LocalDensity.current) { collapseRangeDp.toPx() }
+    return remember(gridState, rangePx) {
+        derivedStateOf {
+            computeLargeTitleCollapseFraction(
+                firstVisibleItemIndex = gridState.firstVisibleItemIndex,
+                firstVisibleItemScrollOffset = gridState.firstVisibleItemScrollOffset,
+                rangePx = rangePx,
+            )
+        }
+    }
+}
+
+/**
+ * Apple HIG large-title landmark placed as the first item of a `LazyColumn` beneath a floating
+ * [RavenTopBar] / [RavenCollapsingLargeTitleTopBar].
+ *
+ * Smoothly fades out and applies subtle start-anchored scale/lift inside `graphicsLayer` (zero
+ * recomposition during scroll; spatial motion disabled when [LocalMotionReduced] is true). Clears
+ * semantics once `collapseFraction >= 0.5f` so the collapsed top-bar heading is never duplicated.
+ */
+@Composable
+fun RavenLargeTitleHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    collapseFraction: Float = 0f,
+    topSpacerHeight: Dp = 56.dp,
+    applyStatusBarsPadding: Boolean = true,
+    trailingContent: (@Composable () -> Unit)? = null,
+) {
+    val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
+    val layoutDirection = LocalLayoutDirection.current
+    val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = topSpacerHeight + 4.dp,
+                bottom = 8.dp,
+            )
+            .graphicsLayer {
+                alpha = computeLargeTitleHeaderAlpha(clampedCollapse)
+                if (!motionReduced) {
+                    val pivotX = if (layoutDirection == LayoutDirection.Rtl) 1f else 0f
+                    transformOrigin = TransformOrigin(pivotX, 0.5f)
+                    val scale = 1f - 0.06f * clampedCollapse
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = -clampedCollapse * 10.dp.toPx()
+                }
+            }
+            .then(
+                if (shouldCollapsedTopBarOwnTitleSemantics(clampedCollapse)) {
+                    Modifier.clearAndSetSemantics {}
+                } else {
+                    Modifier
+                },
+            ),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.inkPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = colors.inkSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (trailingContent != null) {
+            trailingContent()
+        }
+    }
+}
+
+/**
+ * Convenience floating top bar pre-wired for [RavenLargeTitleHeader] pairing:
+ * fades its frosted backdrop, `0.5dp` hairline, optical variable-font title morph, and title
+ * opacity in tandem with [collapseFraction] (`0f..1f`).
+ */
+@Composable
+fun RavenCollapsingLargeTitleTopBar(
+    title: String,
+    collapseFraction: Float,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    applyStatusBarsPadding: Boolean = true,
+    ambientTint: Color? = null,
+    ambientGlowAlpha: Float = 0.12f,
+    navigationIcon: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val clamped = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+    RavenTopBar(
+        modifier = modifier,
+        title = title,
+        subtitle = subtitle,
+        collapseFraction = clamped,
+        frostedFraction = clamped,
+        showBottomHairline = clamped > 0.05f,
+        applyStatusBarsPadding = applyStatusBarsPadding,
+        ambientTint = ambientTint,
+        ambientGlowAlpha = ambientGlowAlpha,
+        titleAlpha = computeCollapsedTopBarTitleAlpha(clamped),
+        exposeTitleSemantics = shouldCollapsedTopBarOwnTitleSemantics(clamped),
+        navigationIcon = navigationIcon,
+        actions = actions,
+    )
+}
+
+/**
+ * Top app bar with right-anchored, spring-expanding inline search built on [RavenTopBar] chrome
+ * and [RavenSearchField] tokens.
+ *
+ * - At rest (`searchExpanded == false`), displays a restrained `>= 48dp` search icon button at the
+ *   trailing edge (tagged with [searchButtonTestTag]).
+ * - When `searchExpanded == true`, anchors the pill's trailing edge and expands its leading edge
+ *   with [RavenMotion.responsiveSpringSpec] (`snap()` under [LocalMotionReduced]), fades out the
+ *   resting chrome, reveals a `>= 48dp` 「取消」 action, requests focus automatically, and supports
+ *   system back ([BackHandler]) and Escape key dismissal.
+ * - Preserves `testTag("raven_search_field")` and `testTag("raven_search_clear")` via
+ *   [RavenSearchField] and votes LTPO high refresh rate strictly during the expand/collapse spring.
+ */
+@Composable
+fun RavenExpandableSearchTopBar(
+    title: String?,
+    subtitle: String? = null,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    searchExpanded: Boolean,
+    onSearchExpandedChange: (Boolean) -> Unit,
+    searchPlaceholder: String = "搜索...",
+    frosted: Boolean = false,
+    frostedFraction: Float? = null,
+    showBottomHairline: Boolean = true,
+    applyStatusBarsPadding: Boolean = true,
+    collapseFraction: Float = 0f,
+    ambientTint: Color? = null,
+    navigationIcon: (@Composable () -> Unit)? = null,
+    titleContent: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    searchButtonTestTag: String = "topbar_search_button",
+    modifier: Modifier = Modifier,
+    onSearch: ((String) -> Unit)? = null,
+    titleAlpha: Float = 1f,
+    ambientGlowAlpha: Float = 0.12f,
+) {
+    val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
+    val layoutDirection = LocalLayoutDirection.current
+    val feedback = LocalRavenFeedback.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
+    var wasExpanded by remember { mutableStateOf(searchExpanded) }
+
+    val targetProgress = if (searchExpanded) 1f else 0f
+    val expandProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = if (motionReduced) {
+            snap()
+        } else {
+            RavenMotion.responsiveSpringSpec()
+        },
+        label = "ravenExpandableSearchProgress",
+    )
+    val isAnimating = !motionReduced && abs(expandProgress - targetProgress) > 0.001f
+
+    val collapseSearch = {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        if (searchQuery.isNotEmpty()) {
+            onSearchQueryChange("")
+        }
+        onSearchExpandedChange(false)
+    }
+
+    BackHandler(enabled = searchExpanded) {
+        collapseSearch()
+    }
+
+    LaunchedEffect(searchExpanded) {
+        if (searchExpanded) {
+            wasExpanded = true
+            yield()
+            runCatching { searchFocusRequester.requestFocus() }
+            keyboardController?.show()
+        } else if (wasExpanded) {
+            wasExpanded = false
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
+    }
+
+    val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+    val clampedTitleAlpha = if (titleAlpha.isFinite()) titleAlpha.coerceIn(0f, 1f) else 1f
+    val baseTitleStyle = MaterialTheme.typography.titleLarge
+    val collapsedTitleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+    val resolvedTitleStyle = rememberRavenInterpolatedTextStyle(
+        restStyle = baseTitleStyle,
+        emphasizedStyle = collapsedTitleStyle,
+        fraction = clampedCollapse,
+        restWidth = 100f,
+        emphasizedWidth = 98f,
+    )
+
+    RavenTopBarContainer(
+        modifier = modifier,
+        frosted = frosted,
+        frostedFraction = frostedFraction,
+        showBottomHairline = showBottomHairline,
+        applyStatusBarsPadding = applyStatusBarsPadding,
+        ambientTint = ambientTint,
+        ambientGlowAlpha = ambientGlowAlpha,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .ravenMotionFrameRate(active = isAnimating),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!searchExpanded || expandProgress < 0.99f) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = (1f - expandProgress * 2.2f).coerceIn(0f, 1f)
+                            if (!motionReduced) {
+                                val sign = if (layoutDirection == LayoutDirection.Rtl) 1f else -1f
+                                translationX = sign * expandProgress * 12.dp.toPx()
+                            }
+                        }
+                        .then(if (searchExpanded) Modifier.clearAndSetSemantics {} else Modifier),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (navigationIcon != null) {
+                        navigationIcon()
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        when {
+                            titleContent != null -> titleContent()
+                            !title.isNullOrBlank() -> {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                    modifier = Modifier
+                                        .graphicsLayer { alpha = clampedTitleAlpha }
+                                        .then(
+                                            if (clampedTitleAlpha < 0.5f) {
+                                                Modifier.clearAndSetSemantics {}
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                ) {
+                                    Text(
+                                        text = title,
+                                        style = resolvedTitleStyle,
+                                        color = colors.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.semantics { heading() },
+                                    )
+                                    if (!subtitle.isNullOrBlank()) {
+                                        Text(
+                                            text = subtitle,
+                                            style = MaterialTheme.typography.bodySmall.tabular(),
+                                            color = colors.inkSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        actions()
+                        val searchBtnInteraction = remember { MutableInteractionSource() }
+                        IconButton(
+                            onClick = {
+                                feedback.perform(RavenFeedbackEffect.TAP)
+                                onSearchExpandedChange(true)
+                            },
+                            enabled = !searchExpanded,
+                            interactionSource = searchBtnInteraction,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .ravenSquashPress(interactionSource = searchBtnInteraction)
+                                .testTag(searchButtonTestTag),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                RavenMorphIcon(
+                                    glyph = RavenMorphIcons.SearchOutline,
+                                    tint = if (searchQuery.isNotBlank()) colors.crimson else colors.inkPrimary,
+                                    size = 21.dp,
+                                    strokeWidth = 1.9.dp,
+                                    springPreset = MorphSpringPreset.SNAPPY,
+                                    contentDescription = "搜索",
+                                )
+                                if (searchQuery.isNotBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.crimson),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (searchExpanded || expandProgress > 0.01f) {
+                val cancelFraction = ((expandProgress - 0.15f) / 0.85f).coerceIn(0f, 1f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (!searchExpanded) Modifier.clearAndSetSemantics {} else Modifier),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .layout { measurable, constraints ->
+                                val collapsedPx = 48.dp.roundToPx().coerceAtMost(constraints.maxWidth)
+                                val widthPx = computeExpandingSearchWidthPx(
+                                    progress = expandProgress,
+                                    collapsedWidthPx = collapsedPx,
+                                    expandedWidthPx = constraints.maxWidth,
+                                )
+                                val placeable = measurable.measure(
+                                    constraints.copy(minWidth = widthPx, maxWidth = widthPx),
+                                )
+                                layout(constraints.maxWidth, placeable.height) {
+                                    placeable.placeRelative(
+                                        x = constraints.maxWidth - widthPx,
+                                        y = 0,
+                                    )
+                                }
+                            },
+                    ) {
+                        RavenSearchField(
+                            query = searchQuery,
+                            onQueryChange = onSearchQueryChange,
+                            placeholder = searchPlaceholder,
+                            onSearch = { submitted ->
+                                keyboardController?.hide()
+                                onSearch?.invoke(submitted)
+                            },
+                            focusRequester = searchFocusRequester,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onPreviewKeyEvent { keyEvent ->
+                                    if (
+                                        keyEvent.type == KeyEventType.KeyUp &&
+                                        keyEvent.key == Key.Escape &&
+                                        searchQuery.isEmpty()
+                                    ) {
+                                        collapseSearch()
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
+                        )
+                    }
+
+                    val cancelInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .graphicsLayer {
+                                alpha = cancelFraction
+                                if (!motionReduced) {
+                                    val sign = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
+                                    translationX = sign * (1f - cancelFraction) * 8.dp.toPx()
+                                }
+                            }
+                            .clip(RavenShapes.PillShape)
+                            .ravenSpringPress(interactionSource = cancelInteraction)
+                            .clickable(
+                                enabled = searchExpanded,
+                                interactionSource = cancelInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = {
+                                    feedback.perform(RavenFeedbackEffect.TAP)
+                                    collapseSearch()
+                                },
+                            )
+                            .semantics { contentDescription = "取消搜索" }
+                            .padding(horizontal = 8.dp)
+                            .testTag("topbar_search_cancel"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "取消",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.crimson,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

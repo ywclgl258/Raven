@@ -2,14 +2,20 @@ package com.raven.app.feature.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -20,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +34,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -34,15 +43,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
-import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
-import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.TagTranslationEntry
@@ -90,6 +99,23 @@ fun TagDictionaryScreenContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
+    val density = LocalDensity.current
+    val listState = rememberLazyListState()
+    val scrollFrostedFraction by rememberRavenTopBarScrollFraction(listState = listState)
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var measuredTopBarHeightDp by remember { mutableStateOf(0.dp) }
+    val topBarClearance = if (measuredTopBarHeightDp > 0.dp) {
+        measuredTopBarHeightDp
+    } else {
+        statusBarTop + 60.dp
+    }
+    var searchExpanded by rememberSaveable { mutableStateOf(uiState.searchQuery.isNotEmpty()) }
+    LaunchedEffect(uiState.searchQuery) {
+        if (uiState.searchQuery.isNotEmpty()) {
+            searchExpanded = true
+        }
+    }
     var showClearCommunitySheet by rememberSaveable { mutableStateOf(false) }
     var showEditorSheet by rememberSaveable { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<TagTranslationEntry?>(null) }
@@ -110,35 +136,23 @@ fun TagDictionaryScreenContent(
         )
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
             .testTag("tag_dictionary_screen"),
     ) {
-        RavenTopBar(
-            title = "标签中文词典",
-            subtitle = summarySubtitle,
-            navigationIcon = {
-                IconButton(
-                    onClick = navigator::navigateBack,
-                    modifier = Modifier.testTag("tag_dictionary_back_button"),
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-        )
-
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            state = listState,
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = topBarClearance + 14.dp,
+                bottom = navBarBottom + 14.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .testTag("tag_dictionary_list"),
         ) {
             val feedback = uiState.feedbackMessage
@@ -223,30 +237,39 @@ fun TagDictionaryScreenContent(
 
             // 2. 自定义中文译名
             item(key = "tag_dict_custom_controls") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        RavenSearchField(
-                            query = uiState.searchQuery,
-                            onQueryChange = onSearchQueryChange,
-                            placeholder = "筛选自定义英文标签或中文译名",
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("tag_dictionary_search_field"),
+                        Text(
+                            text = "自定义中文译名",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.inkPrimary,
                         )
-                        SettingsPrimaryButton(
-                            text = "新增",
-                            icon = RavenIcons.Outlined.Add,
-                            onClick = {
-                                editingEntry = null
-                                showEditorSheet = true
+                        Text(
+                            text = if (uiState.searchQuery.isBlank()) {
+                                "点击右上角搜索筛选，或新增自定义译名"
+                            } else {
+                                "筛选中：${uiState.searchQuery}"
                             },
-                            modifier = Modifier.testTag("tag_dictionary_add_custom_button"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkSecondary,
                         )
                     }
+                    SettingsPrimaryButton(
+                        text = "新增",
+                        icon = RavenIcons.Outlined.Add,
+                        onClick = {
+                            editingEntry = null
+                            showEditorSheet = true
+                        },
+                        modifier = Modifier.testTag("tag_dictionary_add_custom_button"),
+                    )
                 }
             }
 
@@ -309,6 +332,37 @@ fun TagDictionaryScreenContent(
                 }
             }
         }
+
+        RavenExpandableSearchTopBar(
+            title = "标签中文词典",
+            subtitle = summarySubtitle,
+            searchQuery = uiState.searchQuery,
+            onSearchQueryChange = onSearchQueryChange,
+            searchExpanded = searchExpanded,
+            onSearchExpandedChange = { searchExpanded = it },
+            searchPlaceholder = "筛选自定义英文标签或中文译名",
+            frostedFraction = if (searchExpanded) 1f else scrollFrostedFraction,
+            navigationIcon = {
+                IconButton(
+                    onClick = navigator::navigateBack,
+                    modifier = Modifier.testTag("tag_dictionary_back_button"),
+                ) {
+                    Icon(
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                        contentDescription = "返回",
+                        tint = colors.inkPrimary,
+                    )
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .testTag("tag_dictionary_search_field")
+                .onSizeChanged { size ->
+                    if (size.height > 0) {
+                        measuredTopBarHeightDp = with(density) { size.height.toDp() }
+                    }
+                },
+        )
     }
 
     if (showClearCommunitySheet) {

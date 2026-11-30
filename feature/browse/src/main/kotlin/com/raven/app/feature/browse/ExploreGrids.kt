@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -31,6 +33,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenGalleryCardSkeleton
@@ -58,8 +61,9 @@ internal fun ExploreVideoGrid(
     badgeProvider: ((MediaItem) -> String?)? = null,
     scrollResetKey: Any? = null,
     onAtTopChange: ((Boolean) -> Unit)? = null,
+    gridState: LazyGridState = rememberLazyGridState(),
+    topContentPadding: Dp = 12.dp,
 ) {
-    val gridState = rememberLazyGridState()
     var lastResetKey by remember { mutableStateOf(scrollResetKey) }
     LaunchedEffect(scrollResetKey) {
         if (lastResetKey != scrollResetKey) {
@@ -122,7 +126,12 @@ internal fun ExploreVideoGrid(
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(columns),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = topContentPadding,
+                bottom = 12.dp,
+            ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
@@ -181,8 +190,9 @@ internal fun ExploreGalleryGrid(
     badgeProvider: ((MediaItem) -> String?)? = null,
     scrollResetKey: Any? = null,
     onAtTopChange: ((Boolean) -> Unit)? = null,
+    gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+    topContentPadding: Dp = 12.dp,
 ) {
-    val gridState = rememberLazyStaggeredGridState()
     val aspectRatioCache = remember(siteId) { mutableStateMapOf<String, Float>() }
     var lastResetKey by remember { mutableStateOf(scrollResetKey) }
     LaunchedEffect(scrollResetKey) {
@@ -241,7 +251,12 @@ internal fun ExploreGalleryGrid(
         LazyVerticalStaggeredGrid(
             state = gridState,
             columns = StaggeredGridCells.Fixed(columns),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 12.dp,
+                top = topContentPadding,
+                bottom = 12.dp,
+            ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalItemSpacing = 12.dp,
             modifier = Modifier

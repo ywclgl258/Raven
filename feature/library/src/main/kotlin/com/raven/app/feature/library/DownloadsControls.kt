@@ -36,12 +36,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
+import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
-import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenDangerButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
@@ -58,21 +59,14 @@ internal fun DownloadsSearchAndPresentationRow(
     onToggleFilters: () -> Unit,
     onOpenLayoutSheet: () -> Unit,
     horizontalPadding: Dp = 16.dp,
+    showInlineSearch: Boolean = true,
+    searchExpanded: Boolean = false,
+    onSearchExpandedChange: (Boolean) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = horizontalPadding),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RavenSearchField(
-            query = uiState.searchQuery,
-            onQueryChange = onQueryChange,
-            placeholder = "搜索标题、标签、站点或分组…",
-            modifier = Modifier.weight(1f),
-        )
+    val summaryText = "已完成 ${uiState.completedCount} 项 · ${RavenFormatters.formatByteSize(uiState.totalCompletedBytes)}"
+
+    val filterAndSortButtons: @Composable () -> Unit = {
         IconButton(
             onClick = onToggleFilters,
             modifier = Modifier
@@ -112,6 +106,48 @@ internal fun DownloadsSearchAndPresentationRow(
                     colors.inkPrimary
                 },
             )
+        }
+    }
+
+    if (showInlineSearch) {
+        LibraryExpandableInlineSearchRow(
+            query = uiState.searchQuery,
+            onQueryChange = onQueryChange,
+            expanded = searchExpanded,
+            onExpandedChange = onSearchExpandedChange,
+            placeholder = "搜索标题、标签、站点或分组…",
+            searchButtonTestTag = "downloads_search_button",
+            searchButtonContainer = true,
+            modifier = Modifier.padding(horizontal = horizontalPadding),
+            leadingContent = {
+                Text(
+                    text = summaryText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            },
+            trailingActions = { filterAndSortButtons() },
+        )
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = summaryText,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            filterAndSortButtons()
         }
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenAnimatedCounter
+import com.raven.app.core.designsystem.component.RavenCollapsingLargeTitleTopBar
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChip
@@ -43,9 +45,10 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenLargeTitleHeader
 import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.component.RavenStatusPill
-import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.rememberRavenLargeTitleCollapseFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -66,32 +69,29 @@ fun StatsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
+    val listState = rememberLazyListState()
+    val collapseFraction by rememberRavenLargeTitleCollapseFraction(listState)
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
             .testTag("stats_screen"),
     ) {
-        RavenTopBar(
-            title = "观看与阅读统计",
-            subtitle = "本地数据实时汇总",
-            navigationIcon = {
-                IconButton(onClick = navigator::navigateBack) {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-        )
-
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            item(key = "stats_large_title") {
+                RavenLargeTitleHeader(
+                    title = "观看与阅读统计",
+                    subtitle = "本地数据实时汇总",
+                    collapseFraction = collapseFraction,
+                )
+            }
+
             item(key = "stats_range_filters") {
                 RavenFilterChipRow(
                     items = StatsTimeRange.entries,
@@ -360,6 +360,24 @@ fun StatsScreen(
                 }
             }
         }
+
+        RavenCollapsingLargeTitleTopBar(
+            title = "观看与阅读统计",
+            subtitle = "本地数据实时汇总",
+            collapseFraction = collapseFraction,
+            ambientTint = colors.crimson,
+            ambientGlowAlpha = 0.10f,
+            navigationIcon = {
+                IconButton(onClick = navigator::navigateBack) {
+                    Icon(
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                        contentDescription = "返回",
+                        tint = colors.inkPrimary,
+                    )
+                }
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 }
 

@@ -10,14 +10,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -25,12 +28,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -49,12 +55,12 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
-import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.MediaItem
@@ -458,6 +464,19 @@ fun HistoryScreen(
 
     var shelfPickerTargets by remember { mutableStateOf<List<HistoryEntryUi>?>(null) }
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    val effectiveSearchExpanded = searchExpanded || uiState.searchQuery.isNotEmpty()
+    val listState = rememberLazyListState()
+    val scrollFraction by rememberRavenTopBarScrollFraction(listState)
+    val density = LocalDensity.current
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val fallbackTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    val listTopPadding = if (topBarHeightPx > 0) {
+        with(density) { topBarHeightPx.toDp() } + 8.dp
+    } else {
+        fallbackTopPadding
+    }
+    val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
 
     Column(
         modifier = modifier
@@ -465,52 +484,13 @@ fun HistoryScreen(
             .background(colors.canvas)
             .testTag("history_screen"),
     ) {
-        RavenTopBar(
-            title = "观看与阅读历史",
-            subtitle = "共 ${uiState.entries.size} / ${uiState.totalCount} 条",
-            navigationIcon = {
-                IconButton(onClick = navigator::navigateBack) {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-            actions = {
-                IconButton(
-                    onClick = { viewModel.toggleSelectionMode() },
-                    modifier = Modifier.testTag("history_multiselect_button"),
-                ) {
-                    Icon(
-                        imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
-                        contentDescription = "批量管理",
-                        tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
-                    )
-                }
-                if (uiState.totalCount > 0) {
-                    IconButton(
-                        onClick = { showClearConfirm = true },
-                        modifier = Modifier.testTag("history_clear_button"),
-                    ) {
-                        Icon(
-                            imageVector = RavenIcons.Outlined.DeleteOutline,
-                            contentDescription = "清空历史",
-                            tint = colors.inkSecondary,
-                        )
-                    }
-                }
-            },
-        )
-
         var confirmBulkRemove by remember { mutableStateOf(false) }
         val snackbarHost = remember { SnackbarHostState() }
-        val listState = rememberLazyListState()
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(top = listTopPadding, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
             if (!uiState.message.isNullOrBlank()) {
@@ -522,15 +502,6 @@ fun HistoryScreen(
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
-            }
-
-            item(key = "hist_search") {
-                RavenSearchField(
-                    query = uiState.searchQuery,
-                    onQueryChange = viewModel::updateSearchQuery,
-                    placeholder = "搜索历史记录标题或站点…",
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
             }
 
             item(key = "hist_media_chips") {
@@ -664,6 +635,57 @@ fun HistoryScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 18.dp, bottom = 22.dp),
+            )
+            RavenExpandableSearchTopBar(
+                title = "观看与阅读历史",
+                subtitle = "共 ${uiState.entries.size} / ${uiState.totalCount} 条",
+                searchQuery = uiState.searchQuery,
+                onSearchQueryChange = viewModel::updateSearchQuery,
+                searchExpanded = effectiveSearchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                searchPlaceholder = "搜索历史记录标题或站点…",
+                frostedFraction = topBarFrostedFraction,
+                showBottomHairline = topBarFrostedFraction > 0.05f,
+                collapseFraction = scrollFraction,
+                ambientTint = colors.crimson,
+                ambientGlowAlpha = 0.08f,
+                navigationIcon = {
+                    IconButton(onClick = navigator::navigateBack) {
+                        Icon(
+                            imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                            contentDescription = "返回",
+                            tint = colors.inkPrimary,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { viewModel.toggleSelectionMode() },
+                        modifier = Modifier.testTag("history_multiselect_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
+                            contentDescription = "批量管理",
+                            tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
+                        )
+                    }
+                    if (uiState.totalCount > 0) {
+                        IconButton(
+                            onClick = { showClearConfirm = true },
+                            modifier = Modifier.testTag("history_clear_button"),
+                        ) {
+                            Icon(
+                                imageVector = RavenIcons.Outlined.DeleteOutline,
+                                contentDescription = "清空历史",
+                                tint = colors.inkSecondary,
+                            )
+                        }
+                    }
+                },
+                searchButtonTestTag = "history_search_button",
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .onSizeChanged { topBarHeightPx = it.height },
             )
         }
 

@@ -27,9 +27,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,6 +60,7 @@ import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -114,11 +115,12 @@ internal fun CinemaVideoHome(
     val showSiteSwitchCard = uiState.showSiteSwitchTutorial && !uiState.showHomeTutorial
     val showLimitedNotice = uiState.showLimitedTagBlockNotice && !dismissedLimitedNotice
 
-    // Phase 3: Sample low-saturation dominant ambient color from the lead Hero cover (alpha <= 0.18f).
-    val leadHero = uiState.heroItems.firstOrNull()
+    // Phase 3: Sample low-saturation dominant ambient color from the active Hero cover (alpha <= 0.18f).
+    var activeHeroIndex by remember(activeSite.id) { mutableIntStateOf(0) }
+    val activeHero = uiState.heroItems.getOrNull(activeHeroIndex) ?: uiState.heroItems.firstOrNull()
     var sampledAmbientColor by remember(activeSite.id) { mutableStateOf(colors.crimson) }
-    LaunchedEffect(leadHero?.coverUrl, activeSite.id, motionReduced, safeCoverMode) {
-        val coverUrl = leadHero?.coverUrl.orEmpty()
+    LaunchedEffect(activeHero?.coverUrl, activeSite.id, motionReduced, safeCoverMode) {
+        val coverUrl = activeHero?.coverUrl.orEmpty()
         if (coverUrl.isBlank() || motionReduced || safeCoverMode) {
             sampledAmbientColor = colors.crimson
             return@LaunchedEffect
@@ -151,11 +153,7 @@ internal fun CinemaVideoHome(
 
     // Keyed on `listState` so switching sites (which rebuilds the state via `key(activeSite.id)`)
     // never leaves the top bar bound to the previous site's scroll position.
-    val isScrolled by remember(listState) {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36
-        }
-    }
+    val scrollFraction by rememberRavenTopBarScrollFraction(listState, thresholdDp = 80.dp)
 
     // Infinite scroll trigger when approaching bottom of primary stream.
     // Suppressed while a pagination error is showing so a failed page cannot be re-requested on
@@ -316,6 +314,7 @@ internal fun CinemaVideoHome(
                                         primaryActionLabel = if (isAudioSite) "立即收听" else "播放",
                                         ambientTint = heroAmbientTint,
                                         ambientGlowAlpha = RavenMotion.clampAmbientGlowAlpha(0.15f),
+                                        onCurrentPageChanged = { page -> activeHeroIndex = page },
                                         modifier = Modifier.testTag("hero_play_button"),
                                     )
                                 }
@@ -544,13 +543,15 @@ internal fun CinemaVideoHome(
 
         // Floating frosted top bar overlaying the full-bleed Hero Banner cleanly
         RavenTopBar(
-            frosted = isScrolled || uiState.heroItems.isEmpty(),
-            showBottomHairline = isScrolled,
+            frostedFraction = if (uiState.heroItems.isEmpty()) 1f else scrollFraction,
+            showBottomHairline = scrollFraction > 0.08f,
+            ambientTint = heroAmbientTint,
+            ambientGlowAlpha = RavenMotion.clampAmbientGlowAlpha(0.14f),
             titleContent = {
                 Box(modifier = Modifier.testTag("site_switcher_pill")) {
                     RavenSiteSwitcherPill(
                         site = activeSite,
-                        frosted = !isScrolled && uiState.heroItems.isNotEmpty(),
+                        frosted = scrollFraction < 0.35f && uiState.heroItems.isNotEmpty(),
                         onClick = onOpenSiteSwitcher,
                     )
                 }

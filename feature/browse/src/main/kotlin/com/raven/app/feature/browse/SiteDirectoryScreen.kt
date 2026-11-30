@@ -25,6 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,15 +46,15 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenErrorState
+import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
-import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusPill
-import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -427,6 +430,14 @@ fun SiteDirectoryScreenContent(
 ) {
     val colors = LocalRavenColors.current
     val listState = rememberLazyListState()
+    val topBarScrollFraction by rememberRavenTopBarScrollFraction(listState, thresholdDp = 56.dp)
+    var searchExpanded by rememberSaveable { mutableStateOf(uiState.filterQuery.isNotBlank()) }
+    LaunchedEffect(uiState.filterQuery) {
+        if (uiState.filterQuery.isNotBlank()) {
+            searchExpanded = true
+        }
+    }
+    val effectiveSearchExpanded = searchExpanded || uiState.filterQuery.isNotBlank()
 
     LaunchedEffect(listState, uiState.hasMore, uiState.isLoadingMore, uiState.paginationErrorMessage, uiState.entries.size) {
         snapshotFlow {
@@ -454,10 +465,17 @@ fun SiteDirectoryScreenContent(
             .background(colors.canvas)
             .testTag("browse_site_directory_screen"),
     ) {
-        RavenTopBar(
+        RavenExpandableSearchTopBar(
             title = activeSectionTitle,
             subtitle = uiState.site?.displayName,
+            searchQuery = uiState.filterQuery,
+            onSearchQueryChange = onFilterQueryChange,
+            searchExpanded = effectiveSearchExpanded,
+            onSearchExpandedChange = { searchExpanded = it },
+            searchPlaceholder = "在已加载的目录中筛选（支持中文标签）…",
+            frostedFraction = topBarScrollFraction,
             showBottomHairline = false,
+            onSearch = { onSubmitRemoteFilter() },
             navigationIcon = {
                 IconButton(
                     onClick = navigator::navigateBack,
@@ -480,19 +498,7 @@ fun SiteDirectoryScreenContent(
                 onItemSelected = { onSelectSection(it.id) },
                 keyProvider = { it.id },
                 contentPadding = PaddingValues(horizontal = 16.dp),
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            RavenSearchField(
-                query = uiState.filterQuery,
-                onQueryChange = onFilterQueryChange,
-                onSearch = { onSubmitRemoteFilter() },
-                placeholder = "在已加载的目录中筛选（支持中文标签）…",
+                modifier = Modifier.padding(bottom = 4.dp),
             )
         }
 

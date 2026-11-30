@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCollapsingLargeTitleTopBar
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenGalleryCard
@@ -43,6 +45,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenLargeTitleHeader
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
@@ -50,8 +53,8 @@ import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSkeletonBox
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.component.rememberRavenLargeTitleCollapseFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -84,37 +87,32 @@ fun ProfileScreenContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
+    val listState = rememberLazyListState()
+    val collapseFraction by rememberRavenLargeTitleCollapseFraction(listState)
+    val profileSubtitle = if (uiState.isIncognito) "无痕模式 · 个人消费动态" else "续看、历史、订阅与统计"
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
             .testTag("profile_screen"),
     ) {
-        RavenTopBar(
-            title = "我的",
-            subtitle = if (uiState.isIncognito) "无痕模式 · 个人消费动态" else "续看、历史、订阅与统计",
-            actions = {
-                IconButton(
-                    onClick = navigator::openSettings,
-                    modifier = Modifier.testTag("profile_settings_button"),
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.Outlined.Settings,
-                        contentDescription = "设置",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-        )
-
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("profile_list"),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            item(key = "profile_large_title") {
+                RavenLargeTitleHeader(
+                    title = "我的",
+                    subtitle = profileSubtitle,
+                    collapseFraction = collapseFraction,
+                )
+            }
+
             if (uiState.isLoading) {
                 item(key = "profile_loading") {
                     ProfileLoadingPlaceholder(modifier = Modifier.padding(horizontal = 16.dp))
@@ -226,6 +224,27 @@ fun ProfileScreenContent(
                 }
             }
         }
+
+        RavenCollapsingLargeTitleTopBar(
+            title = "我的",
+            subtitle = profileSubtitle,
+            collapseFraction = collapseFraction,
+            ambientTint = if (uiState.isIncognito) null else colors.crimson,
+            ambientGlowAlpha = 0.10f,
+            actions = {
+                IconButton(
+                    onClick = navigator::openSettings,
+                    modifier = Modifier.testTag("profile_settings_button"),
+                ) {
+                    Icon(
+                        imageVector = RavenIcons.Outlined.Settings,
+                        contentDescription = "设置",
+                        tint = colors.inkPrimary,
+                    )
+                }
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 }
 

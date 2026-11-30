@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -290,7 +292,7 @@ private fun filterChipRimModifier(
 
 /**
  * Horizontally scrollable row of [RavenFilterChip] options backed by a shared spring-gliding
- * highlight pill ([RavenHighlightContainer]).
+ * highlight pill ([RavenHighlightContainer]) and dynamic horizontal edge fade.
  */
 @Composable
 fun <T> RavenFilterChipRow(
@@ -302,6 +304,7 @@ fun <T> RavenFilterChipRow(
     keyProvider: ((T) -> Any)? = null,
     iconProvider: ((T) -> ImageVector?)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = LocalRavenColors.current
     val activeKey: Any? = selectedItem?.let { item -> keyProvider?.invoke(item) ?: item }
@@ -312,9 +315,12 @@ fun <T> RavenFilterChipRow(
         containerColor = colors.primaryCtaContainer,
         borderColor = colors.lightRimTop,
         borderWidth = 0.5.dp,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .ravenHorizontalEdgeFade(listState = listState),
     ) { highlightState ->
         LazyRow(
+            state = listState,
             modifier = Modifier.fillMaxWidth(),
             contentPadding = contentPadding,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -26,10 +26,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
@@ -56,7 +59,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -67,6 +72,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenCollapsingLargeTitleTopBar
 import com.raven.app.core.designsystem.component.RavenExpandableSection
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
@@ -74,17 +80,21 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
+import com.raven.app.core.designsystem.component.RavenLargeTitleHeader
 import com.raven.app.core.designsystem.component.RavenListDetailItem
 import com.raven.app.core.designsystem.component.RavenListDetailLayout
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.rememberRavenLargeTitleCollapseFraction
+import com.raven.app.core.designsystem.component.resolveListDetailExpanded
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.rememberRavenWindowWidthDp
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
 import com.raven.app.core.model.RavenRoute
@@ -122,7 +132,17 @@ private fun LazyListScope.settingsGroup(
     selectedGroup: SettingsGroup?,
     content: @Composable LazyItemScope.() -> Unit,
 ) {
-    if (selectedGroup == null || selectedGroup == group) item(key = group.key, content = content)
+    if (selectedGroup == null || selectedGroup == group) {
+        item(key = group.key) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                content()
+            }
+        }
+    }
 }
 
 @Composable
@@ -339,8 +359,18 @@ fun SettingsScreenContent(
     privacyExtras: @Composable () -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
+    val density = LocalDensity.current
+    val isWide = resolveListDetailExpanded(rememberRavenWindowWidthDp())
     val compactListState = rememberLazyListState()
     val detailListState = rememberLazyListState()
+    val compactCollapseFraction by rememberRavenLargeTitleCollapseFraction(listState = compactListState)
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var measuredTopBarHeightDp by remember { mutableStateOf(0.dp) }
+    val topBarClearance = if (measuredTopBarHeightDp > 0.dp) {
+        measuredTopBarHeightDp
+    } else {
+        statusBarTop + 60.dp
+    }
     val showAccounts = route.section == "accounts"
     val showPrivacy = route.section == "privacy"
     val requestedDiagnostics = route.diagnosticsSiteId?.takeIf(String::isNotBlank)?.let(SiteId::of)
@@ -354,8 +384,9 @@ fun SettingsScreenContent(
     var activeSheet by rememberSaveable { mutableStateOf(SettingsSheetKind.NONE) }
     var accountsExpanded by rememberSaveable(route.section) { mutableStateOf(showAccounts) }
     LaunchedEffect(route) {
-        if (showAccounts) compactListState.scrollToItem(SettingsGroup.SITES.ordinal)
-        if (showPrivacy) compactListState.scrollToItem(SettingsGroup.PRIVACY.ordinal)
+        // Item 0 in compact single-pane mode is RavenLargeTitleHeader.
+        if (showAccounts) compactListState.scrollToItem(SettingsGroup.SITES.ordinal + 1)
+        if (showPrivacy) compactListState.scrollToItem(SettingsGroup.PRIVACY.ordinal + 1)
         if (requestedDiagnostics != null) {
             onOpenDiagnostics(requestedDiagnostics)
             activeSheet = SettingsSheetKind.DIAGNOSTICS
@@ -366,29 +397,12 @@ fun SettingsScreenContent(
     val activeSiteId = activeSite?.id ?: uiState.settings.activeSiteId
     val signedInCount = uiState.authSites.count { it.authState.isAuthenticated }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
             .testTag("settings_screen"),
     ) {
-        RavenTopBar(
-            title = "设置",
-            subtitle = "渡鸦 Raven 偏好与安全中心",
-            navigationIcon = {
-                IconButton(
-                    onClick = navigator::navigateBack,
-                    modifier = Modifier.testTag("settings_back_button"),
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
-                    )
-                }
-            },
-        )
-
         val feedback = uiState.feedbackMessage
         val snackbarHost = remember { SnackbarHostState() }
         // 结果跟着用户当前位置走，不再只在列表顶部那条看不见的 banner 里。
@@ -400,11 +414,16 @@ fun SettingsScreenContent(
         }
 
         RavenListDetailLayout(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxSize(),
             listPane = {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().testTag("settings_category_list"),
-                    contentPadding = PaddingValues(12.dp),
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = topBarClearance + 12.dp,
+                        bottom = 12.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(SettingsGroup.entries, key = { it.key }) { group ->
@@ -427,12 +446,26 @@ fun SettingsScreenContent(
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                contentPadding = PaddingValues(
+                    top = if (expanded) topBarClearance + 14.dp else topBarClearance,
+                    bottom = 24.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("settings_list"),
             ) {
+            if (!expanded) {
+                item(key = "settings_large_title_header") {
+                    RavenLargeTitleHeader(
+                        title = "设置",
+                        subtitle = "渡鸦 Raven 偏好与安全中心",
+                        collapseFraction = compactCollapseFraction,
+                        topSpacerHeight = 0.dp,
+                        applyStatusBarsPadding = false,
+                    )
+                }
+            }
             // 1. 通用与外观
             settingsGroup(SettingsGroup.GENERAL, groupFilter) {
                 SettingsGeneralGroup(
@@ -823,6 +856,43 @@ fun SettingsScreenContent(
                     .padding(bottom = 12.dp),
             )
         }
+        }
+
+        val topBarBackButton: @Composable () -> Unit = {
+            IconButton(
+                onClick = navigator::navigateBack,
+                modifier = Modifier.testTag("settings_back_button"),
+            ) {
+                Icon(
+                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                    contentDescription = "返回",
+                    tint = colors.inkPrimary,
+                )
+            }
+        }
+        val topBarMeasureModifier = Modifier
+            .align(Alignment.TopCenter)
+            .onSizeChanged { size ->
+                if (size.height > 0) {
+                    measuredTopBarHeightDp = with(density) { size.height.toDp() }
+                }
+            }
+        if (isWide) {
+            RavenTopBar(
+                title = "设置",
+                subtitle = "渡鸦 Raven 偏好与安全中心",
+                frosted = true,
+                navigationIcon = topBarBackButton,
+                modifier = topBarMeasureModifier,
+            )
+        } else {
+            RavenCollapsingLargeTitleTopBar(
+                title = "设置",
+                subtitle = "渡鸦 Raven 偏好与安全中心",
+                collapseFraction = compactCollapseFraction,
+                navigationIcon = topBarBackButton,
+                modifier = topBarMeasureModifier,
+            )
         }
     }
 

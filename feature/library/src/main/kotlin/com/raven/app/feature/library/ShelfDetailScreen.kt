@@ -11,16 +11,21 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,21 +42,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
-import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -145,11 +154,24 @@ internal fun ShelfDetailScreenBody(
 ) {
     val colors = LocalRavenColors.current
     var showFilters by rememberSaveable { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var showSortSheet by rememberSaveable { mutableStateOf(false) }
     var showOfflinePrepSheet by rememberSaveable { mutableStateOf(false) }
     var showEditSheet by rememberSaveable { mutableStateOf(false) }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     var activeEntryMenu by remember { mutableStateOf<ShelfEntryUi?>(null) }
+    val effectiveSearchExpanded = searchExpanded || uiState.filterState.searchQuery.isNotEmpty()
+    val listState = rememberLazyListState()
+    val scrollFraction by rememberRavenTopBarScrollFraction(listState)
+    val density = LocalDensity.current
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val fallbackTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    val listTopPadding = if (topBarHeightPx > 0) {
+        with(density) { topBarHeightPx.toDp() } + 8.dp
+    } else {
+        fallbackTopPadding
+    }
+    val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
 
     val availableSorts = remember(uiState.isSmartShelf) {
         if (uiState.isSmartShelf) {
@@ -159,81 +181,49 @@ internal fun ShelfDetailScreenBody(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
             .testTag(screenTestTag),
     ) {
-        RavenTopBar(
-            title = uiState.title.ifBlank { if (uiState.isSmartShelf) "智能片单" else "片单详情" },
-            subtitle = "${uiState.visibleEntries.size} / ${uiState.totalItemCount} 项 · ${uiState.filterState.viewSort.label}",
-            navigationIcon = {
-                IconButton(onClick = navigator::navigateBack) {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = "返回",
-                        tint = colors.inkPrimary,
+        if (uiState.isNotFound) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                RavenTopBar(
+                    title = uiState.title.ifBlank { if (uiState.isSmartShelf) "智能片单" else "片单详情" },
+                    subtitle = "${uiState.visibleEntries.size} / ${uiState.totalItemCount} 项 · ${uiState.filterState.viewSort.label}",
+                    navigationIcon = {
+                        IconButton(onClick = navigator::navigateBack) {
+                            Icon(
+                                imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                                contentDescription = "返回",
+                                tint = colors.inkPrimary,
+                            )
+                        }
+                    },
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    RavenEmptyState(
+                        title = if (uiState.isSmartShelf) "智能片单不存在" else "片单不存在",
+                        message = "该片单可能已被删除，或当前路径无效。",
+                        actionLabel = "返回",
+                        onActionClick = navigator::navigateBack,
                     )
                 }
-            },
-            actions = {
-                if (!uiState.isNotFound) {
-                    IconButton(
-                        onClick = { showOfflinePrepSheet = true },
-                        modifier = Modifier.testTag("shelf_offline_prep_button"),
-                    ) {
-                        Icon(
-                            imageVector = RavenIcons.Outlined.CloudDownload,
-                            contentDescription = "离线准备",
-                            tint = colors.inkPrimary,
-                        )
-                    }
-                    IconButton(
-                        onClick = { showSortSheet = true },
-                        modifier = Modifier.testTag("shelf_sort_button"),
-                    ) {
-                        Icon(
-                            imageVector = RavenIcons.AutoMirrored.Sort,
-                            contentDescription = "视图排序",
-                            tint = colors.inkPrimary,
-                        )
-                    }
-                    IconButton(
-                        onClick = { showEditSheet = true },
-                        modifier = Modifier.testTag("shelf_edit_button"),
-                    ) {
-                        Icon(
-                            imageVector = RavenIcons.Outlined.Edit,
-                            contentDescription = "编辑片单",
-                            tint = colors.inkPrimary,
-                        )
-                    }
-                }
-            },
-        )
-
-        if (uiState.isNotFound) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                RavenEmptyState(
-                    title = if (uiState.isSmartShelf) "智能片单不存在" else "片单不存在",
-                    message = "该片单可能已被删除，或当前路径无效。",
-                    actionLabel = "返回",
-                    onActionClick = navigator::navigateBack,
-                )
             }
         } else {
             LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = listTopPadding, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
             if (!uiState.message.isNullOrBlank()) {
                 item(key = "shelf_msg") {
                     LibraryFeedbackBanner(
@@ -256,7 +246,7 @@ internal fun ShelfDetailScreenBody(
                 )
             }
 
-            // In-shelf search + collapsible multi-filter bar
+            // Collapsible multi-filter bar (search moved to top bar)
             item(key = "shelf_search_and_filter") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -266,12 +256,23 @@ internal fun ShelfDetailScreenBody(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RavenSearchField(
-                            query = uiState.filterState.searchQuery,
-                            onQueryChange = onSearchQueryChange,
-                            placeholder = "片单内搜索标题或站点…",
+                        Text(
+                            text = if (uiState.filterState.hasActiveFilters) {
+                                "已筛选 · ${uiState.visibleEntries.size} / ${uiState.totalItemCount} 项"
+                            } else {
+                                "筛选与分类 · 共 ${uiState.visibleEntries.size} 项"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkSecondary,
                             modifier = Modifier.weight(1f),
                         )
+                        if (uiState.filterState.hasActiveFilters) {
+                            RavenTextButton(
+                                text = "重置筛选",
+                                onClick = onResetFilters,
+                                size = RavenButtonSize.Small,
+                            )
+                        }
                         IconButton(
                             onClick = { showFilters = !showFilters },
                             modifier = Modifier
@@ -398,7 +399,67 @@ internal fun ShelfDetailScreenBody(
                     )
                 }
             }
-        }
+            }
+
+            RavenExpandableSearchTopBar(
+                title = uiState.title.ifBlank { if (uiState.isSmartShelf) "智能片单" else "片单详情" },
+                subtitle = "${uiState.visibleEntries.size} / ${uiState.totalItemCount} 项 · ${uiState.filterState.viewSort.label}",
+                searchQuery = uiState.filterState.searchQuery,
+                onSearchQueryChange = onSearchQueryChange,
+                searchExpanded = effectiveSearchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                searchPlaceholder = "片单内搜索标题或站点…",
+                frostedFraction = topBarFrostedFraction,
+                showBottomHairline = topBarFrostedFraction > 0.05f,
+                collapseFraction = scrollFraction,
+                ambientTint = colors.crimson,
+                ambientGlowAlpha = 0.08f,
+                navigationIcon = {
+                    IconButton(onClick = navigator::navigateBack) {
+                        Icon(
+                            imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                            contentDescription = "返回",
+                            tint = colors.inkPrimary,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { showOfflinePrepSheet = true },
+                        modifier = Modifier.testTag("shelf_offline_prep_button"),
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.Outlined.CloudDownload,
+                            contentDescription = "离线准备",
+                            tint = colors.inkPrimary,
+                        )
+                    }
+                    IconButton(
+                        onClick = { showSortSheet = true },
+                        modifier = Modifier.testTag("shelf_sort_button"),
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.AutoMirrored.Sort,
+                            contentDescription = "视图排序",
+                            tint = colors.inkPrimary,
+                        )
+                    }
+                    IconButton(
+                        onClick = { showEditSheet = true },
+                        modifier = Modifier.testTag("shelf_edit_button"),
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.Outlined.Edit,
+                            contentDescription = "编辑片单",
+                            tint = colors.inkPrimary,
+                        )
+                    }
+                },
+                searchButtonTestTag = "shelf_search_button",
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .onSizeChanged { topBarHeightPx = it.height },
+            )
         }
     }
 

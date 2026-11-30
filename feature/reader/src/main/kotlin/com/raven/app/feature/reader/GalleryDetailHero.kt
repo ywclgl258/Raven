@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
@@ -108,6 +109,8 @@ internal fun GalleryHeroHeader(
     onFindSameWork: () -> Unit = {},
     onOpenDownloadSheet: () -> Unit,
     onExportCbz: () -> Unit,
+    topContentInset: Dp = 0.dp,
+    onAmbientTintResolved: ((Color) -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
@@ -155,6 +158,9 @@ internal fun GalleryHeroHeader(
         }
         extractedAmbientColor = sampled
     }
+    LaunchedEffect(extractedAmbientColor, onAmbientTintResolved) {
+        onAmbientTintResolved?.invoke(extractedAmbientColor)
+    }
     val ambientGlowTint by animateColorAsState(
         targetValue = extractedAmbientColor,
         animationSpec = if (motionReduced) snap() else tween(durationMillis = 320),
@@ -165,7 +171,12 @@ internal fun GalleryHeroHeader(
         modifier = Modifier
             .fillMaxWidth()
             .ambientHeroGlow(tint = ambientGlowTint, alpha = 0.14f)
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = topContentInset + 16.dp,
+                bottom = 16.dp,
+            ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         val canReadImages = (detail.pageCount > 0 || detail.pages.isNotEmpty())

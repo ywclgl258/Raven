@@ -21,20 +21,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -43,6 +51,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
@@ -56,6 +65,7 @@ import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ambientHeroGlow
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 import com.raven.app.core.designsystem.theme.rememberRavenInterpolatedTextStyle
 import com.raven.app.core.designsystem.theme.tabular
@@ -63,9 +73,107 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 
 /**
+ * Resolves the effective frosted backdrop fraction (`0f..1f`) for [RavenTopBar].
+ *
+ * - When [frostedFraction] is `null`, falls back to legacy binary [frosted] (`1f` vs `0f`).
+ * - When [frostedFraction] is provided, clamps finite values into `0f..1f` and treats non-finite
+ *   values (`NaN` / `Infinity`) safely as `0f`.
+ */
+fun resolveTopBarFrostedFraction(
+    frosted: Boolean,
+    frostedFraction: Float?,
+): Float = when {
+    frostedFraction == null -> if (frosted) 1f else 0f
+    !frostedFraction.isFinite() -> 0f
+    else -> frostedFraction.coerceIn(0f, 1f)
+}
+
+/**
+ * Resolves the effective ambient glow alpha (`0f..[RavenMotion.AMBIENT_GLOW_MAX_ALPHA]`) for
+ * [RavenTopBar]. In continuous [frostedFraction] mode, scales smoothly with the frosted fraction
+ * so transparent Hero overlays never double-stack ambient glow.
+ */
+fun resolveTopBarAmbientAlpha(
+    ambientTintPresent: Boolean,
+    ambientGlowAlpha: Float,
+    frostedFraction: Float?,
+    frosted: Boolean,
+): Float {
+    if (!ambientTintPresent) return 0f
+    val clamped = RavenMotion.clampAmbientGlowAlpha(ambientGlowAlpha)
+    if (clamped <= 0f) return 0f
+    return if (frostedFraction == null) {
+        clamped
+    } else {
+        clamped * resolveTopBarFrostedFraction(frosted = frosted, frostedFraction = frostedFraction)
+    }
+}
+
+/**
+ * Computes a continuous `0f..1f` top-bar chrome/frost fraction from scroll position.
+ *
+ * Returns `0f` at the top of item `0`, linearly ramps across `0..[thresholdPx]`, and saturates at
+ * `1f` once scrolled past [thresholdPx] or past item `0`.
+ */
+fun computeScrollChromeFraction(
+    firstVisibleItemIndex: Int,
+    firstVisibleItemScrollOffset: Int,
+    thresholdPx: Float,
+): Float {
+    if (firstVisibleItemIndex < 0) return 0f
+    if (!thresholdPx.isFinite() || thresholdPx <= 0f) {
+        return if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0) 1f else 0f
+    }
+    if (firstVisibleItemIndex > 0) return 1f
+    if (firstVisibleItemScrollOffset <= 0) return 0f
+    return (firstVisibleItemScrollOffset.toFloat() / thresholdPx).coerceIn(0f, 1f)
+}
+
+/**
+ * Remembers a [derivedStateOf] top-bar chrome/frost fraction (`0f..1f`) driven by [listState].
+ */
+@Composable
+fun rememberRavenTopBarScrollFraction(
+    listState: LazyListState,
+    thresholdDp: Dp = 72.dp,
+): State<Float> {
+    val thresholdPx = with(LocalDensity.current) { thresholdDp.toPx() }
+    return remember(listState, thresholdPx) {
+        derivedStateOf {
+            computeScrollChromeFraction(
+                firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                thresholdPx = thresholdPx,
+            )
+        }
+    }
+}
+
+/**
+ * Remembers a [derivedStateOf] top-bar chrome/frost fraction (`0f..1f`) driven by [gridState].
+ */
+@Composable
+fun rememberRavenTopBarScrollFraction(
+    gridState: LazyStaggeredGridState,
+    thresholdDp: Dp = 72.dp,
+): State<Float> {
+    val thresholdPx = with(LocalDensity.current) { thresholdDp.toPx() }
+    return remember(gridState, thresholdPx) {
+        derivedStateOf {
+            computeScrollChromeFraction(
+                firstVisibleItemIndex = gridState.firstVisibleItemIndex,
+                firstVisibleItemScrollOffset = gridState.firstVisibleItemScrollOffset,
+                thresholdPx = thresholdPx,
+            )
+        }
+    }
+}
+
+/**
  * Refined OLED / frosted top app bar with Apple HIG spacing, Edge-to-Edge soft status-bar and
- * bottom edge transitions, optical variable-font title morphing (`collapseFraction`), 200% font
- * scale resilience, and specular bottom hairline separator.
+ * bottom edge transitions, optical variable-font title morphing (`collapseFraction`), continuous
+ * scroll-linked frosting (`frostedFraction`), capped ambient micro-glow (`ambientTint`, strictly
+ * `<= 0.18f`), 200% font scale resilience, and specular bottom hairline separator.
  */
 @Composable
 fun RavenTopBar(
@@ -78,12 +186,16 @@ fun RavenTopBar(
     navigationIcon: (@Composable () -> Unit)? = null,
     titleContent: (@Composable () -> Unit)? = null,
     collapseFraction: Float = 0f,
+    frostedFraction: Float? = null,
+    ambientTint: Color? = null,
+    ambientGlowAlpha: Float = 0.12f,
+    titleAlpha: Float = 1f,
+    exposeTitleSemantics: Boolean = !titleAlpha.isFinite() || titleAlpha >= 0.5f,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
-    val reduceTransparency = LocalReduceTransparency.current
-    val showFeather = shouldRenderEdgeToEdgeFeather(reduceTransparency = reduceTransparency, enabled = frosted)
     val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+    val clampedTitleAlpha = if (titleAlpha.isFinite()) titleAlpha.coerceIn(0f, 1f) else 1f
     val baseTitleStyle = MaterialTheme.typography.titleLarge
     val collapsedTitleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
     val resolvedTitleStyle = rememberRavenInterpolatedTextStyle(
@@ -93,67 +205,212 @@ fun RavenTopBar(
         restWidth = 100f,
         emphasizedWidth = 98f,
     )
+
+    RavenTopBarContainer(
+        modifier = modifier,
+        frosted = frosted,
+        frostedFraction = frostedFraction,
+        showBottomHairline = showBottomHairline,
+        applyStatusBarsPadding = applyStatusBarsPadding,
+        ambientTint = ambientTint,
+        ambientGlowAlpha = ambientGlowAlpha,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (navigationIcon != null) {
+                navigationIcon()
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                when {
+                    titleContent != null -> titleContent()
+                    !title.isNullOrBlank() -> {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                            modifier = Modifier
+                                .graphicsLayer { alpha = clampedTitleAlpha }
+                                .then(if (!exposeTitleSemantics) Modifier.clearAndSetSemantics {} else Modifier),
+                        ) {
+                            Text(
+                                text = title,
+                                style = resolvedTitleStyle,
+                                color = colors.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall.tabular(),
+                                    color = colors.inkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                content = actions,
+            )
+        }
+    }
+}
+
+/**
+ * Shared top-bar visual chrome shell backing both [RavenTopBar] and [RavenExpandableSearchTopBar].
+ *
+ * - When [frostedFraction] is `null`, renders legacy binary solid (`colors.canvas`) or full
+ *   [RavenFrostedBox] (`RavenMaterialTier.THIN`) chrome.
+ * - When [frostedFraction] is provided, interpolates transparently from `0f` (clear overlay) to
+ *   `1f` (optical frosted material or [colors.frostedFallbackScrim] under `LocalReduceTransparency`),
+ *   smoothly scaling top status-bar feathering, optional capped [ambientTint] micro-glow, and the
+ *   bottom `0.5dp` hairline with zero height jump.
+ */
+@Composable
+internal fun RavenTopBarContainer(
+    modifier: Modifier = Modifier,
+    frosted: Boolean = false,
+    frostedFraction: Float? = null,
+    showBottomHairline: Boolean = true,
+    applyStatusBarsPadding: Boolean = true,
+    ambientTint: Color? = null,
+    ambientGlowAlpha: Float = 0.12f,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val effectiveAmbientAlpha = resolveTopBarAmbientAlpha(
+        ambientTintPresent = ambientTint != null,
+        ambientGlowAlpha = ambientGlowAlpha,
+        frostedFraction = frostedFraction,
+        frosted = frosted,
+    )
+
+    if (frostedFraction != null) {
+        val resolvedFraction = resolveTopBarFrostedFraction(
+            frosted = frosted,
+            frostedFraction = frostedFraction,
+        )
+        val spec = RavenMotion.materialSpec(RavenMaterialTier.THIN)
+        val showFeather = shouldRenderEdgeToEdgeFeather(
+            reduceTransparency = reduceTransparency,
+            enabled = true,
+        )
+        val bottomSpecularHairline = remember(colors.hairline, colors.lightRimTop) {
+            Brush.horizontalGradient(
+                colors = listOf(colors.hairline, colors.lightRimTop, colors.hairline),
+            )
+        }
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    if (resolvedFraction > 0.001f) {
+                        if (reduceTransparency) {
+                            drawRect(
+                                color = colors.frostedFallbackScrim.copy(
+                                    alpha = colors.frostedFallbackScrim.alpha * resolvedFraction,
+                                ),
+                            )
+                        } else {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        colors.surface2.copy(alpha = spec.topAlpha * resolvedFraction),
+                                        colors.surface1.copy(alpha = spec.bottomAlpha * resolvedFraction),
+                                    ),
+                                ),
+                            )
+                        }
+                        if (showFeather && applyStatusBarsPadding) {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        colors.canvas.copy(alpha = 0.44f * resolvedFraction),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                    if (ambientTint != null && effectiveAmbientAlpha > 0.001f) {
+                        val glowRadius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.85f
+                        val glowCenter = Offset(x = size.width * 0.68f, y = size.height * 0.18f)
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    ambientTint.copy(alpha = effectiveAmbientAlpha),
+                                    ambientTint.copy(alpha = effectiveAmbientAlpha * 0.35f),
+                                    Color.Transparent,
+                                ),
+                                center = glowCenter,
+                                radius = glowRadius,
+                            ),
+                        )
+                    }
+                },
+        ) {
+            content()
+            if (showBottomHairline && resolvedFraction > 0.001f) {
+                if (showFeather) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(0.5.dp)
+                            .graphicsLayer { alpha = resolvedFraction }
+                            .background(bottomSpecularHairline),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(0.5.dp)
+                            .graphicsLayer { alpha = resolvedFraction }
+                            .background(colors.hairline),
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val showFeather = shouldRenderEdgeToEdgeFeather(reduceTransparency = reduceTransparency, enabled = frosted)
     val topStatusScrim = remember(colors.canvas) {
         Brush.verticalGradient(
             colors = listOf(colors.canvas.copy(alpha = 0.44f), Color.Transparent),
         )
     }
+    val ambientModifier = if (ambientTint != null && effectiveAmbientAlpha > 0.001f) {
+        Modifier.ambientHeroGlow(tint = ambientTint, alpha = effectiveAmbientAlpha)
+    } else {
+        Modifier
+    }
 
     val barBody: @Composable () -> Unit = {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth().then(ambientModifier)) {
             if (showFeather && applyStatusBarsPadding) {
                 Box(modifier = Modifier.matchParentSize().background(topStatusScrim))
             }
             Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
-                        .heightIn(min = 56.dp)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (navigationIcon != null) {
-                        navigationIcon()
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        when {
-                            titleContent != null -> titleContent()
-                            !title.isNullOrBlank() -> {
-                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Text(
-                                        text = title,
-                                        style = resolvedTitleStyle,
-                                        color = colors.inkPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.semantics { heading() },
-                                    )
-                                    if (!subtitle.isNullOrBlank()) {
-                                        Text(
-                                            text = subtitle,
-                                            style = MaterialTheme.typography.bodySmall.tabular(),
-                                            color = colors.inkSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        content = actions,
-                    )
-                }
+                content()
                 RavenTopBarBottomEdge(
                     showBottomHairline = showBottomHairline,
                     showFeather = showFeather,

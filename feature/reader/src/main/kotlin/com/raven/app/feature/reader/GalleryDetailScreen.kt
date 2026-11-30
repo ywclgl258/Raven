@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -37,9 +40,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -55,13 +60,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,8 +82,10 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -86,6 +93,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -121,6 +129,7 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -211,70 +220,82 @@ fun GalleryDetailScreen(
         }
     }
 
-    Scaffold(
+    val detail = uiState.detail
+    val motionReduced = LocalMotionReduced.current
+    val density = LocalDensity.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var measuredTopBarHeightDp by remember { mutableStateOf(0.dp) }
+    val topBarClearance = if (measuredTopBarHeightDp > 0.dp) {
+        measuredTopBarHeightDp
+    } else {
+        statusBarTop + 60.dp
+    }
+    val listState = rememberLazyListState()
+    val leftPaneScrollState = rememberScrollState()
+    val listFrostedFraction by rememberRavenTopBarScrollFraction(listState = listState)
+    val scrollThresholdPx = with(density) { 72.dp.toPx() }
+    val scrollFrostedFraction by remember(listState, leftPaneScrollState, scrollThresholdPx) {
+        derivedStateOf {
+            val leftFraction = if (scrollThresholdPx > 0f) {
+                (leftPaneScrollState.value.toFloat() / scrollThresholdPx).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            maxOf(listFrostedFraction, leftFraction)
+        }
+    }
+    var resolvedAmbientTint by remember(uiState.siteId.value, uiState.mediaId) {
+        mutableStateOf<Color?>(null)
+    }
+    val topBarAmbientTint by animateColorAsState(
+        targetValue = resolvedAmbientTint ?: colors.crimson,
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = 320),
+        label = "galleryDetailTopBarAmbientTint",
+    )
+    val stageKey = when {
+        uiState.isLoading && detail == null -> 0
+        uiState.authRequired -> 1
+        detail == null -> 2
+        else -> 3
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
+            .background(colors.canvas)
             .testTag(ReaderTestTags.GALLERY_DETAIL_SCREEN),
-        containerColor = colors.canvas,
-        contentColor = colors.inkPrimary,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            RavenTopBar(
-                title = uiState.detail?.item?.title ?: uiState.siteDisplayName,
-                subtitle = if (uiState.detail != null) uiState.siteDisplayName else null,
-                frosted = true,
-                navigationIcon = {
-                    IconButton(onClick = navigator::navigateBack) {
-                        Icon(
-                            imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                            contentDescription = "返回",
-                            tint = colors.inkPrimary,
-                        )
-                    }
-                },
-                actions = {
-                    if (!uiState.isLocal) {
-                        IconButton(onClick = { viewModel.loadDetail(forceRefresh = true) }) {
-                            Icon(
-                                imageVector = RavenIcons.Outlined.Refresh,
-                                contentDescription = "刷新",
-                                tint = colors.inkPrimary,
-                            )
-                        }
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            val detail = uiState.detail
-            val motionReduced = LocalMotionReduced.current
-            val stageKey = when {
-                uiState.isLoading && detail == null -> 0
-                uiState.authRequired -> 1
-                detail == null -> 2
-                else -> 3
-            }
-            RavenContentCrossfade(targetState = stageKey) { stage ->
-                when (stage) {
-                    0 -> RavenLoadingSkeleton(rowCount = 6)
-                    1 -> Box(modifier = Modifier.fillMaxSize()) {
-                        GalleryAuthGateCard(
-                            siteName = uiState.siteDisplayName,
-                            message = uiState.authMessage
-                                ?: "该站点需要有效登录会话后才能浏览图集，请前往账号管理完成登录或导入 Cookie。",
-                            onOpenAccount = { navigator.openSiteAccount(uiState.siteId) },
-                            onRetry = { viewModel.loadDetail(forceRefresh = true) },
-                            modifier = Modifier.align(Alignment.TopCenter),
-                        )
-                    }
-                    2 -> {
-                        val canVerifyChallenge = uiState.challengeRequired ||
-                            uiState.siteDescriptor?.hasCapability(com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION) == true
+    ) {
+        RavenContentCrossfade(targetState = stageKey) { stage ->
+            when (stage) {
+                0 -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = topBarClearance),
+                ) {
+                    RavenLoadingSkeleton(rowCount = 6)
+                }
+                1 -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = topBarClearance),
+                ) {
+                    GalleryAuthGateCard(
+                        siteName = uiState.siteDisplayName,
+                        message = uiState.authMessage
+                            ?: "该站点需要有效登录会话后才能浏览图集，请前往账号管理完成登录或导入 Cookie。",
+                        onOpenAccount = { navigator.openSiteAccount(uiState.siteId) },
+                        onRetry = { viewModel.loadDetail(forceRefresh = true) },
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                }
+                2 -> {
+                    val canVerifyChallenge = uiState.challengeRequired ||
+                        uiState.siteDescriptor?.hasCapability(com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION) == true
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = topBarClearance),
+                    ) {
                         RavenErrorState(
                             title = "图集加载失败",
                             message = uiState.errorMessage ?: "无法获取图集详情，请检查网络或重试。",
@@ -285,12 +306,17 @@ fun GalleryDetailScreen(
                             } else null,
                         )
                     }
-                    else -> {
-                        val activeDetail = detail ?: return@RavenContentCrossfade
-                        GalleryDetailContent(
-                            uiState = uiState,
-                            detail = activeDetail,
-                            onRefreshChapters = viewModel::refreshChapters,
+                }
+                else -> {
+                    val activeDetail = detail ?: return@RavenContentCrossfade
+                    GalleryDetailContent(
+                        uiState = uiState,
+                        detail = activeDetail,
+                        listState = listState,
+                        leftPaneScrollState = leftPaneScrollState,
+                        topContentInset = topBarClearance,
+                        onAmbientTintResolved = { tint -> resolvedAmbientTint = tint },
+                        onRefreshChapters = viewModel::refreshChapters,
                             onOpenChapter = { chapter ->
                                 // 连载里一话就是一页内容：点章节直接开读，不再先跳到该话的详情页。
                                 val saved = uiState.readingProgressByMediaId[chapter.id]
@@ -435,7 +461,48 @@ fun GalleryDetailScreen(
                     }
                 }
             }
-        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding(),
+        )
+
+        RavenTopBar(
+            title = uiState.detail?.item?.title ?: uiState.siteDisplayName,
+            subtitle = if (uiState.detail != null) uiState.siteDisplayName else null,
+            frostedFraction = if (stageKey == 3) scrollFrostedFraction else 0f,
+            ambientTint = if (stageKey == 3 && resolvedAmbientTint != null) topBarAmbientTint else null,
+            ambientGlowAlpha = 0.12f,
+            navigationIcon = {
+                IconButton(onClick = navigator::navigateBack) {
+                    Icon(
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                        contentDescription = "返回",
+                        tint = colors.inkPrimary,
+                    )
+                }
+            },
+            actions = {
+                if (!uiState.isLocal) {
+                    IconButton(onClick = { viewModel.loadDetail(forceRefresh = true) }) {
+                        Icon(
+                            imageVector = RavenIcons.Outlined.Refresh,
+                            contentDescription = "刷新",
+                            tint = colors.inkPrimary,
+                        )
+                    }
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { size ->
+                    if (size.height > 0) {
+                        measuredTopBarHeightDp = with(density) { size.height.toDp() }
+                    }
+                },
+        )
     }
 
     // Selective Page Download Bottom Sheet
@@ -541,6 +608,10 @@ fun GalleryDetailScreen(
 private fun GalleryDetailContent(
     uiState: GalleryDetailUiState,
     detail: GalleryDetail,
+    listState: LazyListState,
+    leftPaneScrollState: ScrollState,
+    topContentInset: Dp,
+    onAmbientTintResolved: (Color) -> Unit,
     onRefreshChapters: () -> Unit,
     onOpenChapter: (MediaItem) -> Unit,
     /** Long-press on a chapter tile opens that chapter's own detail page. */
@@ -569,7 +640,6 @@ private fun GalleryDetailContent(
     onOpenRelated: (com.raven.app.core.model.MediaItem) -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val listState = rememberLazyListState()
     val pagesByIndex = remember(detail.pages) { detail.pages.associateBy { it.index } }
     val bookmarkedPages = remember(uiState.pageBookmarks) {
         uiState.pageBookmarks.mapTo(hashSetOf()) { it.page }
@@ -619,6 +689,8 @@ private fun GalleryDetailContent(
                 onFindSameWork = onFindSameWork,
                 onOpenDownloadSheet = onOpenDownloadSheet,
                 onExportCbz = onExportCbz,
+                topContentInset = topContentInset,
+                onAmbientTintResolved = onAmbientTintResolved,
             )
         }
 
@@ -902,7 +974,7 @@ private fun GalleryDetailContent(
                     modifier = Modifier
                         .width((containerMaxWidth * 0.38f).coerceIn(320.dp, 420.dp))
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(leftPaneScrollState)
                         .padding(bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
@@ -922,7 +994,7 @@ private fun GalleryDetailContent(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
+                        contentPadding = PaddingValues(top = topContentInset + 16.dp, bottom = 32.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
                         detailBodyItems(allTags.size > 18)

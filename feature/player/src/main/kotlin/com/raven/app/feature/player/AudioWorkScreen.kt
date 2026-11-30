@@ -1,5 +1,9 @@
 package com.raven.app.feature.player
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +14,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,10 +24,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +45,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,13 +53,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.SingletonImageLoader
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenFormatters
@@ -62,14 +83,21 @@ import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ambientHeroGlow
+import com.raven.app.core.designsystem.theme.extractAmbientCoverColor
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val WIDE_AUDIO_BREAKPOINT = 600.dp
 
@@ -96,9 +124,62 @@ fun AudioWorkScreen(
     onOpenMedia: (MediaItem) -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
+    val density = LocalDensity.current
+    val platformContext = LocalPlatformContext.current
+    val imageDecorator = LocalRavenImageRequestDecorator.current
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     var activeSheet by remember { mutableStateOf<AudioWorkSheet?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val compactListState = rememberLazyListState()
+    val wideLeftScrollState = rememberScrollState()
+    val compactScrollFraction by rememberRavenTopBarScrollFraction(listState = compactListState)
+    val scrollThresholdPx = with(density) { 72.dp.toPx() }
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var measuredTopBarHeightDp by remember { mutableStateOf(0.dp) }
+    val topBarClearance = if (measuredTopBarHeightDp > 0.dp) {
+        measuredTopBarHeightDp
+    } else {
+        statusBarTop + 60.dp
+    }
+
+    val coverUrl = ui.detail?.item?.coverUrl?.takeIf { it.isNotBlank() } ?: ui.route.coverUrl
+    var extractedAmbientColor by remember(coverUrl, ui.siteId) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(coverUrl, ui.siteId, platformContext, imageDecorator) {
+        if (coverUrl.isBlank()) {
+            extractedAmbientColor = null
+            return@LaunchedEffect
+        }
+        val sampled = try {
+            withContext(Dispatchers.IO) {
+                val builder = ImageRequest.Builder(platformContext)
+                    .data(coverUrl)
+                    .size(64, 64)
+                    .allowHardware(false)
+                val request = imageDecorator(builder, ui.siteId).build()
+                val result = SingletonImageLoader.get(platformContext).execute(request)
+                if (result is SuccessResult) {
+                    val bmp = runCatching { result.image.toBitmap() }.getOrNull()
+                    withContext(Dispatchers.Default) {
+                        extractAmbientCoverColor(bmp, fallback = colors.crimson)
+                    }
+                } else {
+                    null
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
+        extractedAmbientColor = sampled
+    }
+    val animatedAmbientTint by animateColorAsState(
+        targetValue = extractedAmbientColor ?: colors.crimson,
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = 320),
+        label = "audioWorkTopBarAmbientTint",
+    )
+    val effectiveAmbientTint = if (extractedAmbientColor != null) animatedAmbientTint else null
 
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { message ->
@@ -107,122 +188,167 @@ fun AudioWorkScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            RavenTopBar(
-                title = ui.detail?.item?.title ?: ui.route.title.ifBlank { "音声" },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                            contentDescription = "返回",
-                            tint = colors.inkSecondary,
-                        )
+        val isWide = maxWidth >= WIDE_AUDIO_BREAKPOINT
+        val hasContentBody = !ui.isLoading && !(ui.loadError != null && ui.detail == null)
+        val topBarFrostedFraction by remember(
+            isWide,
+            hasContentBody,
+            compactListState,
+            wideLeftScrollState,
+            scrollThresholdPx,
+        ) {
+            derivedStateOf {
+                when {
+                    !hasContentBody -> 0f
+                    isWide -> if (scrollThresholdPx > 0f) {
+                        (wideLeftScrollState.value.toFloat() / scrollThresholdPx).coerceIn(0f, 1f)
+                    } else {
+                        0f
                     }
-                },
-                actions = {
-                    IconButton(onClick = viewModel::toggleFavorite) {
-                        RavenMorphIcon(
-                            glyph = if (ui.isFavorite) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,
-                            contentDescription = if (ui.isFavorite) "取消收藏" else "收藏",
-                            tint = if (ui.isFavorite) colors.crimson else colors.inkPrimary,
-                            size = 20.dp,
-                            springPreset = MorphSpringPreset.BOUNCY,
-                        )
-                    }
-                    IconButton(onClick = { activeSheet = AudioWorkSheet.ShelfPicker }) {
-                        Icon(
-                            imageVector = if (ui.containingShelfIds.isNotEmpty()) {
-                                RavenIcons.Filled.CollectionsBookmark
-                            } else {
-                                RavenIcons.Outlined.CollectionsBookmark
-                            },
-                            contentDescription = "加入片单",
-                            tint = if (ui.containingShelfIds.isNotEmpty()) colors.crimson else colors.inkPrimary,
-                        )
-                    }
-                    if (ui.isLoadedWorkActive) {
-                        IconButton(onClick = viewModel::stopPlayback) {
-                            Icon(
-                                imageVector = RavenIcons.Filled.StopCircle,
-                                contentDescription = "停止音声播放",
-                                tint = colors.inkSecondary,
-                            )
-                        }
-                    }
-                    if (ui.tracks.isNotEmpty()) {
-                        IconButton(onClick = { activeSheet = AudioWorkSheet.Playlist }) {
-                            Icon(
-                                imageVector = RavenIcons.AutoMirrored.QueueMusic,
-                                contentDescription = "打开播放列表",
-                                tint = colors.inkPrimary,
-                            )
-                        }
-                    }
-                },
-            )
-            when {
-                ui.isLoading -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    RavenCircularProgress(color = colors.crimson)
-                }
-                ui.loadError != null && ui.detail == null -> AudioWorkErrorPane(
-                    message = ui.loadError.orEmpty(),
-                    onRetry = viewModel::reload,
-                )
-                else -> Column(modifier = Modifier.fillMaxSize()) {
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    ) {
-                        val tagClickHandler: (TagRef) -> Unit = { tag ->
-                            onOpenSearch(tag.slug.ifBlank { tag.label })
-                        }
-                        if (maxWidth >= WIDE_AUDIO_BREAKPOINT) {
-                            AudioWorkWideBody(
-                                ui = ui,
-                                onPrimaryPlayPause = viewModel::playPrimaryAction,
-                                onRestartFromBeginning = viewModel::restartFromBeginning,
-                                onSelectTrack = viewModel::selectTrack,
-                                onSearchQuery = onOpenSearch,
-                                onTagClick = tagClickHandler,
-                                onOpenMedia = onOpenMedia,
-                            )
-                        } else {
-                            AudioWorkCompactBody(
-                                ui = ui,
-                                onPrimaryPlayPause = viewModel::playPrimaryAction,
-                                onRestartFromBeginning = viewModel::restartFromBeginning,
-                                onSelectTrack = viewModel::selectTrack,
-                                onSearchQuery = onOpenSearch,
-                                onTagClick = tagClickHandler,
-                                onOpenMedia = onOpenMedia,
-                            )
-                        }
-                    }
-                    AudioPlaybackPanel(
-                        ui = ui,
-                        onPrimaryPlayPause = viewModel::playPrimaryAction,
-                        onSeekTo = viewModel::seekTo,
-                        onSeekBy = viewModel::seekBy,
-                        onPrevTrack = viewModel::skipToPreviousTrack,
-                        onNextTrack = viewModel::skipToNextTrack,
-                        onCycleRepeatMode = viewModel::cycleRepeatMode,
-                        onOpenSpeedSheet = { activeSheet = AudioWorkSheet.Speed },
-                        onOpenSleepTimerSheet = { activeSheet = AudioWorkSheet.SleepTimer },
-                        onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
-                        onRetryPlayback = viewModel::retryPlayback,
-                    )
+                    else -> compactScrollFraction
                 }
             }
         }
+
+        when {
+            ui.isLoading -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = topBarClearance),
+                contentAlignment = Alignment.Center,
+            ) {
+                RavenCircularProgress(color = colors.crimson)
+            }
+            ui.loadError != null && ui.detail == null -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = topBarClearance),
+            ) {
+                AudioWorkErrorPane(
+                    message = ui.loadError.orEmpty(),
+                    onRetry = viewModel::reload,
+                )
+            }
+            else -> Column(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    val tagClickHandler: (TagRef) -> Unit = { tag ->
+                        onOpenSearch(tag.slug.ifBlank { tag.label })
+                    }
+                    if (isWide) {
+                        AudioWorkWideBody(
+                            ui = ui,
+                            leftScrollState = wideLeftScrollState,
+                            topContentInset = topBarClearance,
+                            ambientTint = effectiveAmbientTint,
+                            onPrimaryPlayPause = viewModel::playPrimaryAction,
+                            onRestartFromBeginning = viewModel::restartFromBeginning,
+                            onSelectTrack = viewModel::selectTrack,
+                            onSearchQuery = onOpenSearch,
+                            onTagClick = tagClickHandler,
+                            onOpenMedia = onOpenMedia,
+                        )
+                    } else {
+                        AudioWorkCompactBody(
+                            ui = ui,
+                            listState = compactListState,
+                            topContentInset = topBarClearance,
+                            ambientTint = effectiveAmbientTint,
+                            onPrimaryPlayPause = viewModel::playPrimaryAction,
+                            onRestartFromBeginning = viewModel::restartFromBeginning,
+                            onSelectTrack = viewModel::selectTrack,
+                            onSearchQuery = onOpenSearch,
+                            onTagClick = tagClickHandler,
+                            onOpenMedia = onOpenMedia,
+                        )
+                    }
+                }
+                AudioPlaybackPanel(
+                    ui = ui,
+                    onPrimaryPlayPause = viewModel::playPrimaryAction,
+                    onSeekTo = viewModel::seekTo,
+                    onSeekBy = viewModel::seekBy,
+                    onPrevTrack = viewModel::skipToPreviousTrack,
+                    onNextTrack = viewModel::skipToNextTrack,
+                    onCycleRepeatMode = viewModel::cycleRepeatMode,
+                    onOpenSpeedSheet = { activeSheet = AudioWorkSheet.Speed },
+                    onOpenSleepTimerSheet = { activeSheet = AudioWorkSheet.SleepTimer },
+                    onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
+                    onRetryPlayback = viewModel::retryPlayback,
+                )
+            }
+        }
+
+        RavenTopBar(
+            title = ui.detail?.item?.title ?: ui.route.title.ifBlank { "音声" },
+            frostedFraction = topBarFrostedFraction,
+            ambientTint = effectiveAmbientTint,
+            ambientGlowAlpha = 0.12f,
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                        contentDescription = "返回",
+                        tint = colors.inkPrimary,
+                    )
+                }
+            },
+            actions = {
+                IconButton(onClick = viewModel::toggleFavorite) {
+                    RavenMorphIcon(
+                        glyph = if (ui.isFavorite) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,
+                        contentDescription = if (ui.isFavorite) "取消收藏" else "收藏",
+                        tint = if (ui.isFavorite) colors.crimson else colors.inkPrimary,
+                        size = 20.dp,
+                        springPreset = MorphSpringPreset.BOUNCY,
+                    )
+                }
+                IconButton(onClick = { activeSheet = AudioWorkSheet.ShelfPicker }) {
+                    Icon(
+                        imageVector = if (ui.containingShelfIds.isNotEmpty()) {
+                            RavenIcons.Filled.CollectionsBookmark
+                        } else {
+                            RavenIcons.Outlined.CollectionsBookmark
+                        },
+                        contentDescription = "加入片单",
+                        tint = if (ui.containingShelfIds.isNotEmpty()) colors.crimson else colors.inkPrimary,
+                    )
+                }
+                if (ui.isLoadedWorkActive) {
+                    IconButton(onClick = viewModel::stopPlayback) {
+                        Icon(
+                            imageVector = RavenIcons.Filled.StopCircle,
+                            contentDescription = "停止音声播放",
+                            tint = colors.inkSecondary,
+                        )
+                    }
+                }
+                if (ui.tracks.isNotEmpty()) {
+                    IconButton(onClick = { activeSheet = AudioWorkSheet.Playlist }) {
+                        Icon(
+                            imageVector = RavenIcons.AutoMirrored.QueueMusic,
+                            contentDescription = "打开播放列表",
+                            tint = colors.inkPrimary,
+                        )
+                    }
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { size ->
+                    if (size.height > 0) {
+                        measuredTopBarHeightDp = with(density) { size.height.toDp() }
+                    }
+                },
+        )
 
         SnackbarHost(
             hostState = snackbarHostState,
@@ -294,6 +420,9 @@ fun AudioWorkScreen(
 @Composable
 private fun AudioWorkWideBody(
     ui: AudioWorkUiState,
+    leftScrollState: ScrollState,
+    topContentInset: Dp,
+    ambientTint: Color?,
     onPrimaryPlayPause: () -> Unit,
     onRestartFromBeginning: () -> Unit,
     onSelectTrack: (Int) -> Unit,
@@ -307,8 +436,20 @@ private fun AudioWorkWideBody(
             modifier = Modifier
                 .weight(0.44f)
                 .fillMaxHeight()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .verticalScroll(leftScrollState)
+                .then(
+                    if (ambientTint != null) {
+                        Modifier.ambientHeroGlow(tint = ambientTint, alpha = 0.10f)
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = topContentInset + 16.dp,
+                    bottom = 16.dp,
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AudioWorkCover(
@@ -364,7 +505,8 @@ private fun AudioWorkWideBody(
             onSelect = onSelectTrack,
             modifier = Modifier
                 .weight(0.56f)
-                .fillMaxHeight(),
+                .fillMaxHeight()
+                .padding(top = topContentInset),
         )
     }
 }
@@ -372,6 +514,9 @@ private fun AudioWorkWideBody(
 @Composable
 private fun AudioWorkCompactBody(
     ui: AudioWorkUiState,
+    listState: LazyListState,
+    topContentInset: Dp,
+    ambientTint: Color?,
     onPrimaryPlayPause: () -> Unit,
     onRestartFromBeginning: () -> Unit,
     onSelectTrack: (Int) -> Unit,
@@ -391,8 +536,22 @@ private fun AudioWorkCompactBody(
     val tags = collectAudioDisplayTags(ui)
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (ambientTint != null) {
+                    Modifier.ambientHeroGlow(tint = ambientTint, alpha = 0.10f)
+                } else {
+                    Modifier
+                },
+            ),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = topContentInset + 14.dp,
+            bottom = 14.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "header") {

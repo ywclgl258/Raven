@@ -23,7 +23,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,13 +37,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,11 +73,14 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.computeScrollChromeFraction
 import com.raven.app.core.designsystem.component.displayLabel
+import com.raven.app.core.designsystem.component.ravenHorizontalEdgeFade
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.AdvancedFilterField
@@ -80,6 +93,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import org.koin.androidx.compose.koinViewModel
 
@@ -232,6 +246,110 @@ fun ExploreScreenContent(
     var dismissedLimitedNotice by rememberSaveable(activeSite?.id?.value.orEmpty()) { mutableStateOf(false) }
 
     val feedContent: @Composable () -> Unit = {
+    val density = LocalDensity.current
+    val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val exploreStage = when {
+        activeSite == null -> "no_site"
+        uiState.authGateRequired -> "auth"
+        uiState.isLoading && uiState.items.isEmpty() -> "loading"
+        uiState.errorMessage != null && uiState.items.isEmpty() -> "error"
+        uiState.items.isEmpty() -> "empty"
+        uiState.effectiveMediaKind == MediaKind.VIDEO -> "video"
+        else -> "gallery"
+    }
+    val scrollResetKey = activeSite?.id to uiState.filter
+    val videoGridState = key(scrollResetKey) { rememberLazyGridState() }
+    val galleryGridState = key(scrollResetKey) { rememberLazyStaggeredGridState() }
+    val filterListState = rememberLazyListState()
+    val summaryListState = rememberLazyListState()
+
+    val scrollThresholdPx = with(density) { 56.dp.toPx() }
+    val topBarScrollFraction by remember(
+        videoGridState,
+        galleryGridState,
+        exploreStage,
+        scrollThresholdPx,
+    ) {
+        derivedStateOf {
+            when (exploreStage) {
+                "video" -> computeScrollChromeFraction(
+                    firstVisibleItemIndex = videoGridState.firstVisibleItemIndex,
+                    firstVisibleItemScrollOffset = videoGridState.firstVisibleItemScrollOffset,
+                    thresholdPx = scrollThresholdPx,
+                )
+                "gallery" -> computeScrollChromeFraction(
+                    firstVisibleItemIndex = galleryGridState.firstVisibleItemIndex,
+                    firstVisibleItemScrollOffset = galleryGridState.firstVisibleItemScrollOffset,
+                    thresholdPx = scrollThresholdPx,
+                )
+                else -> 0f
+            }
+        }
+    }
+
+    var filterBarVisible by remember(activeSite?.id, uiState.filter) { mutableStateOf(true) }
+    LaunchedEffect(exploreStage, videoGridState, galleryGridState, activeSite?.id, uiState.filter) {
+        if (exploreStage != "video" && exploreStage != "gallery") {
+            filterBarVisible = true
+            return@LaunchedEffect
+        }
+        var previousIndex = 0
+        var previousOffset = 0
+        snapshotFlow {
+            if (exploreStage == "video") {
+                videoGridState.firstVisibleItemIndex to videoGridState.firstVisibleItemScrollOffset
+            } else {
+                galleryGridState.firstVisibleItemIndex to galleryGridState.firstVisibleItemScrollOffset
+            }
+        }
+            .distinctUntilChanged()
+            .collect { (index, offset) ->
+                if (index == 0 && offset < 24) {
+                    filterBarVisible = true
+                } else {
+                    val scrollingDown = index > previousIndex ||
+                        (index == previousIndex && offset > previousOffset + 18)
+                    val scrollingUp = index < previousIndex ||
+                        (index == previousIndex && offset < previousOffset - 18)
+                    if (scrollingDown) filterBarVisible = false
+                    else if (scrollingUp) filterBarVisible = true
+                }
+                previousIndex = index
+                previousOffset = offset
+            }
+    }
+
+    val showLimitedNotice = activeSite != null && uiState.showLimitedTagBlockNotice && !dismissedLimitedNotice
+    val hasActiveSummary = uiState.activeFilterSummary.isNotEmpty()
+    val fallbackTopBarHeightDp = 60.dp
+    val fallbackFilterRowHeightDp = 44.dp
+    val fallbackSummaryRowHeightDp = 40.dp
+    var measuredTopBarHeightPx by remember(density) { mutableIntStateOf(0) }
+    var measuredFilterRowHeightPx by remember(activeSite != null, density) { mutableIntStateOf(0) }
+    var measuredSummaryRowHeightPx by remember(density) { mutableIntStateOf(0) }
+    val topBarHeightDp = if (measuredTopBarHeightPx > 0) {
+        with(density) { measuredTopBarHeightPx.toDp() }
+    } else {
+        fallbackTopBarHeightDp
+    }
+    val filterRowHeightDp = if (measuredFilterRowHeightPx > 0) {
+        with(density) { measuredFilterRowHeightPx.toDp() }
+    } else {
+        fallbackFilterRowHeightDp
+    }
+    val summaryRowHeightDp = if (measuredSummaryRowHeightPx > 0) {
+        with(density) { measuredSummaryRowHeightPx.toDp() }
+    } else {
+        fallbackSummaryRowHeightDp
+    }
+    val filterBarReservedHeightDp = if (activeSite == null) {
+        0.dp
+    } else {
+        filterRowHeightDp + (if (hasActiveSummary) summaryRowHeightDp else 0.dp) + 1.dp
+    }
+    val topChromeReservedHeightDp = topBarHeightDp + filterBarReservedHeightDp
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -244,329 +362,433 @@ fun ExploreScreenContent(
                 onDismiss = onDismissActionMessage,
             )
         }
-        RavenTopBar(
-            frosted = false,
-            showBottomHairline = false,
-            applyStatusBarsPadding = false,
-            titleContent = {
-                if (activeSite != null) {
-                    Box(modifier = Modifier.testTag("site_switcher_pill")) {
-                        RavenSiteSwitcherPill(
-                            site = activeSite,
-                            onClick = { showSiteSwitcher = true },
-                        )
-                    }
-                }
-            },
-            actions = {
-                if (onToggleSafeCoverMode != null) {
-                    BossKeyTopBarButton(
-                        safeCoverMode = safeCoverMode,
-                        onToggle = onToggleSafeCoverMode,
-                    )
-                }
-                IconButton(
-                    onClick = onRefresh,
-                    modifier = Modifier.testTag("explore_refresh_button"),
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.Outlined.Refresh,
-                        contentDescription = "刷新",
-                        tint = colors.inkPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onClearFilters,
-                    enabled = uiState.hasActiveFilter,
-                    modifier = Modifier.testTag("explore_reset_filters_button"),
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.Outlined.RestartAlt,
-                        contentDescription = "重置筛选",
-                        tint = if (uiState.hasActiveFilter) colors.inkPrimary else colors.inkTertiary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            },
-        )
 
-        if (activeSite != null) {
-            // Single-row compact filter bar
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.canvas)
-                    .padding(vertical = 2.dp)
-                    .testTag("explore_filter_bar"),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (uiState.availableSections.isNotEmpty()) {
-                    item(key = "filter_category") {
-                        val sectionLabel = uiState.selectedSectionSpec?.title
-                            ?: uiState.requestedSectionSpec?.title
-                            ?: "分类"
-                        RavenFilterChip(
-                            label = sectionLabel,
-                            selected = uiState.selectedSectionSpec != null,
-                            leadingIcon = RavenIcons.Outlined.Category,
-                            onClick = { activeSheet = ExploreSheetKind.CATEGORY },
-                            modifier = Modifier.testTag("explore_category_chip"),
-                        )
-                    }
-                }
-
-                if (uiState.availableSorts.size > 1) {
-                    item(key = "filter_sort") {
-                        val sortSelected = uiState.filter.sort != FeedSort.DEFAULT
-                        val sortLabel = if (sortSelected) {
-                            uiState.filter.sort.displayLabel(uiState.effectiveMediaKind)
-                        } else {
-                            "排序"
-                        }
-                        RavenFilterChip(
-                            label = sortLabel,
-                            selected = sortSelected,
-                            leadingIcon = RavenIcons.AutoMirrored.Sort,
-                            onClick = { activeSheet = ExploreSheetKind.SORT },
-                            modifier = Modifier.testTag("explore_sort_chip"),
-                        )
-                    }
-                }
-
-                if (uiState.supportsAdvancedFilters) {
-                    item(key = "filter_advanced") {
-                        RavenFilterChip(
-                            label = if (advancedFilterCount > 0) "高级 · $advancedFilterCount" else "高级",
-                            selected = advancedFilterCount > 0,
-                            leadingIcon = RavenIcons.Outlined.Tune,
-                            onClick = { activeSheet = ExploreSheetKind.ADVANCED },
-                            modifier = Modifier.testTag("explore_advanced_chip"),
-                        )
-                    }
-                }
-
-                item(key = "filter_date") {
-                    RavenFilterChip(
-                        label = dateChipLabel,
-                        selected = hasDateFilter,
-                        leadingIcon = RavenIcons.Outlined.DateRange,
-                        onClick = { activeSheet = ExploreSheetKind.DATE },
-                        modifier = Modifier.testTag("explore_date_chip"),
-                    )
-                }
-
-                if (uiState.supportsLanguageFilter) {
-                    item(key = "filter_language") {
-                        val langSelected = uiState.filter.language != ComicLanguage.ALL
-                        RavenFilterChip(
-                            label = if (langSelected) uiState.filter.language.displayLabel() else "语言",
-                            selected = langSelected,
-                            leadingIcon = RavenIcons.Outlined.Translate,
-                            onClick = { activeSheet = ExploreSheetKind.LANGUAGE },
-                            modifier = Modifier.testTag("explore_language_chip"),
-                        )
-                    }
-                }
-
-                if (uiState.directorySections.isNotEmpty()) {
-                    item(key = "filter_directory") {
-                        RavenFilterChip(
-                            label = "目录索引",
-                            selected = false,
-                            leadingIcon = RavenIcons.Outlined.FolderOpen,
-                            onClick = {
-                                if (uiState.directorySections.size == 1) {
-                                    navigator.openSiteDirectory(
-                                        siteId = activeSite.id,
-                                        section = uiState.directorySections.first().id,
-                                    )
-                                } else {
-                                    activeSheet = ExploreSheetKind.DIRECTORY
-                                }
-                            },
-                            modifier = Modifier.testTag("explore_directory_chip"),
-                        )
-                    }
-                }
-            }
-
-            val motionReduced = LocalMotionReduced.current
-            AnimatedVisibility(
-                visible = uiState.activeFilterSummary.isNotEmpty(),
-                enter = if (motionReduced) {
-                    EnterTransition.None
-                } else {
-                    expandVertically(tween(180, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                        fadeIn(tween(140, easing = RavenMotion.HarmonyDecelerationEasing))
-                },
-                exit = if (motionReduced) {
-                    ExitTransition.None
-                } else {
-                    shrinkVertically(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                        fadeOut(tween(110, easing = RavenMotion.HarmonyDecelerationEasing))
-                },
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .testTag("explore_active_filter_summary"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    LazyRow(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(
-                            count = uiState.activeFilterSummary.size,
-                            key = { index -> "filter_${index}_${uiState.activeFilterSummary[index]}" },
-                        ) { index ->
-                            RavenStatusPill(
-                                text = uiState.activeFilterSummary[index],
-                                tone = RavenStatusTone.ACCENT,
-                            )
-                        }
-                    }
-
-                    RavenTextButton(
-                        text = "重置",
-                        onClick = onClearFilters,
-                        modifier = Modifier.testTag("explore_clear_filters_button"),
-                        size = RavenButtonSize.Small,
-                        tone = RavenTextButtonTone.Neutral,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        leadingIcon = RavenIcons.Outlined.Close,
-                    )
-                }
-            }
-
-            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
-
-            if (uiState.showLimitedTagBlockNotice && !dismissedLimitedNotice) {
-                LimitedTagBlockNoticeBanner(
-                    onDismiss = { dismissedLimitedNotice = true },
-                )
-            }
+        if (showLimitedNotice) {
+            LimitedTagBlockNoticeBanner(
+                onDismiss = { dismissedLimitedNotice = true },
+            )
         }
 
-        RavenPullToRefreshBox(
-            isRefreshing = uiState.isRefreshing,
-            onRefresh = onRefresh,
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-            val exploreStage = when {
-                activeSite == null -> "no_site"
-                uiState.authGateRequired -> "auth"
-                uiState.isLoading && uiState.items.isEmpty() -> "loading"
-                uiState.errorMessage != null && uiState.items.isEmpty() -> "error"
-                uiState.items.isEmpty() -> "empty"
-                uiState.effectiveMediaKind == MediaKind.VIDEO -> "video"
-                else -> "gallery"
-            }
-            RavenContentCrossfade(targetState = exploreStage) { stage ->
-                when (stage) {
-                    "no_site" -> {
-                        RavenEmptyState(
-                            title = "暂无可用站点",
-                            message = "未检测到已注册站点。",
-                        )
-                    }
-                    "auth" -> {
-                        val site = activeSite ?: return@RavenContentCrossfade
-                        BrowseAuthGateCard(
-                            site = site,
-                            detailMessage = uiState.errorMessage,
-                            onOpenAccount = { navigator.openSiteAccount(site.id) },
-                            onRefreshStatus = onRefresh,
-                        )
-                    }
-                    "loading" -> {
-                        ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO)
-                    }
-                    "error" -> {
-                        val canVerifyChallenge = activeSite?.let {
-                            com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in it.capabilities
-                        } == true
-                        RavenErrorState(
-                            message = uiState.errorMessage ?: "加载失败",
-                            onRetry = onRefresh,
-                            secondaryActionLabel = when {
-                                canVerifyChallenge -> "打开安全验证"
-                                uiState.hasActiveFilter -> "重置筛选"
-                                else -> null
-                            },
-                            onSecondaryActionClick = when {
-                                canVerifyChallenge -> activeSite?.let { site -> { navigator.openSiteChallenge(site.id) } }
-                                uiState.hasActiveFilter -> onClearFilters
-                                else -> null
-                            },
-                        )
-                    }
-                    "empty" -> {
-                        if (uiState.filteredOutCount > 0 && uiState.hasMore) {
-                            FilteredEmptyWithMoreState(
-                                filteredOutCount = uiState.filteredOutCount,
+            RavenPullToRefreshBox(
+                isRefreshing = uiState.isRefreshing,
+                onRefresh = onRefresh,
+                applyStatusBarsPadding = false,
+                indicatorTopPadding = topChromeReservedHeightDp,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                RavenContentCrossfade(targetState = exploreStage) { stage ->
+                    when (stage) {
+                        "no_site" -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = topChromeReservedHeightDp),
+                            ) {
+                                RavenEmptyState(
+                                    title = "暂无可用站点",
+                                    message = "未检测到已注册站点。",
+                                )
+                            }
+                        }
+                        "auth" -> {
+                            val site = activeSite ?: return@RavenContentCrossfade
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = topChromeReservedHeightDp),
+                            ) {
+                                BrowseAuthGateCard(
+                                    site = site,
+                                    detailMessage = uiState.errorMessage,
+                                    onOpenAccount = { navigator.openSiteAccount(site.id) },
+                                    onRefreshStatus = onRefresh,
+                                )
+                            }
+                        }
+                        "loading" -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = topChromeReservedHeightDp),
+                            ) {
+                                ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO)
+                            }
+                        }
+                        "error" -> {
+                            val canVerifyChallenge = activeSite?.let {
+                                com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in it.capabilities
+                            } == true
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = topChromeReservedHeightDp),
+                            ) {
+                                RavenErrorState(
+                                    message = uiState.errorMessage ?: "加载失败",
+                                    onRetry = onRefresh,
+                                    secondaryActionLabel = when {
+                                        canVerifyChallenge -> "打开安全验证"
+                                        uiState.hasActiveFilter -> "重置筛选"
+                                        else -> null
+                                    },
+                                    onSecondaryActionClick = when {
+                                        canVerifyChallenge -> activeSite?.let { site -> { navigator.openSiteChallenge(site.id) } }
+                                        uiState.hasActiveFilter -> onClearFilters
+                                        else -> null
+                                    },
+                                )
+                            }
+                        }
+                        "empty" -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = topChromeReservedHeightDp),
+                            ) {
+                                if (uiState.filteredOutCount > 0 && uiState.hasMore) {
+                                    FilteredEmptyWithMoreState(
+                                        filteredOutCount = uiState.filteredOutCount,
+                                        isLoadingMore = uiState.isLoadingMore,
+                                        onLoadNextPage = onLoadNextPage,
+                                        onManageBlockedTerms = activeSite?.let { site ->
+                                            { navigator.openBlockedTerms(site.id) }
+                                        },
+                                    )
+                                } else {
+                                    RavenEmptyState(
+                                        title = "暂无匹配内容",
+                                        message = "可尝试切换分类、排序或清除当前筛选条件。",
+                                        actionLabel = if (uiState.hasActiveFilter) "重置筛选" else "重新加载",
+                                        onActionClick = if (uiState.hasActiveFilter) onClearFilters else onRefresh,
+                                    )
+                                }
+                            }
+                        }
+                        "video" -> {
+                            val site = activeSite ?: return@RavenContentCrossfade
+                            ExploreVideoGrid(
+                                items = uiState.items,
+                                watchProgressMap = uiState.watchProgressMap,
                                 isLoadingMore = uiState.isLoadingMore,
+                                paginationError = uiState.paginationErrorMessage,
+                                hasMore = uiState.hasMore,
+                                currentPage = uiState.currentPage,
+                                onItemClick = navigator::openMedia,
+                                onItemLongClick = { actionTargetItem = it },
                                 onLoadNextPage = onLoadNextPage,
-                                onManageBlockedTerms = activeSite?.let { site ->
-                                    { navigator.openBlockedTerms(site.id) }
-                                },
+                                onSaveBrowsePosition = onSaveBrowsePosition,
+                                scrollResetKey = scrollResetKey,
+                                gridState = videoGridState,
+                                topContentPadding = topChromeReservedHeightDp + 12.dp,
                             )
-                        } else {
-                            RavenEmptyState(
-                                title = "暂无匹配内容",
-                                message = "可尝试切换分类、排序或清除当前筛选条件。",
-                                actionLabel = if (uiState.hasActiveFilter) "重置筛选" else "重新加载",
-                                onActionClick = if (uiState.hasActiveFilter) onClearFilters else onRefresh,
+                        }
+                        else -> {
+                            val site = activeSite ?: return@RavenContentCrossfade
+                            ExploreGalleryGrid(
+                                siteId = site.id,
+                                items = uiState.items,
+                                readingProgressMap = uiState.readingProgressMap,
+                                isLoadingMore = uiState.isLoadingMore,
+                                paginationError = uiState.paginationErrorMessage,
+                                hasMore = uiState.hasMore,
+                                currentPage = uiState.currentPage,
+                                onItemClick = navigator::openMedia,
+                                onItemLongClick = { actionTargetItem = it },
+                                onLoadNextPage = onLoadNextPage,
+                                onSaveBrowsePosition = onSaveBrowsePosition,
+                                scrollResetKey = scrollResetKey,
+                                gridState = galleryGridState,
+                                topContentPadding = topChromeReservedHeightDp + 12.dp,
                             )
                         }
                     }
-                    "video" -> {
-                        val site = activeSite ?: return@RavenContentCrossfade
-                        ExploreVideoGrid(
-                            items = uiState.items,
-                            watchProgressMap = uiState.watchProgressMap,
-                            isLoadingMore = uiState.isLoadingMore,
-                            paginationError = uiState.paginationErrorMessage,
-                            hasMore = uiState.hasMore,
-                            currentPage = uiState.currentPage,
-                            onItemClick = navigator::openMedia,
-                            onItemLongClick = { actionTargetItem = it },
-                            onLoadNextPage = onLoadNextPage,
-                            onSaveBrowsePosition = onSaveBrowsePosition,
-                            scrollResetKey = site.id to uiState.filter,
-                        )
-                    }
-                    else -> {
-                        val site = activeSite ?: return@RavenContentCrossfade
-                        ExploreGalleryGrid(
-                            siteId = site.id,
-                            items = uiState.items,
-                            readingProgressMap = uiState.readingProgressMap,
-                            isLoadingMore = uiState.isLoadingMore,
-                            paginationError = uiState.paginationErrorMessage,
-                            hasMore = uiState.hasMore,
-                            currentPage = uiState.currentPage,
-                            onItemClick = navigator::openMedia,
-                            onItemLongClick = { actionTargetItem = it },
-                            onLoadNextPage = onLoadNextPage,
-                            onSaveBrowsePosition = onSaveBrowsePosition,
-                            scrollResetKey = site.id to uiState.filter,
-                        )
+                }
+                BrowseRefreshFeedback(
+                    errorMessage = uiState.errorMessage.takeUnless { uiState.items.isEmpty() || uiState.authGateRequired },
+                    onRetry = onRefresh,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            // Floating frosted top bar + scroll-collapsible filter chrome
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter),
+            ) {
+                RavenTopBar(
+                    frostedFraction = topBarScrollFraction,
+                    showBottomHairline = (activeSite == null || !filterBarVisible) && topBarScrollFraction > 0.08f,
+                    applyStatusBarsPadding = false,
+                    titleContent = {
+                        if (activeSite != null) {
+                            Box(modifier = Modifier.testTag("site_switcher_pill")) {
+                                RavenSiteSwitcherPill(
+                                    site = activeSite,
+                                    onClick = { showSiteSwitcher = true },
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        if (onToggleSafeCoverMode != null) {
+                            BossKeyTopBarButton(
+                                safeCoverMode = safeCoverMode,
+                                onToggle = onToggleSafeCoverMode,
+                            )
+                        }
+                        IconButton(
+                            onClick = onRefresh,
+                            modifier = Modifier.testTag("explore_refresh_button"),
+                        ) {
+                            Icon(
+                                imageVector = RavenIcons.Outlined.Refresh,
+                                contentDescription = "刷新",
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = onClearFilters,
+                            enabled = uiState.hasActiveFilter,
+                            modifier = Modifier.testTag("explore_reset_filters_button"),
+                        ) {
+                            Icon(
+                                imageVector = RavenIcons.Outlined.RestartAlt,
+                                contentDescription = "重置筛选",
+                                tint = if (uiState.hasActiveFilter) colors.inkPrimary else colors.inkTertiary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    },
+                    modifier = Modifier.onSizeChanged { size ->
+                        if (size.height > 0) {
+                            measuredTopBarHeightPx = size.height
+                        }
+                    },
+                )
+
+                if (activeSite != null) {
+                    AnimatedVisibility(
+                        visible = filterBarVisible,
+                        enter = if (motionReduced) {
+                            EnterTransition.None
+                        } else {
+                            expandVertically(
+                                animationSpec = tween(
+                                    durationMillis = RavenMotion.TAB_TRANSITION_DURATION_MS,
+                                    easing = RavenMotion.HarmonyDecelerationEasing,
+                                ),
+                            ) + fadeIn(
+                                animationSpec = tween(
+                                    durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
+                                    easing = RavenMotion.HarmonyDecelerationEasing,
+                                ),
+                            )
+                        },
+                        exit = if (motionReduced) {
+                            ExitTransition.None
+                        } else {
+                            shrinkVertically(
+                                animationSpec = tween(
+                                    durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
+                                    easing = RavenMotion.HarmonyDecelerationEasing,
+                                ),
+                            ) + fadeOut(
+                                animationSpec = tween(
+                                    durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS - 30,
+                                    easing = RavenMotion.HarmonyDecelerationEasing,
+                                ),
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (reduceTransparency) {
+                                        colors.canvas
+                                    } else {
+                                        colors.canvas.copy(alpha = 0.96f)
+                                    },
+                                ),
+                        ) {
+                            // Single-row compact filter bar with dynamic horizontal edge fade
+                            LazyRow(
+                                state = filterListState,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { size ->
+                                        if (size.height > 0) {
+                                            measuredFilterRowHeightPx = size.height
+                                        }
+                                    }
+                                    .ravenHorizontalEdgeFade(listState = filterListState)
+                                    .padding(vertical = 2.dp)
+                                    .testTag("explore_filter_bar"),
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (uiState.availableSections.isNotEmpty()) {
+                                    item(key = "filter_category") {
+                                        val sectionLabel = uiState.selectedSectionSpec?.title
+                                            ?: uiState.requestedSectionSpec?.title
+                                            ?: "分类"
+                                        RavenFilterChip(
+                                            label = sectionLabel,
+                                            selected = uiState.selectedSectionSpec != null,
+                                            leadingIcon = RavenIcons.Outlined.Category,
+                                            onClick = { activeSheet = ExploreSheetKind.CATEGORY },
+                                            modifier = Modifier.testTag("explore_category_chip"),
+                                        )
+                                    }
+                                }
+
+                                if (uiState.availableSorts.size > 1) {
+                                    item(key = "filter_sort") {
+                                        val sortSelected = uiState.filter.sort != FeedSort.DEFAULT
+                                        val sortLabel = if (sortSelected) {
+                                            uiState.filter.sort.displayLabel(uiState.effectiveMediaKind)
+                                        } else {
+                                            "排序"
+                                        }
+                                        RavenFilterChip(
+                                            label = sortLabel,
+                                            selected = sortSelected,
+                                            leadingIcon = RavenIcons.AutoMirrored.Sort,
+                                            onClick = { activeSheet = ExploreSheetKind.SORT },
+                                            modifier = Modifier.testTag("explore_sort_chip"),
+                                        )
+                                    }
+                                }
+
+                                if (uiState.supportsAdvancedFilters) {
+                                    item(key = "filter_advanced") {
+                                        RavenFilterChip(
+                                            label = if (advancedFilterCount > 0) "高级 · $advancedFilterCount" else "高级",
+                                            selected = advancedFilterCount > 0,
+                                            leadingIcon = RavenIcons.Outlined.Tune,
+                                            onClick = { activeSheet = ExploreSheetKind.ADVANCED },
+                                            modifier = Modifier.testTag("explore_advanced_chip"),
+                                        )
+                                    }
+                                }
+
+                                item(key = "filter_date") {
+                                    RavenFilterChip(
+                                        label = dateChipLabel,
+                                        selected = hasDateFilter,
+                                        leadingIcon = RavenIcons.Outlined.DateRange,
+                                        onClick = { activeSheet = ExploreSheetKind.DATE },
+                                        modifier = Modifier.testTag("explore_date_chip"),
+                                    )
+                                }
+
+                                if (uiState.supportsLanguageFilter) {
+                                    item(key = "filter_language") {
+                                        val langSelected = uiState.filter.language != ComicLanguage.ALL
+                                        RavenFilterChip(
+                                            label = if (langSelected) uiState.filter.language.displayLabel() else "语言",
+                                            selected = langSelected,
+                                            leadingIcon = RavenIcons.Outlined.Translate,
+                                            onClick = { activeSheet = ExploreSheetKind.LANGUAGE },
+                                            modifier = Modifier.testTag("explore_language_chip"),
+                                        )
+                                    }
+                                }
+
+                                if (uiState.directorySections.isNotEmpty()) {
+                                    item(key = "filter_directory") {
+                                        RavenFilterChip(
+                                            label = "目录索引",
+                                            selected = false,
+                                            leadingIcon = RavenIcons.Outlined.FolderOpen,
+                                            onClick = {
+                                                if (uiState.directorySections.size == 1) {
+                                                    navigator.openSiteDirectory(
+                                                        siteId = activeSite.id,
+                                                        section = uiState.directorySections.first().id,
+                                                    )
+                                                } else {
+                                                    activeSheet = ExploreSheetKind.DIRECTORY
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("explore_directory_chip"),
+                                        )
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = uiState.activeFilterSummary.isNotEmpty(),
+                                enter = if (motionReduced) {
+                                    EnterTransition.None
+                                } else {
+                                    expandVertically(tween(180, easing = RavenMotion.HarmonyDecelerationEasing)) +
+                                        fadeIn(tween(140, easing = RavenMotion.HarmonyDecelerationEasing))
+                                },
+                                exit = if (motionReduced) {
+                                    ExitTransition.None
+                                } else {
+                                    shrinkVertically(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)) +
+                                        fadeOut(tween(110, easing = RavenMotion.HarmonyDecelerationEasing))
+                                },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged { size ->
+                                            if (hasActiveSummary && size.height > measuredSummaryRowHeightPx) {
+                                                measuredSummaryRowHeightPx = size.height
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                                        .testTag("explore_active_filter_summary"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    LazyRow(
+                                        state = summaryListState,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .ravenHorizontalEdgeFade(listState = summaryListState),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        items(
+                                            count = uiState.activeFilterSummary.size,
+                                            key = { index -> "filter_${index}_${uiState.activeFilterSummary[index]}" },
+                                        ) { index ->
+                                            RavenStatusPill(
+                                                text = uiState.activeFilterSummary[index],
+                                                tone = RavenStatusTone.ACCENT,
+                                            )
+                                        }
+                                    }
+
+                                    RavenTextButton(
+                                        text = "重置",
+                                        onClick = onClearFilters,
+                                        modifier = Modifier.testTag("explore_clear_filters_button"),
+                                        size = RavenButtonSize.Small,
+                                        tone = RavenTextButtonTone.Neutral,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        leadingIcon = RavenIcons.Outlined.Close,
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                        }
                     }
                 }
             }
-            BrowseRefreshFeedback(
-                errorMessage = uiState.errorMessage.takeUnless { uiState.items.isEmpty() || uiState.authGateRequired },
-                onRetry = onRefresh,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
         }
     }
     }

@@ -15,16 +15,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -35,7 +39,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,9 +49,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,16 +66,16 @@ import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFloatingToolbar
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenToolbarAction
 import com.raven.app.core.designsystem.component.RavenVideoCard
-import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -327,6 +336,7 @@ fun FavoritesScreen(
         key = "favorites_${siteId?.value.orEmpty()}",
         parameters = { parametersOf(FavoritesParams(siteId)) },
     ),
+    onScrollFractionChange: ((Float) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
@@ -335,7 +345,36 @@ fun FavoritesScreen(
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     var showBulkRemoveConfirm by rememberSaveable { mutableStateOf(false) }
     var standaloneLayout by rememberSaveable(collectionLayout) { mutableStateOf(collectionLayout) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    val effectiveSearchExpanded = searchExpanded || uiState.searchQuery.isNotEmpty()
     val activeLayout = if (embedded) collectionLayout else standaloneLayout
+
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyStaggeredGridState()
+    val listScrollFraction by rememberRavenTopBarScrollFraction(listState)
+    val gridScrollFraction by rememberRavenTopBarScrollFraction(gridState)
+    val scrollFraction = if (activeLayout == LibraryCollectionLayout.WATERFALL) {
+        gridScrollFraction
+    } else {
+        listScrollFraction
+    }
+    LaunchedEffect(embedded, scrollFraction, onScrollFractionChange) {
+        if (embedded) {
+            onScrollFractionChange?.invoke(scrollFraction)
+        }
+    }
+
+    val density = LocalDensity.current
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val fallbackTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    val contentTopPadding = if (embedded) {
+        4.dp
+    } else if (topBarHeightPx > 0) {
+        with(density) { topBarHeightPx.toDp() } + 8.dp
+    } else {
+        fallbackTopPadding
+    }
+    val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
 
     Box(
         modifier = modifier
@@ -343,10 +382,46 @@ fun FavoritesScreen(
             .background(colors.canvas)
             .testTag("favorites_screen"),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (!embedded) RavenTopBar(
+        if (activeLayout == LibraryCollectionLayout.WATERFALL) {
+            FavoritesWaterfallContent(
+                uiState = uiState,
+                viewModel = viewModel,
+                navigator = navigator,
+                gridState = gridState,
+                contentTopPadding = contentTopPadding,
+                showInlineSearch = embedded,
+                searchExpanded = effectiveSearchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                onAddToShelf = { shelfPickerTargets = listOf(it) },
+            )
+        } else {
+            FavoritesListContent(
+                uiState = uiState,
+                viewModel = viewModel,
+                navigator = navigator,
+                listState = listState,
+                contentTopPadding = contentTopPadding,
+                showInlineSearch = embedded,
+                searchExpanded = effectiveSearchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                onAddToShelf = { shelfPickerTargets = listOf(it) },
+            )
+        }
+
+        if (!embedded) {
+            RavenExpandableSearchTopBar(
                 title = "我的收藏",
                 subtitle = "共 ${uiState.items.size} / ${uiState.totalCount} 项",
+                searchQuery = uiState.searchQuery,
+                onSearchQueryChange = viewModel::updateSearchQuery,
+                searchExpanded = effectiveSearchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                searchPlaceholder = "搜索收藏的作品或站点…",
+                frostedFraction = topBarFrostedFraction,
+                showBottomHairline = topBarFrostedFraction > 0.05f,
+                collapseFraction = scrollFraction,
+                ambientTint = colors.crimson,
+                ambientGlowAlpha = 0.08f,
                 navigationIcon = {
                     IconButton(onClick = navigator::navigateBack) {
                         Icon(
@@ -384,23 +459,11 @@ fun FavoritesScreen(
                         }
                     }
                 },
+                searchButtonTestTag = "favorites_search_button",
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .onSizeChanged { topBarHeightPx = it.height },
             )
-
-            if (activeLayout == LibraryCollectionLayout.WATERFALL) {
-                FavoritesWaterfallContent(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    navigator = navigator,
-                    onAddToShelf = { shelfPickerTargets = listOf(it) },
-                )
-            } else {
-                FavoritesListContent(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    navigator = navigator,
-                    onAddToShelf = { shelfPickerTargets = listOf(it) },
-                )
-            }
         }
 
         if (uiState.selectionMode) {
@@ -488,16 +551,20 @@ fun FavoritesScreen(
 }
 
 @Composable
-private fun ColumnScope.FavoritesListContent(
+private fun FavoritesListContent(
     uiState: FavoritesUiState,
     viewModel: FavoritesViewModel,
     navigator: LibraryNavigator,
+    listState: LazyListState,
+    contentTopPadding: Dp,
+    showInlineSearch: Boolean,
+    searchExpanded: Boolean,
+    onSearchExpandedChange: (Boolean) -> Unit,
     onAddToShelf: (FavoriteItem) -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val listState = rememberLazyListState()
     val orderedKeys = remember(uiState.items) { uiState.items.map { it.compositeKey } }
-    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+    Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -507,7 +574,7 @@ private fun ColumnScope.FavoritesListContent(
                     orderedKeys = orderedKeys,
                     onSelectKeys = viewModel::selectRange,
                 ),
-            contentPadding = PaddingValues(top = 10.dp, bottom = if (uiState.selectionMode) 96.dp else 24.dp),
+            contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
         if (!uiState.message.isNullOrBlank()) {
@@ -521,23 +588,37 @@ private fun ColumnScope.FavoritesListContent(
             }
         }
 
-        item(key = "fav_search") {
-            RavenSearchField(
-                query = uiState.searchQuery,
-                onQueryChange = viewModel::updateSearchQuery,
-                placeholder = "搜索收藏的作品或站点…",
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        }
-
         item(key = "fav_kind_chips") {
-            RavenFilterChipRow(
-                items = FavoriteKindFilter.entries,
-                selectedItem = uiState.kindFilter,
-                labelProvider = { it.label },
-                onItemSelected = viewModel::selectKindFilter,
-                keyProvider = { it.name },
-            )
+            if (showInlineSearch) {
+                LibraryExpandableInlineSearchRow(
+                    query = uiState.searchQuery,
+                    onQueryChange = viewModel::updateSearchQuery,
+                    expanded = searchExpanded,
+                    onExpandedChange = onSearchExpandedChange,
+                    placeholder = "搜索收藏的作品或站点…",
+                    searchButtonTestTag = "favorites_search_button",
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    leadingContent = {
+                        RavenFilterChipRow(
+                            items = FavoriteKindFilter.entries,
+                            selectedItem = uiState.kindFilter,
+                            labelProvider = { it.label },
+                            onItemSelected = viewModel::selectKindFilter,
+                            keyProvider = { it.name },
+                            contentPadding = PaddingValues(horizontal = 0.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                    },
+                )
+            } else {
+                RavenFilterChipRow(
+                    items = FavoriteKindFilter.entries,
+                    selectedItem = uiState.kindFilter,
+                    labelProvider = { it.label },
+                    onItemSelected = viewModel::selectKindFilter,
+                    keyProvider = { it.name },
+                )
+            }
         }
 
         if (uiState.siteOptions.isNotEmpty()) {
@@ -703,18 +784,20 @@ private fun ColumnScope.FavoritesListContent(
 }
 
 @Composable
-private fun ColumnScope.FavoritesWaterfallContent(
+private fun FavoritesWaterfallContent(
     uiState: FavoritesUiState,
     viewModel: FavoritesViewModel,
     navigator: LibraryNavigator,
+    gridState: LazyStaggeredGridState,
+    contentTopPadding: Dp,
+    showInlineSearch: Boolean,
+    searchExpanded: Boolean,
+    onSearchExpandedChange: (Boolean) -> Unit,
     onAddToShelf: (FavoriteItem) -> Unit,
 ) {
-    val gridState = rememberLazyStaggeredGridState()
     val orderedKeys = remember(uiState.items) { uiState.items.map { it.compositeKey } }
     BoxWithConstraints(
-        modifier = Modifier
-            .weight(1f)
-            .fillMaxWidth(),
+        modifier = Modifier.fillMaxSize(),
     ) {
         val columns = computeCollectionWaterfallColumns(maxWidth.value.toInt())
         LazyVerticalStaggeredGrid(
@@ -731,7 +814,7 @@ private fun ColumnScope.FavoritesWaterfallContent(
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 10.dp,
+                top = contentTopPadding,
                 bottom = if (uiState.selectionMode) 96.dp else 24.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -747,23 +830,37 @@ private fun ColumnScope.FavoritesWaterfallContent(
                 }
             }
 
-            item(key = "fav_search", span = StaggeredGridItemSpan.FullLine) {
-                RavenSearchField(
-                    query = uiState.searchQuery,
-                    onQueryChange = viewModel::updateSearchQuery,
-                    placeholder = "搜索收藏的作品或站点…",
-                )
-            }
-
             item(key = "fav_kind_chips", span = StaggeredGridItemSpan.FullLine) {
-                RavenFilterChipRow(
-                    items = FavoriteKindFilter.entries,
-                    selectedItem = uiState.kindFilter,
-                    labelProvider = { it.label },
-                    onItemSelected = viewModel::selectKindFilter,
-                    keyProvider = { it.name },
-                    contentPadding = PaddingValues(horizontal = 0.dp),
-                )
+                if (showInlineSearch) {
+                    LibraryExpandableInlineSearchRow(
+                        query = uiState.searchQuery,
+                        onQueryChange = viewModel::updateSearchQuery,
+                        expanded = searchExpanded,
+                        onExpandedChange = onSearchExpandedChange,
+                        placeholder = "搜索收藏的作品或站点…",
+                        searchButtonTestTag = "favorites_search_button",
+                        leadingContent = {
+                            RavenFilterChipRow(
+                                items = FavoriteKindFilter.entries,
+                                selectedItem = uiState.kindFilter,
+                                labelProvider = { it.label },
+                                onItemSelected = viewModel::selectKindFilter,
+                                keyProvider = { it.name },
+                                contentPadding = PaddingValues(horizontal = 0.dp),
+                                modifier = Modifier.weight(1f),
+                            )
+                        },
+                    )
+                } else {
+                    RavenFilterChipRow(
+                        items = FavoriteKindFilter.entries,
+                        selectedItem = uiState.kindFilter,
+                        labelProvider = { it.label },
+                        onItemSelected = viewModel::selectKindFilter,
+                        keyProvider = { it.name },
+                        contentPadding = PaddingValues(horizontal = 0.dp),
+                    )
+                }
             }
 
             if (uiState.siteOptions.isNotEmpty()) {

@@ -22,15 +22,20 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -44,7 +49,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,6 +60,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +75,7 @@ import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFloatingToolbar
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenToolbarAction
@@ -77,10 +87,9 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenImage
-import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -111,6 +120,7 @@ fun DownloadsScreen(
         key = "downloads_${siteId?.value.orEmpty()}",
         parameters = { parametersOf(DownloadsParams(siteId)) },
     ),
+    onScrollFractionChange: ((Float) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
@@ -129,7 +139,36 @@ fun DownloadsScreen(
     var renameGroupTarget by remember { mutableStateOf<DownloadGroupSummary?>(null) }
     var clearGroupTarget by remember { mutableStateOf<DownloadGroupSummary?>(null) }
     var standaloneLayout by rememberSaveable(collectionLayout) { mutableStateOf(collectionLayout) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    val effectiveSearchExpanded = searchExpanded || uiState.searchQuery.isNotEmpty()
     val activeLayout = if (embedded) collectionLayout else standaloneLayout
+
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyStaggeredGridState()
+    val listScrollFraction by rememberRavenTopBarScrollFraction(listState)
+    val gridScrollFraction by rememberRavenTopBarScrollFraction(gridState)
+    val scrollFraction = if (activeLayout == LibraryCollectionLayout.WATERFALL) {
+        gridScrollFraction
+    } else {
+        listScrollFraction
+    }
+    LaunchedEffect(embedded, scrollFraction, onScrollFractionChange) {
+        if (embedded) {
+            onScrollFractionChange?.invoke(scrollFraction)
+        }
+    }
+
+    val density = LocalDensity.current
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val fallbackTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    val contentTopPadding = if (embedded) {
+        4.dp
+    } else if (topBarHeightPx > 0) {
+        with(density) { topBarHeightPx.toDp() } + 8.dp
+    } else {
+        fallbackTopPadding
+    }
+    val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
 
     Box(
         modifier = modifier
@@ -137,10 +176,58 @@ fun DownloadsScreen(
             .background(colors.canvas)
             .testTag("downloads_screen"),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (!embedded) RavenTopBar(
+        if (activeLayout == LibraryCollectionLayout.WATERFALL) {
+            DownloadsWaterfallContent(
+                uiState = uiState,
+                viewModel = viewModel,
+                navigator = navigator,
+                gridState = gridState,
+                contentTopPadding = contentTopPadding,
+                showInlineSearch = embedded,
+                searchExpanded = effectiveSearchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                onMenuTarget = { activeMenuTarget = it },
+                onOpenLayoutSheet = { showLayoutSheet = true },
+                onOpenGroupManager = { showGroupManager = true },
+                onCleanCompleted = {
+                    includePinnedInClean = false
+                    showCleanCompletedConfirm = true
+                },
+            )
+        } else {
+            DownloadsListContent(
+                uiState = uiState,
+                viewModel = viewModel,
+                navigator = navigator,
+                listState = listState,
+                contentTopPadding = contentTopPadding,
+                showInlineSearch = embedded,
+                searchExpanded = effectiveSearchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                onMenuTarget = { activeMenuTarget = it },
+                onOpenLayoutSheet = { showLayoutSheet = true },
+                onOpenGroupManager = { showGroupManager = true },
+                onCleanCompleted = {
+                    includePinnedInClean = false
+                    showCleanCompletedConfirm = true
+                },
+            )
+        }
+
+        if (!embedded) {
+            RavenExpandableSearchTopBar(
                 title = "离线下载",
                 subtitle = "已完成 ${uiState.completedCount} 项 · ${RavenFormatters.formatByteSize(uiState.totalCompletedBytes)}",
+                searchQuery = uiState.searchQuery,
+                onSearchQueryChange = viewModel::updateSearchQuery,
+                searchExpanded = effectiveSearchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                searchPlaceholder = "搜索标题、标签、站点或分组…",
+                frostedFraction = topBarFrostedFraction,
+                showBottomHairline = topBarFrostedFraction > 0.05f,
+                collapseFraction = scrollFraction,
+                ambientTint = colors.crimson,
+                ambientGlowAlpha = 0.08f,
                 navigationIcon = {
                     IconButton(onClick = navigator::navigateBack) {
                         Icon(
@@ -193,35 +280,11 @@ fun DownloadsScreen(
                         }
                     }
                 },
+                searchButtonTestTag = "downloads_search_button",
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .onSizeChanged { topBarHeightPx = it.height },
             )
-
-            if (activeLayout == LibraryCollectionLayout.WATERFALL) {
-                DownloadsWaterfallContent(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    navigator = navigator,
-                    onMenuTarget = { activeMenuTarget = it },
-                    onOpenLayoutSheet = { showLayoutSheet = true },
-                    onOpenGroupManager = { showGroupManager = true },
-                    onCleanCompleted = {
-                        includePinnedInClean = false
-                        showCleanCompletedConfirm = true
-                    },
-                )
-            } else {
-                DownloadsListContent(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    navigator = navigator,
-                    onMenuTarget = { activeMenuTarget = it },
-                    onOpenLayoutSheet = { showLayoutSheet = true },
-                    onOpenGroupManager = { showGroupManager = true },
-                    onCleanCompleted = {
-                        includePinnedInClean = false
-                        showCleanCompletedConfirm = true
-                    },
-                )
-            }
         }
 
         if (uiState.selectionMode) {
@@ -560,12 +623,16 @@ private fun DownloadsListContent(
     uiState: DownloadsUiState,
     viewModel: DownloadsViewModel,
     navigator: LibraryNavigator,
+    listState: LazyListState,
+    contentTopPadding: Dp,
+    showInlineSearch: Boolean,
+    searchExpanded: Boolean,
+    onSearchExpandedChange: (Boolean) -> Unit,
     onMenuTarget: (DownloadItem) -> Unit,
     onOpenLayoutSheet: () -> Unit,
     onOpenGroupManager: () -> Unit,
     onCleanCompleted: () -> Unit,
 ) {
-    val listState = rememberLazyListState()
     val orderedItemIds = remember(uiState.sections) {
         uiState.sections
             .filterNot { it.isCollapsed }
@@ -587,7 +654,7 @@ private fun DownloadsListContent(
                     },
                     onSelectKeys = viewModel::selectRange,
                 ),
-            contentPadding = PaddingValues(top = 10.dp, bottom = if (uiState.selectionMode) 96.dp else 28.dp),
+            contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
         if (!uiState.networkPolicy.isConnected) {
@@ -625,6 +692,9 @@ private fun DownloadsListContent(
                 onQueryChange = viewModel::updateSearchQuery,
                 onToggleFilters = viewModel::toggleFiltersExpanded,
                 onOpenLayoutSheet = onOpenLayoutSheet,
+                showInlineSearch = showInlineSearch,
+                searchExpanded = searchExpanded,
+                onSearchExpandedChange = onSearchExpandedChange,
             )
         }
 
@@ -716,12 +786,16 @@ private fun DownloadsWaterfallContent(
     uiState: DownloadsUiState,
     viewModel: DownloadsViewModel,
     navigator: LibraryNavigator,
+    gridState: LazyStaggeredGridState,
+    contentTopPadding: Dp,
+    showInlineSearch: Boolean,
+    searchExpanded: Boolean,
+    onSearchExpandedChange: (Boolean) -> Unit,
     onMenuTarget: (DownloadItem) -> Unit,
     onOpenLayoutSheet: () -> Unit,
     onOpenGroupManager: () -> Unit,
     onCleanCompleted: () -> Unit,
 ) {
-    val gridState = rememberLazyStaggeredGridState()
     val orderedItemIds = remember(uiState.sections) {
         uiState.sections
             .filterNot { it.isCollapsed }
@@ -750,7 +824,7 @@ private fun DownloadsWaterfallContent(
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 10.dp,
+                top = contentTopPadding,
                 bottom = if (uiState.selectionMode) 96.dp else 28.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -794,6 +868,9 @@ private fun DownloadsWaterfallContent(
                     onToggleFilters = viewModel::toggleFiltersExpanded,
                     onOpenLayoutSheet = onOpenLayoutSheet,
                     horizontalPadding = 0.dp,
+                    showInlineSearch = showInlineSearch,
+                    searchExpanded = searchExpanded,
+                    onSearchExpandedChange = onSearchExpandedChange,
                 )
             }
 
