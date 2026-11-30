@@ -166,7 +166,7 @@ fun <T> RavenSegmentedTabs(
                                     onItemSelected(item)
                                 },
                             )
-                            .padding(start = 6.dp, end = 6.dp, top = 7.dp, bottom = 10.dp),
+                            .padding(start = 4.dp, end = 4.dp, top = 7.dp, bottom = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         val emphasis by animateFloatAsState(

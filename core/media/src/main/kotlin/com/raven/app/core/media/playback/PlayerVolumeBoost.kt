@@ -1,8 +1,10 @@
 package com.raven.app.core.media.playback
 
 import android.media.audiofx.LoudnessEnhancer
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import com.raven.app.core.common.log.RavenLog
 
 /**
@@ -60,6 +62,7 @@ internal interface VolumeBoostEffect {
  * - Rebinds safely whenever `Player.Listener.onAudioSessionIdChanged` reports a new session ID.
  * - Strictly releases via `runCatching { effect.release() }` to prevent audio session leaks.
  */
+@OptIn(UnstableApi::class)
 internal class PlayerVolumeBoost(
     private val effectFactory: (audioSessionId: Int) -> VolumeBoostEffect? = ::createPlatformEnhancer,
 ) {

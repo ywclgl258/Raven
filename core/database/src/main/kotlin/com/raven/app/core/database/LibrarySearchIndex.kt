@@ -3,16 +3,21 @@ package com.raven.app.core.database
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 internal object LibrarySearchIndex {
-    // Room creates the same virtual table on fresh installs. Migrations create it explicitly.
+    // Room creates the current (v11) virtual table on fresh installs. Migrations create the
+    // historical variant explicitly so every exported schema validates at its own version.
     private const val TOKENIZER = "unicode" + "61"
-    private const val CREATE_TABLE = "CREATE VIRTUAL TABLE IF NOT EXISTS `library_search_fts` USING FTS4(" +
+    private const val CREATE_TABLE_BASE = "CREATE VIRTUAL TABLE IF NOT EXISTS `library_search_fts` USING FTS4(" +
         "`source` TEXT NOT NULL, `site_id` TEXT NOT NULL, `target_id` TEXT NOT NULL, " +
         "`media_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, `subtitle` TEXT NOT NULL, " +
         "`url` TEXT NOT NULL, `page_number` INTEGER NOT NULL, `position_ms` INTEGER NOT NULL, " +
         "`search_text` TEXT NOT NULL, `sync_key` TEXT NOT NULL, tokenize=$TOKENIZER, " +
         "notindexed=`source`, notindexed=`site_id`, notindexed=`target_id`, notindexed=`media_id`, " +
         "notindexed=`kind`, notindexed=`title`, notindexed=`subtitle`, notindexed=`url`, " +
-        "notindexed=`page_number`, notindexed=`position_ms`, notindexed=`sync_key`, prefix=`2,3,4`)"
+        "notindexed=`page_number`, notindexed=`position_ms`"
+
+    // v9/v10 exported schemas predate the sync_key notindexed option; MIGRATION_10_11 rebuilds the index.
+    private const val CREATE_TABLE_V9 = "$CREATE_TABLE_BASE, prefix=`2,3,4`)"
+    private const val CREATE_TABLE_V11 = "$CREATE_TABLE_BASE, notindexed=`sync_key`, prefix=`2,3,4`)"
 
     private const val INSERT = "INSERT INTO library_search_fts " +
         "(source, site_id, target_id, media_id, kind, title, subtitle, url, page_number, position_ms, search_text, sync_key)"
@@ -92,7 +97,7 @@ internal object LibrarySearchIndex {
     private val allSources: List<Source> = legacySources + localMetadataSource
 
     fun migrateFrom8(db: SupportSQLiteDatabase) {
-        db.execSQL(CREATE_TABLE)
+        db.execSQL(CREATE_TABLE_V9)
         for (source in legacySources) {
             installSource(db, source)
             db.execSQL("$INSERT SELECT ${source.projection} FROM `${source.table}` AS src")
@@ -106,7 +111,7 @@ internal object LibrarySearchIndex {
     fun migrateFrom10(db: SupportSQLiteDatabase) {
         dropTriggers(db)
         db.execSQL("DROP TABLE IF EXISTS `library_search_fts`")
-        db.execSQL(CREATE_TABLE)
+        db.execSQL(CREATE_TABLE_V11)
         installTriggers(db)
         rebuildIndex(db)
     }
