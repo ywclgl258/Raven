@@ -8,10 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BrokenImage
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,8 +25,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
@@ -74,7 +72,7 @@ internal fun ReaderPageLoadingIndicator(pageNumber: Int) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.padding(24.dp),
     ) {
-        CircularProgressIndicator(
+        RavenCircularProgress(
             modifier = Modifier.size(28.dp),
             strokeWidth = 2.5.dp,
             color = colors.crimson,
@@ -106,7 +104,7 @@ internal fun ReaderPageErrorCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
-            imageVector = Icons.Outlined.BrokenImage,
+            imageVector = RavenIcons.Outlined.BrokenImage,
             contentDescription = null,
             tint = colors.error,
             modifier = Modifier.size(26.dp),
@@ -130,7 +128,7 @@ internal fun ReaderPageErrorCard(
             size = RavenButtonSize.Small,
             variant = RavenPrimaryButtonVariant.Cta,
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-            leadingIcon = Icons.Rounded.Refresh,
+            leadingIcon = RavenIcons.Outlined.Refresh,
         )
     }
 }

@@ -29,24 +29,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.outlined.TravelExplore
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -80,9 +66,12 @@ import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenRadioButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSectionHeader
+import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -125,13 +114,13 @@ internal fun PageBookmarksSection(
                     title = "第 ${bookmark.page} 页",
                     subtitle = bookmark.note.takeIf(String::isNotBlank)
                         ?: if (bookmark.totalPages > 0) "共 ${bookmark.totalPages} 页" else null,
-                    icon = Icons.Filled.Bookmark,
+                    icon = RavenIcons.Filled.Bookmark,
                     iconTint = colors.crimson,
                     onClick = { onJumpToPage(bookmark.page) },
                     trailingContent = {
                         IconButton(onClick = { onDeleteBookmark(bookmark.id) }) {
                             Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
+                                imageVector = RavenIcons.Outlined.DeleteOutline,
                                 contentDescription = "删除书签",
                                 tint = colors.inkSecondary,
                                 modifier = Modifier.size(18.dp),
@@ -201,7 +190,7 @@ internal fun PreviewPageTile(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                        imageVector = RavenIcons.AutoMirrored.MenuBook,
                         contentDescription = null,
                         tint = colors.inkTertiary,
                         modifier = Modifier.size(20.dp),
@@ -242,7 +231,7 @@ internal fun PreviewPageTile(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Bookmark,
+                    imageVector = RavenIcons.Filled.Bookmark,
                     contentDescription = "已加书签",
                     tint = colors.crimson,
                     modifier = Modifier.size(12.dp),
@@ -283,7 +272,7 @@ internal fun GalleryAuthGateCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Outlined.Lock,
+                imageVector = RavenIcons.Outlined.Lock,
                 contentDescription = null,
                 tint = colors.crimson,
                 modifier = Modifier.size(26.dp),
@@ -348,17 +337,25 @@ internal fun SelectiveDownloadBottomSheet(
                 RavenGroupedRow(
                     title = "下载整本",
                     subtitle = "完整保存全部 $totalPages 页以便离线阅读",
-                    icon = if (sheetState.downloadAll) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    iconTint = if (sheetState.downloadAll) colors.crimson else colors.inkSecondary,
                     onClick = { onSelectAll(true) },
+                    trailingContent = {
+                        RavenRadioButton(
+                            selected = sheetState.downloadAll,
+                            onClick = null,
+                        )
+                    },
                 )
-                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedDivider()
                 RavenGroupedRow(
                     title = "自定义页码范围",
                     subtitle = "输入如 1, 3, 5-8（自动去重并校验范围）",
-                    icon = if (!sheetState.downloadAll) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    iconTint = if (!sheetState.downloadAll) colors.crimson else colors.inkSecondary,
                     onClick = { onSelectAll(false) },
+                    trailingContent = {
+                        RavenRadioButton(
+                            selected = !sheetState.downloadAll,
+                            onClick = null,
+                        )
+                    },
                 )
 
                 if (!sheetState.downloadAll) {
@@ -368,7 +365,7 @@ internal fun SelectiveDownloadBottomSheet(
                             .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        OutlinedTextField(
+                        RavenTextField(
                             value = sheetState.rangeInput,
                             onValueChange = onRangeChange,
                             label = { Text("页码范围") },
@@ -389,14 +386,6 @@ internal fun SelectiveDownloadBottomSheet(
                                     )
                                 }
                             },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = colors.crimson,
-                                unfocusedBorderColor = colors.outlineSubtle,
-                                errorBorderColor = colors.error,
-                                focusedTextColor = colors.inkPrimary,
-                                unfocusedTextColor = colors.inkPrimary,
-                                cursorColor = colors.crimson,
-                            ),
                             shape = RavenShapes.ControlShape,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -568,7 +557,7 @@ internal fun TagActionBottomSheet(
             RavenGroupedRow(
                 title = "本站搜索该标签",
                 subtitle = "在当前搜索站点查找该标签作品",
-                icon = Icons.Outlined.Search,
+                icon = RavenIcons.Outlined.Search,
                 showChevron = true,
                 onClick = { onSearchTag(false) },
             )
@@ -576,7 +565,7 @@ internal fun TagActionBottomSheet(
             RavenGroupedRow(
                 title = "跨站搜索该标签",
                 subtitle = "在全部可搜索站点中查找该标签作品",
-                icon = Icons.Outlined.TravelExplore,
+                icon = RavenIcons.Outlined.TravelExplore,
                 showChevron = true,
                 onClick = { onSearchTag(true) },
             )
@@ -584,7 +573,7 @@ internal fun TagActionBottomSheet(
             RavenGroupedRow(
                 title = "复制标签",
                 subtitle = "复制可读标签名「$copyText」到剪贴板",
-                icon = Icons.Outlined.ContentCopy,
+                icon = RavenIcons.Outlined.ContentCopy,
                 enabled = copyText.isNotBlank(),
                 onClick = { onCopyTag(copyText) },
             )
@@ -612,7 +601,7 @@ internal fun TagActionBottomSheet(
                 } else {
                     "为该标签自定义中文译名并立即全局生效"
                 },
-                icon = Icons.Outlined.Translate,
+                icon = RavenIcons.Outlined.Translate,
                 iconTint = if (isEditingTranslation) colors.crimson else colors.inkPrimary,
                 onClick = { isEditingTranslation = !isEditingTranslation },
                 modifier = Modifier.testTag("gallery_tag_edit_translation_row"),
@@ -624,22 +613,13 @@ internal fun TagActionBottomSheet(
                         .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    OutlinedTextField(
+                    RavenTextField(
                         value = editedChineseName,
                         onValueChange = { editedChineseName = it },
                         label = { Text("中文译名") },
                         placeholder = { Text("输入该标签的中文译名") },
                         singleLine = true,
                         shape = RavenShapes.ControlShape,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = colors.crimson,
-                            unfocusedBorderColor = colors.outlineSubtle,
-                            focusedTextColor = colors.inkPrimary,
-                            unfocusedTextColor = colors.inkPrimary,
-                            focusedLabelColor = colors.crimson,
-                            unfocusedLabelColor = colors.inkSecondary,
-                            cursorColor = colors.crimson,
-                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("gallery_tag_edit_translation_field"),
@@ -685,7 +665,7 @@ internal fun TagActionBottomSheet(
                     blockTagsGlobally -> "屏蔽后将在全部站点同步生效并自动注入搜索排除"
                     else -> "仅影响当前站点，不污染其他来源"
                 },
-                icon = Icons.Outlined.Block,
+                icon = RavenIcons.Outlined.Block,
                 destructive = !state.isBlocked,
                 onClick = onToggleBlocked,
             )
@@ -712,7 +692,7 @@ internal fun AuthorActionBottomSheet(
             RavenGroupedRow(
                 title = "复制作者名",
                 subtitle = "复制「$displayName」到剪贴板",
-                icon = Icons.Outlined.ContentCopy,
+                icon = RavenIcons.Outlined.ContentCopy,
                 enabled = displayName.isNotBlank(),
                 onClick = onCopyAuthorName,
             )
@@ -720,7 +700,7 @@ internal fun AuthorActionBottomSheet(
             RavenGroupedRow(
                 title = "本站搜索作者",
                 subtitle = "在当前搜索站点查找该作者作品",
-                icon = Icons.Outlined.Search,
+                icon = RavenIcons.Outlined.Search,
                 showChevron = true,
                 onClick = { onSearchAuthor(false) },
             )
@@ -728,7 +708,7 @@ internal fun AuthorActionBottomSheet(
             RavenGroupedRow(
                 title = "跨站搜索作者",
                 subtitle = "在全部可搜索站点中查找该作者作品",
-                icon = Icons.Outlined.TravelExplore,
+                icon = RavenIcons.Outlined.TravelExplore,
                 showChevron = true,
                 onClick = { onSearchAuthor(true) },
             )

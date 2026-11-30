@@ -22,11 +22,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.outlined.Crop
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -50,6 +45,7 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
@@ -197,7 +193,7 @@ internal fun ReaderChaptersSheet(
                 RavenGroupedRow(
                     title = "返回作品详情",
                     subtitle = "查看作品简介、收藏与下载",
-                    icon = Icons.Outlined.Info,
+                    icon = RavenIcons.Outlined.Info,
                     showChevron = true,
                     onClick = onOpenDetail,
                 )
@@ -279,7 +275,7 @@ internal fun ReaderThumbnailCell(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                            imageVector = RavenIcons.AutoMirrored.MenuBook,
                             contentDescription = null,
                             tint = colors.inkTertiary,
                             modifier = Modifier.size(18.dp),
@@ -320,7 +316,7 @@ internal fun ReaderThumbnailCell(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Bookmark,
+                    imageVector = RavenIcons.Filled.Bookmark,
                     contentDescription = "已加书签",
                     tint = colors.crimson,
                     modifier = Modifier.size(12.dp),

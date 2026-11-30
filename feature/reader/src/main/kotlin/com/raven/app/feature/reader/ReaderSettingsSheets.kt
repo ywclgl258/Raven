@@ -33,33 +33,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Brightness6
-import androidx.compose.material.icons.outlined.Crop
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.HighQuality
-import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.SaveAlt
-import androidx.compose.material.icons.outlined.ScreenLockPortrait
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.TouchApp
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.ViewAgenda
-import androidx.compose.material.icons.rounded.AutoMode
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -92,7 +69,9 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
+import com.raven.app.core.designsystem.component.RavenTextField
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -162,7 +141,7 @@ internal fun ReaderBookmarksSheet(
             RavenEmptyState(
                 title = "暂无页码书签",
                 message = "点击右上角「添加本页」可随时记录当前阅读页码与滚动位置。",
-                icon = Icons.Outlined.BookmarkBorder,
+                icon = RavenIcons.Outlined.BookmarkBorder,
                 actionLabel = "添加第 $currentPage 页书签",
                 onActionClick = onToggleCurrentPageBookmark,
             )
@@ -180,13 +159,13 @@ internal fun ReaderBookmarksSheet(
                             title = "第 ${bookmark.page} 页",
                             subtitle = bookmark.note.takeIf(String::isNotBlank)
                                 ?: if (bookmark.page == currentPage) "当前所在页" else null,
-                            icon = Icons.Filled.Bookmark,
+                            icon = RavenIcons.Filled.Bookmark,
                             iconTint = if (bookmark.page == currentPage) colors.crimson else colors.inkPrimary,
                             onClick = { onJumpToBookmark(bookmark) },
                             trailingContent = {
                                 IconButton(onClick = { onDeleteBookmark(bookmark.id) }) {
                                     Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        imageVector = RavenIcons.Outlined.DeleteOutline,
                                         contentDescription = "删除书签",
                                         tint = colors.inkSecondary,
                                         modifier = Modifier.size(18.dp),
@@ -289,7 +268,7 @@ internal fun ReaderSettingsSheet(
                     } else {
                         "当前修改将作为「${uiState.siteDisplayName}」默认阅读配置"
                     },
-                    icon = Icons.Outlined.Tune,
+                    icon = RavenIcons.Outlined.Tune,
                     checked = uiState.isPerBookOverride,
                     onCheckedChange = onSetPerBookOverride,
                 )
@@ -304,7 +283,7 @@ internal fun ReaderSettingsSheet(
                         RavenGroupedRow(
                             title = "恢复来源默认",
                             subtitle = "清除本书独立配置并继承来源默认设置",
-                            icon = Icons.Rounded.RestartAlt,
+                            icon = RavenIcons.Outlined.RestartAlt,
                             iconTint = colors.crimson,
                             onClick = onResetToSiteDefault,
                         )
@@ -403,7 +382,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedSliderRow(
                     title = "白边裁切",
                     subtitle = "裁切页面四周留白（0%–20%）",
-                    icon = Icons.Outlined.Crop,
+                    icon = RavenIcons.Outlined.Crop,
                     value = prefs.cropPercent.toFloat(),
                     onValueChange = { onCropChange(it.roundToInt()) },
                     valueLabel = "${prefs.cropPercent}%",
@@ -414,7 +393,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedSwitchRow(
                     title = "自动裁切边距",
                     subtitle = "检测并收起扫描图中的白色或黑色页边",
-                    icon = Icons.Outlined.Crop,
+                    icon = RavenIcons.Outlined.Crop,
                     checked = prefs.autoTrimMargins,
                     onCheckedChange = onAutoTrimMarginsChange,
                 )
@@ -423,7 +402,7 @@ internal fun ReaderSettingsSheet(
                     RavenGroupedSwitchRow(
                         title = "双页偏移 +1 校正",
                         subtitle = "修复彩插或封面导致的左右对页错位",
-                        icon = Icons.Outlined.ViewAgenda,
+                        icon = RavenIcons.Outlined.ViewAgenda,
                         checked = prefs.isSpreadShiftedByOne(),
                         onCheckedChange = { onToggleSpreadShift() },
                     )
@@ -431,7 +410,7 @@ internal fun ReaderSettingsSheet(
                     RavenGroupedSwitchRow(
                         title = "双页合并封面",
                         subtitle = "横屏双页时封面（第 1 页）与第 2 页并排展示",
-                        icon = Icons.Outlined.ViewAgenda,
+                        icon = RavenIcons.Outlined.ViewAgenda,
                         checked = prefs.combineCover,
                         onCheckedChange = onCombineCoverChange,
                     )
@@ -455,7 +434,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedSwitchRow(
                     title = "自动识别条漫",
                     subtitle = "前 3 页判定为长条漫时自动切至条漫模式（3 秒内可撤销）",
-                    icon = Icons.Outlined.AutoAwesome,
+                    icon = RavenIcons.Outlined.AutoAwesome,
                     checked = prefs.autoWebtoonDetect,
                     onCheckedChange = onAutoWebtoonDetectChange,
                 )
@@ -464,7 +443,7 @@ internal fun ReaderSettingsSheet(
                     RavenGroupedSwitchRow(
                         title = "智能边缘融合背景",
                         subtitle = "按页面边缘色生成 OLED 暗化融合背景，减少留白炫光",
-                        icon = Icons.Outlined.Palette,
+                        icon = RavenIcons.Outlined.Palette,
                         checked = prefs.smartEdgeBackground,
                         onCheckedChange = onSmartEdgeBackgroundChange,
                     )
@@ -481,7 +460,7 @@ internal fun ReaderSettingsSheet(
                     RavenGroupedSwitchRow(
                         title = "优先加载原图",
                         subtitle = "请求站点未压缩原图，清晰度更高但更消耗流量与配额",
-                        icon = Icons.Outlined.HighQuality,
+                        icon = RavenIcons.Outlined.HighQuality,
                         checked = prefs.preferOriginalImages,
                         onCheckedChange = onPreferOriginalChange,
                     )
@@ -502,7 +481,7 @@ internal fun ReaderSettingsSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.TouchApp,
+                            imageVector = RavenIcons.Outlined.TouchApp,
                             contentDescription = null,
                             tint = colors.inkSecondary,
                             modifier = Modifier.size(18.dp),
@@ -547,7 +526,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedSliderRow(
                     title = "离屏缓存内存预算（全局）",
                     subtitle = "当前设备建议 ${uiState.recommendedMemoryBudgetMb} MiB（范围 32–96 MiB）",
-                    icon = Icons.Outlined.Memory,
+                    icon = RavenIcons.Outlined.Memory,
                     value = uiState.offscreenMemoryBudgetMb
                         .coerceIn(READER_MEMORY_BUDGET_MIN_MB, READER_MEMORY_BUDGET_MAX_MB)
                         .toFloat(),
@@ -590,7 +569,7 @@ internal fun ReaderSettingsSheet(
                 val followSystemBrightness = prefs.brightnessPercent < 0
                 RavenGroupedSwitchRow(
                     title = "亮度跟随系统",
-                    icon = Icons.Outlined.Brightness6,
+                    icon = RavenIcons.Outlined.Brightness6,
                     checked = followSystemBrightness,
                     onCheckedChange = { follow ->
                         onBrightnessPercentChange(if (follow) -1 else 60)
@@ -615,7 +594,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedSwitchRow(
                     title = "阅读时保持屏幕常亮",
-                    icon = Icons.Outlined.ScreenLockPortrait,
+                    icon = RavenIcons.Outlined.ScreenLockPortrait,
                     checked = prefs.keepScreenOn,
                     onCheckedChange = onKeepScreenOnChange,
                 )
@@ -623,7 +602,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedSwitchRow(
                     title = "音量键翻页",
                     subtitle = "短按翻页，长按直达首尾页",
-                    icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                    icon = RavenIcons.AutoMirrored.VolumeUp,
                     checked = prefs.volumeKeyPaging,
                     onCheckedChange = onVolumeKeyPagingChange,
                 )
@@ -666,7 +645,7 @@ internal fun ReaderSettingsSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoMode,
+                            imageVector = RavenIcons.Outlined.AutoMode,
                             contentDescription = null,
                             tint = if (uiState.autoPageIntervalSeconds > 0) colors.crimson else colors.inkSecondary,
                             modifier = Modifier.size(18.dp),
@@ -702,7 +681,7 @@ internal fun ReaderSettingsSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Shuffle,
+                            imageVector = RavenIcons.Outlined.Shuffle,
                             contentDescription = null,
                             tint = colors.inkSecondary,
                             modifier = Modifier.size(18.dp),
@@ -766,7 +745,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedRow(
                     title = "保存当前原图",
                     subtitle = "通过系统文件选择器保存第 $activePageNum 页原图",
-                    icon = Icons.Outlined.SaveAlt,
+                    icon = RavenIcons.Outlined.SaveAlt,
                     enabled = !uiState.isExporting,
                     onClick = {
                         onDismiss()
@@ -777,7 +756,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedRow(
                     title = "分享当前图片",
                     subtitle = "调用系统分享发送第 $activePageNum 页",
-                    icon = Icons.Outlined.Share,
+                    icon = RavenIcons.Outlined.Share,
                     enabled = !uiState.isExporting,
                     onClick = {
                         onDismiss()
@@ -788,7 +767,7 @@ internal fun ReaderSettingsSheet(
                 RavenGroupedRow(
                     title = "导出 CBZ 压缩包",
                     subtitle = "支持整本或自定义页码范围打包",
-                    icon = Icons.Outlined.Archive,
+                    icon = RavenIcons.Outlined.Archive,
                     showChevron = !cbzExpanded,
                     enabled = !uiState.isExporting,
                     onClick = { cbzExpanded = !cbzExpanded },
@@ -825,7 +804,7 @@ internal fun ReaderSettingsSheet(
                             enter = if (motionReduced) EnterTransition.None else expandVertically(tween(160, easing = RavenMotion.HarmonyDecelerationEasing)) + fadeIn(tween(120)),
                             exit = if (motionReduced) ExitTransition.None else shrinkVertically(tween(140, easing = RavenMotion.HarmonyDecelerationEasing)) + fadeOut(tween(100)),
                         ) {
-                            OutlinedTextField(
+                            RavenTextField(
                                 value = cbzRangeInput,
                                 onValueChange = { cbzRangeInput = it },
                                 label = { Text("页码范围") },
@@ -835,14 +814,6 @@ internal fun ReaderSettingsSheet(
                                 supportingText = cbzValidationError?.let { err ->
                                     { Text(text = err, color = colors.error) }
                                 },
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = colors.crimson,
-                                    unfocusedBorderColor = colors.outlineSubtle,
-                                    errorBorderColor = colors.error,
-                                    focusedTextColor = colors.inkPrimary,
-                                    unfocusedTextColor = colors.inkPrimary,
-                                    cursorColor = colors.crimson,
-                                ),
                                 shape = RavenShapes.ControlShape,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -1085,7 +1056,7 @@ internal fun ReaderQuickBrightnessAutoPagePanel(
     ) {
         RavenGroupedSwitchRow(
             title = "亮度跟随系统",
-            icon = Icons.Outlined.Brightness6,
+            icon = RavenIcons.Outlined.Brightness6,
             checked = followSystem,
             onCheckedChange = { follow ->
                 onBrightnessPercentChange(if (follow) -1 else 60)

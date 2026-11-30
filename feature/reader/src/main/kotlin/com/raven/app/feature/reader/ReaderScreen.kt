@@ -47,24 +47,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.SkipNext
-import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.Brightness6
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.List
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -113,6 +99,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenErrorState
@@ -125,6 +112,7 @@ import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -402,7 +390,7 @@ fun ReaderScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            CircularProgressIndicator(color = colors.crimson, trackColor = colors.surface3)
+                            RavenCircularProgress(color = colors.crimson, trackColor = colors.surface3)
                             Text(
                                 text = "正在加载图集…",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -530,7 +518,7 @@ fun ReaderScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircularProgressIndicator(
+                RavenCircularProgress(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
                     color = colors.crimson,
@@ -631,7 +619,7 @@ fun ReaderScreen(
                 navigationIcon = {
                     IconButton(onClick = navigator::navigateBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = RavenIcons.AutoMirrored.ArrowBack,
                             contentDescription = "返回",
                             tint = colors.inkPrimary,
                         )
@@ -644,7 +632,7 @@ fun ReaderScreen(
                             modifier = Modifier.testTag(ReaderTestTags.READER_OPEN_DETAIL),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Info,
+                                imageVector = RavenIcons.Outlined.Info,
                                 contentDescription = "返回作品详情",
                                 tint = colors.inkPrimary,
                             )
@@ -847,7 +835,7 @@ fun ReaderScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CircularProgressIndicator(
+                    RavenCircularProgress(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
                         color = colors.crimson,
@@ -971,19 +959,19 @@ fun ReaderScreen(
                     badge = "连载沉浸阅读",
                     title = "条漫章末上拉切话 · 连续滚动自动衔接",
                     description = "在条漫模式下阅读连载漫画时，接近章末会自动预热下一话；滑至底部继续上拉即可切往下一话，开启「平滑连续滚动」时则会自动无缝拼接后续章节。",
-                    icon = Icons.Outlined.AutoStories,
+                    icon = RavenIcons.Outlined.AutoStories,
                 ),
                 RavenTutorialStep(
                     badge = "阅读控制",
                     title = "轻点呼出菜单 · 双指缩放",
                     description = "轻点屏幕中央显示或隐藏顶底工具栏，可随时切换目录、条漫/左翻/右翻/双页模式与亮度；双击或双指捏合可流畅缩放细节。",
-                    icon = Icons.Outlined.Tune,
+                    icon = RavenIcons.Outlined.Tune,
                 ),
                 RavenTutorialStep(
                     badge = "高光与书签",
                     title = "单图收藏与页码书签",
                     description = "右上角可将当前精彩画面加入「单图收藏」或打上页码书签，退出阅读器时会自动保存精准阅读进度。",
-                    icon = Icons.Outlined.GridView,
+                    icon = RavenIcons.Outlined.GridView,
                 ),
             ),
             onComplete = viewModel::completeReaderTutorial,

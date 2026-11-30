@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
@@ -134,7 +133,7 @@ internal fun ReaderStatusBar(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AutoMode,
+                    imageVector = RavenIcons.Outlined.AutoMode,
                     contentDescription = "平滑连续滚动中",
                     tint = colors.crimson,
                     modifier = Modifier.size(12.dp),
@@ -151,7 +150,7 @@ internal fun ReaderStatusBar(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AutoMode,
+                    imageVector = RavenIcons.Outlined.AutoMode,
                     contentDescription = "自动翻页中",
                     tint = colors.crimson,
                     modifier = Modifier.size(12.dp),

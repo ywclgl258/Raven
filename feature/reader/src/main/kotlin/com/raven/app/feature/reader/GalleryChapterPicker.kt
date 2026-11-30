@@ -16,11 +16,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,9 +34,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
@@ -126,7 +123,7 @@ internal fun GalleryChapterPickerSection(
                             ?: readState.nextUnreadBoundaryLabel
                             ?: "下一未读",
                         selected = false,
-                        leadingIcon = Icons.Rounded.PlayArrow,
+                        leadingIcon = RavenIcons.Filled.PlayArrow,
                         enabled = readState.nextUnreadChapter != null,
                         onClick = {
                             readState.nextUnreadChapter?.let { chapter ->
@@ -139,7 +136,7 @@ internal fun GalleryChapterPickerSection(
                 RavenFilterChip(
                     label = if (ascending) "正序" else "倒序",
                     selected = false,
-                    leadingIcon = Icons.AutoMirrored.Rounded.Sort,
+                    leadingIcon = RavenIcons.AutoMirrored.Sort,
                     onClick = { ascending = !ascending },
                     modifier = Modifier.testTag("chapter_sort_chip"),
                 )
@@ -153,7 +150,7 @@ internal fun GalleryChapterPickerSection(
                     .height(180.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(color = colors.crimson)
+                RavenCircularProgress(color = colors.crimson)
             }
             !error.isNullOrBlank() && chapters.isEmpty() -> Box(
                 modifier = Modifier
@@ -274,7 +271,7 @@ internal fun GalleryChapterTile(
                 ) {
                     if (completed) {
                         Icon(
-                            imageVector = Icons.Rounded.Check,
+                            imageVector = RavenIcons.Outlined.Check,
                             contentDescription = null,
                             tint = markerColor,
                             modifier = Modifier.size(11.dp),
