@@ -22,15 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.BrightnessHigh
-import androidx.compose.material.icons.rounded.BrightnessLow
-import androidx.compose.material.icons.rounded.BrightnessMedium
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -62,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenVisualHud
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -731,9 +723,9 @@ internal fun PlayerGestureHudOverlay(
                         0f
                     }
                     val icon = if (active.deltaMs >= 0L) {
-                        Icons.Rounded.FastForward
+                        RavenIcons.Filled.FastForward
                     } else {
-                        Icons.Rounded.FastRewind
+                        RavenIcons.Filled.FastRewind
                     }
                     val label = "${RavenFormatters.formatDurationMs(active.targetMs)} / " +
                         "${RavenFormatters.formatDurationMs(active.durationMs)} " +
@@ -749,9 +741,9 @@ internal fun PlayerGestureHudOverlay(
                 is PlayerGestureHudState.Brightness -> {
                     val percent = (active.fraction.coerceIn(0f, 1f) * 100f).roundToInt()
                     val icon = when {
-                        percent <= 30 -> Icons.Rounded.BrightnessLow
-                        percent <= 70 -> Icons.Rounded.BrightnessMedium
-                        else -> Icons.Rounded.BrightnessHigh
+                        percent <= 30 -> RavenIcons.Outlined.BrightnessLow
+                        percent <= 70 -> RavenIcons.Outlined.BrightnessMedium
+                        else -> RavenIcons.Outlined.BrightnessHigh
                     }
                     RavenVisualHud(
                         visible = visible,
@@ -764,9 +756,9 @@ internal fun PlayerGestureHudOverlay(
                 is PlayerGestureHudState.Volume -> {
                     val percent = (active.fraction.coerceIn(0f, 1f) * 100f).roundToInt()
                     val icon = when {
-                        percent == 0 -> Icons.AutoMirrored.Rounded.VolumeOff
-                        percent <= 45 -> Icons.AutoMirrored.Rounded.VolumeDown
-                        else -> Icons.AutoMirrored.Rounded.VolumeUp
+                        percent == 0 -> RavenIcons.AutoMirrored.VolumeOff
+                        percent <= 45 -> RavenIcons.AutoMirrored.VolumeDown
+                        else -> RavenIcons.AutoMirrored.VolumeUp
                     }
                     RavenVisualHud(
                         visible = visible,
@@ -778,9 +770,9 @@ internal fun PlayerGestureHudOverlay(
                 }
                 is PlayerGestureHudState.DoubleTapSkip -> {
                     val icon = if (active.forward) {
-                        Icons.Rounded.FastForward
+                        RavenIcons.Filled.FastForward
                     } else {
-                        Icons.Rounded.FastRewind
+                        RavenIcons.Filled.FastRewind
                     }
                     val prefix = if (active.forward) "+" else "-"
                     RavenVisualHud(

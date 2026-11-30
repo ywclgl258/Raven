@@ -13,24 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Tag
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,11 +42,12 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenTextField
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.VideoStream
@@ -127,7 +113,7 @@ internal fun PlayerSpeedSheet(
                         onSelectSpeed(snapped)
                     },
                     valueLabel = formatSpeedLabel(sliderSpeed),
-                    icon = Icons.Rounded.Speed,
+                    icon = RavenIcons.Outlined.Speed,
                     valueRange = PlayerSessionController.MIN_SPEED..PlayerSessionController.MAX_SPEED,
                 )
                 if (uiState.sessionUserSpeed != null) {
@@ -135,7 +121,7 @@ internal fun PlayerSpeedSheet(
                     RavenGroupedRow(
                         title = "恢复站点默认倍速",
                         value = formatSpeedLabel(uiState.playbackPreferences.defaultSpeed),
-                        icon = Icons.Rounded.RestartAlt,
+                        icon = RavenIcons.Outlined.RestartAlt,
                         onClick = onResetToDefault,
                     )
                 }
@@ -194,7 +180,7 @@ internal fun PlayerQualitySheet(
                         trailingContent = if (isCurrent) {
                             {
                                 Icon(
-                                    imageVector = Icons.Rounded.Check,
+                                    imageVector = RavenIcons.Outlined.Check,
                                     contentDescription = "当前清晰度",
                                     tint = colors.crimson,
                                     modifier = Modifier.size(20.dp),
@@ -254,7 +240,7 @@ internal fun PlayerAbLoopSheet(
                 RavenGroupedRow(
                     title = if (uiState.isPlaying) "暂停播放" else "继续播放",
                     value = currentLabel,
-                    icon = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    icon = if (uiState.isPlaying) RavenIcons.Filled.Pause else RavenIcons.Filled.PlayArrow,
                     onClick = onTogglePlayPause,
                 )
                 RavenGroupedDivider()
@@ -279,7 +265,7 @@ internal fun PlayerAbLoopSheet(
                 RavenGroupedRow(
                     title = "设当前位置为 A 点",
                     value = if (loop.hasStart) RavenFormatters.formatDurationMs(loop.startMs) else currentLabel,
-                    icon = Icons.Rounded.Repeat,
+                    icon = RavenIcons.Outlined.Repeat,
                     onClick = onSetLoopA,
                 )
                 RavenGroupedDivider(insetWithIcon = true)
@@ -287,14 +273,14 @@ internal fun PlayerAbLoopSheet(
                     title = "设当前位置为 B 点",
                     subtitle = "需比 A 点至少晚 1 秒",
                     value = if (loop.isActive) RavenFormatters.formatDurationMs(loop.endMs) else currentLabel,
-                    icon = Icons.Rounded.Repeat,
+                    icon = RavenIcons.Outlined.Repeat,
                     enabled = loop.hasStart,
                     onClick = onSetLoopB,
                 )
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "跳转到 A 点",
-                    icon = Icons.Rounded.PlayArrow,
+                    icon = RavenIcons.Filled.PlayArrow,
                     enabled = loop.hasStart,
                     onClick = {
                         onJumpToLoopA()
@@ -304,14 +290,14 @@ internal fun PlayerAbLoopSheet(
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "保存为片段书签",
-                    icon = Icons.Rounded.BookmarkAdd,
+                    icon = RavenIcons.Outlined.BookmarkAdd,
                     enabled = loop.isActive,
                     onClick = onSaveSegment,
                 )
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "清除 A-B 循环",
-                    icon = Icons.Rounded.RestartAlt,
+                    icon = RavenIcons.Outlined.RestartAlt,
                     destructive = true,
                     enabled = loop.hasStart,
                     onClick = {
@@ -360,7 +346,7 @@ internal fun PlayerSleepTimerSheet(
                     RavenGroupedRow(
                         title = "定时运行中",
                         value = uiState.sleepTimer.formattedRemaining,
-                        icon = Icons.Rounded.Bedtime,
+                        icon = RavenIcons.Filled.Bedtime,
                         iconTint = colors.crimson,
                     )
                     RavenGroupedDivider(insetWithIcon = true)
@@ -397,7 +383,7 @@ internal fun PlayerSleepTimerSheet(
                         )
                     },
                     valueLabel = "${customMinutes} 分钟",
-                    icon = Icons.Rounded.Bedtime,
+                    icon = RavenIcons.Outlined.Bedtime,
                     valueRange = PlayerViewModel.MIN_SLEEP_MINUTES.toFloat()..PlayerViewModel.MAX_SLEEP_MINUTES.toFloat(),
                 )
             }
@@ -423,19 +409,8 @@ internal fun PlayerBookmarkEditorSheet(
     onDismiss: () -> Unit,
     onSave: (label: String, groupName: String) -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     var label by remember(editing?.id, positionMs) { mutableStateOf(editing?.label.orEmpty()) }
     var groupName by remember(editing?.id, positionMs) { mutableStateOf(editing?.groupName.orEmpty()) }
-
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = colors.crimson,
-        unfocusedBorderColor = colors.outlineSubtle,
-        focusedTextColor = colors.inkPrimary,
-        unfocusedTextColor = colors.inkPrimary,
-        focusedLabelColor = colors.crimson,
-        unfocusedLabelColor = colors.inkSecondary,
-        cursorColor = colors.crimson,
-    )
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -453,26 +428,22 @@ internal fun PlayerBookmarkEditorSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedTextField(
+            RavenTextField(
                 value = label,
                 onValueChange = { label = it },
                 label = { Text("书签备注（可选）") },
                 placeholder = { Text("例如：精彩片段、高能节点") },
                 singleLine = false,
                 maxLines = 3,
-                colors = fieldColors,
-                shape = RavenShapes.ControlShape,
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            OutlinedTextField(
+            RavenTextField(
                 value = groupName,
                 onValueChange = { groupName = it },
                 label = { Text("分组名称（可选）") },
                 placeholder = { Text("例如：章节、名场面") },
                 singleLine = true,
-                colors = fieldColors,
-                shape = RavenShapes.ControlShape,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -537,7 +508,7 @@ internal fun PlayerTagActionsSheet(
             RavenGroupedSection {
                 RavenGroupedRow(
                     title = "查看该标签下的作品",
-                    icon = Icons.Rounded.Tag,
+                    icon = RavenIcons.Outlined.Tag,
                     showChevron = true,
                     onClick = onOpenTagFeed,
                 )
@@ -565,7 +536,7 @@ internal fun PlayerTagActionsSheet(
                 RavenGroupedRow(
                     title = "编辑中文译名",
                     subtitle = tag.translatedLabel?.let { "当前译名：$it" } ?: "为该标签自定义中文译名并立即全局生效",
-                    icon = Icons.Rounded.Translate,
+                    icon = RavenIcons.Outlined.Translate,
                     iconTint = if (isEditingTranslation) colors.crimson else colors.inkPrimary,
                     onClick = { isEditingTranslation = !isEditingTranslation },
                     modifier = Modifier.testTag("player_tag_edit_translation_row"),
@@ -577,22 +548,12 @@ internal fun PlayerTagActionsSheet(
                             .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        OutlinedTextField(
+                        RavenTextField(
                             value = editedChineseName,
                             onValueChange = { editedChineseName = it },
                             label = { Text("中文译名") },
                             placeholder = { Text("输入该标签的中文译名") },
                             singleLine = true,
-                            shape = RavenShapes.ControlShape,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = colors.crimson,
-                                unfocusedBorderColor = colors.outlineSubtle,
-                                focusedTextColor = colors.inkPrimary,
-                                unfocusedTextColor = colors.inkPrimary,
-                                focusedLabelColor = colors.crimson,
-                                unfocusedLabelColor = colors.inkSecondary,
-                                cursorColor = colors.crimson,
-                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("player_tag_edit_translation_field"),
@@ -638,7 +599,7 @@ internal fun PlayerTagActionsSheet(
                         blockTagsGlobally -> "屏蔽后将在全部站点自动过滤相关作品与搜索结果"
                         else -> "屏蔽后将过滤当前站点包含该标签的推荐和列表项"
                     },
-                    icon = Icons.Rounded.Block,
+                    icon = RavenIcons.Outlined.Block,
                     destructive = !tag.isBlocked,
                     onClick = onToggleBlocked,
                 )
@@ -691,7 +652,7 @@ internal fun PlayerSkipRuleSheet(
                         if (introEndSec in 1..next) introEndSec = (next + 5).coerceAtMost(300)
                     },
                     valueLabel = "${introStartSec} 秒",
-                    icon = Icons.Rounded.SkipNext,
+                    icon = RavenIcons.Outlined.SkipNext,
                     valueRange = 0f..180f,
                 )
                 RavenGroupedDivider(insetWithIcon = true)
@@ -703,14 +664,14 @@ internal fun PlayerSkipRuleSheet(
                         introEndSec = if (next > 0 && next <= introStartSec) (introStartSec + 5).coerceAtMost(300) else next
                     },
                     valueLabel = if (introEndSec > 0) "${introEndSec} 秒" else "关闭",
-                    icon = Icons.Rounded.SkipNext,
+                    icon = RavenIcons.Outlined.SkipNext,
                     valueRange = 0f..300f,
                 )
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "以当前进度设为片头结束",
                     value = RavenFormatters.formatDurationMs(currentPositionMsProvider()),
-                    icon = Icons.Rounded.PlayArrow,
+                    icon = RavenIcons.Filled.PlayArrow,
                     onClick = {
                         val sec = (currentPositionMsProvider() / 1_000L).toInt().coerceIn(5, 300)
                         if (sec <= introStartSec) introStartSec = 0
@@ -728,7 +689,7 @@ internal fun PlayerSkipRuleSheet(
                         outroSec = ((raw / 5f).roundToInt() * 5).coerceIn(0, 300)
                     },
                     valueLabel = if (outroSec > 0) "末尾 ${outroSec} 秒" else "关闭",
-                    icon = Icons.Rounded.SkipNext,
+                    icon = RavenIcons.Outlined.SkipNext,
                     valueRange = 0f..300f,
                 )
                 RavenGroupedDivider(insetWithIcon = true)

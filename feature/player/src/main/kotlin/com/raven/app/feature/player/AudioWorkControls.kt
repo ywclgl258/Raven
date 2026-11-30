@@ -20,23 +20,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,8 +41,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.RavenSlider
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -459,7 +448,7 @@ private fun AudioProgressBar(
     var dragging by remember { mutableStateOf(false) }
     var dragPosition by remember { mutableFloatStateOf(0f) }
 
-    Slider(
+    RavenSlider(
         value = when {
             dragging -> dragPosition
             durationMs > 0L && active -> (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
@@ -476,11 +465,8 @@ private fun AudioProgressBar(
             dragging = false
         },
         enabled = active && durationMs > 0L,
-        colors = SliderDefaults.colors(
-            thumbColor = colors.crimson,
-            activeTrackColor = colors.crimson,
-            inactiveTrackColor = colors.surface2,
-        ),
+        activeTrackColor = colors.crimson,
+        inactiveTrackColor = colors.surface2,
         modifier = Modifier
             .fillMaxWidth()
             .semantics { contentDescription = "播放进度" },
@@ -529,14 +515,14 @@ private fun AudioTransportRow(
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         AudioControlIcon(
-            imageVector = Icons.Filled.Replay10,
+            imageVector = RavenIcons.Filled.Replay10,
             label = "后退10秒",
             enabled = canSeekBack,
             onClick = { onSeekBy(-AUDIO_SEEK_STEP_MS) },
         )
         if (multiTrack) {
             AudioControlIcon(
-                imageVector = Icons.Filled.SkipPrevious,
+                imageVector = RavenIcons.Filled.SkipPrevious,
                 label = "上一轨",
                 enabled = canPrev,
                 onClick = onPrev,
@@ -560,10 +546,12 @@ private fun AudioTransportRow(
             contentAlignment = Alignment.Center,
         ) {
             if (isBuffering) {
-                CircularProgressIndicator(
+                RavenCircularProgress(
                     modifier = Modifier.size(50.dp),
                     color = colors.inkPrimary.copy(alpha = 0.75f),
+                    trackColor = colors.inkPrimary.copy(alpha = 0.20f),
                     strokeWidth = 2.dp,
+                    size = 50.dp,
                 )
             }
             RavenMorphIcon(
@@ -578,14 +566,14 @@ private fun AudioTransportRow(
         }
         if (multiTrack) {
             AudioControlIcon(
-                imageVector = Icons.Filled.SkipNext,
+                imageVector = RavenIcons.Filled.SkipNext,
                 label = "下一轨",
                 enabled = canNext,
                 onClick = onNext,
             )
         }
         AudioControlIcon(
-            imageVector = Icons.Filled.Forward10,
+            imageVector = RavenIcons.Filled.Forward10,
             label = "前进10秒",
             enabled = canSeekForward,
             onClick = { onSeekBy(AUDIO_SEEK_STEP_MS) },
@@ -605,9 +593,9 @@ private fun AudioPanelFooterRow(
     onOpenPlaylist: () -> Unit,
 ) {
     val repeatIcon = when (repeatMode) {
-        AudioRepeatMode.SEQUENTIAL -> Icons.AutoMirrored.Rounded.PlaylistPlay
-        AudioRepeatMode.REPEAT_ALL -> Icons.Rounded.Repeat
-        AudioRepeatMode.REPEAT_ONE -> Icons.Rounded.RepeatOne
+        AudioRepeatMode.SEQUENTIAL -> RavenIcons.AutoMirrored.PlaylistPlay
+        AudioRepeatMode.REPEAT_ALL -> RavenIcons.Outlined.Repeat
+        AudioRepeatMode.REPEAT_ONE -> RavenIcons.Outlined.RepeatOne
     }
     val repeatShortLabel = when (repeatMode) {
         AudioRepeatMode.SEQUENTIAL -> "顺序"
@@ -627,14 +615,14 @@ private fun AudioPanelFooterRow(
             onClick = onCycleRepeatMode,
         )
         AudioUtilityPill(
-            icon = Icons.Rounded.Speed,
+            icon = RavenIcons.Outlined.Speed,
             label = formatAudioSpeedLabel(speed),
             highlighted = abs(speed - 1.0f) >= 0.01f,
             onClickLabel = "调节播放倍速",
             onClick = onOpenSpeedSheet,
         )
         AudioUtilityPill(
-            icon = Icons.Rounded.Bedtime,
+            icon = if (sleepTimer.isActive) RavenIcons.Filled.Bedtime else RavenIcons.Outlined.Bedtime,
             label = if (sleepTimer.isActive) sleepTimer.formattedRemaining else "定时",
             highlighted = sleepTimer.isActive,
             onClickLabel = "设置睡眠定时",
@@ -643,7 +631,7 @@ private fun AudioPanelFooterRow(
         Spacer(modifier = Modifier.weight(1f))
         if (trackCount > 0) {
             AudioUtilityPill(
-                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                icon = RavenIcons.AutoMirrored.QueueMusic,
                 label = "$trackCount",
                 highlighted = false,
                 onClickLabel = "打开播放列表",

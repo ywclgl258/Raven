@@ -15,12 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -40,6 +34,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.AudioSleepTimerState
@@ -183,7 +178,7 @@ internal fun AudioSleepTimerSheet(
                     RavenGroupedRow(
                         title = if (sleepTimer.stopAfterCurrentTrack) "已开启本轨播完暂停" else "定时倒计时中",
                         value = sleepTimer.formattedRemaining,
-                        icon = Icons.Rounded.Bedtime,
+                        icon = RavenIcons.Filled.Bedtime,
                         iconTint = colors.crimson,
                     )
                     RavenGroupedDivider(insetWithIcon = true)
@@ -202,12 +197,12 @@ internal fun AudioSleepTimerSheet(
                 RavenGroupedRow(
                     title = "播完当前音轨后暂停",
                     subtitle = "避免助眠音频在句中突然截断",
-                    icon = Icons.Rounded.SkipNext,
+                    icon = RavenIcons.Outlined.SkipNext,
                     iconTint = if (sleepTimer.stopAfterCurrentTrack) colors.crimson else colors.inkSecondary,
                     trailingContent = if (sleepTimer.stopAfterCurrentTrack) {
                         {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
+                                imageVector = RavenIcons.Outlined.Check,
                                 contentDescription = "已选中",
                                 tint = colors.crimson,
                                 modifier = Modifier.size(20.dp),
@@ -253,7 +248,7 @@ internal fun AudioSleepTimerSheet(
                         )
                     },
                     valueLabel = "${customMinutes} 分钟",
-                    icon = Icons.Rounded.Bedtime,
+                    icon = RavenIcons.Outlined.Bedtime,
                     valueRange = AudioPlaybackController.MIN_SLEEP_MINUTES.toFloat()..
                         AudioPlaybackController.MAX_SLEEP_MINUTES.toFloat(),
                 )
@@ -325,7 +320,7 @@ internal fun AudioSpeedSheet(
                         onSelectSpeed(snapped)
                     },
                     valueLabel = formatAudioSpeedLabel(sliderSpeed),
-                    icon = Icons.Rounded.Speed,
+                    icon = RavenIcons.Outlined.Speed,
                     valueRange = AudioPlaybackController.MIN_SPEED..AudioPlaybackController.MAX_SPEED,
                 )
                 if (abs(currentSpeed - 1.0f) >= 0.01f) {
@@ -333,7 +328,7 @@ internal fun AudioSpeedSheet(
                     RavenGroupedRow(
                         title = "恢复原速",
                         value = "1×",
-                        icon = Icons.Rounded.RestartAlt,
+                        icon = RavenIcons.Outlined.RestartAlt,
                         onClick = { onSelectSpeed(1.0f) },
                     )
                 }

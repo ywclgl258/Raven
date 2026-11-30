@@ -31,18 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +64,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.ravenSquashPress
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -370,7 +359,7 @@ internal fun PlayerControlsOverlay(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
-                        imageVector = if (isLockedSpeed) Icons.Rounded.Lock else Icons.Rounded.FastForward,
+                        imageVector = if (isLockedSpeed) RavenIcons.Filled.Lock else RavenIcons.Filled.FastForward,
                         contentDescription = null,
                         tint = colors.crimson,
                         modifier = Modifier.size(16.dp),
@@ -448,7 +437,7 @@ internal fun PlayerControlsOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CastConnected,
+                            imageVector = RavenIcons.Filled.CastConnected,
                             contentDescription = null,
                             tint = colors.crimson,
                             modifier = Modifier.size(16.dp),
@@ -508,7 +497,7 @@ internal fun PlayerControlsOverlay(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.SkipNext,
+                                imageVector = RavenIcons.Filled.SkipNext,
                                 contentDescription = null,
                                 tint = colors.crimson,
                                 modifier = Modifier.size(18.dp),
@@ -524,7 +513,7 @@ internal fun PlayerControlsOverlay(
                             modifier = Modifier.size(32.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = RavenIcons.Outlined.Close,
                                 contentDescription = "忽略跳过提示",
                                 tint = colors.inkSecondary,
                                 modifier = Modifier.size(16.dp),
@@ -641,7 +630,7 @@ private fun PlayerTopBar(
             modifier = Modifier.ravenSquashPress(),
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                imageVector = RavenIcons.AutoMirrored.ArrowBack,
                 contentDescription = "返回",
                 tint = colors.inkPrimary,
             )
@@ -662,7 +651,7 @@ private fun PlayerTopBar(
             PlayerMiniControlPill(
                 text = "队列 ${queue.currentIndex + 1}/${queue.totalCount}",
                 highlighted = true,
-                leadingIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                leadingIcon = RavenIcons.AutoMirrored.QueueMusic,
                 onClick = onOpenQueue,
                 modifier = Modifier.testTag(PlayerTestTags.PLAYER_QUEUE_PILL),
             )
@@ -672,7 +661,7 @@ private fun PlayerTopBar(
             PlayerMiniControlPill(
                 text = uiState.sleepTimer.formattedRemaining,
                 highlighted = true,
-                leadingIcon = Icons.Rounded.Bedtime,
+                leadingIcon = RavenIcons.Filled.Bedtime,
                 onClick = onOpenSleepTimerSheet,
                 modifier = Modifier.testTag(PlayerTestTags.PLAYER_SLEEP_INDICATOR),
             )
@@ -701,7 +690,7 @@ private fun PlayerTopBar(
                     .testTag(PlayerTestTags.PLAYER_PIP_BUTTON),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PictureInPictureAlt,
+                    imageVector = RavenIcons.Outlined.PictureInPictureAlt,
                     contentDescription = "画中画",
                     tint = colors.inkPrimary,
                     modifier = Modifier.size(20.dp),
@@ -716,7 +705,7 @@ private fun PlayerTopBar(
                 .testTag(PlayerTestTags.PLAYER_MORE_BUTTON),
         ) {
             Icon(
-                imageVector = Icons.Rounded.Tune,
+                imageVector = RavenIcons.Outlined.Tune,
                 contentDescription = "播放设置",
                 tint = colors.inkPrimary,
                 modifier = Modifier.size(21.dp),
@@ -1019,7 +1008,7 @@ private fun PlayerSurfaceErrorOverlay(
                     size = RavenButtonSize.Small,
                     variant = RavenPrimaryButtonVariant.Cta,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    leadingIcon = if (requiresAuth) null else Icons.Rounded.Refresh,
+                    leadingIcon = if (requiresAuth) null else RavenIcons.Outlined.Refresh,
                     maxLines = 2,
                 )
 
@@ -1084,7 +1073,7 @@ private fun PlayerQueueEndedOverlay(
                     onClick = onConfirmNext,
                     variant = RavenPrimaryButtonVariant.Cta,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    leadingIcon = Icons.Rounded.SkipNext,
+                    leadingIcon = RavenIcons.Filled.SkipNext,
                     maxLines = 2,
                 )
                 RavenSecondaryButton(
@@ -1092,7 +1081,7 @@ private fun PlayerQueueEndedOverlay(
                     onClick = if (queue.autoContinueCountdownActive) onCancelAutoContinue else onEndQueue,
                     variant = RavenSecondaryButtonVariant.Muted,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    leadingIcon = Icons.Rounded.Close,
+                    leadingIcon = RavenIcons.Outlined.Close,
                     maxLines = 2,
                 )
             }
