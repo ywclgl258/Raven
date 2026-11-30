@@ -51,38 +51,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.OfflinePin
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.ThumbUp
-import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.outlined.TravelExplore
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.ThumbUp
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -119,6 +91,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenAnimatedLabel
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenErrorState
@@ -148,6 +121,7 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -252,7 +226,7 @@ fun GalleryDetailScreen(
                 navigationIcon = {
                     IconButton(onClick = navigator::navigateBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = RavenIcons.AutoMirrored.ArrowBack,
                             contentDescription = "返回",
                             tint = colors.inkPrimary,
                         )
@@ -262,7 +236,7 @@ fun GalleryDetailScreen(
                     if (!uiState.isLocal) {
                         IconButton(onClick = { viewModel.loadDetail(forceRefresh = true) }) {
                             Icon(
-                                imageVector = Icons.Rounded.Refresh,
+                                imageVector = RavenIcons.Outlined.Refresh,
                                 contentDescription = "刷新",
                                 tint = colors.inkPrimary,
                             )
@@ -446,7 +420,7 @@ fun GalleryDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        CircularProgressIndicator(
+                        RavenCircularProgress(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
                             color = colors.crimson,
@@ -547,13 +521,13 @@ fun GalleryDetailScreen(
                     badge = "核心操作",
                     title = "收藏 · 追更 · 本地点赞",
                     description = "「收藏」保存作品本身；「追更」在有连载来源的站点直接订阅后续章节；「点赞」在本地记录该作品的标签权重，专门用于驱动鸦巢的智能推荐。",
-                    icon = Icons.Rounded.ThumbUp,
+                    icon = RavenIcons.Filled.ThumbUp,
                 ),
                 RavenTutorialStep(
                     badge = "标签菜单",
                     title = "轻点搜索 · 长按订阅或屏蔽",
                     description = "轻点任意标签即可按标签检索；长按标签弹出菜单，可订阅该标签的更新动态、复制、编辑中文译名或全局屏蔽。",
-                    icon = Icons.Outlined.Search,
+                    icon = RavenIcons.Outlined.Search,
                 ),
             ),
             onComplete = viewModel::completeDetailTutorial,

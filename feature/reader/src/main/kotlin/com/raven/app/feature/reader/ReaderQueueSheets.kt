@@ -9,11 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Crop
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +27,7 @@ import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -79,7 +75,7 @@ internal fun QueueNextConfirmationCard(
                 modifier = Modifier.weight(1f),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.SkipNext,
+                    imageVector = RavenIcons.Outlined.SkipNext,
                     contentDescription = null,
                     tint = colors.crimson,
                     modifier = Modifier.size(18.dp),
@@ -97,7 +93,7 @@ internal fun QueueNextConfirmationCard(
                 modifier = Modifier.size(32.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = RavenIcons.Outlined.Close,
                     contentDescription = "稍后",
                     tint = colors.inkSecondary,
                     modifier = Modifier.size(18.dp),
@@ -158,7 +154,7 @@ internal fun QueueNextConfirmationCard(
                 onClick = onContinueNext,
                 modifier = Modifier.weight(1f),
                 variant = RavenPrimaryButtonVariant.Cta,
-                leadingIcon = Icons.Rounded.PlayArrow,
+                leadingIcon = RavenIcons.Filled.PlayArrow,
                 maxLines = 2,
             )
             RavenSecondaryButton(text = "结束队列", onClick = onEndQueue)

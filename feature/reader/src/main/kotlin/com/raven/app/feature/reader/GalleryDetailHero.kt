@@ -27,18 +27,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
-import androidx.compose.material.icons.automirrored.outlined.PlaylistAddCheck
-import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.OfflinePin
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.ThumbUp
-import androidx.compose.material.icons.outlined.TravelExplore
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,6 +67,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -254,7 +243,7 @@ internal fun GalleryHeroHeader(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Person,
+                            imageVector = RavenIcons.Outlined.Person,
                             contentDescription = null,
                             tint = colors.inkSecondary,
                             modifier = Modifier.size(14.dp),
@@ -287,7 +276,7 @@ internal fun GalleryHeroHeader(
                     if (ratingVal != null && ratingVal > 0f) {
                         RavenStatusPill(
                             text = String.format(Locale.US, "%.1f", ratingVal),
-                            icon = Icons.Rounded.Star,
+                            icon = RavenIcons.Filled.Star,
                             tone = RavenStatusTone.WARNING,
                         )
                     }
@@ -313,7 +302,7 @@ internal fun GalleryHeroHeader(
                     if (uiState.isOfflineComplete || downloadVal?.status == DownloadStatus.COMPLETED) {
                         RavenStatusPill(
                             text = "已离线",
-                            icon = Icons.Outlined.OfflinePin,
+                            icon = RavenIcons.Outlined.OfflinePin,
                             tone = RavenStatusTone.SUCCESS,
                             tabular = false,
                         )
@@ -337,7 +326,7 @@ internal fun GalleryHeroHeader(
                     RavenFilterChip(
                         label = author.name,
                         selected = false,
-                        leadingIcon = Icons.Outlined.Person,
+                        leadingIcon = RavenIcons.Outlined.Person,
                         onClick = { onOpenAuthor(author) },
                         onLongClick = { onLongPressAuthor(author) },
                     )
@@ -370,7 +359,7 @@ internal fun GalleryHeroHeader(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 13.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
+                        imageVector = RavenIcons.Filled.PlayArrow,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                     )
@@ -422,7 +411,7 @@ internal fun GalleryHeroHeader(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.OfflinePin,
+                            imageVector = RavenIcons.Outlined.OfflinePin,
                             contentDescription = null,
                             tint = colors.success,
                             modifier = Modifier.size(18.dp),
@@ -491,7 +480,7 @@ internal fun GalleryHeroHeader(
                     )
                 }
                 FrostedHeroActionButton(
-                    icon = if (inCustomShelf) Icons.AutoMirrored.Outlined.PlaylistAddCheck else Icons.AutoMirrored.Outlined.PlaylistAdd,
+                    icon = if (inCustomShelf) RavenIcons.AutoMirrored.PlaylistAddCheck else RavenIcons.AutoMirrored.PlaylistAdd,
                     label = if (inCustomShelf) "已入片单" else "加入片单",
                     active = inCustomShelf,
                     onClick = onOpenShelfPicker,
@@ -524,7 +513,7 @@ internal fun GalleryHeroHeader(
                     }
                 }
                 FrostedHeroActionButton(
-                    icon = if (uiState.isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                    icon = if (uiState.isLiked) RavenIcons.Filled.ThumbUp else RavenIcons.Outlined.ThumbUp,
                     label = if (uiState.isLiked) "已点赞" else "点赞",
                     active = uiState.isLiked,
                     feedbackEffect = if (uiState.isLiked) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
@@ -560,7 +549,7 @@ internal fun GalleryHeroHeader(
                     }
                 }
                 FrostedHeroActionButton(
-                    icon = Icons.Outlined.Archive,
+                    icon = RavenIcons.Outlined.Archive,
                     label = "导出 CBZ",
                     active = false,
                     enabled = !uiState.isExporting,
@@ -569,7 +558,7 @@ internal fun GalleryHeroHeader(
                 )
                 if (hasCrossSiteCandidate) {
                     FrostedHeroActionButton(
-                        icon = Icons.Outlined.TravelExplore,
+                        icon = RavenIcons.Outlined.TravelExplore,
                         label = "跨站搜同作",
                         active = false,
                         onClick = onFindSameWork,

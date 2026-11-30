@@ -27,21 +27,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.List
-import androidx.compose.material.icons.outlined.SkipNext
-import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.Brightness6
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.ViewAgenda
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -72,6 +60,8 @@ import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSlider
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -179,7 +169,7 @@ internal fun ReaderBottomControlBar(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         ReaderChapterButton(
-                            icon = Icons.Outlined.SkipPrevious,
+                            icon = RavenIcons.Outlined.SkipPrevious,
                             label = "上一话",
                             subtitle = prevChapter?.title
                                 ?: if (uiState.isChapterListReady) "已是第一话" else "加载或重试",
@@ -191,7 +181,7 @@ internal fun ReaderBottomControlBar(
                                 .testTag("reader_previous_chapter"),
                         )
                         ReaderChapterButton(
-                            icon = Icons.AutoMirrored.Outlined.List,
+                            icon = RavenIcons.AutoMirrored.List,
                             label = "选话",
                             subtitle = if (uiState.chapters.isNotEmpty()) {
                                 "共 ${uiState.chapters.size} 话"
@@ -205,7 +195,7 @@ internal fun ReaderBottomControlBar(
                                 .testTag(ReaderTestTags.READER_CHAPTER_PICKER),
                         )
                         ReaderChapterButton(
-                            icon = Icons.Outlined.SkipNext,
+                            icon = RavenIcons.Outlined.SkipNext,
                             label = "下一话",
                             subtitle = nextChapter?.title
                                 ?: if (uiState.isChapterListReady) "已是最后一话" else "加载或重试",
@@ -232,7 +222,7 @@ internal fun ReaderBottomControlBar(
                         modifier = Modifier.width(34.dp),
                         textAlign = TextAlign.End,
                     )
-                    Slider(
+                    RavenSlider(
                         value = (if (isScrubbing) scrubIndex else currentIdx).toFloat(),
                         onValueChange = { raw ->
                             val next = raw.roundToInt().coerceIn(0, maxIdx)
@@ -243,7 +233,7 @@ internal fun ReaderBottomControlBar(
                             }
                         },
                         onValueChangeFinished = {
-                            if (!isScrubbing) return@Slider
+                            if (!isScrubbing) return@RavenSlider
                             val target = pages.getOrElse(scrubIndex) { currentPage }
                             isScrubbing = false
                             onScrubCommit(target)
@@ -251,11 +241,9 @@ internal fun ReaderBottomControlBar(
                         valueRange = 0f..maxIdx.coerceAtLeast(1).toFloat(),
                         enabled = pages.size > 1,
                         interactionSource = scrubInteractions,
-                        colors = SliderDefaults.colors(
-                            thumbColor = colors.inkPrimary,
-                            activeTrackColor = colors.crimson,
-                            inactiveTrackColor = colors.surface3,
-                        ),
+                        activeTrackColor = colors.crimson,
+                        inactiveTrackColor = colors.surface3,
+                        thumbColor = colors.inkPrimary,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
@@ -273,7 +261,7 @@ internal fun ReaderBottomControlBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ReaderQuickBarButton(
-                        icon = Icons.Outlined.GridView,
+                        icon = RavenIcons.Outlined.GridView,
                         label = "缩略图",
                         active = uiState.activeSheet == ReaderSheet.THUMBNAILS,
                         onClick = onOpenThumbnails,
@@ -299,7 +287,7 @@ internal fun ReaderBottomControlBar(
                         )
                     }
                     ReaderQuickBarButton(
-                        icon = Icons.Outlined.AutoStories,
+                        icon = RavenIcons.Outlined.AutoStories,
                         label = readerModeLabel(uiState.preferences.mode),
                         active = uiState.activeQuickPanel == ReaderQuickPanel.MODE,
                         onClick = onToggleModePanel,
@@ -307,7 +295,7 @@ internal fun ReaderBottomControlBar(
                     )
                     if (uiState.effectiveSpread == 2) {
                         ReaderQuickBarButton(
-                            icon = Icons.Outlined.ViewAgenda,
+                            icon = RavenIcons.Outlined.ViewAgenda,
                             label = "双页偏移 +1",
                             active = uiState.preferences.isSpreadShiftedByOne(),
                             onClick = onToggleSpreadOffset,
@@ -316,7 +304,7 @@ internal fun ReaderBottomControlBar(
                     }
                     ReaderAutoPageButton(uiState, onToggleBrightnessPanel, Modifier.weight(1f))
                     ReaderQuickBarButton(
-                        icon = Icons.Outlined.Tune,
+                        icon = RavenIcons.Outlined.Tune,
                         label = "更多设置",
                         active = uiState.activeSheet == ReaderSheet.SETTINGS,
                         onClick = onOpenSettings,
@@ -474,7 +462,7 @@ internal fun ReaderAuthGateCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Outlined.Lock,
+                imageVector = RavenIcons.Outlined.Lock,
                 contentDescription = null,
                 tint = colors.crimson,
                 modifier = Modifier.size(26.dp),
@@ -512,7 +500,7 @@ internal fun ReaderAuthGateCard(
 @Composable
 private fun ReaderAutoPageButton(uiState: ReaderUiState, onClick: () -> Unit, modifier: Modifier) {
     ReaderQuickBarButton(
-        icon = Icons.Outlined.Brightness6,
+        icon = RavenIcons.Outlined.Brightness6,
         label = when {
             uiState.smoothStripScroll -> "连续滚动"
             uiState.autoPageIntervalSeconds > 0 -> "自动 ${uiState.autoPageIntervalSeconds}s"
