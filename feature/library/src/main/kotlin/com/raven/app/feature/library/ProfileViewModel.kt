@@ -218,7 +218,7 @@ class ProfileViewModel(
             .asSequence()
             .filter { CompletionPolicy.isWatchStarted(it) && !CompletionPolicy.isWatchCompleted(it) }
             .map { watch ->
-                val resolvedKind = siteRegistry.resolveWatchMediaKind(watch.siteId)
+                val resolvedKind = siteRegistry.resolveWatchMediaKind(watch.siteId, watch.quality)
                 ProfileContinueItem(
                     siteId = watch.siteId,
                     siteLabel = siteRegistry.displayNameFor(watch.siteId),

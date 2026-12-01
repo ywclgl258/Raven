@@ -428,19 +428,8 @@ open class SubscriptionSyncRunner(
     ): SourceCheckOutcome {
         val sourceId = saved.id
         return try {
-            val existing = subscriptionRepository
-                .observeInboxBySource(InboxSourceKind.SAVED_SEARCH, sourceId)
-                .first()
-            val dismissedKeys = subscriptionRepository.dismissedInboxKeys(InboxSourceKind.SAVED_SEARCH, sourceId)
-            val isBaseline = saved.lastCheckedAt == null &&
-                existing.isEmpty() &&
-                dismissedKeys.isEmpty()
-            val knownKeys = existing.mapTo(mutableSetOf()) { it.item.compositeKey }
-            knownKeys += dismissedKeys
-
             val collected = linkedMapOf<String, MediaItem>()
-            var anySucceeded = false
-
+            val succeeded = mutableSetOf<SiteId>()
             for (siteId in saved.siteIds) {
                 val plugin = siteRegistry.get(siteId) ?: continue
                 try {
@@ -457,7 +446,7 @@ open class SubscriptionSyncRunner(
                         page = 1,
                     )
                     val items = executePluginQuery(plugin, request)
-                    anySucceeded = true
+                    succeeded += siteId
                     for (media in items) {
                         collected.putIfAbsent(media.compositeKey, media)
                     }
@@ -468,51 +457,13 @@ open class SubscriptionSyncRunner(
                 }
             }
 
-            if (!anySucceeded) {
+            if (succeeded.isEmpty()) {
                 return SourceCheckOutcome(sourceId = sourceId, failed = true)
             }
 
             val allowed = filterBlocked(collected.values.toList(), blockedBySite, cachedTagsByKey)
-            val now = clockMs()
-
-            if (isBaseline) {
-                val baselineEntries = allowed
-                    .filter { it.compositeKey !in knownKeys }
-                    .mapIndexed { idx, media ->
-                    UpdateInboxItem(
-                        id = inboxEntryId(InboxSourceKind.SAVED_SEARCH, sourceId, media.compositeKey),
-                        sourceKind = InboxSourceKind.SAVED_SEARCH,
-                        sourceId = sourceId,
-                        sourceLabel = saved.name,
-                        item = media,
-                        discoveredAt = (now - idx).coerceAtLeast(0L),
-                        isRead = true,
-                    )
-                }
-                if (baselineEntries.isNotEmpty()) {
-                    subscriptionRepository.upsertInboxItems(baselineEntries)
-                }
-                subscriptionRepository.updateLastCheckedAt(saved.id, now)
-                SourceCheckOutcome(sourceId = sourceId, newlyDiscovered = 0, establishedBaseline = true)
-            } else {
-                val newlyFound = allowed.filter { it.compositeKey !in knownKeys }
-                if (newlyFound.isNotEmpty()) {
-                    val entries = newlyFound.mapIndexed { idx, media ->
-                        UpdateInboxItem(
-                            id = inboxEntryId(InboxSourceKind.SAVED_SEARCH, sourceId, media.compositeKey),
-                            sourceKind = InboxSourceKind.SAVED_SEARCH,
-                            sourceId = sourceId,
-                            sourceLabel = saved.name,
-                            item = media,
-                            discoveredAt = (now - idx).coerceAtLeast(0L),
-                            isRead = false,
-                        )
-                    }
-                    subscriptionRepository.upsertInboxItems(entries)
-                }
-                subscriptionRepository.updateLastCheckedAt(saved.id, now)
-                SourceCheckOutcome(sourceId = sourceId, newlyDiscovered = newlyFound.size)
-            }
+            val (newCount, established) = subscriptionRepository.recordSavedSearchResults(saved, succeeded, allowed, clockMs())
+            SourceCheckOutcome(sourceId = sourceId, newlyDiscovered = newCount, establishedBaseline = established)
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {

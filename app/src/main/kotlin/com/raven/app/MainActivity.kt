@@ -631,7 +631,13 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
                 postHostNotice(getString(message))
             }
             LauncherShortcut.CONTINUE_LATEST -> {
-                when (val target = historyRepository.observeShortcutHistory().first()) {
+                when (val target = historyRepository.observeShortcutHistory(siteRegistry).first()) {
+                    is ShortcutHistoryTarget.Audio -> {
+                        val progress = target.progress
+                        pendingNavigationRoute = RavenRoute.AudioWork(
+                            progress.siteId.value, progress.mediaId, progress.url, progress.title, progress.coverUrl,
+                        )
+                    }
                     is ShortcutHistoryTarget.Video -> {
                         val progress = target.progress
                         launchPlayer(

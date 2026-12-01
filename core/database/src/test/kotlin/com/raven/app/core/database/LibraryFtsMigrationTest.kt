@@ -225,6 +225,37 @@ class LibraryFtsMigrationTest {
         }
     }
 
+    @Test
+    fun version12PreservesLegacySearchBaselinesAndReindexesAudioProgress() {
+        v10Database().use { db ->
+            db.migrate(RavenDatabase.MIGRATION_10_11)
+            val sites = """["site-a","site-b"]"""
+            db.execute("INSERT INTO saved_searches VALUES ('done','n','q','ALL','$sites',NULL,'NEWEST','ALL','{}',0,50)")
+            db.execute("INSERT INTO saved_searches VALUES ('fresh','n','q','ALL','$sites',NULL,'NEWEST','ALL','{}',0,NULL)")
+            val single = """["site-a"]"""
+            db.execute("INSERT INTO saved_searches VALUES ('single','n','q','ALL','$single',NULL,'NEWEST','ALL','{}',0,50)")
+            db.execute("INSERT INTO watch_progress VALUES ('site-a','work','u','work','',500,9000,1,0,'track:2')")
+            db.migrate(RavenDatabase.MIGRATION_11_12)
+            db.createStatement().use { st ->
+                st.executeQuery("SELECT baseline_site_ids FROM saved_searches ORDER BY id").use { rows ->
+                    assertTrue(rows.next())
+                    assertEquals("[]", rows.getString(1))
+                    assertTrue(rows.next())
+                    assertEquals("[]", rows.getString(1))
+                    assertTrue(rows.next())
+                    assertEquals(single, rows.getString(1))
+                }
+                fun indexedKind() = st.executeQuery("SELECT kind FROM library_search_fts WHERE source='watch_progress'").use {
+                    assertTrue(it.next())
+                    it.getString(1)
+                }
+                assertEquals("AUDIO", indexedKind())
+                db.execute("UPDATE watch_progress SET quality='track:3x'")
+                assertEquals("VIDEO", indexedKind())
+            }
+        }
+    }
+
     private fun v10Database(): Connection {
         val db = DriverManager.getConnection("jdbc:sqlite::memory:")
         try {

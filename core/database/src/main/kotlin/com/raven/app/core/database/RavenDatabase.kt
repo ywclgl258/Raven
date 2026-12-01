@@ -133,7 +133,7 @@ abstract class RavenDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME: String = "raven.db"
-        const val SCHEMA_VERSION: Int = 11
+        const val SCHEMA_VERSION: Int = 12
         const val DEFAULT_WATCH_LATER_NAME: String = "稍后看"
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -361,6 +361,16 @@ abstract class RavenDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12: Migration = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE saved_searches ADD COLUMN baseline_site_ids TEXT NOT NULL DEFAULT '[]'")
+                // A legacy multi-site timestamp proves only that at least one site succeeded.
+                db.execSQL("UPDATE saved_searches SET baseline_site_ids = site_ids " +
+                    "WHERE last_checked_at IS NOT NULL AND instr(site_ids, ',') = 0")
+                LibrarySearchIndex.migrateFrom11(db)
+            }
+        }
+
         private val watchLaterSeedCallback = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
@@ -396,6 +406,7 @@ abstract class RavenDatabase : RoomDatabase() {
                     MIGRATION_8_9,
                     MIGRATION_9_10,
                     MIGRATION_10_11,
+                    MIGRATION_11_12,
                 )
                 .addCallback(watchLaterSeedCallback)
                 .build()

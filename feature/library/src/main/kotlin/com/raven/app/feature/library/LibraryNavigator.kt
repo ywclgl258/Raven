@@ -1,8 +1,8 @@
 package com.raven.app.feature.library
 
+import com.raven.app.core.model.toSiteFeedRoute
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
-import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.model.MediaItem
@@ -206,18 +206,6 @@ fun LibraryNavigator.openProfileSiteAccount(
 }
 
 /**
- * Converts a plugin [FeedRequest] into a Type-Safe [RavenRoute.SiteFeed].
- */
-fun FeedRequest.toLibrarySiteFeedRoute(title: String? = null): RavenRoute.SiteFeed = RavenRoute.SiteFeed(
-    siteId = siteId.value,
-    section = section,
-    category = category,
-    query = query,
-    scope = scope.name,
-    title = title,
-)
-
-/**
  * Navigates to a [ResolvedLink] resolved via `SiteRegistry.resolveLinkFromText`.
  */
 fun LibraryNavigator.openResolvedLink(
@@ -225,7 +213,7 @@ fun LibraryNavigator.openResolvedLink(
     fallbackTitle: String? = null,
 ) {
     when (link) {
-        is ResolvedLink.Feed -> openSiteFeed(link.request.toLibrarySiteFeedRoute(title = fallbackTitle))
+        is ResolvedLink.Feed -> openSiteFeed(link.request.toSiteFeedRoute(title = fallbackTitle))
         is ResolvedLink.Video -> openVideo(
             siteId = link.siteId,
             mediaId = link.id,

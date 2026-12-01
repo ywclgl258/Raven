@@ -1,5 +1,7 @@
 package com.raven.app
 
+import com.raven.app.feature.library.resolveWatchMediaKind
+import com.raven.app.core.sitespi.SiteRegistry
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
@@ -37,22 +39,33 @@ internal enum class LauncherShortcut(path: String) {
 }
 
 internal sealed interface ShortcutHistoryTarget {
+    data class Audio(val progress: WatchProgress) : ShortcutHistoryTarget
     data class Video(val progress: WatchProgress) : ShortcutHistoryTarget
     data class Gallery(val progress: ReadingProgress) : ShortcutHistoryTarget
 }
 
-internal fun HistoryRepository.observeShortcutHistory(): Flow<ShortcutHistoryTarget?> =
+internal fun HistoryRepository.observeShortcutHistory(siteRegistry: SiteRegistry): Flow<ShortcutHistoryTarget?> =
     combine(observeWatchProgress(includeUnlocked = false), observeReadingProgress(includeUnlocked = false)) { watchHistory, readingHistory ->
-        val video = watchHistory.firstOrNull(CompletionPolicy::isWatchResumable)
-        val gallery = readingHistory.firstOrNull {
-            it.currentPage > 0 && (!it.completed || it.seriesId != null || it.workId != it.mediaId)
-        }
-        when {
-            video != null && (gallery == null || video.updatedAt >= gallery.updatedAt) -> ShortcutHistoryTarget.Video(video)
-            gallery != null -> ShortcutHistoryTarget.Gallery(gallery)
-            else -> null
-        }
+        selectShortcutHistory(watchHistory, readingHistory, siteRegistry)
     }
+
+internal fun selectShortcutHistory(
+    watchHistory: List<WatchProgress>,
+    readingHistory: List<ReadingProgress>,
+    siteRegistry: SiteRegistry,
+): ShortcutHistoryTarget? {
+    val watch = watchHistory.firstOrNull(CompletionPolicy::isWatchResumable)
+    val gallery = readingHistory.firstOrNull {
+        it.currentPage > 0 && (!it.completed || it.seriesId != null || it.workId != it.mediaId)
+    }
+    return when {
+        watch != null && (gallery == null || watch.updatedAt >= gallery.updatedAt) ->
+            if (siteRegistry.resolveWatchMediaKind(watch.siteId, watch.quality).isAudio) ShortcutHistoryTarget.Audio(watch)
+            else ShortcutHistoryTarget.Video(watch)
+        gallery != null -> ShortcutHistoryTarget.Gallery(gallery)
+        else -> null
+    }
+}
 
 internal suspend fun observeLauncherShortcuts(context: Context, appearance: LauncherAppearance) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return

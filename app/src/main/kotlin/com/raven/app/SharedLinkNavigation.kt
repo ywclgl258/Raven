@@ -1,10 +1,10 @@
 package com.raven.app
 
+import com.raven.app.core.model.toSiteFeedRoute
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.sitespi.ResolvedLink
-import com.raven.app.feature.browse.toSiteFeedRoute
 import com.raven.app.feature.player.PlayerLaunchArgs
 
 @Composable

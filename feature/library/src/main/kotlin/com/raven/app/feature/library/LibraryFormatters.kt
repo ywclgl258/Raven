@@ -92,8 +92,11 @@ fun buildSmartShelfRuleBadges(
 /**
  * Resolves whether a [WatchProgress] entry belongs to an audio-first site without hardcoding [SiteId].
  */
-fun SiteRegistry.resolveWatchMediaKind(siteId: SiteId): MediaKind =
-    if (get(siteId)?.descriptor?.primaryKind == MediaKind.AUDIO) MediaKind.AUDIO else MediaKind.VIDEO
+fun SiteRegistry.resolveWatchMediaKind(siteId: SiteId, quality: String? = null): MediaKind {
+    val storedAudio = quality?.startsWith("track:") == true &&
+        quality.length > 6 && quality.substring(6).all { it in '0'..'9' }
+    return if (storedAudio || get(siteId)?.descriptor?.primaryKind == MediaKind.AUDIO) MediaKind.AUDIO else MediaKind.VIDEO
+}
 
 data class SiteFilterOption(
     val siteId: SiteId,

@@ -280,6 +280,7 @@ data class SavedSearch(
     val filters: AdvancedSearchFilters = AdvancedSearchFilters(),
     val createdAt: Long = 0L,
     val lastCheckedAt: Long? = null,
+    val baselinedSiteIds: List<SiteId> = if (lastCheckedAt != null && siteIds.size == 1) siteIds else emptyList(),
 )
 
 @Serializable

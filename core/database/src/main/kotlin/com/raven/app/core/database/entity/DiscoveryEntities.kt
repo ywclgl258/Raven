@@ -50,6 +50,7 @@ data class SavedSearchEntity(
     @ColumnInfo(name = "filters") val filters: AdvancedSearchFilters,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "last_checked_at") val lastCheckedAt: Long?,
+    @ColumnInfo(name = "baseline_site_ids", defaultValue = "'[]'") val baselinedSiteIds: List<String> = emptyList(),
 )
 
 @Entity(

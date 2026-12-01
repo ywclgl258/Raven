@@ -58,7 +58,11 @@ internal object LibrarySearchIndex {
             "favorites", listOf("site_id", "kind", "target_id"),
             target = "src.target_id", media = "src.target_id", kind = "src.kind",
         ),
-        Source("watch_progress", listOf("site_id", "media_id"), kind = "'VIDEO'"),
+        Source(
+            "watch_progress", listOf("site_id", "media_id"),
+            kind = "CASE WHEN src.quality GLOB 'track:[0-9]*' AND substr(src.quality, 7) NOT GLOB '*[^0-9]*' " +
+                "THEN 'AUDIO' ELSE 'VIDEO' END",
+        ),
         Source(
             "reading_progress", listOf("site_id", "media_id"),
             kind = "src.kind", subtitle = "COALESCE(src.series_title, '')",
@@ -116,17 +120,27 @@ internal object LibrarySearchIndex {
         rebuildIndex(db)
     }
 
+    fun migrateFrom11(db: SupportSQLiteDatabase) {
+        val watch = legacySources.first { it.table == "watch_progress" }
+        dropSourceTriggers(db, watch)
+        installSource(db, watch)
+        db.execSQL("DELETE FROM library_search_fts WHERE source = 'watch_progress'")
+        db.execSQL("$INSERT SELECT ${watch.projection} FROM watch_progress AS src")
+    }
+
     fun installTriggers(db: SupportSQLiteDatabase) {
         allSources.forEach { installSource(db, it) }
     }
 
     fun dropTriggers(db: SupportSQLiteDatabase) {
-        for (source in allSources) {
-            val trigger = "library_search_sync_${source.table}"
-            db.execSQL("DROP TRIGGER IF EXISTS ${trigger}_insert")
-            db.execSQL("DROP TRIGGER IF EXISTS ${trigger}_update")
-            db.execSQL("DROP TRIGGER IF EXISTS ${trigger}_delete")
-        }
+        allSources.forEach { dropSourceTriggers(db, it) }
+    }
+
+    private fun dropSourceTriggers(db: SupportSQLiteDatabase, source: Source) {
+        val trigger = "library_search_sync_${source.table}"
+        db.execSQL("DROP TRIGGER IF EXISTS ${trigger}_insert")
+        db.execSQL("DROP TRIGGER IF EXISTS ${trigger}_update")
+        db.execSQL("DROP TRIGGER IF EXISTS ${trigger}_delete")
     }
 
     fun rebuildIndex(db: SupportSQLiteDatabase) {

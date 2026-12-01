@@ -150,7 +150,7 @@ class HistoryViewModel(
     ) { watches, readings, shelves, ctrl ->
         val merged = buildList {
             watches.forEach { w ->
-                val resolvedKind = siteRegistry.resolveWatchMediaKind(w.siteId)
+                val resolvedKind = siteRegistry.resolveWatchMediaKind(w.siteId, w.quality)
                 val watchMedia = w.toMediaItem().copy(kind = resolvedKind)
                 add(
                     HistoryEntryUi(

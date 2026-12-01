@@ -414,6 +414,7 @@ fun SavedSearch.toEntity(): SavedSearchEntity = SavedSearchEntity(
     language = language,
     filters = filters,
     createdAt = createdAt,
+    baselinedSiteIds = baselinedSiteIds.map { it.value },
     lastCheckedAt = lastCheckedAt,
 )
 
@@ -428,6 +429,7 @@ fun SavedSearchEntity.toDomain(): SavedSearch = SavedSearch(
     language = language,
     filters = filters,
     createdAt = createdAt,
+    baselinedSiteIds = baselinedSiteIds.map(SiteId::of),
     lastCheckedAt = lastCheckedAt,
 )
 

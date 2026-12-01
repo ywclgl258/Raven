@@ -1,5 +1,7 @@
 package com.raven.app.core.database.repository
 
+import kotlinx.coroutines.flow.first
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.filterLibraryMedia
@@ -257,6 +259,38 @@ class SubscriptionRepository(
 
     suspend fun updateLastCheckedAt(id: String, checkedAt: Long = clock()) {
         savedSearchDao.updateLastCheckedAt(id, checkedAt)
+    }
+
+    /** Commit each responding site's baseline with its inbox entries, including a successful empty page. */
+    suspend fun recordSavedSearchResults(
+        search: SavedSearch,
+        succeeded: Set<SiteId>,
+        items: List<MediaItem>,
+        now: Long,
+    ): Pair<Int, Boolean> = transactionRunner {
+        val row = savedSearchDao.getById(search.id) ?: return@transactionRunner 0 to false
+        val sites = succeeded.map { it.value }.intersect(row.siteIds.toSet())
+        val kind = InboxSourceKind.SAVED_SEARCH
+        val knownKeys = updateInboxDao.observeBySource(kind, row.id).first().mapTo(mutableSetOf()) {
+            it.siteId + ":" + it.mediaId
+        }
+        knownKeys += dismissedInboxKeys(kind, row.id)
+        // Old databases and backups can prove a site's success via observed or dismissed results.
+        val previous = row.baselinedSiteIds.toMutableSet()
+        if (row.lastCheckedAt != null) knownKeys.mapTo(previous) { it.substringBefore(':') }
+        val entries = items.filter { it.siteId.value in sites && knownKeys.add(it.compositeKey) }.mapIndexed { index, item ->
+            UpdateInboxItem(
+                id = "${kind.name}:${row.id}:${item.compositeKey}", sourceKind = kind, sourceId = row.id,
+                sourceLabel = row.name, item = item, discoveredAt = (now - index).coerceAtLeast(0L),
+                isRead = item.siteId.value !in previous,
+            )
+        }
+        upsertInboxItems(entries)
+        savedSearchDao.upsert(row.copy(
+            lastCheckedAt = maxOf(row.lastCheckedAt ?: 0L, now),
+            baselinedSiteIds = row.siteIds.filter { it in previous || it in sites },
+        ))
+        entries.count { !it.isRead } to sites.any { it !in previous }
     }
 
     suspend fun deleteSavedSearch(id: String) {

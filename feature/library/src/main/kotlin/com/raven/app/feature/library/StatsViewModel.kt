@@ -264,7 +264,7 @@ class StatsViewModel(
         val kindByWork = LinkedHashMap<String, MediaKind>()
         rangedWatches.forEach { watch ->
             kindByWork["${watch.siteId.value}:${watch.mediaId}"] =
-                siteRegistry.resolveWatchMediaKind(watch.siteId)
+                siteRegistry.resolveWatchMediaKind(watch.siteId, watch.quality)
         }
         rangedWorkReadings.forEach { reading ->
             kindByWork["${reading.siteId.value}:${reading.seriesId ?: reading.mediaId}"] = reading.kind

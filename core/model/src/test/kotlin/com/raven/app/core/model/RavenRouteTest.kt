@@ -6,6 +6,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RavenRouteTest {
+    @Test
+    fun sharedFeedRouteKeepsSortingPagingMediaAndTagOrder() {
+        val request = FeedRequest(
+            siteId = SiteId.IWARA, query = "q", sort = FeedSort.VIEWS, page = 3, mediaKind = MediaKind.PHOTO,
+            advancedFilters = AdvancedSearchFilters(includeTags = listOf("a", "b", "a")),
+        )
+        val route = request.toSiteFeedRoute("result")
+        assertEquals(3, route.page)
+        assertEquals("VIEWS", route.sort)
+        assertEquals("PHOTO", route.mediaKind)
+        assertEquals(listOf("a", "b"), route.includeTags)
+        assertEquals("result", route.title)
+    }
+
 
     private val json = Json { encodeDefaults = true }
 

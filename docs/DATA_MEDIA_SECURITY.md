@@ -29,7 +29,7 @@ flowchart LR
 ### 1.1 `RavenDatabase` 与全部 27 张表结构
 
 - **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/RavenDatabase.kt`
-- `raven.db` 使用 Room **Schema v11**，`build()` 注册从 v1 到 v11 的逐版确定性迁移（`MIGRATION_1_2` .. `MIGRATION_10_11`）。
+- `raven.db` 使用 Room **Schema v12**，`build()` 注册从 v1 到 v12 的逐版确定性迁移（`MIGRATION_1_2` .. `MIGRATION_11_12`）。
 - **建库种子回调**：`watchLaterSeedCallback` 在 `onCreate` 时安装全部 14 张源表的 FTS4 触发器，并通过 `INSERT OR IGNORE` 预置内置系统片单 `id = "watch-later"`（`Shelf.WATCH_LATER_ID`，名称 `"稍后看"`，`is_system = 1`）。该片单受业务层保护，禁止重命名或删除。
 
 | # | 表名 (`tableName`) | Entity 类 | 主键 (PK) | 外键 (FK) | 索引 (Indices) | 容量上限 / 语义备注 |
@@ -160,9 +160,9 @@ flowchart LR
 | D1 | `site_language_<siteId>` | `String`（动态前缀） | 键缺失 = `ALL` | 是（经 `siteLanguages` 字段） | 按站点语言偏好；设为 `ALL` 时移除该键 |
 | D2 | `site_explore_filter_<siteId>` | `String`（JSON，动态前缀） | 键缺失 = 空筛选 | 否 | 按站点保存 `ExploreFilterState`；无痕态仅保内存、为空时移除 |
 
-### 1.4 当前 Schema v11 与迁移链
+### 1.4 当前 Schema v12 与迁移链
 
-`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `11.json`）。
+`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `12.json`）。
 
 | 迁移 | 数据变化 |
 |---|---|
@@ -176,6 +176,7 @@ flowchart LR
 | 8 → 9 | 为三级阅读偏好增加色彩滤镜、强度和自动裁边字段。创建并回填 `library_search_fts`，安装源表同步触发器。 |
 | 9 → 10 | 为 `smart_shelves` 增 `filter_json`、`time_bookmarks` 增 `end_position_ms`、`reader_preferences` 增自动滚动与跨页列、`shelves` 增 `is_hidden`、`series_follows` 增 `auto_download`、`download_items` 增 `pinned_keep`；创建 `local_media_metadata` 并挂载 FTS 触发器。 |
 | 10 → 11 | 为 `tag_subscriptions`（`last_checked_at`, `avg_update_interval_ms`, `next_check_after_ms`）与 `series_follows`（`avg_update_interval_ms`, `next_check_after_ms`）增加智能周期预测列；为 `reader_preferences` 增加 `spread_page_shift`、`tap_zone_preset`、`strip_page_gap_dp`、`smart_edge_background`、`auto_webtoon_detect`；创建 `series_skip_rules`；重建 `library_search_fts`（增加 `notindexed=sync_key` 并修正 `image_favorites` 1-based 页码索引）。 |
+| 11 → 12 | 保存搜索改为逐站记录首次成功。旧版多站搜索从收件箱及已忽略记录识别曾成功的站点，其余站点首次返回时静默建立基线。重建观看进度的搜索索引和触发器以识别音声音轨。 |
 
 后续表结构变更必须延续显式迁移，不得回退到破坏性重建：
 
