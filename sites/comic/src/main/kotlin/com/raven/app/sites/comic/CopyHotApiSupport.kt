@@ -244,6 +244,27 @@ internal object CopyHotApiSupport {
         }
     }
 
+    fun isPinnedApiHost(host: String, pinnedHosts: List<String>): Boolean {
+        val normalized = host.trim()
+        return pinnedHosts.any { it.equals(normalized, ignoreCase = true) }
+    }
+
+    fun accountHeaders(
+        store: SiteSessionStore?,
+        siteId: SiteId,
+        expectedEpoch: Long?,
+        isPinnedHost: Boolean,
+        switchedMessage: String,
+    ): Map<String, String> {
+        if (store == null) return emptyMap()
+        if (expectedEpoch != null && expectedEpoch != store.authEpoch(siteId)) {
+            throw SiteException.Cancelled(switchedMessage, siteId = siteId)
+        }
+        if (!isPinnedHost) return emptyMap()
+        val token = store.getBearerToken(siteId)?.takeIf { it.isNotBlank() } ?: return emptyMap()
+        return mapOf("Authorization" to "Token $token")
+    }
+
     fun buildHotmangaHeaders(token: String? = null): Map<String, String> = buildMap {
         put("Accept", "application/json")
         put("platform", "3")

@@ -33,6 +33,8 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.appendPageQuery
+import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.suspendRunCatching
 import java.util.Locale
 import kotlinx.coroutines.async
@@ -118,13 +120,11 @@ class MissavSitePlugin(
                 filterDateRange = true,
             )
             val current = request.page.coerceAtLeast(1)
-            val total = lastPage(doc)?.coerceAtLeast(current) ?: current
-            val hasMore = current < total
-            return FeedPage(
+            val total = lastPage(doc)
+            return numberedFeedPage(
                 items = filtered,
-                nextPage = if (hasMore) current + 1 else null,
-                hasMore = hasMore,
-                totalPages = total,
+                page = current,
+                lastPage = total,
                 title = feedTitle(request),
                 fromCache = response.fromCache,
             )
@@ -443,10 +443,7 @@ class MissavSitePlugin(
         fun resolveFeedUrl(request: FeedRequest, baseUrl: String = BASE_URL): String {
             val base = baseUrl.trimEnd('/')
             val page = request.page.coerceAtLeast(1)
-            fun paged(url: String): String {
-                if (page <= 1) return url
-                return if (url.contains('?')) "$url&page=$page" else "$url?page=$page"
-            }
+            fun paged(url: String): String = appendPageQuery(url, page)
 
             val query = request.query?.trim().orEmpty()
             val category = request.category?.trim().orEmpty()

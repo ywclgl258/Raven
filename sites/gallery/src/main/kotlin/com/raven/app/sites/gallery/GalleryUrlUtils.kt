@@ -107,37 +107,16 @@ internal object GalleryUrlUtils {
             uri.rawUserInfo.isNullOrEmpty()
     }
 
-    fun queryParameters(uri: URI): Map<String, String> {
-        val rawQuery = uri.rawQuery ?: return emptyMap()
-        if (rawQuery.isBlank()) return emptyMap()
-        val result = LinkedHashMap<String, String>()
-        for (pair in rawQuery.split('&')) {
-            if (pair.isEmpty()) continue
-            val eqIdx = pair.indexOf('=')
-            val key = if (eqIdx >= 0) {
-                HtmlUrlCleaner.decodeUrlComponent(pair.substring(0, eqIdx))
-            } else {
-                HtmlUrlCleaner.decodeUrlComponent(pair)
-            }
-            val value = if (eqIdx >= 0) {
-                HtmlUrlCleaner.decodeUrlComponent(pair.substring(eqIdx + 1))
-            } else {
-                ""
-            }
-            if (key.isNotEmpty() && key !in result) {
-                result[key] = value
-            }
+    fun queryParameters(uri: URI): Map<String, String> = buildMap {
+        for ((key, value) in HtmlUrlCleaner.parseQueryPairs(uri.rawQuery)) {
+            if (key.isNotEmpty() && key !in this) put(key, value)
         }
-        return result
     }
 
     fun queryParameter(uri: URI, name: String): String? = queryParameters(uri)[name]
 
     fun pathSegments(uri: URI): List<String> =
-        uri.rawPath.orEmpty()
-            .split('/')
-            .filter { it.isNotEmpty() }
-            .map { HtmlUrlCleaner.decodeUrlComponent(it) }
+        HtmlUrlCleaner.decodePathSegments(uri.rawPath, plusAsSpace = true)
 
     fun resolveAbsoluteUrl(raw: String, baseUrl: String): String? {
         val trimmed = raw.trim()

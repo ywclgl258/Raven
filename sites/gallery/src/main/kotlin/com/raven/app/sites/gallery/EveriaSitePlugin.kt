@@ -124,26 +124,28 @@ class EveriaSitePlugin(
             ),
         )
 
+        private val postRule = PostUrlRule(
+            pathRegex = DATED_POST_PATH_REGEX,
+            canonicalBuilder = { baseUrl, match -> "$baseUrl/${match.groupValues[1]}/" },
+            postIdExtractor = { match -> match.groupValues[1].substringAfterLast('/') },
+            contentPageUrlBuilder = { canonical, page ->
+                if (page <= 1) canonical else "${canonical.trimEnd('/')}/$page/"
+            },
+            reservedFirstSegments = PostUrlRule.DEFAULT_RESERVED_SEGMENTS + setOf(
+                "japan-gallery",
+                "korea-gallery",
+                "china-gallery",
+                "thailand-gallery",
+                "cosplay-gallery",
+            ),
+        )
+
         internal fun createConfig(): PhotoSiteConfig = PhotoSiteConfig(
             descriptor = DESCRIPTOR,
             routeScheme = PhotoRouteScheme.WordPressPath(
                 sectionPaths = SECTION_PATHS,
             ),
-            postUrlRule = PostUrlRule(
-                pathRegex = DATED_POST_PATH_REGEX,
-                canonicalBuilder = { baseUrl, match -> "$baseUrl/${match.groupValues[1]}/" },
-                postIdExtractor = { match -> match.groupValues[1].substringAfterLast('/') },
-                contentPageUrlBuilder = { canonical, page ->
-                    if (page <= 1) canonical else "${canonical.trimEnd('/')}/$page/"
-                },
-                reservedFirstSegments = PostUrlRule.DEFAULT_RESERVED_SEGMENTS + setOf(
-                    "japan-gallery",
-                    "korea-gallery",
-                    "china-gallery",
-                    "thailand-gallery",
-                    "cosplay-gallery",
-                ),
-            ),
+            postUrlRule = postRule,
             cardSpec = CardSpec(
                 itemSelectors = listOf("div.rt-holder", "article.blog-entry", "article.post"),
                 linkSelectors = listOf("h3.entry-title a[href]", "h2.entry-title a[href]", "a.thumbnail-link[href]"),
@@ -170,15 +172,7 @@ class EveriaSitePlugin(
         ): List<MediaItem> = doc.select("#related-posts article, .related-posts article").mapNotNull { card ->
             val link = listOf("h3 a[href]", "h2 a[href]", "a[href]").firstNotNullOfOrNull { card.selectFirst(it) }
                 ?: return@mapNotNull null
-            val rawHref = link.absUrl("href").ifBlank { link.attr("href") }
-            val resolved = GalleryUrlUtils.resolveAbsoluteUrl(rawHref, baseUrl) ?: return@mapNotNull null
-            val uri = GalleryUrlUtils.parseUri(resolved) ?: return@mapNotNull null
-            if (!uri.scheme.equals("https", ignoreCase = true)) return@mapNotNull null
-            if (!DESCRIPTOR.matchesHost(uri.host.orEmpty())) return@mapNotNull null
-            val match = DATED_POST_PATH_REGEX.matchEntire(uri.rawPath.orEmpty()) ?: return@mapNotNull null
-            val datedPath = match.groupValues[1]
-            val canonical = "${DESCRIPTOR.baseUrl}/$datedPath/"
-            val postId = datedPath.substringAfterLast('/')
+            val (canonical, postId) = postRule.relatedPost(link, baseUrl, DESCRIPTOR) ?: return@mapNotNull null
             val img = card.selectFirst("img")
             val title = GalleryUrlUtils.cleanHtmlText(
                 link.text().ifBlank { link.attr("title") }.ifBlank { img?.attr("alt").orEmpty() },

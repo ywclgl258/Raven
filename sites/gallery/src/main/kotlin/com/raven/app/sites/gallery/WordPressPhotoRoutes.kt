@@ -216,15 +216,7 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
     }
 
     fun canonicalizePostUrl(rawUrl: String): String? {
-        val uri = GalleryUrlUtils.parseUri(rawUrl) ?: return null
-        if (!uri.scheme.equals("https", ignoreCase = true)) return null
-        if (!uri.rawUserInfo.isNullOrEmpty()) return null
-        val host = uri.host?.lowercase() ?: return null
-        if (!descriptor.matchesHost(host)) return null
-        val path = uri.rawPath.orEmpty()
-        val match = config.postUrlRule.pathRegex.matchEntire(path) ?: return null
-        val firstSegment = path.trim('/').substringBefore('/').lowercase()
-        if (firstSegment in config.postUrlRule.reservedFirstSegments) return null
+        val match = config.postUrlRule.matchPost(rawUrl, descriptor) ?: return null
         return config.postUrlRule.canonicalBuilder(descriptor.baseUrl, match)
     }
 

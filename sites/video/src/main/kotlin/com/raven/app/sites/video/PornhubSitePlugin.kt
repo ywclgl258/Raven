@@ -28,6 +28,8 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.appendPageQuery
+import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.suspendRunCatching
 import java.util.Locale
 import kotlinx.coroutines.async
@@ -109,12 +111,10 @@ class PornhubSitePlugin(
                 filterDateRange = true,
             )
             val total = totalPages(doc, current)
-            val hasMore = current < total
-            return FeedPage(
+            return numberedFeedPage(
                 items = filtered,
-                nextPage = if (hasMore) current + 1 else null,
-                hasMore = hasMore,
-                totalPages = total,
+                page = current,
+                lastPage = total,
                 title = feedTitle(request),
                 fromCache = response.fromCache,
             )
@@ -142,7 +142,6 @@ class PornhubSitePlugin(
                 val doc = Jsoup.parse(html, candidateUrl)
                 val items = parseCards(doc, BASE_URL)
                 val total = totalPages(doc, current)
-                val hasMore = current < total
                 if (items.isNotEmpty()) {
                     val filtered = VideoSiteSupport.applyLocalFilters(
                         items = items,
@@ -152,11 +151,10 @@ class PornhubSitePlugin(
                         filterExcludeTags = true,
                         filterDateRange = true,
                     )
-                    return FeedPage(
+                    return numberedFeedPage(
                         items = filtered,
-                        nextPage = if (hasMore) current + 1 else null,
-                        hasMore = hasMore,
-                        totalPages = total,
+                        page = current,
+                        lastPage = total,
                         title = feedTitle(request),
                         fromCache = response.fromCache,
                     )
@@ -265,7 +263,7 @@ class PornhubSitePlugin(
                 "channels" -> Triple("/channels", "/channels/", SearchScope.AUTHOR)
                 else -> return emptyList()
             }
-            val url = if (page > 1) "$BASE_URL$path?page=$page" else "$BASE_URL$path"
+            val url = appendPageQuery("$BASE_URL$path", page)
             val (_, html) = VideoSiteSupport.fetchHtml(
                 http = http,
                 siteId = SiteId.PORNHUB,
@@ -488,8 +486,6 @@ class PornhubSitePlugin(
         fun resolveFeedUrl(request: FeedRequest, baseUrl: String = BASE_URL): String {
             val base = baseUrl.trimEnd('/')
             val page = request.page.coerceAtLeast(1)
-            val ampPage = if (page > 1) "&page=$page" else ""
-            val qPage = if (page > 1) "?page=$page" else ""
 
             val query = request.query?.trim().orEmpty()
             val category = request.category?.trim().orEmpty()
@@ -507,23 +503,22 @@ class PornhubSitePlugin(
                     minMinutes = request.advancedFilters.minDurationMinutes,
                     maxMinutes = request.advancedFilters.maxDurationMinutes,
                 )
-                return when (request.scope) {
-                    SearchScope.TAG -> "$base/video/search?search=${HtmlUrlCleaner.encodeQueryParam(query)}&t=tag$searchOrder$durationParams$ampPage"
-                    SearchScope.AUTHOR -> resolveAuthorCandidateUrls(request, base).first()
-                    SearchScope.ALL, SearchScope.CHARACTER -> "$base/video/search?search=${HtmlUrlCleaner.encodeQueryParam(query)}$searchOrder$durationParams$ampPage"
-                }
+                if (request.scope == SearchScope.AUTHOR) return resolveAuthorCandidateUrls(request, base).first()
+                val tagParam = if (request.scope == SearchScope.TAG) "&t=tag" else ""
+                val searchUrl = "$base/video/search?search=${HtmlUrlCleaner.encodeQueryParam(query)}"
+                return appendPageQuery("$searchUrl$tagParam$searchOrder$durationParams", page)
             }
             if (category.isNotEmpty()) {
                 val categoryOrder = sortToOrderCode(request.sort)
                 return if (category.all(Char::isDigit)) {
                     val orderPart = if (categoryOrder != null) "&o=$categoryOrder" else ""
-                    "$base/video?c=$category$orderPart$ampPage"
+                    appendPageQuery("$base/video?c=$category$orderPart", page)
                 } else {
                     val encodedCat = HtmlUrlCleaner.encodePathSegment(category)
                     if (categoryOrder != null) {
-                        "$base/categories/$encodedCat?o=$categoryOrder$ampPage"
+                        appendPageQuery("$base/categories/$encodedCat?o=$categoryOrder", page)
                     } else {
-                        "$base/categories/$encodedCat$qPage"
+                        appendPageQuery("$base/categories/$encodedCat", page)
                     }
                 }
             }
@@ -538,7 +533,7 @@ class PornhubSitePlugin(
                 request.sort == FeedSort.DURATION -> "lg"
                 else -> "cm"
             }
-            return "$base/video?o=$order$ampPage"
+            return appendPageQuery("$base/video?o=$order", page)
         }
 
         private fun buildSearchDurationParams(minMinutes: Int?, maxMinutes: Int?): String = buildString {
@@ -584,9 +579,8 @@ class PornhubSitePlugin(
             val base = baseUrl.trimEnd('/')
             val query = request.query?.trim().orEmpty()
             val page = request.page.coerceAtLeast(1)
-            val qPage = if (page > 1) "?page=$page" else ""
             val primarySlug = slugify(query)
-            if (primarySlug.isEmpty()) return listOf("$base/pornstars$qPage")
+            if (primarySlug.isEmpty()) return listOf(appendPageQuery("$base/pornstars", page))
             val slugVariants = buildList {
                 add(primarySlug)
                 if ('_' in primarySlug) {
@@ -605,10 +599,10 @@ class PornhubSitePlugin(
             return buildList {
                 for (slug in slugVariants) {
                     for (type in typeOrder) {
-                        add("$base/$type/$slug/videos$qPage")
+                        add(appendPageQuery("$base/$type/$slug/videos", page))
                     }
                     for (type in typeOrder) {
-                        add("$base/$type/$slug$qPage")
+                        add(appendPageQuery("$base/$type/$slug", page))
                     }
                 }
             }.distinct()

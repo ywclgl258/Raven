@@ -33,7 +33,8 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
-import com.raven.app.core.sitespi.formatCookieHeader
+import com.raven.app.core.sitespi.cookieRequestHeaders
+import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -109,16 +110,14 @@ class HanimeSitePlugin(
             val current = request.page.coerceAtLeast(1)
             val lastPage = doc.select("ul.pagination a[href*=page]").mapNotNull { anchor ->
                 pageParamRegex.find(anchor.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
-            }.maxOrNull()?.coerceAtLeast(current) ?: current
-            val hasMore = current < lastPage
+            }.maxOrNull()
             val heading = HtmlUrlCleaner.cleanText(
                 doc.selectFirst("h1, .horizontal-row-title h3")?.text().orEmpty(),
             ).ifBlank { null }
-            return FeedPage(
+            return numberedFeedPage(
                 items = filtered,
-                nextPage = if (hasMore) current + 1 else null,
-                hasMore = hasMore,
-                totalPages = lastPage,
+                page = current,
+                lastPage = lastPage,
                 title = heading,
                 fromCache = response.fromCache,
             )
@@ -203,7 +202,7 @@ class HanimeSitePlugin(
                     url = loginUrl,
                     siteId = SiteId.HANIME1,
                     kind = SiteRequestKind.PAGE,
-                    headers = candidateHeaders(candidate),
+                    headers = cookieRequestHeaders(candidate),
                     allowCache = false,
                     allowRetry = false,
                     sessionScope = RequestSessionScope.ISOLATED,
@@ -226,7 +225,7 @@ class HanimeSitePlugin(
                     "password" to password,
                 ),
                 siteId = SiteId.HANIME1,
-                headers = candidateHeaders(candidate),
+                headers = cookieRequestHeaders(candidate),
                 followRedirects = true,
                 sessionScope = RequestSessionScope.ISOLATED,
             )
@@ -241,7 +240,7 @@ class HanimeSitePlugin(
                     url = loginUrl,
                     siteId = SiteId.HANIME1,
                     kind = SiteRequestKind.PAGE,
-                    headers = candidateHeaders(candidate),
+                    headers = cookieRequestHeaders(candidate),
                     allowCache = false,
                     allowRetry = false,
                     sessionScope = RequestSessionScope.ISOLATED,
@@ -288,10 +287,6 @@ class HanimeSitePlugin(
             }
         }
 
-        private fun candidateHeaders(candidate: Map<String, String>): Map<String, String> =
-            if (candidate.isEmpty()) emptyMap()
-            else mapOf("Cookie" to formatCookieHeader(candidate))
-
         override suspend fun logout() {
             sessionStore.clearSite(SiteId.HANIME1)
         }
@@ -318,7 +313,7 @@ class HanimeSitePlugin(
                     url = "$BASE_URL/",
                     siteId = SiteId.HANIME1,
                     kind = SiteRequestKind.PAGE,
-                    headers = candidateHeaders(cookies),
+                    headers = cookieRequestHeaders(cookies),
                     allowCookies = false,
                     allowCache = false,
                     allowRetry = false,

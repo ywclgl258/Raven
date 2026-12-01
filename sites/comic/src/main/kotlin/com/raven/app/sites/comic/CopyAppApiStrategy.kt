@@ -151,19 +151,11 @@ internal class CopyAppApiStrategy(
         )
     }
 
-    override fun decorateRequestHeaders(request: SiteHttpRequest, host: String): Map<String, String> {
-        val expectedEpoch = request.authEpoch
-        if (expectedEpoch != null && sessionStore != null && expectedEpoch != sessionStore.authEpoch(SiteId.MANGACOPY)) {
-            throw SiteException.Cancelled("拷贝漫画会话已切换", siteId = SiteId.MANGACOPY)
-        }
-        // Token confinement: only the pinned, statically known CopyManga API hosts may ever see
-        // the bearer token. Runtime-discovered hosts (network2), HotManga fallback hosts, image
-        // CDNs and the web mirrors all stay credential-free.
-        if (!isCredentialHost(host)) return emptyMap()
-        val token = sessionStore?.getBearerToken(SiteId.MANGACOPY)?.takeIf { it.isNotBlank() }
-            ?: return emptyMap()
-        return mapOf("Authorization" to "Token $token")
-    }
+    override fun decorateRequestHeaders(request: SiteHttpRequest, host: String): Map<String, String> =
+        CopyHotApiSupport.accountHeaders(
+            sessionStore, SiteId.MANGACOPY, request.authEpoch,
+            isPinnedHost = isCredentialHost(host), switchedMessage = "拷贝漫画会话已切换",
+        )
 
     suspend fun request(
         path: String,
@@ -301,10 +293,8 @@ internal class CopyAppApiStrategy(
         return true
     }
 
-    private fun isCredentialHost(host: String): Boolean {
-        val normalized = host.trim().lowercase()
-        return CopyHotApiSupport.COPY_API_HOSTS.any { it.equals(normalized, ignoreCase = true) }
-    }
+    private fun isCredentialHost(host: String): Boolean =
+        CopyHotApiSupport.isPinnedApiHost(host, CopyHotApiSupport.COPY_API_HOSTS)
 
     private companion object {
         private val DISCOVERED_HOSTNAME_REGEX =

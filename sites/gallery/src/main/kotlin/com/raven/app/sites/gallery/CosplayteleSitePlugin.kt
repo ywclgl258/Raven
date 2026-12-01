@@ -364,18 +364,20 @@ class CosplayteleSitePlugin(
             ),
         )
 
+        private val postRule = PostUrlRule(
+            pathRegex = POST_PATH_REGEX,
+            canonicalBuilder = { baseUrl, match -> "$baseUrl/${match.groupValues[1]}/" },
+            postIdExtractor = { match -> match.groupValues[1] },
+            contentPageUrlBuilder = { canonical, page ->
+                if (page <= 1) canonical else "${canonical.trimEnd('/')}/$page/"
+            },
+            reservedFirstSegments = RESERVED_SEGMENTS,
+        )
+
         internal fun createConfig(): PhotoSiteConfig = PhotoSiteConfig(
             descriptor = DESCRIPTOR,
             routeScheme = PhotoRouteScheme.WordPressPath(),
-            postUrlRule = PostUrlRule(
-                pathRegex = POST_PATH_REGEX,
-                canonicalBuilder = { baseUrl, match -> "$baseUrl/${match.groupValues[1]}/" },
-                postIdExtractor = { match -> match.groupValues[1] },
-                contentPageUrlBuilder = { canonical, page ->
-                    if (page <= 1) canonical else "${canonical.trimEnd('/')}/$page/"
-                },
-                reservedFirstSegments = RESERVED_SEGMENTS,
-            ),
+            postUrlRule = postRule,
             cardSpec = CardSpec(
                 itemSelectors = listOf("div.col.post-item"),
                 linkSelectors = listOf("h5.post-title a[href]", "a.plain[href]"),
@@ -463,15 +465,7 @@ class CosplayteleSitePlugin(
             baseUrl: String,
             @Suppress("UNUSED_PARAMETER") canonicalUrl: String,
         ): List<MediaItem> = doc.select(".crp_related li a[href], .crp_related a.crp_link[href]").mapNotNull { anchor ->
-            val rawHref = anchor.absUrl("href").ifBlank { anchor.attr("href") }
-            val resolved = GalleryUrlUtils.resolveAbsoluteUrl(rawHref, baseUrl) ?: return@mapNotNull null
-            val uri = GalleryUrlUtils.parseUri(resolved) ?: return@mapNotNull null
-            if (!uri.scheme.equals("https", ignoreCase = true)) return@mapNotNull null
-            if (!DESCRIPTOR.matchesHost(uri.host.orEmpty())) return@mapNotNull null
-            val match = POST_PATH_REGEX.matchEntire(uri.rawPath.orEmpty()) ?: return@mapNotNull null
-            val slug = match.groupValues[1]
-            if (slug.lowercase(Locale.ROOT) in RESERVED_SEGMENTS) return@mapNotNull null
-            val canonical = "${DESCRIPTOR.baseUrl}/$slug/"
+            val (canonical, slug) = postRule.relatedPost(anchor, baseUrl, DESCRIPTOR) ?: return@mapNotNull null
             val img = anchor.selectFirst("img")
             val title = GalleryUrlUtils.cleanHtmlText(
                 img?.attr("title").orEmpty()

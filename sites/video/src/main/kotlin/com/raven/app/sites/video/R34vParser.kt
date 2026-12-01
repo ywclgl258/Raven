@@ -33,7 +33,7 @@ internal object R34vParser {
 
     private fun Element?.cleanText(): String = HtmlUrlCleaner.cleanText(this?.text().orEmpty())
 
-    private fun extractThumb(img: Element?, baseUrl: String): String {
+    fun extractThumb(img: Element?, baseUrl: String): String {
         if (img == null) return ""
         val raw = listOf(
             img.attr("data-rd-src"),

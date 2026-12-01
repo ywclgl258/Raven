@@ -29,6 +29,7 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -109,13 +110,11 @@ class JableSitePlugin(
                 filterDateRange = true,
             )
             val current = request.page.coerceAtLeast(1)
-            val total = lastPage(doc)?.coerceAtLeast(current) ?: current
-            val hasMore = current < total
-            return FeedPage(
+            val total = lastPage(doc)
+            return numberedFeedPage(
                 items = filtered,
-                nextPage = if (hasMore) current + 1 else null,
-                hasMore = hasMore,
-                totalPages = total,
+                page = current,
+                lastPage = total,
                 title = feedTitle(request),
                 fromCache = response.fromCache,
             )

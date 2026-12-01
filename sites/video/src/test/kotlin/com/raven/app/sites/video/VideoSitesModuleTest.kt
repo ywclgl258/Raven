@@ -21,6 +21,26 @@ import org.koin.dsl.module
 class VideoSitesModuleTest {
 
     @Test
+    fun r34vThumbnailPriorityAndRelativeResolutionAreSharedByCardsAndDirectories() {
+        val base = "https://site.test/list/"
+        val img = org.jsoup.Jsoup.parse("<img data-rd-src='a.jpg' src='b.jpg' data-rd-jpg='c.jpg' data-src='d.jpg'>").selectFirst("img")
+        assertEquals(base + "a.jpg", R34vParser.extractThumb(img, base))
+        requireNotNull(img).attr("data-rd-src", "data:image/png,placeholder")
+        assertEquals(base + "b.jpg", R34vParser.extractThumb(img, base))
+        assertEquals("", R34vParser.extractThumb(null, base))
+    }
+
+
+    @Test
+    fun videoUrlsKeepEveryQueryValueAndDistinguishLiteralAndEscapedPlus() {
+        val uri = java.net.URI("/a+b/c%2Bd/e%2Ff?tag=a+b&tag=%2B&flag&=ignored")
+        assertEquals(mapOf("tag" to listOf("a b", "+"), "flag" to listOf("")), VideoSiteSupport.parseQueryParams(uri))
+        assertEquals("a b", VideoSiteSupport.queryParam(uri, "tag"))
+        assertEquals(listOf("a b", "c+d", "e/f"), VideoSiteSupport.pathSegments(uri))
+    }
+
+
+    @Test
     fun `videoSitesModule registers all 7 video SitePlugins cleanly in Koin and SiteRegistry`() {
         val fakeHttp = FakeHttpClientAdapter()
         val sessionStore = InMemorySiteSessionStore()

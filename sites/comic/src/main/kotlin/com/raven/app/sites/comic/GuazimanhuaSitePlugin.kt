@@ -28,7 +28,7 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
-import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.getHtmlPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -616,16 +616,10 @@ class GuazimanhuaSitePlugin(
 
     private suspend fun fetchHtml(url: String, allowCache: Boolean = true): String {
         val response = try {
-            httpClient.getText(
+            httpClient.getHtmlPage(
                 url = url,
-                siteId = SiteId.GUAZIMANHUA,
-                kind = SiteRequestKind.PAGE,
+                descriptor = descriptor,
                 allowCache = allowCache,
-                headers = mapOf(
-                    "Referer" to "${descriptor.baseUrl}/",
-                    "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                    "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
-                ),
             )
         } catch (e: CancellationException) {
             throw e

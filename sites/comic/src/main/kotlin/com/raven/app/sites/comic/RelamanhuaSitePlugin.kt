@@ -37,6 +37,8 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.offsetFeedPage
+import com.raven.app.core.sitespi.pageOffset
 import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
@@ -199,22 +201,12 @@ class RelamanhuaSitePlugin(
             )
         }
 
-        override fun decorateRequestHeaders(request: SiteHttpRequest, host: String): Map<String, String> {
-            val expectedEpoch = request.authEpoch
-            if (expectedEpoch != null && sessionStore != null && expectedEpoch != sessionStore.authEpoch(SiteId.RELAMANHUA)) {
-                throw SiteException.Cancelled("热辣漫画会话已切换", siteId = SiteId.RELAMANHUA)
-            }
-            // Token confinement: only the pinned HotManga API hosts ever receive the bearer token.
-            // Image CDNs, web mirrors and any other host stay credential-free.
-            val normalized = host.trim().lowercase()
-            val isCredentialHost = CopyHotApiSupport.HOTMANGA_API_HOSTS.any {
-                it.equals(normalized, ignoreCase = true)
-            }
-            if (!isCredentialHost) return emptyMap()
-            val token = sessionStore?.getBearerToken(SiteId.RELAMANHUA)?.takeIf { it.isNotBlank() }
-                ?: return emptyMap()
-            return mapOf("Authorization" to "Token $token")
-        }
+        override fun decorateRequestHeaders(request: SiteHttpRequest, host: String): Map<String, String> =
+            CopyHotApiSupport.accountHeaders(
+                sessionStore, SiteId.RELAMANHUA, request.authEpoch,
+                isPinnedHost = CopyHotApiSupport.isPinnedApiHost(host, CopyHotApiSupport.HOTMANGA_API_HOSTS),
+                switchedMessage = "热辣漫画会话已切换",
+            )
     }
 
     override val feedSource: FeedSource = object : FeedSource {
@@ -290,7 +282,7 @@ class RelamanhuaSitePlugin(
                 return loadChapterFeed(pathWord)
             }
             if (section == "recs") {
-                val offset = (page - 1) * PAGE_SIZE
+                val offset = pageOffset(page, PAGE_SIZE)
                 val results = api(
                     path = "recs",
                     query = listOf(
@@ -302,13 +294,7 @@ class RelamanhuaSitePlugin(
                 )
                 val items = parseSummaryList(results.safeArray("list"))
                 val total = results.safeInt("total") ?: items.size
-                return FeedPage(
-                    items = items,
-                    hasMore = offset + items.size < total && items.isNotEmpty(),
-                    nextPage = if (offset + items.size < total && items.isNotEmpty()) page + 1 else null,
-                    totalCount = total,
-                    title = "推荐",
-                )
+                return offsetFeedPage(items, page, offset, total, "推荐", stopOnEmpty = true)
             }
             if (section == "rank_day" || section == "rank_week" || section == "rank_month" || section == "rank_total") {
                 return loadRankFeed(section, page)
@@ -322,7 +308,7 @@ class RelamanhuaSitePlugin(
             } else {
                 "-datetime_updated"
             }
-            val offset = (page - 1) * PAGE_SIZE
+            val offset = pageOffset(page, PAGE_SIZE)
             val params = buildList {
                 add("free_type" to "1")
                 add("ordering" to ordering)
@@ -337,20 +323,14 @@ class RelamanhuaSitePlugin(
                 throw SiteException.ParseError("热辣漫画列表结构不可识别", siteId = SiteId.RELAMANHUA)
             }
             val total = results.safeInt("total") ?: 0
-            val resolvedOffset = results.safeInt("offset") ?: offset
+            val resolvedOffset = results.safeInt("offset")?.toLong() ?: offset
             val title = when {
                 isFinish -> "已完结"
                 theme != null -> CopyHotApiSupport.THEMES.firstOrNull { it.first == theme }?.second ?: theme
                 ordering == "-popular" -> "人气"
                 else -> "最近更新"
             }
-            return FeedPage(
-                items = items,
-                hasMore = resolvedOffset + items.size < total,
-                nextPage = if (resolvedOffset + items.size < total) page + 1 else null,
-                totalCount = total,
-                title = title,
-            )
+            return offsetFeedPage(items, page, resolvedOffset, total, title)
         }
 
         override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
@@ -570,7 +550,7 @@ class RelamanhuaSitePlugin(
             "total" -> "总榜"
             else -> "日榜"
         }
-        val offset = (page - 1) * PAGE_SIZE
+        val offset = pageOffset(page, PAGE_SIZE)
         val results = api(
             path = "ranks",
             query = listOf(
@@ -584,13 +564,7 @@ class RelamanhuaSitePlugin(
         )
         val items = parseSummaryList(results.safeArray("list"))
         val total = results.safeInt("total") ?: items.size
-        return FeedPage(
-            items = items,
-            hasMore = offset + items.size < total && items.isNotEmpty(),
-            nextPage = if (offset + items.size < total && items.isNotEmpty()) page + 1 else null,
-            totalCount = total,
-            title = title,
-        )
+        return offsetFeedPage(items, page, offset, total, title, stopOnEmpty = true)
     }
 
     private suspend fun searchComics(
@@ -599,7 +573,7 @@ class RelamanhuaSitePlugin(
         scope: SearchScope,
         sort: FeedSort = FeedSort.DEFAULT,
     ): FeedPage {
-        val offset = (page - 1) * PAGE_SIZE
+        val offset = pageOffset(page, PAGE_SIZE)
         val ordering = if (sort == FeedSort.NEWEST) "-datetime_updated" else "-popular"
         val resolvedTheme = if (scope == SearchScope.TAG) CopyHotApiSupport.resolveThemeSlug(query) else null
         val results = when {
@@ -637,14 +611,8 @@ class RelamanhuaSitePlugin(
         }
         val items = parseSummaryList(results.safeArray("list"))
         val total = results.safeInt("total") ?: 0
-        val resolvedOffset = results.safeInt("offset") ?: offset
-        return FeedPage(
-            items = items,
-            hasMore = resolvedOffset + items.size < total,
-            nextPage = if (resolvedOffset + items.size < total) page + 1 else null,
-            totalCount = total,
-            title = query,
-        )
+        val resolvedOffset = results.safeInt("offset")?.toLong() ?: offset
+        return offsetFeedPage(items, page, resolvedOffset, total, query)
     }
 
     private suspend fun fetchComments(comicUuid: String): List<CommentItem> =

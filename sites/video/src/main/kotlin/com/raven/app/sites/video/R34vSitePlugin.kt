@@ -37,6 +37,7 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.cookieRequestHeaders
 import com.raven.app.core.sitespi.suspendRunCatching
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
@@ -220,17 +221,12 @@ class R34vSitePlugin(
             // Use pre-login cookies (excluding any prior PHPSESSID) only for the CSRF handshake so
             // switching accounts cannot impersonate the previous session or inherit old cookies.
             val preLoginCookies = previousCookies.filterKeys { it != "PHPSESSID" }
-            val getHeaders = if (preLoginCookies.isNotEmpty()) {
-                mapOf("Cookie" to VideoSiteSupport.formatCookieHeader(preLoginCookies))
-            } else {
-                emptyMap()
-            }
             val getResp = http.execute(
                 SiteHttpRequest(
                     url = loginUrl,
                     siteId = SiteId.R34V,
                     kind = SiteRequestKind.PAGE,
-                    headers = getHeaders,
+                    headers = cookieRequestHeaders(preLoginCookies, preserveStoredPairs = true),
                     allowCookies = false,
                     allowCache = false,
                     allowRetry = false,
@@ -254,12 +250,6 @@ class R34vSitePlugin(
             val csrfCookies = LinkedHashMap(preLoginCookies)
             csrfCookies.putAll(VideoSiteSupport.extractSetCookies(getResp))
 
-            val postHeaders = if (csrfCookies.isNotEmpty()) {
-                mapOf("Cookie" to VideoSiteSupport.formatCookieHeader(csrfCookies))
-            } else {
-                emptyMap()
-            }
-
             // Clear the prior cookie bucket before POST so redirect-chain jar writes contain only
             // cookies issued by this login attempt; restore it on failure.
             if (previousCookies.isNotEmpty()) {
@@ -277,7 +267,7 @@ class R34vSitePlugin(
                         "remember_me_csrf_token" to csrfToken,
                     ),
                     siteId = SiteId.R34V,
-                    headers = postHeaders,
+                    headers = cookieRequestHeaders(csrfCookies, preserveStoredPairs = true),
                     followRedirects = true,
                 )
                 val body = VideoSiteSupport.ensureSuccess(postResp, SiteId.R34V, checkChallenge = true)

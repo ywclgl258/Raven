@@ -74,10 +74,14 @@ object HtmlUrlCleaner {
             decodeUrlComponent(part.substringBefore('=')) to decodeUrlComponent(part.substringAfter('=', ""))
         }.toList()
 
-    /** Split the raw path before decoding so %2F stays within its segment and literal '+' survives. */
-    fun decodePathSegments(rawPath: String?): List<String> =
+    fun decodePathSegment(raw: String): String =
+        decodePercentEncoded(raw.replace("+", "%2B"), fallback = raw)
+
+    /** Split before decoding %2F. Some legacy routes use form-style '+' for spaces in paths. */
+    @JvmOverloads
+    fun decodePathSegments(rawPath: String?, plusAsSpace: Boolean = false): List<String> =
         rawPath.orEmpty().splitToSequence('/').filter { it.isNotEmpty() }.map { segment ->
-            decodePercentEncoded(segment.replace("+", "%2B"), fallback = segment)
+            if (plusAsSpace) decodeUrlComponent(segment) else decodePathSegment(segment)
         }.toList()
 
     /**

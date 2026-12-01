@@ -57,6 +57,22 @@ data class PostUrlRule(
     val contentPageUrlBuilder: (canonical: String, page: Int) -> String,
     val reservedFirstSegments: Set<String> = DEFAULT_RESERVED_SEGMENTS,
 ) {
+    internal fun matchPost(url: String, descriptor: SiteDescriptor): MatchResult? {
+        val uri = GalleryUrlUtils.parseUri(url) ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true) || !uri.rawUserInfo.isNullOrEmpty()) return null
+        if (!descriptor.matchesHost(uri.host?.lowercase() ?: return null)) return null
+        val path = uri.rawPath.orEmpty()
+        if (path.trim('/').substringBefore('/').lowercase() in reservedFirstSegments) return null
+        return pathRegex.matchEntire(path)
+    }
+
+    internal fun relatedPost(link: Element, baseUrl: String, descriptor: SiteDescriptor): Pair<String, String>? {
+        val href = link.absUrl("href").ifBlank { link.attr("href") }
+        val url = GalleryUrlUtils.resolveAbsoluteUrl(href, baseUrl) ?: return null
+        val match = matchPost(url, descriptor) ?: return null
+        return canonicalBuilder(descriptor.baseUrl, match) to postIdExtractor(match)
+    }
+
     companion object {
         val DEFAULT_RESERVED_SEGMENTS: Set<String> = setOf(
             "page",

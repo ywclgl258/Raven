@@ -135,16 +135,18 @@ class GalleryEpicSitePlugin(
             ),
         )
 
+        private val postRule = PostUrlRule(
+            pathRegex = COSPLAY_PATH_REGEX,
+            canonicalBuilder = { baseUrl, match -> "$baseUrl/en/cosplay/${match.groupValues[1]}" },
+            postIdExtractor = { match -> match.groupValues[1] },
+            contentPageUrlBuilder = { canonical, _ -> canonical },
+            reservedFirstSegments = emptySet(),
+        )
+
         internal fun createConfig(): PhotoSiteConfig = PhotoSiteConfig(
             descriptor = DESCRIPTOR,
             routeScheme = PhotoRouteScheme.GalleryEpicRoutes,
-            postUrlRule = PostUrlRule(
-                pathRegex = COSPLAY_PATH_REGEX,
-                canonicalBuilder = { baseUrl, match -> "$baseUrl/en/cosplay/${match.groupValues[1]}" },
-                postIdExtractor = { match -> match.groupValues[1] },
-                contentPageUrlBuilder = { canonical, _ -> canonical },
-                reservedFirstSegments = emptySet(),
-            ),
+            postUrlRule = postRule,
             cardSpec = CardSpec(
                 itemSelectors = listOf("a[href^=/en/cosplay/]"),
                 linkSelectors = emptyList(),
@@ -351,13 +353,7 @@ class GalleryEpicSitePlugin(
             baseUrl: String,
             @Suppress("UNUSED_PARAMETER") canonicalUrl: String,
         ): List<MediaItem> = doc.select("a[href^=/en/cosplay/]").mapNotNull { anchor ->
-            val rawHref = anchor.absUrl("href").ifBlank { anchor.attr("href") }
-            val resolved = GalleryUrlUtils.resolveAbsoluteUrl(rawHref, baseUrl) ?: return@mapNotNull null
-            val uri = GalleryUrlUtils.parseUri(resolved) ?: return@mapNotNull null
-            if (!uri.scheme.equals("https", ignoreCase = true)) return@mapNotNull null
-            if (!DESCRIPTOR.matchesHost(uri.host.orEmpty())) return@mapNotNull null
-            val cosplayId = COSPLAY_PATH_REGEX.matchEntire(uri.rawPath.orEmpty())?.groupValues?.get(1)
-                ?: return@mapNotNull null
+            val (canonical, cosplayId) = postRule.relatedPost(anchor, baseUrl, DESCRIPTOR) ?: return@mapNotNull null
             val img = anchor.selectFirst(
                 "img[src*=static.galleryepic.xyz], img[data-src*=static.galleryepic.xyz], img",
             ) ?: return@mapNotNull null
@@ -378,7 +374,7 @@ class GalleryEpicSitePlugin(
             MediaItem(
                 siteId = SiteId.GALLERYEPIC,
                 id = cosplayId,
-                url = "${DESCRIPTOR.baseUrl}/en/cosplay/$cosplayId",
+                url = canonical,
                 kind = MediaKind.PHOTO,
                 title = title,
                 coverUrl = coverUrl,

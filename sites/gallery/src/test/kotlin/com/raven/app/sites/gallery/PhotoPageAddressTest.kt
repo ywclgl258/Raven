@@ -16,6 +16,14 @@ import org.junit.Test
 class PhotoPageAddressTest {
 
     @Test
+    fun galleryUrlsUseFirstQueryValueAndDecodePlusInPaths() {
+        val uri = java.net.URI("/a+b/c%2Bd/e%2Ff?tag=a+b&tag=%2B&flag&=ignored")
+        assertEquals(mapOf("tag" to "a b", "flag" to ""), GalleryUrlUtils.queryParameters(uri))
+        assertEquals(listOf("a b", "c+d", "e/f"), GalleryUrlUtils.pathSegments(uri))
+    }
+
+
+    @Test
     fun encodeAndDecodeSurviveProcessRestartForEveriaAndFourKhd() {
         val everiaPlugin = EveriaSitePlugin(FakeHttpClientAdapter())
         val everiaCanonical = "https://everia.club/2026/11/04/sample-model-photobook-one/"

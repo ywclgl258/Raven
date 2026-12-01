@@ -41,3 +41,22 @@ fun numberedFeedPage(
         fromCache = fromCache,
     )
 }
+
+/** Offset-based feeds keep the wire total and may stop on an empty recommendation or ranking page. */
+fun offsetFeedPage(
+    items: List<MediaItem>,
+    page: Int,
+    offset: Long,
+    totalCount: Int,
+    title: String,
+    stopOnEmpty: Boolean = false,
+): FeedPage {
+    val hasMore = page < Int.MAX_VALUE && offset + items.size < totalCount && (!stopOnEmpty || items.isNotEmpty())
+    return FeedPage(
+        items = items,
+        nextPage = if (hasMore) page + 1 else null,
+        hasMore = hasMore,
+        totalCount = totalCount,
+        title = title,
+    )
+}

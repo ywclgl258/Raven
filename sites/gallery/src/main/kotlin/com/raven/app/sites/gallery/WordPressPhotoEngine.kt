@@ -26,6 +26,7 @@ import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.numberedFeedPage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -155,9 +156,7 @@ class WordPressPhotoEngine(
                 )
             }
             val parsedTotal = activeDirConfig.directoryTotalPages?.invoke(doc) ?: parseTotalPages(doc)
-            val totalPages = parsedTotal?.coerceAtLeast(page) ?: page
-            val hasMore = page < totalPages
-            return FeedPage(
+            return numberedFeedPage(
                 items = entries.map { entry ->
                     MediaItem(
                         siteId = siteId,
@@ -173,9 +172,8 @@ class WordPressPhotoEngine(
                         ),
                     )
                 },
-                nextPage = if (hasMore) page + 1 else null,
-                hasMore = hasMore,
-                totalPages = totalPages,
+                page = page,
+                lastPage = parsedTotal,
                 title = feedTitle(normalized),
                 fromCache = fromCache,
             )

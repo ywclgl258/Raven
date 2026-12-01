@@ -33,6 +33,8 @@ import com.raven.app.core.sitespi.RouPngProtocol
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.appendPageQuery
+import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -143,12 +145,10 @@ class RouvideoSitePlugin(
             )
             val current = request.page.coerceAtLeast(1)
             val total = totalPages(doc, current)
-            val hasMore = current < total
-            return FeedPage(
+            return numberedFeedPage(
                 items = filtered,
-                nextPage = if (hasMore) current + 1 else null,
-                hasMore = hasMore,
-                totalPages = total,
+                page = current,
+                lastPage = total,
                 title = feedTitle(request),
                 fromCache = response.fromCache,
             )
@@ -367,10 +367,7 @@ class RouvideoSitePlugin(
         fun resolveFeedUrl(request: FeedRequest, baseUrl: String = BASE_URL): String {
             val base = baseUrl.trimEnd('/')
             val page = request.page.coerceAtLeast(1)
-            fun paged(url: String): String {
-                if (page <= 1) return url
-                return if (url.contains('?')) "$url&page=$page" else "$url?page=$page"
-            }
+            fun paged(url: String): String = appendPageQuery(url, page)
 
             val query = request.query?.trim().orEmpty()
             val category = request.category?.trim().orEmpty()

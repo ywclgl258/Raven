@@ -32,8 +32,8 @@ import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
-import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.StreamSlice
+import com.raven.app.core.sitespi.getHtmlPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import org.jsoup.Jsoup
@@ -343,16 +343,10 @@ class WnacgSitePlugin(
 
     private suspend fun fetchDesktopHtml(url: String, allowCache: Boolean = true): String {
         val response = try {
-            httpClient.getText(
+            httpClient.getHtmlPage(
                 url = url,
-                siteId = SiteId.WNACG,
-                kind = SiteRequestKind.PAGE,
-                headers = mapOf(
-                    "User-Agent" to SiteNetworkProfile.DESKTOP_WINDOWS_UA,
-                    "Referer" to "${descriptor.baseUrl}/",
-                    "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                    "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
-                ),
+                descriptor = descriptor,
+                userAgent = SiteNetworkProfile.DESKTOP_WINDOWS_UA,
                 allowCache = allowCache,
             )
         } catch (e: CancellationException) {

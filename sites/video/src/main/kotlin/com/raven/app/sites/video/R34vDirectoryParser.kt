@@ -57,7 +57,7 @@ internal object R34vDirectoryParser {
                 title = title,
                 url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href")),
                 kind = kind,
-                coverUrl = extractThumb(a.selectFirst("img"), baseUrl),
+                coverUrl = R34vParser.extractThumb(a.selectFirst("img"), baseUrl),
                 itemCount = count,
             )
         }.distinctBy { it.id }
@@ -95,7 +95,7 @@ internal object R34vDirectoryParser {
                     url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href")),
                     kind = SearchScope.CHARACTER,
                     subtitle = subtitleText,
-                    coverUrl = extractThumb(row.selectFirst("img"), baseUrl),
+                    coverUrl = R34vParser.extractThumb(row.selectFirst("img"), baseUrl),
                     itemCount = VideoSiteSupport.parseCount(subtitleText)?.toInt(),
                 )
             }.distinctBy { it.id }
@@ -112,21 +112,10 @@ internal object R34vDirectoryParser {
                 url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href")),
                 kind = SearchScope.AUTHOR,
                 subtitle = a.selectFirst(".rating").cleanText(),
-                coverUrl = extractThumb(a.selectFirst("img"), baseUrl),
+                coverUrl = R34vParser.extractThumb(a.selectFirst("img"), baseUrl),
             )
         }.distinctBy { it.id }
     }
 
     private fun Element?.cleanText(): String = HtmlUrlCleaner.cleanText(this?.text().orEmpty())
-
-    private fun extractThumb(img: Element?, baseUrl: String): String {
-        if (img == null) return ""
-        val raw = listOf(
-            img.attr("data-rd-src"),
-            img.attr("src"),
-            img.attr("data-rd-jpg"),
-            img.attr("data-src"),
-        ).firstOrNull { it.isNotBlank() && !it.startsWith("data:", ignoreCase = true) }
-        return VideoSiteSupport.resolveAbsolute(baseUrl, raw)
-    }
 }

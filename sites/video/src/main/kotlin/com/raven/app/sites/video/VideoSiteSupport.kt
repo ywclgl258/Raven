@@ -341,38 +341,21 @@ internal object VideoSiteSupport {
         return cookies
     }
 
-    fun formatCookieHeader(cookies: Map<String, String>): String =
-        cookies.entries.joinToString("; ") { (k, v) -> "$k=$v" }
-
     fun resolveAbsolute(baseUrl: String, raw: String?): String {
         if (raw.isNullOrBlank()) return ""
         return UrlSanitizer.resolveRelative(baseUrl, raw).orEmpty()
     }
 
-    fun parseQueryParams(uri: URI): Map<String, List<String>> {
-        val rawQuery = uri.rawQuery ?: return emptyMap()
-        if (rawQuery.isBlank()) return emptyMap()
-        val result = LinkedHashMap<String, MutableList<String>>()
-        for (part in rawQuery.split('&')) {
-            if (part.isEmpty()) continue
-            val eq = part.indexOf('=')
-            val key = HtmlUrlCleaner.decodeUrlComponent(if (eq >= 0) part.substring(0, eq) else part)
-            val value = if (eq >= 0) HtmlUrlCleaner.decodeUrlComponent(part.substring(eq + 1)) else ""
-            if (key.isNotEmpty()) {
-                result.getOrPut(key) { mutableListOf() }.add(value)
-            }
-        }
-        return result
-    }
+    fun parseQueryParams(uri: URI): Map<String, List<String>> =
+        HtmlUrlCleaner.parseQueryPairs(uri.rawQuery)
+            .filter { it.first.isNotEmpty() }
+            .groupBy({ it.first }, { it.second })
 
     fun queryParam(uri: URI, name: String): String? =
         parseQueryParams(uri)[name]?.firstOrNull()
 
     fun pathSegments(uri: URI): List<String> =
-        uri.rawPath.orEmpty()
-            .split('/')
-            .filter { it.isNotEmpty() }
-            .map { HtmlUrlCleaner.decodeUrlComponent(it) }
+        HtmlUrlCleaner.decodePathSegments(uri.rawPath, plusAsSpace = true)
 
     fun parseDurationSeconds(raw: String?): Int? {
         val text = HtmlUrlCleaner.cleanText(raw.orEmpty())

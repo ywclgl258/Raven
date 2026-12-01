@@ -602,18 +602,9 @@ internal object Asmr100Parsers {
         return trimmed.startsWith("{") || trimmed.startsWith("[")
     }
 
-    fun parseQuery(rawQuery: String): Map<String, String> {
-        if (rawQuery.isBlank()) return emptyMap()
-        val result = LinkedHashMap<String, String>()
-        rawQuery.split('&').forEach { part ->
-            if (part.isEmpty()) return@forEach
-            val eq = part.indexOf('=')
-            val key = HtmlUrlCleaner.decodeUrlComponent(if (eq >= 0) part.substring(0, eq) else part)
-            val value = if (eq >= 0) HtmlUrlCleaner.decodeUrlComponent(part.substring(eq + 1)) else ""
-            if (key.isNotEmpty()) result[key] = value
-        }
-        return result
-    }
+    fun parseQuery(rawQuery: String): Map<String, String> =
+        if (rawQuery.isBlank()) emptyMap()
+        else HtmlUrlCleaner.parseQueryPairs(rawQuery).filter { it.first.isNotEmpty() }.toMap()
 
     private fun normalizeWorkId(sourceId: String?, numericId: Int): String {
         val trimmed = sourceId?.trim().orEmpty()

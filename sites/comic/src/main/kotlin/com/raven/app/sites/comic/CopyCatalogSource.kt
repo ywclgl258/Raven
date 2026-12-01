@@ -18,6 +18,8 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
+import com.raven.app.core.sitespi.offsetFeedPage
+import com.raven.app.core.sitespi.pageOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -192,11 +194,12 @@ internal class CopyCatalogSource(
         top: String?,
         title: String,
     ): FeedPage {
+        val requestedOffset = pageOffset(page, PAGE_SIZE)
         val params = buildList {
             add("free_type" to "1")
             add("ordering" to ordering)
             add("limit" to PAGE_SIZE.toString())
-            add("offset" to ((page - 1) * PAGE_SIZE).toString())
+            add("offset" to requestedOffset.toString())
             add("platform" to "3")
             if (!theme.isNullOrBlank()) add("theme" to theme)
             if (!top.isNullOrBlank()) add("top" to top)
@@ -207,18 +210,12 @@ internal class CopyCatalogSource(
             throw SiteException.ParseError("拷贝漫画列表结构不可识别", siteId = SiteId.MANGACOPY)
         }
         val total = results.safeInt("total") ?: 0
-        val offset = results.safeInt("offset") ?: ((page - 1) * PAGE_SIZE)
-        return FeedPage(
-            items = items,
-            hasMore = offset + items.size < total,
-            nextPage = if (offset + items.size < total) page + 1 else null,
-            totalCount = total,
-            title = title,
-        )
+        val offset = results.safeInt("offset")?.toLong() ?: requestedOffset
+        return offsetFeedPage(items, page, offset, total, title)
     }
 
     private suspend fun loadRecsFeed(page: Int): FeedPage {
-        val offset = (page - 1) * PAGE_SIZE
+        val offset = pageOffset(page, PAGE_SIZE)
         val results = apiCopyOrHot(
             "recs",
             listOf(
@@ -230,13 +227,7 @@ internal class CopyCatalogSource(
         )
         val items = parseSummaryList(results.safeArray("list"))
         val total = results.safeInt("total") ?: items.size
-        return FeedPage(
-            items = items,
-            hasMore = offset + items.size < total && items.isNotEmpty(),
-            nextPage = if (offset + items.size < total && items.isNotEmpty()) page + 1 else null,
-            totalCount = total,
-            title = "推荐漫画",
-        )
+        return offsetFeedPage(items, page, offset, total, "推荐漫画", stopOnEmpty = true)
     }
 
     private suspend fun loadRankFeed(section: String, page: Int): FeedPage {
@@ -252,7 +243,7 @@ internal class CopyCatalogSource(
             "total" -> "总榜"
             else -> "日榜"
         }
-        val offset = (page - 1) * PAGE_SIZE
+        val offset = pageOffset(page, PAGE_SIZE)
         val results = apiCopyOrHot(
             "ranks",
             listOf(
@@ -266,13 +257,7 @@ internal class CopyCatalogSource(
         )
         val items = parseSummaryList(results.safeArray("list"))
         val total = results.safeInt("total") ?: items.size
-        return FeedPage(
-            items = items,
-            hasMore = offset + items.size < total && items.isNotEmpty(),
-            nextPage = if (offset + items.size < total && items.isNotEmpty()) page + 1 else null,
-            totalCount = total,
-            title = title,
-        )
+        return offsetFeedPage(items, page, offset, total, title, stopOnEmpty = true)
     }
 
     private suspend fun searchComics(
@@ -281,7 +266,7 @@ internal class CopyCatalogSource(
         scope: SearchScope,
         sort: FeedSort = FeedSort.DEFAULT,
     ): FeedPage {
-        val offset = (page - 1) * PAGE_SIZE
+        val offset = pageOffset(page, PAGE_SIZE)
         val ordering = if (sort == FeedSort.NEWEST) "-datetime_updated" else "-popular"
         val resolvedTheme = if (scope == SearchScope.TAG) CopyHotApiSupport.resolveThemeSlug(query) else null
         val results = when {
@@ -321,14 +306,8 @@ internal class CopyCatalogSource(
         }
         val items = parseSummaryList(results.safeArray("list"))
         val total = results.safeInt("total") ?: 0
-        val resolvedOffset = results.safeInt("offset") ?: offset
-        return FeedPage(
-            items = items,
-            hasMore = resolvedOffset + items.size < total,
-            nextPage = if (resolvedOffset + items.size < total) page + 1 else null,
-            totalCount = total,
-            title = query,
-        )
+        val resolvedOffset = results.safeInt("offset")?.toLong() ?: offset
+        return offsetFeedPage(items, page, resolvedOffset, total, query)
     }
 
     suspend fun fetchComments(comicUuid: String): List<CommentItem> =

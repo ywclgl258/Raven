@@ -7,6 +7,7 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.numberedFeedPage
 import java.util.Locale
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -32,13 +33,10 @@ internal class WordPressPhotoCardParser(
             )
         }
         val parsedTotal = parseTotalPages(doc)
-        val totalPages = parsedTotal?.coerceAtLeast(page) ?: page
-        val hasMore = page < totalPages
-        return FeedPage(
+        return numberedFeedPage(
             items = items,
-            nextPage = if (hasMore) page + 1 else null,
-            hasMore = hasMore,
-            totalPages = totalPages,
+            page = page,
+            lastPage = parsedTotal,
             title = routes.feedTitle(request),
             fromCache = fromCache,
         )

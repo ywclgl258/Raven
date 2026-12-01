@@ -36,7 +36,7 @@ internal class ComicUrl private constructor(
             .trim('/')
             .takeIf { it.isNotEmpty() }
             ?.split('/')
-            ?.map { decodePercent(it) }
+            ?.map(HtmlUrlCleaner::decodePathSegment)
             .orEmpty()
 
     val rawQuery: String?
@@ -165,8 +165,8 @@ internal class ComicUrl private constructor(
             if (!uri.rawUserInfo.isNullOrEmpty()) return null
             val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
             val encodedPath = uri.rawPath.orEmpty().ifEmpty { "/" }
-            val queryParams = parseQuery(uri.rawQuery)
-            val fragment = uri.rawFragment?.let { decodePercent(it) }
+            val queryParams = HtmlUrlCleaner.parseQueryPairs(uri.rawQuery)
+            val fragment = uri.rawFragment?.let(HtmlUrlCleaner::decodePathSegment)
             return ComicUrl(
                 scheme = scheme,
                 host = host,
@@ -207,28 +207,6 @@ internal class ComicUrl private constructor(
         }
 
         private const val HEX = "0123456789ABCDEF"
-
-        private fun parseQuery(rawQuery: String?): List<Pair<String, String>> {
-            if (rawQuery.isNullOrEmpty()) return emptyList()
-            val out = mutableListOf<Pair<String, String>>()
-            for (part in rawQuery.split('&')) {
-                if (part.isEmpty()) continue
-                val eq = part.indexOf('=')
-                if (eq < 0) {
-                    out.add(HtmlUrlCleaner.decodeUrlComponent(part) to "")
-                } else {
-                    val key = HtmlUrlCleaner.decodeUrlComponent(part.substring(0, eq))
-                    val value = HtmlUrlCleaner.decodeUrlComponent(part.substring(eq + 1))
-                    out.add(key to value)
-                }
-            }
-            return out
-        }
-
-        private fun decodePercent(raw: String): String {
-            if (!raw.contains('%')) return raw
-            return HtmlUrlCleaner.decodeUrlComponent(raw.replace("+", "%2B"))
-        }
 
         /**
          * Percent-encodes raw whitespace, quotes, brackets, or non-ASCII code points so [URI]

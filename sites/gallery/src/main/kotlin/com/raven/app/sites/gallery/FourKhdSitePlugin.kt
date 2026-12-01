@@ -102,6 +102,18 @@ class FourKhdSitePlugin(
             ),
         )
 
+        private val postRule = PostUrlRule(
+            pathRegex = CONTENT_PATH_REGEX,
+            canonicalBuilder = { baseUrl, match ->
+                "$baseUrl/content/${match.groupValues[1]}/${match.groupValues[2]}.html"
+            },
+            postIdExtractor = { match -> match.groupValues[2] },
+            contentPageUrlBuilder = { canonical, page ->
+                if (page <= 1) canonical else "$canonical/$page"
+            },
+            reservedFirstSegments = emptySet(),
+        )
+
         internal fun createConfig(): PhotoSiteConfig = PhotoSiteConfig(
             descriptor = DESCRIPTOR,
             routeScheme = PhotoRouteScheme.QueryParamWithPathSearch(
@@ -110,17 +122,7 @@ class FourKhdSitePlugin(
                 categoryPathPrefix = "/pages/",
                 searchPathPrefix = "/search/",
             ),
-            postUrlRule = PostUrlRule(
-                pathRegex = CONTENT_PATH_REGEX,
-                canonicalBuilder = { baseUrl, match ->
-                    "$baseUrl/content/${match.groupValues[1]}/${match.groupValues[2]}.html"
-                },
-                postIdExtractor = { match -> match.groupValues[2] },
-                contentPageUrlBuilder = { canonical, page ->
-                    if (page <= 1) canonical else "$canonical/$page"
-                },
-                reservedFirstSegments = emptySet(),
-            ),
+            postUrlRule = postRule,
             cardSpec = CardSpec(
                 itemSelectors = listOf("li.wp-block-post", "li.post"),
                 linkSelectors = listOf("h2.wp-block-post-title a[href]", "a[href*=/content/]"),
@@ -157,14 +159,7 @@ class FourKhdSitePlugin(
             baseUrl: String,
             @Suppress("UNUSED_PARAMETER") canonicalUrl: String,
         ): List<MediaItem> = doc.select("#basicE a[href*=/content/]").mapNotNull { anchor ->
-            val rawHref = anchor.absUrl("href").ifBlank { anchor.attr("href") }
-            val resolved = GalleryUrlUtils.resolveAbsoluteUrl(rawHref, baseUrl) ?: return@mapNotNull null
-            val uri = GalleryUrlUtils.parseUri(resolved) ?: return@mapNotNull null
-            if (!uri.scheme.equals("https", ignoreCase = true)) return@mapNotNull null
-            if (!DESCRIPTOR.matchesHost(uri.host.orEmpty())) return@mapNotNull null
-            val match = CONTENT_PATH_REGEX.matchEntire(uri.rawPath.orEmpty()) ?: return@mapNotNull null
-            val postId = match.groupValues[2]
-            val canonical = "${DESCRIPTOR.baseUrl}/content/${match.groupValues[1]}/$postId.html"
+            val (canonical, postId) = postRule.relatedPost(anchor, baseUrl, DESCRIPTOR) ?: return@mapNotNull null
             val img = anchor.selectFirst("img")
             val title = GalleryUrlUtils.cleanHtmlText(
                 anchor.selectFirst("p")?.text().orEmpty()

@@ -12,6 +12,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SiteAdapterUtilitiesTest {
+
+    @Test
+    fun offsetPagesPreserveServerTotalsAndSiteSpecificEmptyPageRules() {
+        val search = offsetFeedPage(emptyList(), 2, 30, 80, "search")
+        assertEquals(3, search.nextPage)
+        assertEquals(80, search.totalCount)
+        assertNull(search.totalPages)
+        assertFalse(offsetFeedPage(emptyList(), 2, 30, 80, "rank", stopOnEmpty = true).hasMore)
+        assertFalse(offsetFeedPage(emptyList(), 2, 80, 80, "last").hasMore)
+        assertNull(offsetFeedPage(emptyList(), Int.MAX_VALUE, 0, 80, "last").nextPage)
+    }
+
+    @Test
+    fun loginCookieHeadersPreserveEachHandshakesWireFormat() {
+        val cookies = linkedMapOf(" sid " to " value ", "empty" to "")
+        assertEquals("sid=value; empty=", cookieRequestHeaders(cookies)["Cookie"])
+        assertEquals(" sid = value ; empty=", cookieRequestHeaders(cookies, preserveStoredPairs = true)["Cookie"])
+        assertTrue(cookieRequestHeaders(emptyMap()).isEmpty())
+        assertTrue(cookieRequestHeaders(emptyMap(), preserveStoredPairs = true).isEmpty())
+    }
+
     @Test
     fun orderedQueryPairsSupportFirstLastAndAllValuePolicies() {
         val pairs = HtmlUrlCleaner.parseQueryPairs("tag=a+b&tag=a%2Bb&&flag&empty=&=v&v=x%26y=z&bad=%ZZ")
