@@ -1,0 +1,159 @@
+package com.raven.app.feature.library
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenFilterChip
+import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.model.ImageFavorite
+import kotlinx.coroutines.flow.first
+
+@Composable
+internal fun ImageFavoritesAlbumControls(
+    uiState: ImageFavoritesUiState,
+    viewModel: ImageFavoritesViewModel,
+    onPlay: () -> Unit,
+    onFilterTags: () -> Unit,
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!uiState.selection.active) {
+            item {
+                RavenTextButton(
+                    text = "幻灯片",
+                    onClick = onPlay,
+                    enabled = uiState.items.isNotEmpty(),
+                    leadingIcon = RavenIcons.Outlined.PlayArrow,
+                )
+            }
+            item { RavenTextButton("多选", viewModel::enterSelection, enabled = uiState.items.isNotEmpty()) }
+        }
+        items(ImageFavoritesGrouping.entries, key = { it.name }) { grouping ->
+            RavenFilterChip(grouping.label, uiState.grouping == grouping, { viewModel.selectGrouping(grouping) })
+        }
+        if (uiState.tagOptions.isNotEmpty()) {
+            item {
+                RavenFilterChip(
+                    label = uiState.selectedTag?.label ?: "标签筛选",
+                    selected = uiState.selectedTag != null,
+                    onClick = onFilterTags,
+                    leadingIcon = RavenIcons.Outlined.FilterList,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ImageFavoritesSectionHeading(
+    first: ImageFavorite,
+    siteLabel: String,
+    grouping: ImageFavoritesGrouping,
+    count: Int,
+) {
+    val colors = LocalRavenColors.current
+    val bySite = grouping == ImageFavoritesGrouping.SITE
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = if (bySite) siteLabel else first.mediaTitle.ifBlank { first.mediaId },
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.inkPrimary,
+        )
+        Text(
+            text = if (bySite) "$count 张" else "$siteLabel · $count 张",
+            style = MaterialTheme.typography.labelMedium.tabular(),
+            color = colors.inkSecondary,
+        )
+    }
+}
+
+@Composable
+internal fun ImageFavoriteCard(
+    favorite: ImageFavorite,
+    siteLabel: String,
+    selection: ImageFavoritesSelection,
+    onOpen: () -> Unit,
+    onSelect: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val selected = favorite.id in selection.ids
+    val displayPage = favorite.pageIndex.coerceAtLeast(1)
+    val interaction = if (selection.active) {
+        Modifier.toggleable(selected, enabled = selection.exportProgress == null, role = Role.Checkbox) { onSelect() }
+    } else {
+        Modifier.combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = onSelect, onLongClickLabel = "选择图片")
+    }
+    Column(
+        modifier = Modifier
+            .clip(RavenShapes.CardShape)
+            .background(colors.surface1)
+            .border(if (selected) 2.dp else 0.5.dp, if (selected) colors.crimson else colors.hairline, RavenShapes.CardShape)
+            .ravenSpringPress()
+            .then(interaction)
+            .testTag("image_favorite_card_${favorite.id}"),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.74f).background(colors.surface2)) {
+            RavenImage(
+                url = favorite.imageUrl.ifBlank { favorite.pageUrl },
+                siteId = favorite.siteId,
+                contentDescription = "第 $displayPage 页",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                    .clip(RavenShapes.BadgeShape).background(colors.badgeBackdrop)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text("P$displayPage", style = MaterialTheme.typography.labelSmall.tabular(), color = colors.inkPrimary)
+            }
+            if (selected) {
+                Icon(
+                    imageVector = RavenIcons.Outlined.Check,
+                    contentDescription = null,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                        .clip(RavenShapes.BadgeShape).background(colors.badgeBackdrop).padding(4.dp),
+                    tint = colors.crimson,
+                )
+            }
+        }
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = favorite.mediaTitle.ifBlank { favorite.mediaId },
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(siteLabel, style = MaterialTheme.typography.labelSmall, color = colors.inkSecondary, maxLines = 1)
+        }
+    }
+}

@@ -30,6 +30,31 @@ import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 
+@Composable
+internal fun FavoriteTagIcon(
+    fav: FavoriteItem,
+) {
+    val colors = LocalRavenColors.current
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(RavenShapes.ControlShape)
+            .background(colors.surface2),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = if (fav.kind == FavoriteKind.AUTHOR) {
+                RavenIcons.Outlined.Person
+            } else {
+                RavenIcons.Outlined.Tag
+            },
+            contentDescription = null,
+            tint = colors.crimson,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
 /** Trailing actions of a media favorite row: selection badge, or add-to-shelf + remove buttons. */
 @Composable
 internal fun FavoriteMediaRowTrailing(
@@ -93,24 +118,7 @@ internal fun FavoriteTagRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RavenShapes.ControlShape)
-                .background(colors.surface2),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (fav.kind == FavoriteKind.AUTHOR) {
-                    RavenIcons.Outlined.Person
-                } else {
-                    RavenIcons.Outlined.Tag
-                },
-                contentDescription = null,
-                tint = colors.crimson,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        FavoriteTagIcon(fav)
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),

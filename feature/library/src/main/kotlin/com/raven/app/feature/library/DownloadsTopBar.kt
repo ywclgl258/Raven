@@ -1,0 +1,89 @@
+package com.raven.app.feature.library
+
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
+import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
+import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BoxScope.DownloadsTopBar(
+    navigator: LibraryNavigator,
+    embedded: Boolean,
+    viewModel: DownloadsViewModel,
+    uiState: DownloadsUiState,
+    activeLayout: LibraryCollectionLayout,
+    effectiveSearchExpanded: Boolean,
+    scrollFraction: Float,
+    topBarFrostedFraction: Float,
+    topBarHeightPx: MutableIntState,
+    controls: DownloadsScreenControls,
+) {
+    val colors = LocalRavenColors.current
+    if (!embedded) {
+        RavenExpandableSearchTopBar(
+            title = "离线下载",
+            subtitle = "已完成 ${uiState.completedCount} 项 · ${RavenFormatters.formatByteSize(uiState.totalCompletedBytes)}",
+            searchQuery = uiState.searchQuery,
+            onSearchQueryChange = viewModel::updateSearchQuery,
+            searchExpanded = effectiveSearchExpanded,
+            onSearchExpandedChange = { controls.searchExpanded = it },
+            searchPlaceholder = "搜索标题、标签、站点或分组…",
+            frostedFraction = topBarFrostedFraction,
+            showBottomHairline = topBarFrostedFraction > 0.05f,
+            collapseFraction = scrollFraction,
+            ambientTint = colors.crimson,
+            ambientGlowAlpha = 0.08f,
+            navigationIcon = {
+                IconButton(onClick = navigator::navigateBack) {
+                    Icon(
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                        contentDescription = "返回",
+                        tint = colors.inkPrimary,
+                    )
+                }
+            },
+            actions = {
+                LibraryCollectionLayoutButton(
+                    layout = activeLayout,
+                    onToggle = { controls.standaloneLayout = activeLayout.toggled() },
+                )
+                if (uiState.items.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            if (uiState.selectionMode) {
+                                viewModel.clearSelection()
+                            } else {
+                                viewModel.selectAllVisible()
+                            }
+                        },
+                        modifier = Modifier.testTag("downloads_multi_select_button"),
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.Outlined.Checklist,
+                            contentDescription = if (uiState.selectionMode) "退出多选" else "批量整理",
+                            tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
+                        )
+                    }
+                }
+                DownloadsSyncButton(uiState.isSyncingDisk, viewModel::syncFromDisk)
+            },
+            searchButtonTestTag = "downloads_search_button",
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { topBarHeightPx.intValue = it.height },
+        )
+    }
+}

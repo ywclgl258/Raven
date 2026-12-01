@@ -1,0 +1,162 @@
+package com.raven.app.feature.settings.auth
+
+import android.content.Intent
+import android.webkit.WebView
+import androidx.core.net.toUri
+
+internal fun SiteAuthSession.restoreOrStart(web: WebView) {
+    val restoredHistory = savedBrowserState?.takeUnless { phase == SiteAuthPhase.RESETTING }
+        ?.let { runCatching { web.restoreState(it) }.getOrNull() }
+    savedBrowserState = null
+
+    if (verificationMode == VerificationMode.CHALLENGE) {
+        val start = challengePolicy?.startUrl ?: return
+        cookieManager?.removeAllCookies {
+            if (isCurrent(web)) {
+                updatePhase(SiteAuthPhase.FORUM)
+                loadUrlWhenLockReady(web, start)
+            }
+        } ?: run {
+            updatePhase(SiteAuthPhase.FORUM)
+            loadUrlWhenLockReady(web, start)
+        }
+        return
+    }
+    val activeAuth = authMode ?: return
+    val activePolicy = policy ?: return
+    when (phase) {
+        SiteAuthPhase.RESETTING -> {
+            cookieManager?.removeAllCookies {
+                if (isCurrent(web) && phase == SiteAuthPhase.RESETTING) {
+                    updatePhase(SiteAuthPhase.FORUM)
+                    loadUrlWhenLockReady(web, activeAuth.loginUrl)
+                }
+            } ?: run {
+                updatePhase(SiteAuthPhase.FORUM)
+                loadUrlWhenLockReady(web, activeAuth.loginUrl)
+            }
+        }
+        SiteAuthPhase.FORUM -> {
+            val restoredUrl = restoredHistory?.currentItem?.url
+            if (restoredUrl == null || !activePolicy.isAllowedUrl(restoredUrl)) {
+                loadUrlWhenLockReady(web, activeAuth.loginUrl)
+            }
+        }
+        SiteAuthPhase.COPYING_IDENTITY -> copyIdentityToTarget(web, collectLoginCookies())
+        SiteAuthPhase.LOADING_TARGET -> openTargetSite(web)
+        SiteAuthPhase.TARGET_FAILED -> Unit
+        SiteAuthPhase.TARGET_READY -> {
+            if (restoredHistory?.currentItem == null) {
+                loadUrlWhenLockReady(web, activeAuth.targetUrl)
+            }
+            if (resumeVerification) {
+                resumeVerification = false
+                verifyTarget(web)
+            }
+        }
+        SiteAuthPhase.VERIFYING -> Unit
+    }
+}
+
+internal fun SiteAuthSession.isCurrent(web: WebView): Boolean =
+    browser === web && !activity.isFinishing && !activity.isDestroyed && !lockCoordinator.state.value.isLocked
+
+internal fun SiteAuthSession.handleMainFrameError(view: WebView, url: String, message: String) {
+    if (!isCurrent(view)) return
+    if (verificationMode == VerificationMode.CHALLENGE) {
+        pageProgress = 0
+        updateStatus(message, isError = true)
+        return
+    }
+    if (policy?.handlesMainFrameError(phase, url, targetVisitStarted) != true) return
+    pageProgress = 0
+    if (phase == SiteAuthPhase.LOADING_TARGET) {
+        failTarget(message)
+    } else {
+        forumErrorShown = true
+        updateStatus(message, isError = true)
+    }
+}
+
+internal fun SiteAuthSession.failTarget(message: String) {
+    targetVisitStarted = false
+    pageProgress = 0
+    updatePhase(SiteAuthPhase.TARGET_FAILED)
+    updateStatus(message, isError = true)
+}
+
+internal fun SiteAuthSession.restartFlow() {
+    targetVisitStarted = false
+    pageProgress = 0
+    updatePhase(SiteAuthPhase.RESETTING)
+    updateStatus(openingLoginMessage(), isError = false)
+    forumErrorShown = false
+    webSessionNonce += 1
+}
+
+internal fun SiteAuthSession.openInExternalBrowser() {
+    val target = if (verificationMode == VerificationMode.CHALLENGE) {
+        challengePolicy?.startUrl
+    } else {
+        authMode?.loginUrl
+    } ?: return
+    runCatching {
+        activity.startActivity(Intent(Intent.ACTION_VIEW, target.toUri()))
+    }.onFailure {
+        updateStatus("未找到可用的外部浏览器，请更新系统 WebView 或手动导入 Cookie。", isError = true)
+    }
+}
+
+internal fun SiteAuthSession.retryTarget(web: WebView) {
+    val activeAuth = authMode ?: return
+    val activePolicy = policy ?: return
+    val targetValues = activePolicy.extractAllowedCookies(listOf(cookieManager?.getCookie(activeAuth.targetUrl)))
+    if (activePolicy.hasRequiredIdentity(targetValues)) {
+        openTargetSite(web)
+        return
+    }
+    val loginValues = collectLoginCookies()
+    if (activePolicy.hasRequiredIdentity(loginValues)) {
+        copyIdentityToTarget(web, loginValues)
+        return
+    }
+    targetVisitStarted = false
+    updatePhase(SiteAuthPhase.FORUM)
+    forumErrorShown = true
+    updateStatus("尚未取得登录会话，请先在官方页面完成登录。", isError = true)
+    web.stopLoading()
+    loadUrlWhenLockReady(web, activeAuth.loginUrl)
+}
+
+internal fun SiteAuthSession.openTargetSite(web: WebView) {
+    val activeAuth = authMode ?: return
+    targetVisitStarted = false
+    updatePhase(SiteAuthPhase.LOADING_TARGET)
+    updateStatus("正在加载 ${plugin.descriptor.displayName} 权限校验页…", isError = false)
+    web.stopLoading()
+    loadUrlWhenLockReady(web, activeAuth.targetUrl)
+}
+
+internal fun SiteAuthSession.openingLoginMessage(): String = if (verificationMode == VerificationMode.CHALLENGE) {
+    "正在打开安全验证页…"
+} else {
+    "正在打开官方登录页…"
+}
+
+internal fun SiteAuthSession.phaseLabel(current: SiteAuthPhase): String = if (verificationMode == VerificationMode.CHALLENGE) {
+    when (current) {
+        SiteAuthPhase.RESETTING -> "准备环境"
+        SiteAuthPhase.TARGET_READY -> "凭证就绪"
+        else -> "等待验证"
+    }
+} else {
+    when (current) {
+        SiteAuthPhase.RESETTING -> "准备环境"
+        SiteAuthPhase.FORUM -> "等待登录"
+        SiteAuthPhase.COPYING_IDENTITY -> "同步凭据"
+        SiteAuthPhase.LOADING_TARGET -> "检查权限"
+        SiteAuthPhase.TARGET_FAILED -> "权限页异常"
+        SiteAuthPhase.TARGET_READY -> "待最终验证"
+        SiteAuthPhase.VERIFYING -> "校验中"
+    }
+}

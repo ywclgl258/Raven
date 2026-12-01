@@ -142,7 +142,7 @@ internal fun ExploreFeedError(
                 else -> null
             },
             onSecondaryActionClick = when {
-                canVerifyChallenge -> activeSite?.let { site -> { navigator.openSiteChallenge(site.id) } }
+                canVerifyChallenge -> { { navigator.openSiteChallenge(activeSite.id) } }
                 uiState.hasActiveFilter -> filters.onClearFilters
                 else -> null
             },

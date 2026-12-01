@@ -6,6 +6,7 @@ import android.graphics.Color as AndroidColor
 import android.util.TypedValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,11 +22,70 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.playback.PlayerExternalSubtitle
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.ceil
-import kotlin.math.roundToInt
+
+@Composable
+internal fun PlayerSubtitleView(appearance: PlayerSubtitleAppearance, modifier: Modifier, cues: List<Cue>) {
+    AndroidView(
+        factory = { context ->
+            object : android.widget.FrameLayout(context) {
+                val subtitles = SubtitleView(context).apply {
+                    setUserDefaultStyle()
+                    setBottomPaddingFraction(0f)
+                }
+                var appearance = PlayerSubtitleAppearance()
+                    set(value) {
+                        if (field == value) return
+                        field = value
+                        applyAppearance(height)
+                    }
+
+                init {
+                    addView(subtitles, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+                }
+
+                override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                    super.onSizeChanged(w, h, oldw, oldh)
+                    applyAppearance(h)
+                }
+
+                private fun applyAppearance(height: Int) {
+                    if (height <= 0) return
+                    val fontScale = resources.configuration.fontScale
+                    val sizePx = height * SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * appearance.sizePercent / 100f * fontScale
+                    val clampedAlpha = appearance.strokeAlpha.coerceIn(0f, 1f)
+                    val bgAlphaInt = (clampedAlpha * 185f).roundToInt().coerceIn(0, 255)
+                    val edgeAlphaInt = ((0.45f + clampedAlpha * 0.55f).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+                    subtitles.setStyle(
+                        CaptionStyleCompat(
+                            AndroidColor.WHITE,
+                            AndroidColor.argb(bgAlphaInt, 9, 9, 11),
+                            AndroidColor.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                            AndroidColor.argb(edgeAlphaInt, 0, 0, 0),
+                            null,
+                        ),
+                    )
+                    subtitles.setApplyEmbeddedFontSizes(appearance.sizePercent == 100)
+                    subtitles.setFixedTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx)
+                    setPadding(0, 0, 0, (height * appearance.bottomPercent / 100f).roundToInt())
+                }
+            }
+        },
+        update = { view ->
+            view.appearance = appearance
+            view.subtitles.setCues(cues)
+        },
+        onRelease = { view ->
+            view.subtitles.setCues(null)
+        },
+        modifier = modifier,
+    )
+}
 
 internal data class PlayerSubtitleAppearance(
     val sizePercent: Int = 100,
@@ -83,59 +143,5 @@ internal fun PlayerSubtitleSurface(
         }
     }
 
-    AndroidView(
-        factory = { context ->
-            object : android.widget.FrameLayout(context) {
-                val subtitles = SubtitleView(context).apply {
-                    setUserDefaultStyle()
-                    setBottomPaddingFraction(0f)
-                }
-                var appearance = PlayerSubtitleAppearance()
-                    set(value) {
-                        if (field == value) return
-                        field = value
-                        applyAppearance(height)
-                    }
-
-                init {
-                    addView(subtitles, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-                }
-
-                override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-                    super.onSizeChanged(w, h, oldw, oldh)
-                    applyAppearance(h)
-                }
-
-                private fun applyAppearance(height: Int) {
-                    if (height <= 0) return
-                    val fontScale = resources.configuration.fontScale
-                    val sizePx = height * SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * appearance.sizePercent / 100f * fontScale
-                    val clampedAlpha = appearance.strokeAlpha.coerceIn(0f, 1f)
-                    val bgAlphaInt = (clampedAlpha * 185f).roundToInt().coerceIn(0, 255)
-                    val edgeAlphaInt = ((0.45f + clampedAlpha * 0.55f).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
-                    subtitles.setStyle(
-                        CaptionStyleCompat(
-                            AndroidColor.WHITE,
-                            AndroidColor.argb(bgAlphaInt, 9, 9, 11),
-                            AndroidColor.TRANSPARENT,
-                            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                            AndroidColor.argb(edgeAlphaInt, 0, 0, 0),
-                            null,
-                        ),
-                    )
-                    subtitles.setApplyEmbeddedFontSizes(appearance.sizePercent == 100)
-                    subtitles.setFixedTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx)
-                    setPadding(0, 0, 0, (height * appearance.bottomPercent / 100f).roundToInt())
-                }
-            }
-        },
-        update = { view ->
-            view.appearance = appearance
-            view.subtitles.setCues(cues)
-        },
-        onRelease = { view ->
-            view.subtitles.setCues(null)
-        },
-        modifier = modifier,
-    )
+    PlayerSubtitleView(appearance, modifier, cues)
 }

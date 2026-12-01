@@ -1,0 +1,82 @@
+package com.raven.app.feature.player
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.theme.ambientHeroGlow
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.TagRef
+
+@Composable
+internal fun AudioWorkCompactBody(
+    ui: AudioWorkUiState,
+    listState: LazyListState,
+    topContentInset: Dp,
+    ambientTint: Color?,
+    onPrimaryPlayPause: () -> Unit,
+    onRestartFromBeginning: () -> Unit,
+    onSelectTrack: (Int) -> Unit,
+    onSearchQuery: (String) -> Unit,
+    onTagClick: (TagRef) -> Unit,
+    onOpenMedia: (MediaItem) -> Unit,
+) {
+    val tracks = ui.tracks
+    val folders = ui.trackFolders
+    val selectedFolderState = remember(ui.resolvedCompositeKey, folders) { mutableStateOf<String?>(null) }
+    var selectedFolder by selectedFolderState
+    val visibleTracks = remember(tracks, selectedFolder) {
+        if (selectedFolder == null) tracks else tracks.filter { it.folder == selectedFolder }
+    }
+    val activeIndex = ui.activeTrackIndex
+    val isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true)
+    val item = ui.detail?.item
+    val tags = collectAudioDisplayTags(ui)
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (ambientTint != null) {
+                    Modifier.ambientHeroGlow(tint = ambientTint, alpha = 0.10f)
+                } else {
+                    Modifier
+                },
+            ),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = topContentInset + 14.dp,
+            bottom = 14.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        audioCompactHeader(ui, onPrimaryPlayPause, item, isPlaying)
+        item(key = "creators") {
+            AudioCreatorChips(ui = ui, onSearchQuery = onSearchQuery)
+        }
+        item(key = "primary_actions") {
+            AudioPrimaryActionBar(
+                ui = ui,
+                onPrimaryPlayPause = onPrimaryPlayPause,
+                onRestartFromBeginning = onRestartFromBeginning,
+            )
+        }
+        audioCompactTrackList(
+            ui, onSelectTrack, item, tracks, folders, visibleTracks, activeIndex, isPlaying,
+            selectedFolderState,
+        )
+        audioCompactMetadata(ui, onTagClick, onOpenMedia, item, tags)
+    }
+}

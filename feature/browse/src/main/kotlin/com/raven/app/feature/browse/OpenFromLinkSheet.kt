@@ -26,6 +26,27 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteRegistry
 
+@Composable
+internal fun OpenLinkStatus(
+    preview: OpenLinkPreview?,
+    attempted: Boolean,
+) {
+    val colors = LocalRavenColors.current
+    Text(
+        text = when {
+            preview != null -> "已识别：${preview.siteLabel} · ${preview.kindLabel}"
+            attempted -> "未能识别该链接，请确认来自受支持的站点"
+            else -> "识别后按作品类型直达播放器、阅读器或站点列表"
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = when {
+            preview != null -> colors.success
+            attempted -> colors.error
+            else -> colors.inkTertiary
+        },
+    )
+}
+
 /** 搜索页「从链接打开」的识别预览：站点 + 链接类型 + 原始解析结果。 */
 data class OpenLinkPreview(
     val siteId: com.raven.app.core.model.SiteId,
@@ -99,19 +120,7 @@ internal fun OpenFromLinkBottomSheet(
                     preview?.let(onOpenResolved)
                 },
             )
-            Text(
-                text = when {
-                    preview != null -> "已识别：${preview.siteLabel} · ${preview.kindLabel}"
-                    attempted -> "未能识别该链接，请确认来自受支持的站点"
-                    else -> "识别后按作品类型直达播放器、阅读器或站点列表"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = when {
-                    preview != null -> colors.success
-                    attempted -> colors.error
-                    else -> colors.inkTertiary
-                },
-            )
+            OpenLinkStatus(preview, attempted)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

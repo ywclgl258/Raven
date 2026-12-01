@@ -1,0 +1,248 @@
+package com.raven.app.feature.browse
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenContentCrossfade
+import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenErrorState
+import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
+import com.raven.app.core.designsystem.component.RavenScrollToTopButton
+import com.raven.app.core.designsystem.component.RavenStatusPill
+import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.sitespi.SitePlugin
+
+@Composable
+internal fun SiteDirectoryList(
+    uiState: SiteDirectoryUiState,
+    plugin: SitePlugin?,
+    navigator: BrowseNavigator,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onLoadNextPage: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("site_directory_list"),
+        ) {
+            items(
+                items = uiState.entries,
+                key = { "${it.entry.id}_${it.entry.url}" },
+            ) { item ->
+                DirectoryEntryCard(
+                    item = item,
+                    onClick = { navigator.openDirectoryEntry(plugin, item.entry) },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+
+            item(key = "directory_pagination_footer") {
+                BrowsePaginationFooter(
+                    isLoadingMore = uiState.isLoadingMore,
+                    errorMessage = uiState.paginationErrorMessage,
+                    hasMore = uiState.hasMore,
+                    onRetry = onLoadNextPage,
+                )
+            }
+        }
+        RavenScrollToTopButton(
+            listState = listState,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 22.dp),
+        )
+    }
+}
+
+@Composable
+internal fun SiteDirectoryStageContent(
+    uiState: SiteDirectoryUiState,
+    plugin: SitePlugin?,
+    navigator: BrowseNavigator,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onFilterQueryChange: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onLoadNextPage: () -> Unit,
+) {
+    val site = uiState.site
+    val directoryStage = uiState.directoryStage()
+    RavenContentCrossfade(targetState = directoryStage) { stage ->
+        when (stage) {
+            "no_site" -> {
+                RavenEmptyState(
+                    title = "站点不可用",
+                    message = "未找到对应站点插件。",
+                )
+            }
+            "auth" -> {
+                val activeSite = site ?: return@RavenContentCrossfade
+                BrowseAuthGateCard(
+                    site = activeSite,
+                    detailMessage = uiState.errorMessage,
+                    onOpenAccount = { navigator.openSiteAccount(activeSite.id) },
+                    onRefreshStatus = onRefresh,
+                )
+            }
+            "loading" -> {
+                RavenLoadingSkeleton(rowCount = 6)
+            }
+            "error" -> {
+                val canVerifyChallenge = site?.let {
+                    com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in it.capabilities
+                } == true
+                RavenErrorState(
+                    message = uiState.errorMessage ?: "目录加载失败",
+                    onRetry = onRefresh,
+                    secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else null,
+                    onSecondaryActionClick = if (canVerifyChallenge) {
+                        {
+                            val dirTarget = uiState.activeSection.takeIf { it.isNotBlank() }
+                                ?.let { sec -> "https://${site.defaultHost}/$sec" }
+                            navigator.openSiteChallenge(site.id, dirTarget)
+                        }
+                    } else null,
+                )
+            }
+            "empty" -> {
+                RavenEmptyState(
+                    title = if (uiState.filterQuery.isNotBlank()) "未筛选到匹配项" else "目录为空",
+                    message = if (uiState.filterQuery.isNotBlank()) {
+                        "可清除筛选关键词或点击键盘搜索尝试远程查询。"
+                    } else {
+                        "该分类目录下暂无条目。"
+                    },
+                    icon = RavenIcons.Outlined.FolderOpen,
+                    actionLabel = if (uiState.filterQuery.isNotBlank()) "清除筛选" else "重新加载",
+                    onActionClick = if (uiState.filterQuery.isNotBlank()) {
+                        { onFilterQueryChange("") }
+                    } else {
+                        onRefresh
+                    },
+                )
+            }
+            else -> {
+                SiteDirectoryList(uiState, plugin, navigator, listState, onLoadNextPage)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DirectoryEntryCard(
+    item: DirectoryDisplayEntry,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRavenColors.current
+    val entry = item.entry
+    val countLabel = entry.itemCount?.let { RavenFormatters.formatCount(it.toLong()) }?.takeIf { it.isNotEmpty() }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .clip(RavenShapes.CardShape)
+            .background(colors.surface1)
+            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenSpringPress()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("directory_entry_${entry.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (entry.coverUrl.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RavenShapes.ControlShape)
+                    .background(colors.surface2)
+                    .border(0.5.dp, colors.hairline, RavenShapes.ControlShape),
+            ) {
+                RavenImage(
+                    url = entry.coverUrl,
+                    siteId = entry.siteId,
+                    contentDescription = item.displayTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = item.displayTitle,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.inkPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!item.secondaryCaption.isNullOrBlank()) {
+                Text(
+                    text = item.secondaryCaption,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (countLabel != null) {
+            RavenStatusPill(text = countLabel)
+        }
+
+        Icon(
+            imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.inkTertiary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+private fun SiteDirectoryUiState.directoryStage(): String = when {
+    site == null -> "no_site"
+    authGateRequired -> "auth"
+    isLoading && entries.isEmpty() -> "loading"
+    errorMessage != null && entries.isEmpty() -> "error"
+    entries.isEmpty() -> "empty"
+    else -> "content"
+}

@@ -1,0 +1,163 @@
+package com.raven.app.feature.player
+
+import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.model.TimeBookmark
+
+@Composable
+internal fun PlayerSeekPreview(
+    previewFrame: Bitmap?,
+    scrubPositionMs: Long,
+    isScrubbing: Boolean,
+    snappedBookmark: TimeBookmark?,
+) {
+    val motionReduced = LocalMotionReduced.current
+    AnimatedVisibility(
+        visible = isScrubbing,
+        enter = if (motionReduced) EnterTransition.None else fadeIn(tween(120, easing = RavenMotion.HarmonyDecelerationEasing)),
+        exit = if (motionReduced) ExitTransition.None else fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val baseTimestamp = RavenFormatters.formatDurationMs(scrubPositionMs)
+            val bookmarkNote = snappedBookmark?.label?.trim()?.takeIf { it.isNotEmpty() }
+            val caption = if (bookmarkNote != null) "$baseTimestamp · $bookmarkNote" else baseTimestamp
+            val frame = previewFrame
+            if (frame == null) {
+                SeekPreviewTimestampCapsule(caption)
+            } else {
+                SeekPreviewThumbnailCard(bitmap = frame, timestampLabel = caption)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PlayerBottomBar(
+    uiState: PlayerUiState,
+    previewFrame: Bitmap?,
+    onTogglePlayPause: () -> Unit,
+    onScrubStart: () -> Unit,
+    onScrubPositionChange: (Long) -> Unit,
+    onScrubCommit: (Long) -> Unit,
+    onScrubCancel: () -> Unit,
+    onOpenAbLoopSheet: () -> Unit,
+    onOpenSpeedSheet: () -> Unit,
+    onOpenQualitySheet: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
+    val durationMs = uiState.effectiveDurationMs
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubPositionMs by remember { mutableLongStateOf(0L) }
+
+    val displayedPositionMs = if (isScrubbing) scrubPositionMs else uiState.positionMs
+    val snappedBookmark = if (isScrubbing) {
+        snapToNearestBookmark(scrubPositionMs, durationMs, uiState.timeBookmarks)
+    } else {
+        null
+    }
+
+    Column(
+        modifier = modifier.seekBarBackground(uiState.isFullscreen),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        PlayerSeekPreview(previewFrame, scrubPositionMs, isScrubbing, snappedBookmark)
+
+        PlayerAbScrubber(
+            positionMs = displayedPositionMs,
+            bufferedPositionMs = uiState.bufferedPositionMs,
+            durationMs = durationMs,
+            loopRange = uiState.loopRange,
+            isScrubbing = isScrubbing,
+            onScrubStart = { targetMs ->
+                isScrubbing = true
+                scrubPositionMs = targetMs
+                onScrubStart()
+                onScrubPositionChange(targetMs)
+            },
+            onScrubMove = { targetMs ->
+                scrubPositionMs = targetMs
+                onScrubPositionChange(targetMs)
+            },
+            onScrubEnd = { targetMs ->
+                isScrubbing = false
+                onScrubCommit(targetMs)
+            },
+            onScrubCancel = {
+                isScrubbing = false
+                onScrubCancel()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp),
+            timeBookmarks = uiState.timeBookmarks,
+            skipRule = uiState.activeSkipRule,
+        )
+
+        PlayerTimelineActions(
+            uiState, onTogglePlayPause, onOpenAbLoopSheet, onOpenSpeedSheet,
+            onOpenQualitySheet, onToggleFullscreen, durationMs, displayedPositionMs,
+        )
+    }
+}
+
+@Composable
+private fun Modifier.seekBarBackground(fullscreen: Boolean): Modifier {
+    val colors = LocalRavenColors.current
+    return this
+        .fillMaxWidth()
+        .background(
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    colors.canvas.copy(alpha = 0.45f),
+                    colors.canvas.copy(alpha = 0.88f),
+                ),
+            ),
+        )
+        .then(
+            if (fullscreen) {
+                Modifier
+                    .displayCutoutPadding()
+                    .navigationBarsPadding()
+            } else {
+                Modifier
+            },
+        )
+        .padding(horizontal = 10.dp, vertical = 6.dp)
+}

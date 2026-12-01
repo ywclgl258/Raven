@@ -1,0 +1,147 @@
+package com.raven.app.feature.settings.auth
+
+import android.webkit.WebView
+import androidx.lifecycle.lifecycleScope
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.ChallengeSession
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import android.app.Activity
+
+internal fun SiteAuthSession.collectChallengeClearance(currentUrl: String? = null): String? {
+    val activeChallenge = challengePolicy ?: return null
+    val manager = cookieManager ?: return null
+    val urls = buildList {
+        if (!currentUrl.isNullOrBlank()) add(currentUrl)
+        add(activeChallenge.startUrl)
+        add("https://${plugin.descriptor.defaultHost}/")
+    }.distinct()
+    return activeChallenge.extractClearanceCookie(urls.map { manager.getCookie(it) })
+}
+
+internal fun SiteAuthSession.completeChallenge() {
+    val web = browser?.takeIf(::isCurrent) ?: return
+    val store = sessionStore
+    val clearance = collectChallengeClearance(web.url)
+    val userAgent = runCatching { web.settings.userAgentString }.getOrNull().orEmpty().trim()
+    if (clearance.isNullOrBlank() || userAgent.isBlank()) {
+        updateStatus("尚未检测到 cf_clearance 验证凭证，请先在下方页面完成人工安全验证。", isError = true)
+        return
+    }
+    if (store == null) {
+        updateStatus("加密会话存储不可用，请重启应用后重试。", isError = true)
+        return
+    }
+    store.saveChallengeSession(
+        siteId = plugin.id,
+        session = ChallengeSession(
+            clearanceCookie = clearance,
+            userAgent = userAgent,
+            updatedAt = System.currentTimeMillis(),
+        ),
+    )
+    activity.setResult(Activity.RESULT_OK)
+    activity.finish()
+}
+
+internal fun SiteAuthSession.collectLoginCookies(): Map<String, String> {
+    val activeAuth = authMode ?: return emptyMap()
+    val activePolicy = policy ?: return emptyMap()
+    return activePolicy.extractAllowedCookies(
+        listOf(
+            cookieManager?.getCookie(activeAuth.targetUrl),
+            cookieManager?.getCookie(activeAuth.loginUrl),
+        ),
+    )
+}
+
+internal fun SiteAuthSession.completeLogin() {
+    val web = browser?.takeIf(::isCurrent) ?: return
+    when (phase) {
+        SiteAuthPhase.FORUM -> copyIdentityToTarget(web, collectLoginCookies())
+        SiteAuthPhase.TARGET_FAILED -> retryTarget(web)
+        SiteAuthPhase.TARGET_READY -> verifyTarget(web)
+        else -> Unit
+    }
+}
+
+internal fun SiteAuthSession.copyIdentityToTarget(web: WebView, values: Map<String, String>) {
+    val manager = cookieManager ?: return
+    val activeAuth = authMode ?: return
+    val activePolicy = policy ?: return
+    if (!activePolicy.hasRequiredIdentity(values)) {
+        updatePhase(SiteAuthPhase.FORUM)
+        forumErrorShown = true
+        updateStatus("尚未取得完整登录会话，请先在官方页面完成登录。", isError = true)
+        return
+    }
+    updatePhase(SiteAuthPhase.COPYING_IDENTITY)
+    updateStatus("正在同步会话并检查 ${plugin.descriptor.displayName} 访问权限…", isError = false)
+    val requiredIdentity = values.filterKeys { it in activeAuth.requiredCookies }
+    if (requiredIdentity.isEmpty()) {
+        openTargetSite(web)
+        return
+    }
+    var pending = requiredIdentity.size
+    var writeFailed = false
+    requiredIdentity.forEach { (name, value) ->
+        manager.setCookie(activeAuth.targetUrl, "$name=$value; Path=/; Secure; HttpOnly") { written ->
+            if (!isCurrent(web) || phase != SiteAuthPhase.COPYING_IDENTITY) return@setCookie
+            writeFailed = writeFailed || !written
+            if (--pending == 0) {
+                if (writeFailed) {
+                    updatePhase(SiteAuthPhase.FORUM)
+                    forumErrorShown = true
+                    updateStatus("无法写入临时登录会话，请重试或改用手动导入 Cookie。", isError = true)
+                } else {
+                    openTargetSite(web)
+                }
+            }
+        }
+    }
+}
+
+internal fun SiteAuthSession.verifyTarget(web: WebView) {
+    val activeAuth = authMode ?: return
+    val activePolicy = policy ?: return
+    val currentTargetUrl = web.url?.takeIf { activePolicy.isTargetUrl(it) }
+    val values = activePolicy.extractAllowedCookies(
+        listOf(
+            cookieManager?.getCookie(activeAuth.targetUrl),
+            currentTargetUrl?.let { cookieManager?.getCookie(it) },
+        ),
+    )
+    if (!activePolicy.hasRequiredIdentity(values)) {
+        updateStatus("尚未取得 ${plugin.descriptor.displayName} 必需会话 Cookie，请重新登录。", isError = true)
+        return
+    }
+
+    updatePhase(SiteAuthPhase.VERIFYING)
+    updateStatus("正在通过加密网络通道验证 ${plugin.descriptor.displayName} 权限…", isError = false)
+    verificationJob = activity.lifecycleScope.launch {
+        try {
+            withContext(dispatchers.io) {
+                plugin.authProvider.importCookies(values)
+            }
+            if (isCurrent(web)) {
+                activity.setResult(Activity.RESULT_OK)
+                activity.finish()
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (error: Exception) {
+            if (!isCurrent(web)) return@launch
+            updatePhase(SiteAuthPhase.TARGET_READY)
+            updateStatus(
+                when (error) {
+                    is SiteException.AuthRequired -> {
+                        "官方登录已完成，但会话无效或此账号暂无 ${plugin.descriptor.displayName} 访问权限。可重新登录或手动导入有效 Cookie。"
+                    }
+                    else -> error.message ?: "会话验证失败，请重试。"
+                },
+                isError = true,
+            )
+        }
+    }
+}

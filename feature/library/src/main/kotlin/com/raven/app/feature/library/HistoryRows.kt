@@ -1,0 +1,168 @@
+package com.raven.app.feature.library
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenCompactMediaRow
+import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenStatusPill
+import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.unit.Dp
+
+internal fun LazyListScope.historyEntries(
+    navigator: LibraryNavigator,
+    viewModel: HistoryViewModel,
+    uiState: HistoryUiState,
+    onPickShelf: (List<HistoryEntryUi>) -> Unit,
+) {
+    if (uiState.entries.isEmpty()) {
+        item(key = "hist_empty") {
+            RavenEmptyState(
+                title = if (uiState.totalCount == 0) "暂无观看与阅读历史" else "没有匹配的历史记录",
+                message = if (uiState.totalCount == 0) {
+                    "播放视频或阅读漫画写真时会自动记录进度，方便随时继续。"
+                } else {
+                    "尝试更换关键词或清除筛选条件。"
+                },
+                icon = RavenIcons.Outlined.History,
+            )
+        }
+    } else {
+        items(
+            items = uiState.entries,
+            key = { it.compositeKey },
+        ) { entry ->
+            val selected = entry.compositeKey in uiState.selectedKeys
+            RavenCompactMediaRow(
+                item = entry.mediaItem,
+                onClick = {
+                    if (uiState.selectionMode) {
+                        viewModel.toggleSelectEntry(entry)
+                    } else {
+                        navigator.openHistoryEntry(entry)
+                    }
+                },
+                onLongClick = { viewModel.toggleSelectEntry(entry) },
+                subtitle = "${entry.siteLabel} · ${entry.statusCaption} · ${formatRelativeTime(entry.updatedAt)}",
+                progressFraction = entry.progressFraction.takeIf { it > 0f },
+                statusContent = {
+                    if (entry.completed) {
+                        RavenStatusPill(text = "已完成", tone = RavenStatusTone.SUCCESS)
+                    }
+                },
+                trailingContent = {
+                    HistoryRowTrailing(
+                        selectionMode = uiState.selectionMode,
+                        selected = selected,
+                        onAddToShelf = { onPickShelf(listOf(entry)) },
+                        onRemove = { viewModel.removeEntry(entry) },
+                    )
+                },
+                modifier = Modifier
+                    .animateItem()
+                    .padding(horizontal = 16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun HistoryList(
+    navigator: LibraryNavigator,
+    viewModel: HistoryViewModel,
+    uiState: HistoryUiState,
+    listState: LazyListState,
+    listTopPadding: Dp,
+    onPickShelf: (List<HistoryEntryUi>) -> Unit,
+) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = listTopPadding, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+    historyFilters(viewModel, uiState)
+
+    historyEntries(navigator, viewModel, uiState, onPickShelf)
+    }
+}
+
+internal fun LibraryNavigator.openHistoryEntry(entry: HistoryEntryUi) {
+    when {
+        entry.kind.isAudio -> openAudioWork(
+            siteId = entry.siteId,
+            mediaId = entry.mediaId,
+            url = entry.url,
+            title = entry.title,
+            coverUrl = entry.coverUrl,
+        )
+        entry.kind.isVideo -> openVideo(
+            siteId = entry.siteId,
+            mediaId = entry.mediaId,
+            url = entry.url,
+            title = entry.title,
+            coverUrl = entry.coverUrl,
+            offlineOnly = entry.siteId.isLocal,
+        )
+        else -> openReader(
+            siteId = entry.siteId,
+            mediaId = entry.mediaId,
+            url = entry.url,
+            startPage = entry.resumePage,
+            offlineOnly = entry.siteId.isLocal,
+        )
+    }
+}
+
+@Composable
+internal fun HistoryRowTrailing(
+    selectionMode: Boolean,
+    selected: Boolean,
+    onAddToShelf: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    if (selectionMode) {
+        SelectCheckBadge(selected = selected)
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onAddToShelf,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = RavenIcons.Outlined.BookmarkAdd,
+                    contentDescription = "加入片单",
+                    tint = colors.inkSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = RavenIcons.Outlined.DeleteOutline,
+                    contentDescription = "删除历史",
+                    tint = colors.inkTertiary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}

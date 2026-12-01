@@ -1,0 +1,105 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
+package com.raven.app.feature.settings.auth
+
+import android.webkit.WebView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.feature.settings.SettingsPrimaryButton
+import com.raven.app.feature.settings.SettingsSecondaryButton
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
+
+@Composable
+internal fun AuthActions(
+    verificationMode: VerificationMode,
+    phase: SiteAuthPhase,
+    onPrimaryAction: () -> Unit,
+    onRestart: () -> Unit,
+    onOpenExternalBrowser: () -> Unit,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SettingsPrimaryButton(
+            text = when {
+                verificationMode == VerificationMode.CHALLENGE -> "保存验证状态"
+                phase == SiteAuthPhase.TARGET_FAILED -> "重试校验"
+                else -> "验证登录"
+            },
+            icon = RavenIcons.Outlined.Check,
+            enabled = phase.canVerify,
+            loading = phase == SiteAuthPhase.VERIFYING || phase == SiteAuthPhase.COPYING_IDENTITY,
+            onClick = onPrimaryAction,
+            modifier = Modifier.testTag("site_auth_verify_button"),
+        )
+        SettingsSecondaryButton(
+            text = if (verificationMode == VerificationMode.CHALLENGE) "重新加载" else "重新登录",
+            icon = RavenIcons.Outlined.Refresh,
+            enabled = phase.canRestart,
+            onClick = onRestart,
+            modifier = Modifier.testTag("site_auth_restart_button"),
+        )
+        SettingsSecondaryButton(
+            text = "用浏览器打开",
+            icon = RavenIcons.Outlined.OpenInBrowser,
+            onClick = onOpenExternalBrowser,
+            modifier = Modifier.testTag("site_auth_external_browser_button"),
+        )
+    }
+}
+
+@Composable
+internal fun AuthStatus(
+    colors: RavenExtendedColors,
+    siteDisplayName: String,
+    verificationMode: VerificationMode,
+    phase: SiteAuthPhase,
+    statusMessage: String,
+    statusIsError: Boolean,
+    onPrimaryAction: () -> Unit,
+    onRestart: () -> Unit,
+    onOpenExternalBrowser: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.surface1)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = if (verificationMode == VerificationMode.CHALLENGE) {
+                "请在下方页面手动完成 $siteDisplayName 的安全验证，通过后点击「保存验证状态」。仅保存非身份 cf_clearance 凭证，退出即清空临时 WebView 数据。"
+            } else {
+                "在官方登录页完成后，应用将验证 $siteDisplayName 的访问权限，并在退出时自动清空所有临时 WebView 数据。"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkSecondary,
+        )
+        Text(
+            text = statusMessage,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (statusIsError || phase == SiteAuthPhase.TARGET_FAILED) colors.error else colors.inkPrimary,
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("site_auth_status_text"),
+        )
+
+        AuthActions(verificationMode, phase, onPrimaryAction, onRestart, onOpenExternalBrowser)
+    }
+}

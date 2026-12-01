@@ -1,0 +1,140 @@
+package com.raven.app
+
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.view.WindowManager
+import androidx.core.net.toUri
+import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
+import com.raven.app.feature.player.PlayerLaunchArgs
+import com.raven.app.feature.player.PlayerNavigator
+
+internal fun PlayerActivity.createPlayerNavigator(): PlayerNavigator = object : PlayerNavigator {
+    override fun openTagFeed(siteId: SiteId, tag: TagRef) {
+        navigateBackToMain(MainActivityIntentContract.resolveTagRoute(siteRegistry, siteId, tag))
+    }
+
+    override fun openAuthorFeed(siteId: SiteId, author: AuthorRef) {
+        navigateBackToMain(MainActivityIntentContract.resolveAuthorFeedRoute(siteRegistry, siteId, author))
+    }
+
+    override fun openCrossSiteWorkSearch(siteId: SiteId, query: String) {
+        navigateBackToMain(
+            RavenRoute.Search(
+                initialQuery = query,
+                crossSite = true,
+                sourceSiteId = siteId.value,
+                initialMediaKind = MediaKind.VIDEO.name,
+            ),
+        )
+    }
+
+    override fun openExternalUrl(url: String) {
+        if (!UrlSanitizer.isSafeHttpUrl(url, allowHttp = true)) {
+            hostNotices.tryEmit(HostNotice("已拦截不安全的外部链接协议"))
+            return
+        }
+        suppressAutoPipOnce = true
+        suppressBackgroundAudioOnce = true
+        updatePipParams()
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+        }.onFailure {
+            suppressAutoPipOnce = false
+            suppressBackgroundAudioOnce = false
+            updatePipParams()
+            hostNotices.tryEmit(HostNotice("无法打开外部链接"))
+        }
+    }
+
+    override fun openAudioFromQueue(item: com.raven.app.core.model.MediaItem, queueToken: String) {
+        navigateBackToMain(RavenRoute.AudioWork(item.siteId.value, item.id, item.url, item.title, item.coverUrl, queueToken))
+    }
+
+    override fun openGallery(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        offlineOnly: Boolean,
+        queueToken: String?,
+    ) {
+        if (!queueToken.isNullOrBlank()) {
+            navigateBackToMain(
+                RavenRoute.Reader(
+                    siteId = siteId.value,
+                    mediaId = mediaId,
+                    url = url,
+                    startPage = 1,
+                    offlineOnly = offlineOnly,
+                    queueToken = queueToken,
+                ),
+            )
+        } else {
+            navigateBackToMain(
+                RavenRoute.GalleryDetail(
+                    siteId = siteId.value,
+                    mediaId = mediaId,
+                    url = url,
+                ),
+            )
+        }
+    }
+
+    override fun openSiteAccount(siteId: SiteId) {
+        navigateBackToMain(RavenRoute.SiteAccount(siteId = siteId.value))
+    }
+
+    override fun requestPip(aspectRatio: Pair<Int, Int>?) {
+        enterPipMode(aspectRatio)
+    }
+
+    override fun setDocumentPickerOpen(open: Boolean) {
+        documentPickerOpen = open
+        updatePipParams()
+    }
+
+    override fun requestFullscreen(landscape: Boolean) {
+        isFullscreen = true
+        requestedOrientation = if (landscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+        window.showSystemBars(false)
+    }
+
+    override fun exitFullscreen() {
+        isFullscreen = false
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        window.showSystemBars(true)
+    }
+
+    override fun setWindowBrightness(value: Float) = window.applyMediaBrightness(value)
+
+    override fun onActiveMediaChanged(args: PlayerLaunchArgs) {
+        activeLaunchArgs = args
+        if (!canExposePlayback()) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        updatePipParams()
+        args.writeToIntent(intent)
+    }
+
+    override fun suppressAutoPipAndBackgroundOnce() {
+        suppressAutoPipOnce = true
+        suppressBackgroundAudioOnce = true
+        updatePipParams()
+    }
+
+    override fun onClose() {
+        finish()
+    }
+}
+
+private fun PlayerActivity.navigateBackToMain(route: RavenRoute) {
+    suppressAutoPipOnce = true
+    startActivity(MainActivityIntentContract.createNavigateIntent(this, route))
+    finish()
+}

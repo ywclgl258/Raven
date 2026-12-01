@@ -1,7 +1,5 @@
 [
   "feature/library/src/main/kotlin/com/raven/app/feature/library/DownloadsViewModel.kt",
-  "feature/library/src/main/kotlin/com/raven/app/feature/library/ImageFavoritesScreen.kt",
-  "feature/player/src/main/kotlin/com/raven/app/feature/player/PlayerControlsOverlay.kt",
   "feature/player/src/main/kotlin/com/raven/app/feature/player/PlayerViewModel.kt",
   "feature/reader/src/main/kotlin/com/raven/app/feature/reader/ReaderViewModel.kt",
   "feature/settings/src/main/kotlin/com/raven/app/feature/settings/BackupRestoreViewModel.kt",

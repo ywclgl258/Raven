@@ -1,0 +1,137 @@
+package com.raven.app.feature.player
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.ambientHeroGlow
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.TagRef
+
+@Composable
+internal fun AudioCoverAndMetadata(
+    ui: AudioWorkUiState,
+    onPrimaryPlayPause: () -> Unit,
+    onRestartFromBeginning: () -> Unit,
+    onSearchQuery: (String) -> Unit,
+    onTagClick: (TagRef) -> Unit,
+    onOpenMedia: (MediaItem) -> Unit,
+) {
+    AudioWorkCover(
+        coverUrl = ui.detail?.item?.coverUrl ?: ui.route.coverUrl,
+        siteId = ui.siteId,
+        title = ui.detail?.item?.title ?: ui.route.title,
+        isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true),
+        onToggle = onPrimaryPlayPause,
+        modifier = Modifier
+            .widthIn(max = 220.dp)
+            .fillMaxWidth()
+            .aspectRatio(1f),
+    )
+    Spacer(modifier = Modifier.height(14.dp))
+    AudioWorkMeta(
+        ui = ui,
+        onSearchQuery = onSearchQuery,
+        onTagClick = onTagClick,
+        centered = true,
+    )
+    Spacer(modifier = Modifier.height(12.dp))
+    AudioPrimaryActionBar(
+        ui = ui,
+        onPrimaryPlayPause = onPrimaryPlayPause,
+        onRestartFromBeginning = onRestartFromBeginning,
+    )
+    ui.detail?.description?.takeIf { it.isNotBlank() }?.let { description ->
+        Spacer(modifier = Modifier.height(12.dp))
+        AudioWorkDescription(description)
+    }
+    ui.detail?.comments?.takeIf { it.isNotEmpty() }?.let { comments ->
+        Spacer(modifier = Modifier.height(14.dp))
+        AudioCommentsSection(comments = comments)
+    }
+    ui.filteredRelated.takeIf { it.isNotEmpty() }?.let { related ->
+        Spacer(modifier = Modifier.height(16.dp))
+        AudioRelatedRow(items = related, onOpen = onOpenMedia)
+    }
+    Spacer(modifier = Modifier.height(12.dp))
+}
+
+@Composable
+internal fun AudioWorkWideBody(
+    ui: AudioWorkUiState,
+    leftScrollState: ScrollState,
+    topContentInset: Dp,
+    ambientTint: Color?,
+    onPrimaryPlayPause: () -> Unit,
+    onRestartFromBeginning: () -> Unit,
+    onSelectTrack: (Int) -> Unit,
+    onSearchQuery: (String) -> Unit,
+    onTagClick: (TagRef) -> Unit,
+    onOpenMedia: (MediaItem) -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Row(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(0.44f)
+                .fillMaxHeight()
+                .verticalScroll(leftScrollState)
+                .then(
+                    if (ambientTint != null) {
+                        Modifier.ambientHeroGlow(tint = ambientTint, alpha = 0.10f)
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = topContentInset + 16.dp,
+                    bottom = 16.dp,
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AudioCoverAndMetadata(
+                ui, onPrimaryPlayPause, onRestartFromBeginning, onSearchQuery, onTagClick,
+                onOpenMedia,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(0.5.dp)
+                .background(colors.hairline),
+        )
+        AudioTrackListPane(
+            tracks = ui.tracks,
+            folders = ui.trackFolders,
+            activeIndex = ui.activeTrackIndex,
+            resumeTrackIndex = ui.savedResume?.trackIndex,
+            isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true),
+            onSelect = onSelectTrack,
+            modifier = Modifier
+                .weight(0.56f)
+                .fillMaxHeight()
+                .padding(top = topContentInset),
+        )
+    }
+}

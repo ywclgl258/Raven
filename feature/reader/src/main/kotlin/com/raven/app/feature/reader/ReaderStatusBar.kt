@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,107 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+
+@Composable
+internal fun ReaderScrollStatus(
+    autoPageIntervalSeconds: Int,
+    smoothStripScroll: Boolean,
+    autoScrollSpeedDp: Int,
+) {
+    val colors = LocalRavenColors.current
+    if (smoothStripScroll && autoScrollSpeedDp > 0) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Icon(
+                imageVector = RavenIcons.Outlined.AutoMode,
+                contentDescription = "平滑连续滚动中",
+                tint = colors.crimson,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = "${autoScrollSpeedDp}dp/s",
+                style = RavenTabularTextStyle.copy(fontSize = 11.sp),
+                color = colors.crimson,
+            )
+        }
+    } else if (autoPageIntervalSeconds > 0) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Icon(
+                imageVector = RavenIcons.Outlined.AutoMode,
+                contentDescription = "自动翻页中",
+                tint = colors.crimson,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = "${autoPageIntervalSeconds}s",
+                style = RavenTabularTextStyle.copy(fontSize = 11.sp),
+                color = colors.crimson,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ReaderStatusContent(
+    currentPage: Int,
+    totalPages: Int,
+    progressPercent: Int,
+    autoPageIntervalSeconds: Int,
+    modifier: Modifier,
+    widePageHalf: WidePageHalf,
+    smoothStripScroll: Boolean,
+    autoScrollSpeedDp: Int,
+    clockText: String,
+    batteryPercent: Int,
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RavenShapes.PillShape)
+            .background(colors.badgeBackdrop)
+            .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .testTag(ReaderTestTags.READER_STATUS_BAR),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val halfLabel = when (widePageHalf) {
+            WidePageHalf.FIRST_HALF -> " · 左/前"
+            WidePageHalf.SECOND_HALF -> " · 右/后"
+            WidePageHalf.FULL -> ""
+        }
+        Text(
+            text = RavenFormatters.formatPageProgress(currentPage, totalPages) + halfLabel,
+            style = RavenTabularTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+            color = colors.inkPrimary,
+        )
+        Text(
+            text = "$progressPercent%",
+            style = RavenTabularTextStyle.copy(fontSize = 11.sp),
+            color = colors.inkSecondary,
+        )
+        ReaderScrollStatus(autoPageIntervalSeconds, smoothStripScroll, autoScrollSpeedDp)
+        Text(
+            text = clockText,
+            style = RavenTabularTextStyle.copy(fontSize = 11.sp),
+            color = colors.inkSecondary,
+        )
+        if (batteryPercent >= 0) {
+            Text(
+                text = "$batteryPercent%",
+                style = RavenTabularTextStyle.copy(fontSize = 11.sp),
+                color = if (batteryPercent <= 15) colors.warning else colors.inkSecondary,
+            )
+        }
+    }
+}
 
 /**
  * Compact corner status HUD rendered when immersive reader chrome is hidden (`!chromeVisible`).
@@ -100,81 +202,10 @@ internal fun ReaderStatusBar(
         }
     }
 
-    Row(
-        modifier = modifier
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .clip(RavenShapes.PillShape)
-            .background(colors.badgeBackdrop)
-            .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-            .testTag(ReaderTestTags.READER_STATUS_BAR),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        val halfLabel = when (widePageHalf) {
-            WidePageHalf.FIRST_HALF -> " · 左/前"
-            WidePageHalf.SECOND_HALF -> " · 右/后"
-            WidePageHalf.FULL -> ""
-        }
-        Text(
-            text = RavenFormatters.formatPageProgress(currentPage, totalPages) + halfLabel,
-            style = RavenTabularTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-            color = colors.inkPrimary,
-        )
-        Text(
-            text = "$progressPercent%",
-            style = RavenTabularTextStyle.copy(fontSize = 11.sp),
-            color = colors.inkSecondary,
-        )
-        if (smoothStripScroll && autoScrollSpeedDp > 0) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.AutoMode,
-                    contentDescription = "平滑连续滚动中",
-                    tint = colors.crimson,
-                    modifier = Modifier.size(12.dp),
-                )
-                Text(
-                    text = "${autoScrollSpeedDp}dp/s",
-                    style = RavenTabularTextStyle.copy(fontSize = 11.sp),
-                    color = colors.crimson,
-                )
-            }
-        } else if (autoPageIntervalSeconds > 0) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.AutoMode,
-                    contentDescription = "自动翻页中",
-                    tint = colors.crimson,
-                    modifier = Modifier.size(12.dp),
-                )
-                Text(
-                    text = "${autoPageIntervalSeconds}s",
-                    style = RavenTabularTextStyle.copy(fontSize = 11.sp),
-                    color = colors.crimson,
-                )
-            }
-        }
-        Text(
-            text = clockText,
-            style = RavenTabularTextStyle.copy(fontSize = 11.sp),
-            color = colors.inkSecondary,
-        )
-        if (batteryPercent >= 0) {
-            Text(
-                text = "$batteryPercent%",
-                style = RavenTabularTextStyle.copy(fontSize = 11.sp),
-                color = if (batteryPercent <= 15) colors.warning else colors.inkSecondary,
-            )
-        }
-    }
+    ReaderStatusContent(
+        currentPage, totalPages, progressPercent, autoPageIntervalSeconds, modifier,
+        widePageHalf, smoothStripScroll, autoScrollSpeedDp, clockText, batteryPercent,
+    )
 }
 
 private fun formatCurrentTimeHm(): String {

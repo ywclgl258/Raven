@@ -22,8 +22,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,19 +30,51 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
 
-/** 详情页区块：队列续播卡与视频元数据条。从 `PlayerDetailPane.kt` 拆出。 */
+@Composable
+internal fun PlayerQueueHeading(queue: PlayerQueueUiState, onEndQueue: () -> Unit) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RavenStatusPill(
+                text = "播放队列 ${queue.currentIndex + 1}/${queue.totalCount}",
+                tone = RavenStatusTone.ACCENT,
+            )
+            if (queue.offlineOnly) {
+                RavenStatusPill(text = "纯离线", tone = RavenStatusTone.SUCCESS)
+            }
+        }
+        IconButton(
+            onClick = onEndQueue,
+            modifier = Modifier.size(32.dp),
+        ) {
+            Icon(
+                imageVector = RavenIcons.Outlined.Close,
+                contentDescription = "结束队列",
+                tint = colors.inkTertiary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
 
 @Composable
 internal fun SequentialQueueNextCard(
@@ -69,35 +99,7 @@ internal fun SequentialQueueNextCard(
             .testTag(PlayerTestTags.PLAYER_QUEUE_CARD),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                RavenStatusPill(
-                    text = "播放队列 ${queue.currentIndex + 1}/${queue.totalCount}",
-                    tone = RavenStatusTone.ACCENT,
-                )
-                if (queue.offlineOnly) {
-                    RavenStatusPill(text = "纯离线", tone = RavenStatusTone.SUCCESS)
-                }
-            }
-            IconButton(
-                onClick = onEndQueue,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.Close,
-                    contentDescription = "结束队列",
-                    tint = colors.inkTertiary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
+        PlayerQueueHeading(queue, onEndQueue)
 
         Row(
             modifier = Modifier.fillMaxWidth(),

@@ -14,8 +14,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,10 +32,72 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenFrostedSurface
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.download.PlaybackQueueSession
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
 
-/** 阅读/播放队列续读卡片与模式文案。 */
+@Composable
+internal fun ReaderQueueHeading(session: PlaybackQueueSession, onDismiss: () -> Unit) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(
+                imageVector = RavenIcons.Outlined.SkipNext,
+                contentDescription = null,
+                tint = colors.crimson,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "队列下一项 · ${session.title}（剩余 ${session.remainingCount}）",
+                style = MaterialTheme.typography.labelMedium.tabular(),
+                color = colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.size(32.dp),
+        ) {
+            Icon(
+                imageVector = RavenIcons.Outlined.Close,
+                contentDescription = "稍后",
+                tint = colors.inkSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ReaderQueueActions(onContinueNext: () -> Unit, onEndQueue: () -> Unit, next: MediaItem) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        RavenPrimaryButton(
+            text = when {
+                next.kind.isVideo -> "播放下一项"
+                next.kind.isAudio -> "收听下一项"
+                else -> "阅读下一本"
+            },
+            onClick = onContinueNext,
+            modifier = Modifier.weight(1f),
+            variant = RavenPrimaryButtonVariant.Cta,
+            leadingIcon = RavenIcons.Filled.PlayArrow,
+            maxLines = 2,
+        )
+        RavenSecondaryButton(text = "结束队列", onClick = onEndQueue)
+    }
+}
 
 @Composable
 internal fun QueueNextConfirmationCard(
@@ -64,42 +124,7 @@ internal fun QueueNextConfirmationCard(
             .testTag(ReaderTestTags.READER_QUEUE_NEXT_CARD),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.SkipNext,
-                    contentDescription = null,
-                    tint = colors.crimson,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = "队列下一项 · ${session.title}（剩余 ${session.remainingCount}）",
-                    style = MaterialTheme.typography.labelMedium.tabular(),
-                    color = colors.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.Close,
-                    contentDescription = "稍后",
-                    tint = colors.inkSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
+        ReaderQueueHeading(session, onDismiss)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -141,24 +166,7 @@ internal fun QueueNextConfirmationCard(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            RavenPrimaryButton(
-                text = when {
-                    next.kind.isVideo -> "播放下一项"
-                    next.kind.isAudio -> "收听下一项"
-                    else -> "阅读下一本"
-                },
-                onClick = onContinueNext,
-                modifier = Modifier.weight(1f),
-                variant = RavenPrimaryButtonVariant.Cta,
-                leadingIcon = RavenIcons.Filled.PlayArrow,
-                maxLines = 2,
-            )
-            RavenSecondaryButton(text = "结束队列", onClick = onEndQueue)
-        }
+        ReaderQueueActions(onContinueNext, onEndQueue, next)
     }
 }
 

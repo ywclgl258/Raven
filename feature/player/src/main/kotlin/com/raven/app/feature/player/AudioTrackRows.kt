@@ -1,0 +1,165 @@
+package com.raven.app.feature.player
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.motion.RavenMorphIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.tabular
+
+@Composable
+internal fun AudioTrackBadges(track: AudioTrackEntry, active: Boolean, isResumeMark: Boolean) {
+    val colors = LocalRavenColors.current
+    if (isResumeMark) {
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = "上次听到",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.crimson,
+            modifier = Modifier
+                .clip(RavenShapes.PillShape)
+                .background(colors.crimson.copy(alpha = 0.12f))
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+        )
+    }
+    if (track.quality.isNotBlank()) {
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = track.quality,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (active) colors.crimson else colors.inkTertiary,
+            modifier = Modifier
+                .clip(RavenShapes.PillShape)
+                .background(colors.surface2)
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+internal fun AudioPlaylistHeader(
+    trackCount: Int,
+    activeIndex: Int,
+    resumeTrackIndex: Int? = null,
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "音轨列表（$trackCount）",
+            style = MaterialTheme.typography.titleSmall.tabular(),
+            fontWeight = FontWeight.SemiBold,
+            color = colors.inkPrimary,
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            text = when {
+                activeIndex in 0 until trackCount -> "第 ${activeIndex + 1} / $trackCount 轨"
+                resumeTrackIndex != null && resumeTrackIndex in 0 until trackCount ->
+                    "上次听到第 ${resumeTrackIndex + 1} 轨"
+                else -> "点击音轨开始播放"
+            },
+            style = MaterialTheme.typography.labelSmall.tabular(),
+            color = colors.inkTertiary,
+        )
+    }
+}
+
+@Composable
+internal fun AudioTrackRowItem(
+    track: AudioTrackEntry,
+    active: Boolean,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    isResumeMark: Boolean = false,
+    showFolder: Boolean = true,
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RavenShapes.ControlShape)
+            .background(
+                when {
+                    active -> colors.crimson.copy(alpha = 0.12f)
+                    isResumeMark -> colors.surface2
+                    else -> colors.surface1
+                },
+            )
+            .border(
+                width = 0.5.dp,
+                color = when {
+                    active -> colors.crimson.copy(alpha = 0.45f)
+                    isResumeMark -> colors.crimson.copy(alpha = 0.28f)
+                    else -> colors.hairline
+                },
+                shape = RavenShapes.ControlShape,
+            )
+            .clickable(role = Role.Button, onClickLabel = "播放音轨 ${track.index + 1}") { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.width(28.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (active) {
+                RavenMorphIcon(
+                    glyph = if (isPlaying) RavenMorphIcons.VolumeOn else RavenMorphIcons.Play,
+                    size = 15.dp,
+                    tint = colors.crimson,
+                )
+            } else {
+                Text(
+                    text = (track.index + 1).toString().padStart(2, '0'),
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = if (isResumeMark) colors.crimson else colors.inkTertiary,
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (active || isResumeMark) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (active) colors.crimson else colors.inkPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (showFolder) {
+                track.folder?.let { folder ->
+                    Text(
+                        text = folder,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        AudioTrackBadges(track, active, isResumeMark)
+    }
+}

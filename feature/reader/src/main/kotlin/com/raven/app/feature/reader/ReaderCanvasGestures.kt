@@ -1,0 +1,94 @@
+package com.raven.app.feature.reader
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.media.reader.PanLimit
+import com.raven.app.core.media.reader.PanOffset
+import com.raven.app.core.media.reader.ReaderGeometry
+import com.raven.app.core.media.reader.SourceCropBounds
+import com.raven.app.core.model.ReaderFit
+
+internal class ReaderCanvasGestureGeometry(
+    val fit: ReaderFit,
+    val cropPercent: Int,
+    val source: SourceCropBounds? = null,
+    val singlePage: Boolean = false,
+) {
+    fun limit(size: IntSize, zoom: Float): PanLimit {
+        if (size.width <= 0 || size.height <= 0 || (singlePage && source == null)) return PanLimit.ZERO
+        return ReaderGeometry.computePanLimit(
+            bitmapWidth = source?.width ?: size.width, bitmapHeight = source?.height ?: size.height,
+            containerWidth = size.width, containerHeight = size.height,
+            fit = fit, cropPercent = cropPercent, zoom = zoom,
+        )
+    }
+}
+
+@Composable
+internal fun Modifier.readerCanvasGestures(
+    key: Any,
+    transform: ReaderZoomState,
+    geometry: ReaderCanvasGestureGeometry,
+    onTap: (Offset) -> Unit,
+    anchorDoubleTap: Boolean = true,
+): Modifier {
+    val currentGeometry by rememberUpdatedState(geometry)
+    val currentTap by rememberUpdatedState(onTap)
+    val scope = rememberCoroutineScope()
+    val motionReduced = LocalMotionReduced.current
+    return onSizeChanged { transform.viewportSize = it }
+        .pointerInput(key) {
+            detectTapGestures(
+                onTap = { currentTap(it) },
+                onDoubleTap = { tap ->
+                    val nextZoom = ReaderGeometry.toggleDoubleTapZoom(transform.zoom)
+                    val size = transform.viewportSize
+                    val target = when {
+                        nextZoom <= ReaderGeometry.MIN_ZOOM -> PanOffset.ZERO
+                        !anchorDoubleTap || size.width <= 0 || size.height <= 0 ||
+                            (currentGeometry.singlePage && currentGeometry.source == null) -> transform.pan
+                        else -> {
+                            val ratio = nextZoom / transform.zoom.coerceAtLeast(ReaderGeometry.MIN_ZOOM)
+                            ReaderGeometry.clampPan(
+                                PanOffset(
+                                    transform.pan.x * ratio + (size.width / 2f - tap.x) * (ratio - 1f),
+                                    transform.pan.y * ratio + (size.height / 2f - tap.y) * (ratio - 1f),
+                                ),
+                                currentGeometry.limit(size, nextZoom),
+                            )
+                        }
+                    }
+                    transform.animateTo(nextZoom, target, motionReduced, scope)
+                },
+            )
+        }
+        .pointerInput(key) {
+            awaitEachGesture { trackReaderTransform(transform) { currentGeometry } }
+        }
+}
+
+internal fun handleReaderCanvasTap(
+    tap: Offset, size: IntSize, config: TapZoneConfig, isRtl: Boolean,
+    onSingleTap: () -> Unit, onPreviousPage: () -> Unit, onNextPage: () -> Unit,
+) {
+    if (size.width <= 0 || size.height <= 0) {
+        onSingleTap()
+        return
+    }
+    when (resolveTapZoneAction(tap.x / size.width, tap.y / size.height, config, isRtl)) {
+        TapZoneAction.PREVIOUS -> onPreviousPage()
+        TapZoneAction.NEXT -> onNextPage()
+        TapZoneAction.TOGGLE_CHROME -> onSingleTap()
+    }
+}

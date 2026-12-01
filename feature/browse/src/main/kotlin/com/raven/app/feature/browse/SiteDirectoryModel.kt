@@ -1,0 +1,248 @@
+package com.raven.app.feature.browse
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class SiteDirectoryViewModel(
+    val route: RavenRoute.SiteDirectory,
+    private val siteRegistry: SiteRegistry,
+    private val preferencesRepository: PreferencesRepository,
+    private val dispatchers: AppDispatchers,
+    private val tagDictionary: TagDictionary = TagDictionary.default,
+) : ViewModel() {
+
+    val siteId: SiteId? = runCatching { SiteId.of(route.siteId) }.getOrNull()
+    val plugin: SitePlugin? = siteId?.let(siteRegistry::get)
+
+    private val availableSections: List<SiteSectionSpec> = buildList {
+        plugin?.directorySource?.directorySections()?.let(::addAll)
+        if (isEmpty()) {
+            plugin?.descriptor?.sections?.filter { it.isDirectory }?.let(::addAll)
+        }
+    }
+
+    private val activeSection = MutableStateFlow(
+        route.section.ifBlank { availableSections.firstOrNull()?.id.orEmpty() },
+    )
+    private val filterQuery = MutableStateFlow("")
+    private val loadState = MutableStateFlow(DirectoryLoadState())
+
+    private var loadJob: Job? = null
+    private var paginateJob: Job? = null
+
+    val uiState: StateFlow<SiteDirectoryUiState> = combine(
+        preferencesRepository.settings,
+        activeSection,
+        filterQuery,
+        loadState,
+    ) { settings, section, query, state ->
+        val orderedSections = if (siteId != null) {
+            settings.sortSectionsByUsage(siteId, availableSections) { it.id }
+        } else {
+            availableSections
+        }
+        state.toDirectoryUiState(
+            site = plugin?.descriptor,
+            activeSection = section,
+            sections = orderedSections,
+            query = query,
+            dictionary = tagDictionary,
+            translateTags = settings.translateTags,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = SiteDirectoryUiState(
+            site = plugin?.descriptor,
+            activeSection = activeSection.value,
+            sections = availableSections,
+            isLoading = true,
+        ),
+    )
+
+    init {
+        val targetSiteId = siteId
+        val initialSection = activeSection.value.trim()
+        if (targetSiteId != null && initialSection.isNotEmpty()) {
+            viewModelScope.launch {
+                preferencesRepository.recordSectionOpen(targetSiteId, initialSection)
+            }
+        }
+        viewModelScope.launch {
+            activeSection.collect { section ->
+                triggerLoad(section = section, remoteQuery = null, isRefresh = false)
+            }
+        }
+    }
+
+    fun selectSection(sectionId: String) {
+        if (sectionId == activeSection.value) return
+        filterQuery.value = ""
+        activeSection.value = sectionId
+        val targetSiteId = siteId
+        if (targetSiteId != null && sectionId.isNotBlank()) {
+            viewModelScope.launch {
+                preferencesRepository.recordSectionOpen(targetSiteId, sectionId)
+            }
+        }
+    }
+
+    fun updateFilterQuery(query: String) {
+        filterQuery.value = query
+        // Clearing the box after a remote query had loaded leaves page-1 results that no longer
+        // correspond to the input. Reload the unfiltered first page so the list matches the state.
+        if (query.isBlank() && loadState.value.loadedQuery != null) {
+            triggerLoad(section = activeSection.value, remoteQuery = null, isRefresh = false)
+        }
+    }
+
+    fun submitRemoteFilter() {
+        val q = filterQuery.value.trim().takeIf { it.isNotEmpty() }
+        triggerLoad(section = activeSection.value, remoteQuery = q, isRefresh = false)
+    }
+
+    fun refresh() {
+        val q = filterQuery.value.trim().takeIf { it.isNotEmpty() }
+        triggerLoad(
+            section = activeSection.value,
+            remoteQuery = q,
+            isRefresh = loadState.value.rawEntries.isNotEmpty(),
+        )
+    }
+
+    fun loadNextPage() {
+        val snap = loadState.value
+        if (snap.isLoading || snap.isLoadingMore || snap.authGateRequired || !snap.hasMore) return
+        // Guard: page 2 must use the exact query that produced page 1. Mixing a freshly typed/cleared
+        // filter text with the retained page-1 results would silently change the result set mid-list.
+        if (snap.loadedQuery != null || filterQuery.value.trim().isNotEmpty()) return
+        val dirSource = plugin?.directorySource ?: return
+        val section = activeSection.value
+
+        paginateJob?.cancel()
+        paginateJob = viewModelScope.launch {
+            loadState.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
+            val nextPage = snap.currentPage + 1
+            try {
+                val incoming = withContext(dispatchers.io) {
+                    dirSource.loadDirectory(
+                        section = section,
+                        page = nextPage,
+                        query = snap.loadedQuery,
+                    )
+                }
+                loadState.update { state ->
+                    if (state.loadedQuery != snap.loadedQuery) return@update state
+                    val seen = state.rawEntries.mapTo(HashSet()) { "${it.id}:${it.url}" }
+                    val appended = incoming.filter { seen.add("${it.id}:${it.url}") }
+                    state.copy(
+                        isLoadingMore = false,
+                        paginationErrorMessage = null,
+                        rawEntries = if (appended.isEmpty()) state.rawEntries else state.rawEntries + appended,
+                        currentPage = nextPage,
+                        hasMore = appended.isNotEmpty(),
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (error: Throwable) {
+                loadState.update {
+                    it.copy(
+                        isLoadingMore = false,
+                        paginationErrorMessage = error.toBrowseErrorMessage(),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun triggerLoad(section: String, remoteQuery: String?, isRefresh: Boolean) {
+        loadJob?.cancel()
+        paginateJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val targetPlugin = plugin
+            val dirSource = targetPlugin?.directorySource
+            if (targetPlugin == null || dirSource == null) {
+                loadState.value = DirectoryLoadState(
+                    isLoading = false,
+                    errorMessage = "当前站点暂未提供目录索引",
+                )
+                return@launch
+            }
+
+            loadState.update { current ->
+                if (isRefresh && current.rawEntries.isNotEmpty()) {
+                    current.copy(isRefreshing = true, isLoading = false, isLoadingMore = false, errorMessage = null)
+                } else {
+                    DirectoryLoadState(isLoading = true)
+                }
+            }
+
+            try {
+                if (targetPlugin.authProvider.requiresAuthGate) {
+                    val auth = withContext(dispatchers.io) { targetPlugin.authProvider.currentAuthState() }
+                    if (!auth.isAuthenticated) {
+                        loadState.value = DirectoryLoadState(
+                            isLoading = false,
+                            authGateRequired = true,
+                        )
+                        return@launch
+                    }
+                }
+
+                val entries = withContext(dispatchers.io) {
+                    dirSource.loadDirectory(section = section, page = 1, query = remoteQuery)
+                }
+                val unique = entries.distinctBy { "${it.id}:${it.url}" }
+                loadState.value = DirectoryLoadState(
+                    isLoading = false,
+                    isRefreshing = false,
+                    authGateRequired = false,
+                    rawEntries = unique,
+                    currentPage = 1,
+                    hasMore = unique.size >= 12,
+                    loadedQuery = remoteQuery?.trim()?.takeIf { it.isNotEmpty() },
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (error: Throwable) {
+                val isAuth = error is SiteException.AuthRequired
+                loadState.update { current ->
+                    if (isRefresh && current.rawEntries.isNotEmpty() && !isAuth) {
+                        current.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            errorMessage = error.toBrowseErrorMessage(),
+                        )
+                    } else {
+                        DirectoryLoadState(
+                            isLoading = false,
+                            isRefreshing = false,
+                            authGateRequired = isAuth,
+                            errorMessage = error.toBrowseErrorMessage(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

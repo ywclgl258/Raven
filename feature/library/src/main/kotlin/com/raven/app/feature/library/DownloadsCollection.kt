@@ -1,0 +1,106 @@
+package com.raven.app.feature.library
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DownloadsCollection(
+    navigator: LibraryNavigator,
+    embedded: Boolean,
+    viewModel: DownloadsViewModel,
+    uiState: DownloadsUiState,
+    activeLayout: LibraryCollectionLayout,
+    listState: LazyListState,
+    gridState: LazyStaggeredGridState,
+    contentTopPadding: Dp,
+    effectiveSearchExpanded: Boolean,
+    controls: DownloadsScreenControls,
+) {
+    if (activeLayout == LibraryCollectionLayout.WATERFALL) {
+        DownloadsWaterfallContent(
+            uiState = uiState,
+            viewModel = viewModel,
+            navigator = navigator,
+            gridState = gridState,
+            contentTopPadding = contentTopPadding,
+            showInlineSearch = embedded,
+            searchExpanded = effectiveSearchExpanded,
+            onSearchExpandedChange = { controls.searchExpanded = it },
+            onMenuTarget = { controls.activeMenuTarget = it },
+            onOpenLayoutSheet = { controls.showLayoutSheet = true },
+            onOpenGroupManager = { controls.showGroupManager = true },
+            onCleanCompleted = {
+                controls.includePinnedInClean = false
+                controls.showCleanCompletedConfirm = true
+            },
+        )
+    } else {
+        DownloadsListContent(
+            uiState = uiState,
+            viewModel = viewModel,
+            navigator = navigator,
+            listState = listState,
+            contentTopPadding = contentTopPadding,
+            showInlineSearch = embedded,
+            searchExpanded = effectiveSearchExpanded,
+            onSearchExpandedChange = { controls.searchExpanded = it },
+            onMenuTarget = { controls.activeMenuTarget = it },
+            onOpenLayoutSheet = { controls.showLayoutSheet = true },
+            onOpenGroupManager = { controls.showGroupManager = true },
+            onCleanCompleted = {
+                controls.includePinnedInClean = false
+                controls.showCleanCompletedConfirm = true
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DownloadsContent(
+    navigator: LibraryNavigator,
+    modifier: Modifier,
+    embedded: Boolean,
+    viewModel: DownloadsViewModel,
+    uiState: DownloadsUiState,
+    activeLayout: LibraryCollectionLayout,
+    listState: LazyListState,
+    gridState: LazyStaggeredGridState,
+    contentTopPadding: Dp,
+    effectiveSearchExpanded: Boolean,
+    scrollFraction: Float,
+    topBarFrostedFraction: Float,
+    topBarHeightPx: MutableIntState,
+    controls: DownloadsScreenControls,
+) {
+    val colors = LocalRavenColors.current
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+            .testTag("downloads_screen"),
+    ) {
+        DownloadsCollection(
+            navigator, embedded, viewModel, uiState, activeLayout, listState, gridState,
+            contentTopPadding, effectiveSearchExpanded, controls,
+        )
+
+        DownloadsTopBar(
+            navigator, embedded, viewModel, uiState, activeLayout, effectiveSearchExpanded,
+            scrollFraction, topBarFrostedFraction, topBarHeightPx, controls,
+        )
+
+        DownloadsSelectionToolbar(viewModel, uiState, controls)
+    }
+}

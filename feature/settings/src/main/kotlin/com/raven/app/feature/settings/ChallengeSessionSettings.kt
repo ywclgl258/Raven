@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.raven.app.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
@@ -36,14 +38,90 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import org.koin.compose.koinInject
+import com.raven.app.core.model.SiteDescriptor
 
-/**
- * Settings Group 6 row + grouped BottomSheet for Strategy C1 visible challenge sessions.
- *
- * Shows sites declaring [SiteCapability.CHALLENGE_VERIFICATION] plus any active stored
- * `cf_clearance` sessions, letting users re-verify visibly or wipe stored clearance cookies
- * without touching account credentials.
- */
+@Composable
+internal fun ChallengeSiteRows(
+    onLaunchChallenge: (SiteId) -> Unit,
+    siteRegistry: SiteRegistry,
+    challengeSites: List<SiteDescriptor>,
+    activeSiteIds: Set<SiteId>,
+    onClear: (Pair<SiteId, String>) -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val displayIds = remember(challengeSites, activeSiteIds) {
+        (challengeSites.map { it.id } + activeSiteIds).distinct()
+    }
+    if (displayIds.isEmpty()) {
+        Text(
+            text = "当前暂无需要安全验证通道的在线站点，或尚未保存任何验证会话。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.inkSecondary,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+        )
+    } else {
+        RavenGroupedSection(title = "支持站点与活跃状态") {
+            displayIds.forEachIndexed { index, siteId ->
+                if (index > 0) RavenGroupedDivider()
+                val descriptor = siteRegistry.get(siteId)?.descriptor
+                val label = descriptor?.displayName ?: siteId.value
+                val active = siteId in activeSiteIds
+                RavenGroupedRow(
+                    title = label,
+                    subtitle = if (active) "已保存加密验证会话" else (descriptor?.defaultHost ?: "未验证"),
+                    trailingContent = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            RavenStatusPill(
+                                text = if (active) "已验证" else "未验证",
+                                tone = if (active) RavenStatusTone.SUCCESS else RavenStatusTone.NEUTRAL,
+                            )
+                            if (descriptor != null && SiteCapability.CHALLENGE_VERIFICATION in descriptor.capabilities) {
+                                RavenTextButton(
+                                    text = if (active) "重验" else "验证",
+                                    onClick = {
+                                        onLaunchChallenge(siteId)
+                                    },
+                                )
+                            }
+                            if (active) {
+                                RavenTextButton(
+                                    text = "清除",
+                                    onClick = { onClear(siteId to label) },
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ChallengeSessionsSheet(
+    onLaunchChallenge: (SiteId) -> Unit,
+    siteRegistry: SiteRegistry,
+    challengeSites: List<SiteDescriptor>,
+    activeSiteIds: Set<SiteId>,
+    onClear: (Pair<SiteId, String>) -> Unit,
+    onClose: () -> Unit,
+) {
+    RavenBottomSheet(
+        onDismissRequest = onClose,
+        title = "站点安全验证会话",
+        subtitle = "仅存储非身份 cf_clearance 凭证与对应 UA，绝不纳入备份或泄露至第三方",
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ChallengeSiteRows(onLaunchChallenge, siteRegistry, challengeSites, activeSiteIds, onClear)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChallengeSessionSettingsRow(
@@ -77,68 +155,18 @@ internal fun ChallengeSessionSettingsRow(
         modifier = Modifier.testTag("settings_challenge_sessions_row"),
     )
 
-    if (sheetOpen) {
-        val colors = LocalRavenColors.current
-        RavenBottomSheet(
-            onDismissRequest = { sheetOpen = false },
-            title = "站点安全验证会话",
-            subtitle = "仅存储非身份 cf_clearance 凭证与对应 UA，绝不纳入备份或泄露至第三方",
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val displayIds = remember(challengeSites, activeSiteIds) {
-                    (challengeSites.map { it.id } + activeSiteIds).distinct()
-                }
-                if (displayIds.isEmpty()) {
-                    Text(
-                        text = "当前暂无需要安全验证通道的在线站点，或尚未保存任何验证会话。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.inkSecondary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                    )
-                } else {
-                    RavenGroupedSection(title = "支持站点与活跃状态") {
-                        displayIds.forEachIndexed { index, siteId ->
-                            if (index > 0) RavenGroupedDivider()
-                            val descriptor = siteRegistry.get(siteId)?.descriptor
-                            val label = descriptor?.displayName ?: siteId.value
-                            val active = siteId in activeSiteIds
-                            RavenGroupedRow(
-                                title = label,
-                                subtitle = if (active) "已保存加密验证会话" else (descriptor?.defaultHost ?: "未验证"),
-                                trailingContent = {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        RavenStatusPill(
-                                            text = if (active) "已验证" else "未验证",
-                                            tone = if (active) RavenStatusTone.SUCCESS else RavenStatusTone.NEUTRAL,
-                                        )
-                                        if (descriptor != null && SiteCapability.CHALLENGE_VERIFICATION in descriptor.capabilities) {
-                                            RavenTextButton(
-                                                text = if (active) "重验" else "验证",
-                                                onClick = {
-                                                    sheetOpen = false
-                                                    onLaunchChallenge(siteId)
-                                                },
-                                            )
-                                        }
-                                        if (active) {
-                                            RavenTextButton(
-                                                text = "清除",
-                                                onClick = { pendingClearSite = siteId to label },
-                                            )
-                                        }
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
+    if (sheetOpen && pendingClearSite == null) {
+        ChallengeSessionsSheet(
+            onLaunchChallenge = { siteId ->
+                    sheetOpen = false
+                    onLaunchChallenge(siteId)
+                },
+            siteRegistry = siteRegistry,
+            challengeSites = challengeSites,
+            activeSiteIds = activeSiteIds,
+            onClear = { pendingClearSite = it },
+            onClose = { sheetOpen = false },
+        )
     }
 
     pendingClearSite?.let { (siteId, label) ->

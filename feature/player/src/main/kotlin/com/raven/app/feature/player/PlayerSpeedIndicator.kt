@@ -1,0 +1,104 @@
+package com.raven.app.feature.player
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+
+@Composable
+internal fun BoxScope.PlayerTemporarySpeedOverlay(
+    uiState: PlayerUiState,
+    onUnlockTempSpeed: () -> Unit,
+    showChrome: Boolean,
+) {
+    val colors = LocalRavenColors.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val motionReduced = LocalMotionReduced.current
+    // 3. Long-press temporary playback speed pill (supports upward-lock & click-to-cancel)
+    AnimatedVisibility(
+        visible = uiState.isTemporarySpeedActive,
+        enter = if (motionReduced) {
+            EnterTransition.None
+        } else {
+            fadeIn(tween(120, easing = RavenMotion.HarmonyDecelerationEasing)) +
+                scaleIn(initialScale = 0.92f, animationSpec = tween(150))
+        },
+        exit = if (motionReduced) {
+            ExitTransition.None
+        } else {
+            fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing))
+        },
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .then(if (uiState.isFullscreen) Modifier.statusBarsPadding() else Modifier)
+            .padding(top = if (showChrome) 64.dp else 14.dp, start = 16.dp, end = 16.dp),
+    ) {
+        val isLockedSpeed = uiState.isTemporarySpeedLocked
+        RavenFrostedBox(
+            shape = RavenShapes.PillShape,
+            reduceTransparency = reduceTransparency,
+            borderColor = if (isLockedSpeed) colors.crimson.copy(alpha = 0.65f) else colors.rimHighlight,
+            modifier = Modifier
+                .then(
+                    if (isLockedSpeed) {
+                        Modifier.clickable(role = Role.Button, onClick = onUnlockTempSpeed)
+                    } else {
+                        Modifier
+                    },
+                )
+                .testTag(PlayerTestTags.PLAYER_TEMP_SPEED_PILL),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = if (isLockedSpeed) RavenIcons.Filled.Lock else RavenIcons.Filled.FastForward,
+                    contentDescription = null,
+                    tint = colors.crimson,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = if (isLockedSpeed) {
+                        "${formatSpeedLabel(uiState.temporarySpeedValue)} 已锁定 · 点按取消"
+                    } else {
+                        "${formatSpeedLabel(uiState.temporarySpeedValue)} · 上滑锁定 · 左右调档"
+                    },
+                    style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.inkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
