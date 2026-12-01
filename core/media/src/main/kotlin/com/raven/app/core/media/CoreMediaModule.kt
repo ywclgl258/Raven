@@ -4,6 +4,7 @@ package com.raven.app.core.media
 
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.cast.LanCastManager
+import com.raven.app.core.media.download.ActiveReaderSessions
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.OfflineAutoCleanup
 import com.raven.app.core.media.download.DownloadNotificationPrivacy
@@ -135,6 +136,7 @@ val coreMediaModule: Module = module {
             context = androidContext(),
             transportFactory = get(),
             settingsDataStore = get(),
+            history = get(),
             dispatchers = get(),
             privateLibrary = get(),
             onStartingPlayback = { get<PlayerSessionController>().stopForAudio() },
@@ -229,6 +231,7 @@ val coreMediaModule: Module = module {
         )
     }
 
+    single { ActiveReaderSessions() }
     single {
         OfflineAutoCleanup(
             dao = get(),
@@ -236,6 +239,7 @@ val coreMediaModule: Module = module {
             downloads = get(),
             activeMediaKeys = {
                 buildSet {
+                    addAll(get<ActiveReaderSessions>().keys())
                     val video = get<PlayerSessionController>().state.value
                     if (video.isInitialized && video.siteId != null && !video.mediaId.isNullOrBlank()) {
                         add("${video.siteId.value}:${video.mediaId}")

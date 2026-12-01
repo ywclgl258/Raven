@@ -168,8 +168,8 @@ class HomeViewModel(
     private val allDescriptors: List<SiteDescriptor> = siteRegistry.allDescriptors()
     private val visibilityFlow = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
     private fun visibleDescriptors(policy: PrivateLibraryVisibility? = privateLibrary?.snapshot(includeUnlocked = true)): List<SiteDescriptor> =
-        if (policy == null) allDescriptors
-        else allDescriptors.filter { policy.allowsSite(it.id) }.ifEmpty { allDescriptors }
+        if (policy == null && privateLibrary != null) emptyList()
+        else allDescriptors.filter { policy?.allowsSite(it.id) != false }
     private val feedState = MutableStateFlow(HomeFeedLoadState())
     private val showSiteSwitchTutorial = MutableStateFlow(false)
     private val dismissedRestoreKey = MutableStateFlow<String?>(null)
@@ -283,6 +283,7 @@ class HomeViewModel(
         dismissedRestoreKey,
     ) { (settings, policy), local, network, tutorialVisible, dismissedKey ->
         val siteId = resolveActiveSiteId(settings.activeSiteId, policy)
+        if (siteId.isGlobal) return@combine HomeUiState(isLoading = false, errorMessage = "当前没有可见站点")
         val plugin = siteRegistry.get(siteId)
         val descriptor = plugin?.descriptor
         val supportsLanguage = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
@@ -438,10 +439,8 @@ class HomeViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
         initialValue = HomeUiState(
-            activeSite = allDescriptors.firstOrNull(),
-            allSites = allDescriptors,
             isLoading = true,
         ),
     )
@@ -521,7 +520,7 @@ class HomeViewModel(
     fun selectComicLanguage(language: ComicLanguage) {
         viewModelScope.launch {
             val currentSiteId = resolveActiveSiteId(preferencesRepository.currentSettings().activeSiteId)
-            preferencesRepository.setSiteLanguage(currentSiteId, language)
+            if (!currentSiteId.isGlobal) preferencesRepository.setSiteLanguage(currentSiteId, language)
         }
     }
 
@@ -549,6 +548,7 @@ class HomeViewModel(
             return
         }
         val (siteId, language) = loadedKey
+        if (visibleDescriptors().none { it.id == siteId }) return
         val plugin = siteRegistry.get(siteId) ?: return
         val feedSource = plugin.feedSource ?: return
 
@@ -700,7 +700,7 @@ class HomeViewModel(
         // Incognito (global or per-site) pauses saving browse progress.
         val settings = appSettingsSnapshot.value
         val siteId = resolveActiveSiteId(settings.activeSiteId)
-        if (settings.isIncognitoForSite(siteId)) return
+        if (siteId.isGlobal || settings.isIncognitoForSite(siteId)) return
         // Capture site + language at scroll time: waiting until the debounce fires lets a rapid
         // site switch pair this work id with the *new* site's key (cross-site contamination).
         val supportsLang = siteRegistry.get(siteId)?.descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
@@ -960,12 +960,7 @@ class HomeViewModel(
         preferred: SiteId,
         policy: PrivateLibraryVisibility? = privateLibrary?.snapshot(includeUnlocked = true),
     ): SiteId {
-        val visible = visibleDescriptors(policy)
-        return if (siteRegistry.get(preferred) != null && policy?.allowsSite(preferred) != false) {
-            preferred
-        } else {
-            visible.firstOrNull()?.id ?: preferred
-        }
+        return visibleDescriptors(policy).activeBrowseSite(preferred)
     }
 
     companion object {

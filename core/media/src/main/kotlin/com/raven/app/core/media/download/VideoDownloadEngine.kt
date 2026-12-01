@@ -67,7 +67,7 @@ class DeletionGenerationGuard {
     fun currentGeneration(id: String): Long = generations[id] ?: 0L
 
     /** Immutable snapshot of per-id generations, so a long scan can detect deletes started after it. */
-    fun snapshotGenerations(): Map<String, Long> = generations.toMap()
+    fun snapshotGenerations(): Map<String, Long> = generations.toMap().withDefault { 0L }
 
     fun isRemoving(id: String): Boolean = inFlightRemovals.containsKey(id)
 
@@ -440,6 +440,7 @@ class VideoDownloadEngine(
         return enqueueInternal(meta, stream, expectedGeneration = null)
     }
 
+    @Synchronized
     private fun enqueueInternal(
         meta: VideoDownloadMeta,
         stream: VideoStream,
@@ -546,21 +547,23 @@ class VideoDownloadEngine(
         }
         val meta = (current?.let(::decodeMeta) ?: recoverMetaFromDiskOrDb(id))
             ?: error("无法读取视频下载元数据")
-        if (current != null && current.state == Download.STATE_COMPLETED) {
-            withContext(dispatchers.main) {
-                runCatching { manager.removeDownload(id) }
-            }
-        }
         val freshStream = refreshStream(meta) ?: error("原清晰度 ${meta.quality} 暂不可用")
         val recheckState = runCatching { manager.downloadIndex.getDownload(id)?.state }.getOrNull()
         if (recheckState != null && recheckState != Download.STATE_FAILED && recheckState != Download.STATE_COMPLETED || id in submittedIds || generationGuard.isStale(id, generation)) {
             return@withContext false
         }
+        if (recheckState == Download.STATE_COMPLETED) {
+            // Media3 restarts a terminal download when the same id is added. Removing it first
+            // would run the user-deletion callback and erase the Room row during the retry.
+            downloadCaches.discardDamagedSpans(id)
+        }
         refreshedOnce.remove(id)
         withContext(dispatchers.main) {
-            enqueueInternal(meta, freshStream, expectedGeneration = generation)
+            if (generationGuard.isStale(id, generation) || id in submittedIds) false else {
+                enqueueInternal(meta.copy(headers = freshStream.headers), freshStream, expectedGeneration = generation)
+                true
+            }
         }
-        true
     }
 
     private suspend fun recoverMetaFromDiskOrDb(id: String): VideoDownloadMeta? {
@@ -597,6 +600,7 @@ class VideoDownloadEngine(
         )
     }
 
+    @Synchronized
     fun remove(id: String) {
         val removal = generationGuard.beginRemoval(id) ?: return
         refreshedOnce.remove(id)

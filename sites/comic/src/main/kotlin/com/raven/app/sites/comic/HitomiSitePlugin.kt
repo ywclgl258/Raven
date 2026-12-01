@@ -177,7 +177,7 @@ class HitomiSitePlugin(
 
     override val gallerySource: GallerySource = object : GallerySource {
         override suspend fun loadGalleryDetail(url: String): GalleryDetail = coroutineScope {
-            val id = extractGalleryId(url)
+            val id = extractGalleryId(url) ?: extractPageIdentity(url)?.first
                 ?: throw SiteException.ParseError("无法识别 Hitomi 画廊地址：$url", siteId = SiteId.HITOMI)
             val info = fetchGalleryInfo(id, forceRefresh = false)
             val routing = fetchRouting(forceRefresh = false)

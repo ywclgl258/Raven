@@ -228,7 +228,8 @@ $pureJvmTestTasks = @(
     ':sites:audio:test',
     ':sites:video:test',
     ':sites:comic:test',
-    ':sites:gallery:test'
+    ':sites:gallery:test',
+    ':tools:site-canary:test'
 )
 
 $fullJvmTestTasks = $pureJvmTestTasks + @('testDebugUnitTest')
@@ -261,6 +262,7 @@ try {
             $steps.Add(@{ Name = 'Static redlines (check-redlines)'; Action = { Invoke-RepoPowerShellScript 'scripts/check-redlines.ps1' @() } })
             $steps.Add(@{ Name = 'Detekt static analysis'; Action = { Invoke-Gradle @('detekt', '--no-daemon') } })
             $steps.Add(@{ Name = 'Full 19-module JVM unit tests'; Action = { Invoke-Gradle ($fullJvmTestTasks + @('--no-daemon')) } })
+            $steps.Add(@{ Name = 'Site canary alert tests'; Action = { & python -m unittest discover -s tools/site-canary/tests } })
             $steps.Add(@{ Name = 'Android Lint (lintDebug)'; Action = { Invoke-Gradle @('lintDebug', '--no-daemon') } })
             $steps.Add(@{ Name = 'Assemble Debug APK'; Action = { Invoke-Gradle @(':app:assembleDebug', '--no-daemon') } })
         }
@@ -269,6 +271,7 @@ try {
             $steps.Add(@{ Name = 'Static redlines (check-redlines)'; Action = { Invoke-RepoPowerShellScript 'scripts/check-redlines.ps1' @() } })
             $steps.Add(@{ Name = 'Detekt static analysis'; Action = { Invoke-Gradle @('detekt', '--no-daemon') } })
             $steps.Add(@{ Name = 'Full 19-module JVM unit tests'; Action = { Invoke-Gradle ($fullJvmTestTasks + @('--no-daemon')) } })
+            $steps.Add(@{ Name = 'Site canary alert tests'; Action = { & python -m unittest discover -s tools/site-canary/tests } })
             $steps.Add(@{ Name = 'Android Lint (lintDebug)'; Action = { Invoke-Gradle @('lintDebug', '--no-daemon') } })
             $steps.Add(@{ Name = 'Assemble Debug APK'; Action = { Invoke-Gradle @(':app:assembleDebug', '--no-daemon') } })
             $steps.Add(@{ Name = 'Compose screenshot verification (Roborazzi)'; Action = { Invoke-Gradle @('verifyRoborazziDebug', '--no-daemon', '--max-workers=2') } })

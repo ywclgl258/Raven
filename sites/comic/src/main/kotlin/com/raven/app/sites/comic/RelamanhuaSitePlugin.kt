@@ -394,7 +394,7 @@ class RelamanhuaSitePlugin(
             val directChapterUuid = parseChapterUuid(url)
 
             val chaptersResult = try {
-                Result.success(loadChapters(pathWord, groupsObj, throwIfAllFailed = true))
+                Result.success(loadChapters(pathWord, groupsObj))
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
@@ -676,86 +676,18 @@ class RelamanhuaSitePlugin(
     private suspend fun loadChapters(
         pathWord: String,
         groups: JsonObject?,
-        throwIfAllFailed: Boolean = true,
         forceRefresh: Boolean = false,
     ): List<CopyHotApiSupport.ChapterEntry> {
         if (!forceRefresh) {
             chapterListCache.get(pathWord)?.let { return it }
         }
-        val groupPairs = groups?.values?.mapNotNull { element ->
-            val obj = element as? JsonObject ?: return@mapNotNull null
-            val gPath = obj.safeString("path_word").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            gPath to obj.safeString("name")
-        }.orEmpty().ifEmpty { listOf("default" to "") }
-
-        val collected = LinkedHashMap<String, CopyHotApiSupport.ChapterEntry>()
-        var succeededGroups = 0
-        var firstError: Throwable? = null
-        // A group that stopped on a failure (rather than reaching its last page) leaves only a
-        // partial prefix; that must never be cached or reported as the complete chapter list.
-        var paginationTruncated = false
-
-        for ((groupPath, groupName) in groupPairs) {
-            var offset = 0
-            var groupSucceeded = false
-            var groupComplete = false
-            var pageCount = 0
-            while (pageCount < MAX_CHAPTER_PAGES) {
-                pageCount++
-                val results = try {
-                    api(
-                        path = "comic/$pathWord/group/$groupPath/chapters",
-                        query = listOf(
-                            "limit" to CHAPTER_PAGE_SIZE.toString(),
-                            "offset" to offset.toString(),
-                        ),
-                    )
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (error: Throwable) {
-                    if (firstError == null) firstError = error
-                    break
-                }
-                groupSucceeded = true
-                val list = results.safeArray("list").orEmpty()
-                if (list.isEmpty()) {
-                    groupComplete = true
-                    break
-                }
-                list.forEach { element ->
-                    val chapter = element as? JsonObject ?: return@forEach
-                    val uuid = chapter.safeString("uuid").takeIf { it.isNotBlank() } ?: return@forEach
-                    val name = chapter.safeString("name").ifBlank { uuid }
-                    val created = chapter.safeString("datetime_created").takeIf { it.isNotBlank() }
-                    collected.putIfAbsent(
-                        uuid,
-                        CopyHotApiSupport.ChapterEntry(
-                            uuid = uuid,
-                            name = name,
-                            groupPathWord = groupPath,
-                            groupName = groupName,
-                            datetimeCreated = created,
-                        ),
-                    )
-                }
-                val total = results.safeInt("total") ?: list.size
-                offset += list.size
-                if (offset >= total || list.size < CHAPTER_PAGE_SIZE) {
-                    groupComplete = true
-                    break
-                }
-            }
-            if (groupSucceeded) succeededGroups += 1
-            if (!groupComplete) paginationTruncated = true
-        }
-        if (throwIfAllFailed && succeededGroups == 0 && firstError != null) {
-            throw firstError
-        }
-        val chapters = collected.values.toList()
-        if (paginationTruncated) {
-            throw firstError ?: SiteException.ParseError(
-                message = "热辣漫画章节目录未能完整加载，请重试",
-                siteId = SiteId.RELAMANHUA,
+        val chapters = loadCopyHotChapters(descriptor, groups) { groupPath, offset, limit ->
+            api(
+                "comic/$pathWord/group/$groupPath/chapters",
+                listOf(
+                    "limit" to limit.toString(),
+                    "offset" to offset.toString(),
+                ),
             )
         }
         if (chapters.isNotEmpty()) {
@@ -766,7 +698,7 @@ class RelamanhuaSitePlugin(
 
     private suspend fun loadChapterFeed(pathWord: String, forceRefresh: Boolean = false): FeedPage {
         val results = fetchComicDetailResults(pathWord)
-        val chapters = loadChapters(pathWord, results.safeObject("groups"), throwIfAllFailed = true, forceRefresh = forceRefresh)
+        val chapters = loadChapters(pathWord, results.safeObject("groups"), forceRefresh = forceRefresh)
         val items = chapters.map { chapter ->
             MediaItem(
                 siteId = SiteId.RELAMANHUA,
@@ -897,8 +829,6 @@ class RelamanhuaSitePlugin(
         private const val WEB_COMIC_PREFIX = "/v2h5/details/comic"
 
         private const val PAGE_SIZE = 30
-        private const val CHAPTER_PAGE_SIZE = 100
-        private const val MAX_CHAPTER_PAGES = 50
         private const val MAX_HOST_ATTEMPTS = 4
         private const val DETAIL_CACHE_TTL_MS = 5 * 60 * 1_000L
         private const val CHAPTER_CACHE_TTL_MS = 30 * 60 * 1_000L

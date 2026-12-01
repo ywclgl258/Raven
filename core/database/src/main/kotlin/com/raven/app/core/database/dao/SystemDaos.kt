@@ -110,9 +110,20 @@ interface DownloadItemDao {
     }
 
     @Transaction
-    suspend fun upsertProjections(entities: List<DownloadItemEntity>) {
+    suspend fun mergeProjection(id: String, merge: (DownloadItemEntity?) -> DownloadItemEntity) {
+        upsert(merge(getById(id)))
+    }
+
+    @Transaction
+    suspend fun upsertProjections(entities: List<DownloadItemEntity>, pinnedQuery: LibraryQueryDao? = null) {
         if (entities.isEmpty()) return
-        val existingPinned = getAll().associate { it.id to it.pinnedKeep }
+        val existingPinned = if (pinnedQuery == null) {
+            getAll().associate { it.id to it.pinnedKeep }
+        } else {
+            entities.map { it.id }.distinct().chunked(500)
+                .flatMap { ids -> pinnedQuery.getDownloadPinnedStates(ids) }
+                .associate { it.id to it.pinnedKeep }
+        }
         upsertAll(entities.map { entity ->
             val pinnedKeep = existingPinned[entity.id] ?: entity.pinnedKeep
             entity.copy(pinnedKeep = pinnedKeep)

@@ -222,22 +222,31 @@ class CleanupAndStorageFixesTest {
             )
 
             val deletedCalls = mutableListOf<Pair<String, String>>()
+            val readers = ActiveReaderSessions()
+            val openKeys = mutableSetOf(ch3Kept.id)
+            val closeReader = readers.register { openKeys }
             val cleanup = OfflineAutoCleanup(
                 dao = dao,
                 preferences = prefs,
                 downloads = dummyCoordinator(),
                 clockMs = { now },
-                activeMediaKeys = { setOf("${SiteId.JMCOMIC.value}:s1:ch3") },
+                activeMediaKeys = readers::keys,
                 readingProgressDao = readingDao,
                 deleteAction = { id, sourceRoot ->
                     deletedCalls += id to sourceRoot
                     dao.deleteById(id)
+                    if (id == agedItem.id) openKeys.add(readCh.id)
                 },
             )
 
             val previewIds = cleanup.preview().map { it.id }.toSet()
             assertEquals(setOf(agedItem.id, ch2Excess.id, readCh.id), previewIds)
 
+            cleanup.run()
+            assertTrue(dao.getById(readCh.id) != null)
+            assertFalse(readCh.id in cleanup.preview().map { it.id })
+            closeReader()
+            assertTrue(readCh.id in cleanup.preview().map { it.id })
             cleanup.run()
 
             // Verify exact deleted IDs and that sourceRoot was passed verbatim!

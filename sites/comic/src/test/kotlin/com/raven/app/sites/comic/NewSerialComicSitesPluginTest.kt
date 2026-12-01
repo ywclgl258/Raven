@@ -241,8 +241,6 @@ class NewSerialComicSitesPluginTest {
 
     @Test
     fun `mangacopy and relamanhua never cache or report a truncated chapter list`() = runTest {
-        // CopyManga pages chapters 100 at a time, so a partial "page 1 only" result is only
-        // observable when the first page is FULL and the follow-up page fails.
         fun chapterPageJson(offset: Int, count: Int, total: Int = 200): String {
             val items = (0 until count).joinToString(",") { i ->
                 """{"uuid":"c${offset + i}","name":"第 ${offset + i + 1} 话"}"""
@@ -253,6 +251,7 @@ class NewSerialComicSitesPluginTest {
         // ---- CopyManga ----
         val http = FakeHttpClientAdapter()
         var failNextPage = true
+        var emptyNextPage = true
         var chapterCount = 200
         http.onMatch({ req -> req.url.contains("/api/v3/comic2/trunc-work") }) { req ->
             jsonResp(
@@ -264,8 +263,11 @@ class NewSerialComicSitesPluginTest {
             val offset = Regex("""offset=(\d+)""").find(req.url)?.groupValues?.get(1)?.toInt() ?: 0
             if (offset == 100 && failNextPage) {
                 SiteHttpResponse(code = 500, finalUrl = req.url, body = "boom".toByteArray())
+            } else if (offset == 50 && emptyNextPage) {
+                jsonResp(req, chapterPageJson(offset, 0, total = 0))
             } else {
-                jsonResp(req, chapterPageJson(offset, (chapterCount - offset).coerceIn(0, 100), chapterCount))
+                val limit = if (failNextPage) 100 else 50
+                jsonResp(req, chapterPageJson(offset, (chapterCount - offset).coerceIn(0, limit), chapterCount))
             }
         }
         val mangacopy = MangacopySitePlugin(http)
@@ -280,6 +282,9 @@ class NewSerialComicSitesPluginTest {
 
         // Recovery on the same work must return the full ordered list (nothing cached short).
         failNextPage = false
+        val copyRequest = FeedRequest(siteId = SiteId.MANGACOPY, section = "chapters", category = "trunc-work")
+        assertTrue(runCatching { mangacopy.feedSource.loadFeed(copyRequest) }.exceptionOrNull() is SiteException.ParseError)
+        emptyNextPage = false
         val recovered = mangacopy.feedSource.loadFeed(
             FeedRequest(siteId = SiteId.MANGACOPY, section = "chapters", category = "trunc-work"),
         )
@@ -296,6 +301,7 @@ class NewSerialComicSitesPluginTest {
         // ---- HotManga (relamanhua) ----
         val hot = FakeHttpClientAdapter()
         var failHotPage = true
+        var emptyHotPage = true
         hot.onMatch({ req -> req.url.contains("/api/v3/comic2/trunc-work") }) { req ->
             jsonResp(
                 req,
@@ -306,8 +312,10 @@ class NewSerialComicSitesPluginTest {
             val offset = Regex("""offset=(\d+)""").find(req.url)?.groupValues?.get(1)?.toInt() ?: 0
             if (offset == 100 && failHotPage) {
                 SiteHttpResponse(code = 500, finalUrl = req.url, body = "boom".toByteArray())
+            } else if (offset == 50 && emptyHotPage) {
+                jsonResp(req, chapterPageJson(offset, 0))
             } else {
-                jsonResp(req, chapterPageJson(offset, 100))
+                jsonResp(req, chapterPageJson(offset, if (failHotPage) 100 else 50))
             }
         }
         val rela = RelamanhuaSitePlugin(hot)
@@ -319,6 +327,9 @@ class NewSerialComicSitesPluginTest {
         assertNotNull("relamanhua truncated list must throw, got $hotError", hotError)
 
         failHotPage = false
+        val hotRequest = FeedRequest(siteId = SiteId.RELAMANHUA, section = "chapters", category = "trunc-work")
+        assertTrue(runCatching { rela.feedSource.loadFeed(hotRequest) }.exceptionOrNull() is SiteException.ParseError)
+        emptyHotPage = false
         val hotRecovered = rela.feedSource.loadFeed(
             FeedRequest(siteId = SiteId.RELAMANHUA, section = "chapters", category = "trunc-work"),
         )

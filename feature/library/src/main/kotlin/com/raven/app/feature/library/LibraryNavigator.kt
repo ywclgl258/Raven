@@ -40,6 +40,7 @@ interface LibraryNavigator {
         url: String,
         title: String = "",
         coverUrl: String = "",
+        queueToken: String? = null,
     )
 
     fun openGallery(
@@ -143,13 +144,14 @@ interface LibraryNavigator {
                 queueToken = queueToken,
             )
         } else if (item.kind.isAudio) {
-            // 音声自动分流：进入主 Activity 内的音声播放页。
+            if (offlineOnly) return
             openAudioWork(
                 siteId = item.siteId,
                 mediaId = item.id,
                 url = item.url,
                 title = item.title,
                 coverUrl = item.coverUrl,
+                queueToken = queueToken,
             )
         } else if (offlineOnly || queueToken != null || item.siteId.isLocal || startPage > 1) {
             openReader(

@@ -18,6 +18,7 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.playback.AudioPlaybackController
+import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.playback.AudioPlaybackState
 import com.raven.app.core.media.playback.AudioRepeatMode
 import com.raven.app.core.media.playback.AudioSleepTimerState
@@ -35,10 +36,7 @@ import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,6 +78,7 @@ data class AudioWorkUiState(
     val repeatMode: AudioRepeatMode = AudioRepeatMode.SEQUENTIAL,
     val sleepTimer: AudioSleepTimerState = AudioSleepTimerState(),
     val preferredSpeed: Float = 1.0f,
+    val autoContinueQueue: Boolean = false,
     val isFavorite: Boolean = false,
     val shelves: List<ShelfWithSummary> = emptyList(),
     val containingShelfIds: Set<String> = emptySet(),
@@ -247,12 +246,14 @@ class AudioWorkViewModel internal constructor(
     private val tagDictionary: TagDictionary = TagDictionary.default,
     private val preferencesRepository: PreferencesRepository? = null,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val queueStore: PlaybackQueueStore? = null,
 ) : ViewModel() {
 
     constructor(
         route: RavenRoute.AudioWork,
         siteRegistry: SiteRegistry,
         audioController: AudioPlaybackController,
+        queueStore: PlaybackQueueStore? = null,
         dispatchers: AppDispatchers = DefaultAppDispatchers(),
         favoriteRepository: FavoriteRepository? = null,
         shelfRepository: ShelfRepository? = null,
@@ -267,6 +268,7 @@ class AudioWorkViewModel internal constructor(
         route = route,
         siteRegistry = siteRegistry,
         playbackPort = ControllerAudioWorkPlaybackPort(audioController),
+        queueStore = queueStore,
         dispatchers = dispatchers,
         favoriteRepository = favoriteRepository,
         shelfRepository = shelfRepository,
@@ -280,20 +282,36 @@ class AudioWorkViewModel internal constructor(
     )
 
     private val siteId: SiteId = SiteId.of(route.siteId)
-    private val workKey: String = "${route.siteId}:${route.mediaId}"
+
+    val queue = queueStore?.currentSession?.map { session ->
+        session?.takeIf { it.token == route.queueToken && it.currentItem?.id == route.mediaId && it.currentItem?.siteId == siteId }
+    } ?: flowOf(null)
+
+    fun advanceQueue(open: (MediaItem, String) -> Unit) {
+        val store = queueStore ?: return
+        val previous = store.sessionFor(route.queueToken, siteId, route.mediaId) ?: return
+        val next = previous.nextItem ?: return
+        if (previous.offlineOnly || (privateLibrary != null && privateLibrary.snapshot()?.allowsMedia(next.siteId, next.id) != true)) {
+            _messages.tryEmit("当前无法打开下一项")
+            return
+        }
+        val advanced = store.advance(previous.token, siteId, route.mediaId) ?: return
+        try {
+            open(next, advanced.token)
+        } catch (_: Exception) {
+            store.restore(previous, advanced)
+            _messages.tryEmit("无法打开队列下一项")
+            return
+        }
+        if (uiState.value.isLoadedWorkActive) playbackPort.stop()
+    }
 
     private val contentState = MutableStateFlow(AudioWorkUiState(route = route))
     private val latestAppSettings = MutableStateFlow(AppSettings())
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-    private val backgroundScope: CoroutineScope by lazy {
-        CoroutineScope(SupervisorJob() + dispatchers.io)
-    }
-
     private var loadJob: Job? = null
-    private var lastSavedTrackIndex: Int = -1
-    private var lastSavedPositionMs: Long = -1L
 
     private val personalSliceFlow: Flow<AudioPersonalSlice> = run {
         val favFlow = favoriteRepository?.observeIsFavorite(siteId, FavoriteKind.AUDIO, route.mediaId)
@@ -359,6 +377,7 @@ class AudioWorkViewModel internal constructor(
             }
             content.copy(
                 playback = runtime.playback,
+                autoContinueQueue = appSettings.autoContinueQueue,
                 repeatMode = runtime.repeatMode,
                 sleepTimer = runtime.sleepTimer,
                 isFavorite = personal.isFavorite,
@@ -369,7 +388,6 @@ class AudioWorkViewModel internal constructor(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), contentState.value)
 
     init {
-        observeListeningProgress()
         load()
     }
 
@@ -417,6 +435,14 @@ class AudioWorkViewModel internal constructor(
                     )
                 }
                 cacheDetailTagsIfAllowed(resolvedMediaId, detail)
+                historyRepository?.observeWatchProgress(siteId, resolvedMediaId)?.collect { progress ->
+                    if (progress != null) {
+                        val (track, position) = resolveAudioResumeTarget(progress, detail.streams.size)
+                        contentState.update {
+                            it.copy(savedResume = if (track > 0 || position > 0L) AudioResumeTarget(track, position) else null)
+                        }
+                    }
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: SiteException) {
@@ -446,66 +472,6 @@ class AudioWorkViewModel internal constructor(
             if (!isIncognitoNow()) {
                 runCatching { repo.upsertTags(siteId, resolvedMediaId, allTags) }
             }
-        }
-    }
-
-    private fun observeListeningProgress() {
-        val repo = historyRepository ?: return
-        viewModelScope.launch {
-            playbackPort.state.collect { playback ->
-                if (playback == null || !isSameAudioWork(playback, workKey, contentState.value.resolvedCompositeKey)) {
-                    return@collect
-                }
-                if (playback.positionMs <= 0L && playback.currentTrackIndex == 0) return@collect
-                val trackChanged = playback.currentTrackIndex != lastSavedTrackIndex
-                val posDelta = abs(playback.positionMs - lastSavedPositionMs)
-                if (!trackChanged && playback.isPlaying && posDelta < AUDIO_PROGRESS_SAVE_DELTA_MS) {
-                    return@collect
-                }
-                persistListeningProgress(repo, playback)
-            }
-        }
-    }
-
-    private suspend fun persistListeningProgress(
-        repo: HistoryRepository,
-        playback: AudioPlaybackState,
-    ) {
-        if (isIncognitoNow()) return
-        if (privateLibrary?.snapshot()?.allowsMedia(siteId, playback.mediaId) == false) return
-        val detailItem = contentState.value.detail?.item
-        val totalTracks = playback.trackLabels.size.coerceAtLeast(1)
-        val completed = playback.currentTrackIndex >= totalTracks - 1 &&
-            playback.durationMs > 0L &&
-            playback.positionMs >= (playback.durationMs * 0.95).toLong()
-        val snapshot = WatchProgress(
-            siteId = siteId,
-            mediaId = detailItem?.id?.takeIf { it.isNotBlank() } ?: route.mediaId,
-            url = detailItem?.url?.takeIf { it.isNotBlank() } ?: playback.workUrl.ifBlank { route.url },
-            title = detailItem?.title?.takeIf { it.isNotBlank() } ?: playback.title.ifBlank { route.title },
-            coverUrl = detailItem?.coverUrl?.takeIf { it.isNotBlank() } ?: playback.coverUrl.ifBlank { route.coverUrl },
-            positionMs = playback.positionMs.coerceAtLeast(0L),
-            durationMs = playback.durationMs.coerceAtLeast(0L),
-            updatedAt = clockMs(),
-            completed = completed,
-            quality = "$TRACK_QUALITY_PREFIX${playback.currentTrackIndex}",
-        )
-        withContext(NonCancellable + dispatchers.io) {
-            runCatching { repo.saveWatchProgress(snapshot) }
-        }
-        lastSavedTrackIndex = playback.currentTrackIndex
-        lastSavedPositionMs = playback.positionMs
-        contentState.update {
-            it.copy(
-                savedResume = if (completed) {
-                    null
-                } else {
-                    AudioResumeTarget(
-                        trackIndex = playback.currentTrackIndex,
-                        positionMs = playback.positionMs.coerceAtLeast(0L),
-                    )
-                },
-            )
         }
     }
 
@@ -649,6 +615,7 @@ class AudioWorkViewModel internal constructor(
                 trackLabels = d.streams.map { it.label },
                 startTrackIndex = startTrackIndex.coerceIn(0, d.streams.lastIndex),
                 startPositionMs = startPositionMs.coerceAtLeast(0L),
+                queueToken = queueStore?.sessionFor(route.queueToken, siteId, route.mediaId)?.token,
             ),
         )
         if (abs(speed - 1.0f) >= 0.01f) {
@@ -756,23 +723,7 @@ class AudioWorkViewModel internal constructor(
         _messages.tryEmit("已停止音声播放")
     }
 
-    override fun onCleared() {
-        loadJob?.cancel()
-        val repo = historyRepository
-        val playback = playbackPort.state.value
-        if (repo != null && playback != null &&
-            isSameAudioWork(playback, workKey, contentState.value.resolvedCompositeKey) &&
-            (playback.positionMs > 0L || playback.currentTrackIndex > 0)
-        ) {
-            backgroundScope.launch {
-                runCatching { persistListeningProgress(repo, playback) }
-            }
-        }
-        super.onCleared()
-    }
-
     companion object {
-        private const val AUDIO_PROGRESS_SAVE_DELTA_MS: Long = 3_000L
         internal const val TRACK_QUALITY_PREFIX: String = "track:"
         val AUDIO_SPEED_PRESETS: List<Float> = listOf(0.75f, 0.85f, 1.0f, 1.15f, 1.25f, 1.5f, 2.0f)
         val AUDIO_SLEEP_TIMER_PRESETS_MINUTES: List<Int> = listOf(15, 30, 45, 60, 90)
@@ -829,12 +780,6 @@ private suspend fun loadSavedAudioProgress(
         }
     }.getOrNull()
 }
-
-private fun isSameAudioWork(
-    playback: AudioPlaybackState,
-    workKey: String,
-    resolvedKey: String,
-): Boolean = playback.compositeKey == workKey || playback.compositeKey == resolvedKey
 
 private fun resolveAudioMediaItem(
     detailItem: MediaItem?,

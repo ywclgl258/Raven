@@ -336,14 +336,15 @@ internal object CosersloveAlbumParser {
         return related.values.toList()
     }
 
-    private fun extractAdditionalAlbumPageUrls(document: Document, albumId: String): List<String> {
+    fun extractAdditionalAlbumPageUrls(document: Document, albumId: String): Map<Int, String> {
         val expectedBase = "/album/$albumId"
         val pages = LinkedHashMap<Int, String>()
         for (link in document.select(CosersloveParser.PAGINATION_LINK_SELECTOR)) {
-            val url = GalleryUrlUtils.resolveAbsoluteUrl(link.attr("href"), "${CosersloveParser.ORIGIN}/") ?: continue
+            val url = link.absUrl("href")
             val uri = GalleryUrlUtils.parseUri(url) ?: continue
             if (!uri.scheme.equals("https", ignoreCase = true) ||
                 !uri.host.equals(CosersloveParser.HOST, ignoreCase = true) ||
+                uri.rawUserInfo != null ||
                 (uri.port != -1 && uri.port != 443)
             ) continue
             val path = uri.rawPath.orEmpty().removeSuffix("/")
@@ -356,6 +357,6 @@ internal object CosersloveAlbumParser {
             } ?: continue
             pages.putIfAbsent(pageNum, url.substringBefore('#'))
         }
-        return pages.entries.sortedBy { it.key }.map { it.value }
+        return pages
     }
 }

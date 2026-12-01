@@ -1,0 +1,131 @@
+package com.raven.app
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.rule.GrantPermissionRule
+import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.security.PrivacyLockStore
+import com.raven.app.core.security.SoftwareAesGcmVaultCipher
+import com.raven.app.feature.settings.AppLockSessionCoordinator
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.koin.core.context.GlobalContext
+
+private const val TEST_PIN = "641982"
+
+class PendingHostStateAndroidTest {
+    private val compose = createEmptyComposeRule()
+    @get:Rule val rules: RuleChain = RuleChain
+        .outerRule(GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS))
+        .around(compose)
+
+    @Test
+    fun lockedShareSurvivesRecreationAndWaitsForExplicitConfirmationAfterUnlock() = withAppLocked { lock ->
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "https://nhentai.net/g/1/")
+        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+            awaitTag("raven_app_lock_overlay")
+            scenario.recreate()
+            awaitTag("raven_app_lock_overlay")
+            compose.onNodeWithTag("shared_link_confirm_button").assertDoesNotExist()
+            assertTrue(runBlocking { lock.verifyPin(TEST_PIN) })
+            awaitTag("shared_link_confirm_button")
+            compose.onNodeWithTag("gallery_detail_screen").assertDoesNotExist()
+            scenario.recreate()
+            awaitTag("shared_link_confirm_button")
+            compose.onNodeWithTag("shared_link_confirm_button").performClick()
+            awaitTag("gallery_detail_screen")
+            scenario.recreate()
+            awaitTag("gallery_detail_screen")
+            compose.onNodeWithTag("shared_link_confirm_button").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun authenticatedDownloadHandoffWaitsAcrossRecreationUntilUnlock() = withAppLocked { lock ->
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val intent = MainActivityIntentContract.createNavigateIntent(context, RavenRoute.Downloads())
+        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+            awaitTag("raven_app_lock_overlay")
+            scenario.recreate()
+            awaitTag("raven_app_lock_overlay")
+            compose.onNodeWithTag("downloads_screen").assertDoesNotExist()
+            assertTrue(runBlocking { lock.verifyPin(TEST_PIN) })
+            awaitTag("downloads_screen")
+        }
+    }
+
+    private fun awaitTag(tag: String) {
+        compose.waitUntil(15_000L) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun withAppLocked(test: (AppLockSessionCoordinator) -> Unit) {
+        val preferences = GlobalContext.get().get<PreferencesRepository>()
+        val lock = GlobalContext.get().get<AppLockSessionCoordinator>()
+        val vault = GlobalContext.get().get<PrivacyLockStore>()
+        assumeFalse("Requires an installation without an existing PIN", vault.hasPin())
+        val original = runBlocking { preferences.currentSettings() }
+        vault.setPin(TEST_PIN)
+        try {
+            runBlocking {
+                preferences.setAppLockEnabled(true)
+                preferences.setAppLockTimeoutSeconds(0)
+                lock.onSettingsLoaded(preferences.currentSettings())
+            }
+            lock.onAppBackgrounded(1L)
+            lock.onAppForegrounded(2L)
+            test(lock)
+        } finally {
+            vault.clearPin()
+            runBlocking {
+                preferences.setAppLockEnabled(original.appLockEnabled)
+                preferences.setAppLockTimeoutSeconds(original.appLockTimeoutSeconds)
+                lock.onSettingsLoaded(preferences.currentSettings())
+            }
+        }
+    }
+
+    @Test
+    fun largePendingSharesSurviveViaAuthenticatedPrivateCacheAndConsumedStateIsEmpty() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val directory = File(context.cacheDir, "pending-test-${UUID.randomUUID()}").apply { mkdir() }
+        val cipher = SoftwareAesGcmVaultCipher()
+        val state = PendingHostState(RavenRoute.Downloads(), "large private share ".repeat(10_000))
+        try {
+            val saved = Bundle()
+            PendingHostStateStorage(directory, cipher).write(saved, state)
+            val spill = directory.listFiles()!!.single()
+            assertFalse(spill.readBytes().decodeToString().contains("large private share"))
+            val recreated = PendingHostStateStorage(directory, cipher)
+            assertEquals(state, recreated.read(saved))
+            val consumed = Bundle()
+            recreated.write(consumed, PendingHostState())
+            assertNull(PendingHostStateStorage(directory, cipher).read(consumed))
+            assertFalse(spill.exists())
+        } finally {
+            directory.listFiles()?.forEach { it.delete() }
+            directory.delete()
+        }
+    }
+}

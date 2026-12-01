@@ -598,17 +598,24 @@ class PlayerUpgradesAndAudioWorkTest {
         assertTrue(vm.uiState.value.containingShelfIds.isNotEmpty())
         assertTrue(vm.uiState.value.shelves.any { it.shelf.name == "助眠精选" })
 
-        // 5. Explicitly starting playback and emitting progress persists to HistoryRepository
+        // The playback controller writes history even when no detail page exists.
         vm.playPrimaryAction()
         advanceUntilIdle()
         assertEquals(1, fakeAudio.playCalls.size)
-        fakeAudio.emitProgress(trackIndex = 1, positionMs = 42_000L, durationMs = 180_000L)
+        harness.historyRepository.saveWatchProgress(
+            WatchProgress(
+                siteId = audioSite,
+                mediaId = "rj1001",
+                url = detail.item.url,
+                title = detail.item.title,
+                positionMs = 42_000L,
+                durationMs = 180_000L,
+                quality = "track:1",
+                updatedAt = harness.nowMs,
+            ),
+        )
         advanceUntilIdle()
-        val savedProgress = harness.historyRepository.getWatchProgress(audioSite, "rj1001")
-        assertNotNull(savedProgress)
-        assertEquals(42_000L, savedProgress!!.positionMs)
-        assertEquals("track:1", savedProgress.quality)
-        assertEquals(1 to 42_000L, AudioWorkViewModel.resolveAudioResumeTarget(savedProgress, trackCount = 2))
+        assertEquals(AudioResumeTarget(1, 42_000L), vm.uiState.value.savedResume)
 
         collectUi.cancel()
     }

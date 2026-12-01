@@ -3,6 +3,7 @@ package com.raven.app.core.media.reader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
+import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
@@ -34,6 +35,7 @@ internal class GalleryDownloadAudit(
     private val resolveReadingRoot: (SiteId, String) -> String,
     private val readDiskBook: (File, SiteId?, String?) -> DiskBook?,
     private val atomicWrite: (File, ByteArray) -> Unit,
+    private val mergeDownloadLinks: (File, Map<Int, String>) -> Unit,
 ) {
     suspend fun audit(
         siteId: SiteId,
@@ -73,6 +75,11 @@ internal class GalleryDownloadAudit(
         check(audit.validPages.toSet().containsAll(requestedPages)) { "图集下载尚未完整保存" }
         ctx.ensureActive()
 
+        writeCompletion(folder, audit, requestedPages)
+        audit
+    }
+
+    private fun writeCompletion(folder: File, audit: GalleryAudit, requestedPages: Set<Int>) {
         if (audit.isComplete) {
             atomicWrite(File(folder, "readme.txt"), GalleryPageRepository.RECOVERY_NOTE.toByteArray())
             val selFile = File(folder, "selection.json")
@@ -86,13 +93,54 @@ internal class GalleryDownloadAudit(
                 File(folder, "selection.json"),
                 json.encodeToString(SelectionManifest.serializer(), manifest).toByteArray(),
             )
-            File(folder, "complete").delete()
+            val complete = File(folder, "complete")
+            check(!complete.exists() || complete.delete()) { "无法移除旧的整本标记" }
             atomicWrite(
                 File(folder, "readme.txt"),
                 ("此图集为部分保存，有效图页 ${audit.validPages.size} / ${audit.totalPages}。\n\n${GalleryPageRepository.RECOVERY_NOTE}").toByteArray(),
             )
         }
-        audit
+    }
+
+    /** Import verified image bytes and regenerate completion metadata from the destination's actual pages. */
+    suspend fun importBook(
+        stagedFolder: File, siteId: SiteId, mediaId: String, kind: DownloadKind, layout: StorageLayout,
+    ): DiskSidecarRecord = withContext(dispatchers.io) {
+        val incoming = requireNotNull(readDiskBook(stagedFolder, siteId, mediaId)) { "图集清单与所选作品不符" }
+        val item = incoming.detail.item
+        val expectedKind = if (item.kind == MediaKind.PHOTO) DownloadKind.PHOTO else DownloadKind.COMIC
+        require(item.kind.isGallery && kind == expectedKind) { "传入图集类型与所选作品不符" }
+        val ctx = currentCoroutineContext()
+        val pages = incoming.audit { ctx.ensureActive() }
+        val requested = if (pages.isComplete) pages.validPages else incoming.selection
+        require(requested.isNotEmpty() && pages.validPages.toSet().containsAll(requested)) { "图集选页缺失或损坏" }
+        require(!incoming.hasCompleteMarker || pages.isComplete) { "整本图集存在缺页" }
+
+        val folder = bookFolder(siteId, mediaId, layout)
+        val existing = readDiskBook(folder, siteId, mediaId)
+        require(existing == null || existing.detail.pageCount == pages.totalPages) { "本地与传入图集的页数不同" }
+        require(existing == null || existing.detail.item.kind == item.kind) { "本地与传入图集类型不符" }
+        if (existing == null) {
+            atomicWrite(File(folder, "book.json"), json.encodeToString(GalleryDetail.serializer(), incoming.detail).toByteArray())
+        }
+        val addedLinks = mutableMapOf<Int, String>()
+        for (index in pages.validPages) {
+            ctx.ensureActive()
+            if (existing?.page(index)?.isValid(requireAndroidImageDecoder) == true) continue
+            val saved = requireNotNull(incoming.page(index))
+            val bytes = requireNotNull(readBoundedBytes(saved.file, GalleryPageRepository.MAX_GALLERY_IMAGE_BYTES))
+            val key = downloadPageFileKey(saved.page.pageUrl, index)
+            writeSavedPage(folder, key, saved.page, bytes, json)
+            addedLinks[index] = saved.page.pageUrl
+        }
+        if (addedLinks.isNotEmpty()) mergeDownloadLinks(folder, addedLinks)
+        val merged = requireNotNull(readDiskBook(folder, siteId, mediaId))
+        val mergedPages = merged.audit { ctx.ensureActive() }
+        check(mergedPages.validPages.toSet().containsAll(requested)) { "导入的图页未完整保存" }
+        writeCompletion(folder, mergedPages, (requested + merged.selection).toSet())
+        if (layout.location == StorageLocation.SHARED) storage.noteSharedGallery("${siteId.value}/${folder.name}")
+        val committed = requireNotNull(readDiskBook(folder, siteId, mediaId))
+        recoveryRecord(committed, mergedPages, layout.root.absolutePath)
     }
 
     suspend fun remove(
@@ -119,7 +167,10 @@ internal class GalleryDownloadAudit(
         sourceRoot: String,
     ): DiskSidecarRecord? {
         val diskBook = readDiskBook(folder, siteId, null) ?: return null
-        val audit = diskBook.audit()
+        return recoveryRecord(diskBook, diskBook.audit(), sourceRoot)
+    }
+
+    private fun recoveryRecord(diskBook: DiskBook, audit: GalleryAudit, sourceRoot: String): DiskSidecarRecord {
         val isWhole = diskBook.hasCompleteMarker && audit.isComplete
         val intactSelection = if (isWhole) {
             emptyList()
@@ -131,10 +182,10 @@ internal class GalleryDownloadAudit(
         val selectionComplete = !isWhole && intactSelection.isNotEmpty()
         val item = diskBook.detail.item
         val kind = if (item.kind == MediaKind.PHOTO) DownloadKind.PHOTO else DownloadKind.COMIC
-        val updatedAt = folder.listFiles().orEmpty().maxOfOrNull { it.lastModified() } ?: System.currentTimeMillis()
+        val updatedAt = diskBook.folder.listFiles().orEmpty().maxOfOrNull { it.lastModified() } ?: System.currentTimeMillis()
         return DiskSidecarRecord(
             kind = kind,
-            siteId = siteId,
+            siteId = item.siteId,
             mediaId = item.id,
             title = item.title,
             url = item.url,
@@ -154,6 +205,7 @@ internal class GalleryDownloadAudit(
             // Reported even when incomplete so a reinstall keeps the user's picked range instead
             // of silently widening the task to the whole book.
             declaredSelection = diskBook.selection,
+            validPages = if (isWhole) emptyList() else audit.validPages,
         )
     }
 

@@ -94,6 +94,11 @@ internal class PlayerQueueController(
             notice("请先解锁私密空间")
             return false
         }
+        if (item.kind.isAudio && selected.offlineOnly) {
+            store.restore(previous, selected)
+            notice("音声暂不支持离线播放")
+            return false
+        }
         switchInFlightKey = target.compositeKey
         if (item.kind.isVideo) {
             val args = PlayerLaunchArgs.fromMediaItem(
@@ -108,7 +113,8 @@ internal class PlayerQueueController(
                 runCatching { persistProgress(target, true) }
             }
             emitSideEffect(
-                PlayerSideEffect.OpenGalleryFromQueue(
+                if (item.kind.isAudio) PlayerSideEffect.OpenAudioFromQueue(item, selected.token)
+                else PlayerSideEffect.OpenGalleryFromQueue(
                     item = item,
                     offlineOnly = selected.offlineOnly,
                     queueToken = selected.token,

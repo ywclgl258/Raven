@@ -3,6 +3,8 @@ package com.raven.app.core.database
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import com.raven.app.core.database.dao.PrivateLibraryDao
+import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.database.repository.BackupDataRepository
@@ -19,6 +21,7 @@ import com.raven.app.core.model.TimeBookmark
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +46,7 @@ class BackupRestoreIntegrityTest {
         tagDictionaryRepository: com.raven.app.core.database.repository.TagDictionaryRepository? = null,
         transactionRunner: DatabaseTransactionRunner = db.transactionRunner,
         clock: () -> Long = { 42_000L },
+        privateLibrary: PrivateLibraryAccess? = null,
     ): BackupDataRepository = BackupDataRepository(
         watchProgressDao = db.watchProgress,
         readingProgressDao = db.readingProgress,
@@ -66,7 +70,41 @@ class BackupRestoreIntegrityTest {
         tagTranslationDao = db.tagTranslations,
         tagDictionaryRepository = tagDictionaryRepository,
         backupRestoreJournalDao = db.backupRestoreJournal,
+        privateLibrary = privateLibrary,
     )
+
+    @Test
+    fun `locked export clears a hidden cover and preserves its source shelf`() = runTest {
+        val db = FakeRavenDb()
+        val settings = SettingsDataStore(InMemoryPreferencesDataStore())
+        settings.setSiteHidden(SiteId.NHENTAI, true)
+        val dao = object : PrivateLibraryDao {
+            override fun observeHiddenLibrary() = flowOf(emptyList<PrivateLibraryIdentity>())
+            override suspend fun readHiddenLibrary() = emptyList<PrivateLibraryIdentity>()
+        }
+        val access = PrivateLibraryAccess(settings, dao, backgroundScope)
+        val cover = ShelfItem("public", SiteId.NHENTAI, "7", "https://nhentai.net/g/7/", MediaKind.COMIC, "Book", addedAt = 1)
+        db.shelves.upsert(Shelf(id = "public", name = "Public", coverCompositeKey = cover.compositeKey).toEntity())
+        db.shelfItems.upsertAll(listOf(cover.toEntity()))
+        val repository = repo(db, settingsStore = settings, privateLibrary = access)
+        val locked = repository.exportPayload()
+        assertNull(locked.shelves.single { it.id == "public" }.coverCompositeKey)
+        assertTrue(locked.shelfItems.isEmpty())
+        access.unlock()
+        val unlocked = repository.exportPayload()
+        assertEquals(cover.compositeKey, unlocked.shelves.single { it.id == "public" }.coverCompositeKey)
+        assertEquals(cover.compositeKey, unlocked.shelfItems.single().compositeKey)
+        for (payload in listOf(locked, unlocked)) {
+            val destination = repo(FakeRavenDb())
+            destination.applyBackup(payload)
+            val restored = destination.exportPayload()
+            assertEquals(
+                payload.shelves.single { it.id == "public" }.coverCompositeKey,
+                restored.shelves.single { it.id == "public" }.coverCompositeKey,
+            )
+            assertEquals(payload.shelfItems, restored.shelfItems)
+        }
+    }
 
     @Test
     fun `local file cover survives in database but is scrubbed from the exported payload`() = runTest {

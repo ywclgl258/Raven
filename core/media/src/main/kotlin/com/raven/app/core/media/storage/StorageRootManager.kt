@@ -112,6 +112,8 @@ data class DiskSidecarRecord(
     @Transient val intactSelection: List<Int> = emptyList(),
     /** Pages the user explicitly picked, even when not all of them are on disk yet. */
     @Transient val declaredSelection: List<Int> = emptyList(),
+    /** Verified page indices of a partial book, used to count progress for a selected subset. */
+    @Transient val validPages: List<Int> = emptyList(),
 ) {
     val compositeDownloadId: String
         get() = if (kind == DownloadKind.VIDEO) {
@@ -313,7 +315,7 @@ class StorageRootManager(
             listOf(target.videoCacheDir, target.videoMetaDir, target.comicsDir, target.localLibraryDir)
         }
         dirs.forEach { dir ->
-            check(dir.isDirectory || dir.mkdirs()) { "无法创建下载目录：${dir.path}" }
+            check(dir.mkdirs() || dir.isDirectory) { "无法创建下载目录：${dir.path}" }
         }
         if (location == StorageLocation.SHARED) {
             val nomedia = File(target.root, ".nomedia")
@@ -698,7 +700,7 @@ class StorageRootManager(
             val temp = File(parent, "${dst.name}.importing")
             ensureConfined(destination.root, temp)
             try {
-                check(parent.isDirectory || parent.mkdirs()) { "无法创建目录：${parent.path}" }
+                check(parent.mkdirs() || parent.isDirectory) { "无法创建目录：${parent.path}" }
                 val copyDigest = MessageDigest.getInstance("SHA-256")
                 val srcDigest = MessageDigest.getInstance("SHA-256")
                 src.inputStream().use { input ->

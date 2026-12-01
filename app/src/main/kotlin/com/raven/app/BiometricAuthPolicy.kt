@@ -141,6 +141,7 @@ internal fun resolveActiveAudioWorkRoute(
         url = playback.workUrl,
         title = playback.title,
         coverUrl = playback.coverUrl,
+        queueToken = playback.queueToken,
     )
 }
 

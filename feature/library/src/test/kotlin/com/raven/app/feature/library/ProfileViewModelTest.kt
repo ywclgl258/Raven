@@ -388,7 +388,7 @@ private fun LibraryTestHarness.profileViewModel(): ProfileViewModel = ProfileVie
 )
 
 private class RecordingLibraryNavigator : LibraryNavigator {
-    override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = Unit
+    override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, queueToken: String?) = Unit
 
     var historyCount: Int = 0
     var openedSmartShelfId: String? = null

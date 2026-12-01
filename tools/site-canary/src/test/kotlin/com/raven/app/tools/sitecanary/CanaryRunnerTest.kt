@@ -70,6 +70,30 @@ class CanaryRunnerTest {
     }
 
     @Test
+    fun `a detail that exhausts the fetch budget is skipped while a real search failure is reported`() = runTest {
+        val post = "/2026/11/05/sample/"
+        val site = productionRegistry(FixtureHttp { request ->
+            val uri = URI(request.url)
+            if (uri.query != null) {
+                SiteHttpResponse(503, request.url)
+            } else {
+                val html = if (uri.path == "/") {
+                    """<article class="post"><h2 class="entry-title"><a href="$post">Sample</a></h2></article>"""
+                } else {
+                    """<article><div class="entry-content"><figure><img src="https://cdn.example.net/p.webp"></figure></div></article>
+                       <div class="page-links"><a class="post-page-numbers" href="${post}25/">25</a></div>"""
+                }
+                SiteHttpResponse(200, request.url, body = html.toByteArray())
+            }
+        }).require(SiteId.EVERIA)
+        val probes = CanaryRunner(listOf(site)).run().sites.single().probes
+        assertEquals(listOf("passed", "failed", "skipped"), probes.map { it.outcome })
+        assertEquals("request-budget-exhausted", probes.last().reason)
+        assertEquals(24, probes.last().http.size)
+        assertEquals("Network", probes[1].siteException)
+    }
+
+    @Test
     fun `stage timeout still lets the site search and sample one detail`() = runTest {
         val registry = productionRegistry(FixtureHttp { request ->
             val path = URI(request.url).path
@@ -122,6 +146,7 @@ class CanaryRunnerTest {
         private val exchange: suspend (SiteHttpRequest) -> SiteHttpResponse,
     ) : HttpClientAdapter {
         override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+            currentCoroutineContext()[ProbeTrace]?.reserveRequest()
             val response = exchange(request)
             currentCoroutineContext()[ProbeTrace]?.record(URI(request.url).host, response.code)
             return response

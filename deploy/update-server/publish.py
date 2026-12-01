@@ -44,7 +44,6 @@ cached that URL.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import dataclasses
 import hashlib
 import json
@@ -180,8 +179,7 @@ def load_published_manifest(manifest_path: Path) -> dict | None:
 class PublishLock:
     """Exclusive publisher lock.
 
-    POSIX uses ``flock`` so a released lock cannot be stolen; Windows (local testing only) falls
-    back to an ``O_EXCL`` lock file recording the owner pid and reclaims stale entries.
+    The OS releases the file lock when the owning process exits, including after a crash.
     """
 
     def __init__(self, path: Path) -> None:
@@ -190,58 +188,26 @@ class PublishLock:
 
     def __enter__(self) -> "PublishLock":
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        if os.name == "posix":
-            import fcntl
+        fd = os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            if os.name == "nt":
+                import msvcrt
 
-            fd = os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600)
-            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                os.close(fd)
-                raise PublishError("另一个发布进程正持有发布锁，请稍后重试") from None
-            self._fd = fd
-            return self
-        for _ in range(2):
-            try:
-                fd = os.open(self._path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            except FileExistsError:
-                if self._reclaim_stale():
-                    continue
-                raise PublishError("另一个发布进程正持有发布锁，请稍后重试") from None
-            os.write(fd, str(os.getpid()).encode("ascii"))
-            self._fd = fd
-            return self
-        raise PublishError("无法获取发布锁")
-
-    def _reclaim_stale(self) -> bool:
-        try:
-            owner = int(self._path.read_text(encoding="ascii", errors="ignore").strip() or "-1")
         except OSError:
-            return True
-        if owner <= 0:
-            return True
-        try:
-            os.kill(owner, 0)
-        except ProcessLookupError:
-            self._path.unlink(missing_ok=True)
-            return True
-        except OSError:
-            return False
-        return False
+            os.close(fd)
+            raise PublishError("另一个发布进程正持有发布锁，请稍后重试") from None
+        self._fd = fd
+        return self
 
     def __exit__(self, *_exc_info: object) -> None:
-        fd = self._fd
-        self._fd = None
-        if fd is None:
-            return
-        if os.name == "posix":
-            import fcntl
-
-            with contextlib.suppress(OSError):
-                fcntl.flock(fd, fcntl.LOCK_UN)
-        os.close(fd)
-        if os.name != "posix":
-            self._path.unlink(missing_ok=True)
+        if self._fd is not None:
+            os.close(self._fd)
+            self._fd = None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -355,7 +321,6 @@ def _run_checked(command: list[str], *, what: str) -> str:
         completed = subprocess.run(
             command,
             capture_output=True,
-            text=True,
             timeout=TOOL_TIMEOUT_SECONDS,
             check=False,
         )
@@ -363,7 +328,10 @@ def _run_checked(command: list[str], *, what: str) -> str:
         raise PublishError(f"{what} 无法执行：{error}") from error
     except subprocess.TimeoutExpired as error:
         raise PublishError(f"{what} 执行超时（{TOOL_TIMEOUT_SECONDS}s）") from error
-    output = (completed.stdout + completed.stderr).strip()
+    try:
+        output = "\n".join(stream.decode("utf-8") for stream in (completed.stdout, completed.stderr)).strip()
+    except UnicodeDecodeError as error:
+        raise SignatureError(f"{what} 输出不是有效的 UTF-8") from error
     if completed.returncode != 0:
         raise SignatureError(f"{what} 失败（退出码 {completed.returncode}）：\n{output[:2000]}")
     return output

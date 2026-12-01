@@ -204,7 +204,9 @@ fun ReaderScreen(
         session.setReaderBrightness(snapshot.effectiveBrightnessFloat)
         session.setKeepScreenOn(snapshot.preferences.keepScreenOn)
         val unregisterKeyboard = currentRegisterKeyboardHandler { event -> currentKeyboardHandler(event) }
+        val releaseDownloads = viewModel.protectOpenDownloads()
         onDispose {
+            releaseDownloads()
             unregisterKeyboard()
             viewModel.flushProgress()
             session.release()

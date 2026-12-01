@@ -135,20 +135,15 @@ class DownloadStateRepository(
                 updatedAt = item.updatedAt.takeIf { it > 0L } ?: now,
             ).toEntity()
         }
-        if (libraryQueryDao != null) {
-            val existingPinned = entities.map { it.id }
-                .distinct()
-                .chunked(SQLITE_BIND_CHUNK_SIZE)
-                .flatMap { chunk -> libraryQueryDao.getDownloadPinnedStates(chunk) }
-                .associate { it.id to it.pinnedKeep }
-            downloadItemDao.upsertAll(
-                entities.map { entity ->
-                    val pinnedKeep = existingPinned[entity.id] ?: entity.pinnedKeep
-                    entity.copy(pinnedKeep = pinnedKeep)
-                },
-            )
-        } else {
-            downloadItemDao.upsertProjections(entities)
+        downloadItemDao.upsertProjections(entities, libraryQueryDao)
+    }
+
+    /** Read the current task and merge verified import data in the same write transaction. */
+    suspend fun mergeImport(id: String, merge: (DownloadItem?) -> DownloadItem) {
+        downloadItemDao.mergeProjection(id) { current ->
+            val merged = merge(current?.toDomain())
+            require(merged.id == id)
+            merged.toEntity()
         }
     }
 
@@ -234,7 +229,4 @@ class DownloadStateRepository(
         downloadItemDao.deleteByStatus(status)
     }
 
-    companion object {
-        private const val SQLITE_BIND_CHUNK_SIZE: Int = 500
-    }
 }

@@ -3,13 +3,62 @@ package com.raven.app.core.database
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.raven.app.core.database.dao.DownloadPinnedRow
+import com.raven.app.core.database.dao.LibraryQueryDao
+import com.raven.app.core.database.repository.DownloadStateRepository
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.DownloadStatus
+import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class OfflineCleanupQueryTest {
+    @Test
+    fun pinRequestedDuringDiskProjectionSurvivesBatchCommit() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val room = Room.inMemoryDatabaseBuilder(context, RavenDatabase::class.java).build()
+        val hasTransaction = CompletableDeferred<Boolean>()
+        val resumeScan = CompletableDeferred<Unit>()
+        val realQuery = room.libraryQueryDao()
+        val query = object : LibraryQueryDao by realQuery {
+            override suspend fun getDownloadPinnedStates(ids: List<String>): List<DownloadPinnedRow> {
+                val result = realQuery.getDownloadPinnedStates(ids)
+                hasTransaction.complete(room.inTransaction())
+                resumeScan.await()
+                return result
+            }
+        }
+        try {
+            val repo = DownloadStateRepository(room.downloadItemDao(), libraryQueryDao = query)
+            val item = DownloadItem("test:movie", SiteId.R34V, "movie", "", "Movie", kind = DownloadKind.VIDEO, status = DownloadStatus.QUEUED)
+            repo.upsert(item)
+            withTimeout(10_000) {
+                val scan = async { repo.upsertAll(listOf(item.copy(status = DownloadStatus.COMPLETED))) }
+                val readInTransaction = hasTransaction.await()
+                val pin = async(start = CoroutineStart.UNDISPATCHED) { repo.setPinnedKeep(item.id, true) }
+                resumeScan.complete(Unit)
+                scan.await()
+                pin.await()
+                assertTrue("pin lookup must share the projection's write transaction", readInTransaction)
+            }
+            val projected = requireNotNull(repo.getById(item.id))
+            assertTrue(projected.pinnedKeep)
+            assertEquals(DownloadStatus.COMPLETED, projected.status)
+        } finally {
+            resumeScan.complete(Unit)
+            room.close()
+        }
+    }
+
     @Test
     fun protectsEveryOptedOutDownload() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

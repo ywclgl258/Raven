@@ -64,6 +64,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.delay
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -92,6 +97,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ambientHeroGlow
 import com.raven.app.core.designsystem.theme.extractAmbientCoverColor
+import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
@@ -122,11 +128,14 @@ fun AudioWorkScreen(
     onBack: () -> Unit,
     onOpenSearch: (String) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
+    onOpenQueueItem: (MediaItem, String) -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val density = LocalDensity.current
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
+    val queue by viewModel.queue.collectAsStateWithLifecycle(initialValue = null)
+    AudioQueuePlaybackEffects(viewModel, ui, queue, onOpenQueueItem)
     var activeSheet by remember { mutableStateOf<AudioWorkSheet?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val compactListState = rememberLazyListState()
@@ -275,6 +284,11 @@ fun AudioWorkScreen(
                 }
             },
             actions = {
+                if (queue?.hasNext == true) {
+                    IconButton(onClick = { viewModel.advanceQueue(onOpenQueueItem) }) {
+                        Icon(RavenIcons.Filled.SkipNext, contentDescription = "播放队列下一项")
+                    }
+                }
                 AudioWorkTopBarActions(
                     ui = ui,
                     onToggleFavorite = viewModel::toggleFavorite,
@@ -315,6 +329,34 @@ fun AudioWorkScreen(
         viewModel = viewModel,
         onDismiss = { activeSheet = null },
     )
+}
+
+@Composable
+private fun AudioQueuePlaybackEffects(
+    viewModel: AudioWorkViewModel,
+    ui: AudioWorkUiState,
+    queue: PlaybackQueueSession?,
+    onOpenQueueItem: (MediaItem, String) -> Unit,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var startedQueueWork by rememberSaveable(ui.route.queueToken, ui.route.mediaId) { mutableStateOf(false) }
+    LaunchedEffect(queue?.token, ui.detail) {
+        if (queue == null || queue.offlineOnly || ui.detail == null || startedQueueWork) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!startedQueueWork) {
+                startedQueueWork = true
+                if (!ui.isLoadedWorkActive) viewModel.playPrimaryAction()
+            }
+        }
+    }
+    LaunchedEffect(queue?.hasNext, ui.isLoadedWorkActive, ui.playback?.isEnded, ui.autoContinueQueue) {
+        if (queue?.hasNext == true && ui.isLoadedWorkActive && ui.playback?.isEnded == true && ui.autoContinueQueue) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                delay(PlayerViewModel.AUTO_CONTINUE_COUNTDOWN_MS)
+                viewModel.advanceQueue(onOpenQueueItem)
+            }
+        }
+    }
 }
 
 /**

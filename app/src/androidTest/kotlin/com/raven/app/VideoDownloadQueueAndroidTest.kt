@@ -1,10 +1,16 @@
 package com.raven.app
 
+import android.content.ComponentName
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadRequest
+import androidx.media3.exoplayer.offline.DownloadService
+import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.scheduler.Requirements
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,11 +22,22 @@ import com.raven.app.core.media.playback.DownloadCaches
 import com.raven.app.core.media.playback.MediaTransportDataSourceFactory
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadStatus
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.model.VideoStream
+import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.VideoSource
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import android.net.Uri
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,11 +55,89 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class VideoDownloadQueueAndroidTest {
+    @Test
+    fun repairingCompletedIndexEntryPreservesRecordAndRequeuesSameId() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "video-repair-").toFile()
+        val index = object : SQLiteOpenHelper(context, null, null, 1), DatabaseProvider {
+            override fun onCreate(db: SQLiteDatabase) = Unit
+            override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+        val db = Room.inMemoryDatabaseBuilder(context, RavenDatabase::class.java).build()
+        val repository = DownloadStateRepository(db.downloadItemDao())
+        val id = "r34v:repair:test"
+        val url = "https://video.example/repair.mp4"
+        val entered = CompletableDeferred<Unit>()
+        val refreshed = CompletableDeferred<Unit>()
+        val plugin = object : SitePlugin {
+            override val descriptor = SiteDescriptor(SiteId.R34V, "Test", primaryKind = MediaKind.VIDEO, defaultHost = "video.example")
+            override val videoSource = object : VideoSource {
+                override suspend fun loadVideoDetail(url: String): VideoDetail = error("unused")
+                override suspend fun refreshDownloadStreams(url: String): List<VideoStream> {
+                    entered.complete(Unit)
+                    refreshed.await()
+                    return listOf(VideoStream("test", "test", url))
+                }
+            }
+        }
+        val registry = SiteRegistry(listOf(plugin))
+        val transport = MediaTransportDataSourceFactory(OkHttpClient()) { registry }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val storage = StorageRootManager(context = null, settingsDataStore = null, privateRootOverride = root)
+        val caches = DownloadCaches(context, storage, transport, scope, databaseProvider = index)
+        lateinit var engine: VideoDownloadEngine
+        var submissions = 0
+        val isolatedService = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun startService(service: Intent): ComponentName? {
+                check(service.action == DownloadService.ACTION_ADD_DOWNLOAD)
+                @Suppress("DEPRECATION")
+                val request = requireNotNull(service.getParcelableExtra<DownloadRequest>(DownloadService.KEY_DOWNLOAD_REQUEST))
+                engine.manager.addDownload(request, service.getIntExtra(DownloadService.KEY_STOP_REASON, 0))
+                submissions++
+                return service.component
+            }
+        }
+        engine = VideoDownloadEngine(isolatedService, caches, transport, storage, repository, { registry }, scope)
+        try {
+            val oldRequest = DownloadRequest.Builder(id, Uri.parse(url)).setCustomCacheKey(id)
+                .setData("""{"siteId":"r34v","mediaId":"repair","quality":"test","title":"Repair","url":"$url"}""".toByteArray()).build()
+            DefaultDownloadIndex(index).putDownload(Download(oldRequest, Download.STATE_COMPLETED, 1L, 1L, 4096L, 0, 0))
+            repository.upsert(DownloadItem(id, SiteId.R34V, "repair", url, "Repair", kind = DownloadKind.VIDEO, status = DownloadStatus.FAILED))
+            withContext(Dispatchers.Main) {
+                engine.manager.requirements = Requirements(0)
+                withTimeout(10_000) { while (!engine.manager.isInitialized) delay(20) }
+                engine.manager.pauseDownloads()
+            }
+            val retry = async { engine.retryFailed(id) }
+            withTimeout(10_000) { entered.await() }
+            assertEquals(Download.STATE_COMPLETED, engine.manager.downloadIndex.getDownload(id)?.state)
+            assertTrue(repository.getById(id) != null)
+            refreshed.complete(Unit)
+            assertTrue(retry.await())
+            withTimeout(10_000) {
+                while (engine.manager.downloadIndex.getDownload(id)?.state != Download.STATE_STOPPED) delay(20)
+            }
+            assertEquals(1, submissions)
+            assertEquals(0L, engine.generationGuard.currentGeneration(id))
+            assertTrue(repository.getById(id) != null)
+        } finally {
+            refreshed.complete(Unit)
+            withContext(NonCancellable + Dispatchers.Main) { engine.manager.release() }
+            scope.coroutineContext[Job]?.cancelAndJoin()
+            caches.close()
+            db.close()
+            index.close()
+            root.deleteRecursively()
+        }
+    }
+
     @Test
     fun movingAndPromotingWaitingVideosChangesWhichDownloadActuallyStarts() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -151,6 +246,7 @@ class VideoDownloadQueueAndroidTest {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
             caches = DownloadCaches(context, storage, transport, scope, databaseProvider = index)
             engine = VideoDownloadEngine(context, caches, transport, storage, repository, { registry }, scope)
+            withContext(Dispatchers.Main) { engine.manager.requirements = Requirements(0) }
             nextStarted.clear()
             observeStarts()
             assertEquals("B", nextStarted.poll(12, TimeUnit.SECONDS))

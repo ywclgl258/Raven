@@ -130,6 +130,7 @@ class CosersloveSitePluginTest {
         val img2 = "44444444-4444-4444-8444-444444444444"
         val img3 = "55555555-5555-4555-8555-555555555555"
         val img4 = "66666666-6666-4666-8666-666666666666"
+        val img5 = "77777777-7777-4777-8777-777777777777"
         val page1Html = """
             <!doctype html>
             <html>
@@ -177,12 +178,18 @@ class CosersloveSitePluginTest {
             <!doctype html>
             <html><body><main>
               <img src="https://img.coserslove.com/pic/$ALBUM/$img4/lg.avif" />
+              <nav aria-label="Pagination"><a href="/album/$ALBUM?page=3">Next</a></nav>
             </main></body></html>
         """.trimIndent()
 
         val http = FakeHttpClientAdapter().apply {
             stubHtml("$BASE/album/$ALBUM", page1Html)
             stubHtml("$BASE/album/$ALBUM/page/2", page2Html)
+            stubHtml(
+                "$BASE/album/$ALBUM?page=3",
+                """<main><img src="https://img.coserslove.com/pic/$ALBUM/$img5/lg.avif" />
+                   <nav aria-label="Pagination"><a href="/album/$ALBUM?page=2">Previous</a></nav></main>""",
+            )
         }
         val plugin = CosersloveSitePlugin(http)
         assertEquals(AuthMode.None, plugin.authProvider.mode)
@@ -202,9 +209,8 @@ class CosersloveSitePluginTest {
         assertEquals(listOf("starlight", "maid outfit"), detail.tags.map { it.slug })
         assertEquals(listOf(SECOND_ALBUM), detail.related.map { it.id })
 
-        // Strictly 4 pages belonging only to ALBUM (related SECOND_ALBUM image is excluded!)
-        assertEquals(4, detail.pageCount)
-        assertEquals(4, detail.pages.size)
+        assertEquals(5, detail.pageCount)
+        assertEquals(5, detail.pages.size)
         assertEquals("https://img.coserslove.com/pic/$ALBUM/$img1/lg.avif", detail.pages[0].imageUrl)
         assertEquals("https://img.coserslove.com/pic/$ALBUM/$img1/md.avif", detail.pages[0].thumbUrl)
         assertEquals("https://img.coserslove.com/pic/$ALBUM/$img1/orig.avif", detail.pages[0].originalImageUrl)
@@ -214,15 +220,16 @@ class CosersloveSitePluginTest {
         assertNull(detail.pages[2].originalImageUrl)
         assertEquals("https://img.coserslove.com/pic/$ALBUM/$img4/lg.avif", detail.pages[3].imageUrl)
         assertEquals("$BASE/album/$ALBUM#p=4", detail.pages[3].pageUrl)
+        assertEquals("https://img.coserslove.com/pic/$ALBUM/$img5/lg.avif", detail.pages[4].imageUrl)
 
         // Cached resolvePageImage does not re-fetch; forceReload does
-        assertEquals(2, http.recordedRequests.size)
+        assertEquals(3, http.recordedRequests.size)
         val cachedPage = plugin.gallerySource.resolvePageImage("$BASE/album/$ALBUM#p=2")
         assertEquals(2, cachedPage.index)
-        assertEquals(2, http.recordedRequests.size)
+        assertEquals(3, http.recordedRequests.size)
         val reloadedPage = plugin.gallerySource.loadGalleryPage(detail, pageIndex = 1, forceReload = true)
         assertEquals(1, reloadedPage.index)
-        assertEquals(4, http.recordedRequests.size)
+        assertEquals(6, http.recordedRequests.size)
     }
 
     @Test

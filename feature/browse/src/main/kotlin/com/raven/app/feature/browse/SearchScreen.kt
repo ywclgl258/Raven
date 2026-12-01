@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.common.TagSuggestion
 import com.raven.app.core.database.model.ShelfWithSummary
+import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
 import com.raven.app.core.designsystem.component.RavenFilterChip
@@ -228,6 +229,15 @@ fun SearchScreenContent(
     onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
+    if (uiState.allSites.isEmpty()) {
+        Box(
+            modifier = modifier.fillMaxSize().background(colors.canvas).testTag("browse_search_screen"),
+            contentAlignment = Alignment.Center,
+        ) {
+            RavenEmptyState(title = "暂无可见站点", message = "可在设置中查看站点的可见性。")
+        }
+        return
+    }
     val motionReduced = LocalMotionReduced.current
     val feedback = LocalRavenFeedback.current
     var showSiteSwitcher by rememberSaveable { mutableStateOf(false) }

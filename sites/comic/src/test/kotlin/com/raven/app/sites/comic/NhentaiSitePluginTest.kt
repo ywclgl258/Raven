@@ -181,6 +181,10 @@ class NhentaiSitePluginTest {
 
         // Gallery detail deduplicates cover/page extensions and rotates image_servers
         val detail = plugin.gallerySource!!.loadGalleryDetail("https://nhentai.net/g/550001/")
+        val shared = plugin.linkResolver.resolve("https://nhentai.net/g/550001/2/") as ResolvedLink.Gallery
+        val sharedDetail = plugin.gallerySource.loadGalleryDetail(shared.canonicalUrl)
+        assertEquals(detail.item.id, sharedDetail.item.id)
+        assertEquals(2, plugin.gallerySource.loadGalleryPage(sharedDetail, requireNotNull(shared.pageIndex)).index)
         assertEquals("https://t1.nhentai.net/galleries/990001/cover.jpg", detail.item.coverUrl)
         assertEquals(3, detail.pageCount)
         assertEquals("https://i1.nhentai.net/galleries/990001/1.webp", detail.pages[0].imageUrl)

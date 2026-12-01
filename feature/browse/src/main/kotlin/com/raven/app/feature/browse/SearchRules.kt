@@ -10,7 +10,6 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
-import com.raven.app.core.sitespi.SiteRegistry
 
 /**
  * Pure search rules shared by [SearchViewModel] and its collaborators.
@@ -83,17 +82,9 @@ internal fun resolveDirectoryResults(
     items.all { it.isDirectoryEntryItem() }
 }
 
-/** Falls back to the first available site when the preferred one is not registered. */
-internal fun resolveActiveSite(
-    preferred: SiteId,
-    siteRegistry: SiteRegistry,
-    allDescriptors: List<SiteDescriptor>,
-): SiteId =
-    if (siteRegistry.get(preferred) != null) {
-        preferred
-    } else {
-        allDescriptors.firstOrNull()?.id ?: preferred
-    }
+/** GLOBAL is the non-plugin scope used by observers when there is no visible browsing site. */
+internal fun List<SiteDescriptor>.activeBrowseSite(preferred: SiteId): SiteId =
+    firstOrNull { it.id == preferred }?.id ?: firstOrNull()?.id ?: SiteId.GLOBAL
 
 /**
  * Empty selection means "all searchable sites", so a full explicit selection is collapsed to an

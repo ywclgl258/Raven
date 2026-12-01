@@ -84,7 +84,7 @@ class MangacopySitePlugin(
             val directChapterUuid = parseChapterUuid(url)
 
             val chaptersResult = try {
-                Result.success(catalog.loadChapters(pathWord, groupsObj, throwIfAllFailed = true))
+                Result.success(catalog.loadChapters(pathWord, groupsObj))
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {

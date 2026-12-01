@@ -6,6 +6,9 @@ import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.TestMediaFixtures
 import com.raven.app.core.media.reader.GalleryPageRepository
+import com.raven.app.core.media.reader.KnownPageLinks
+import com.raven.app.core.media.reader.downloadPageFileKey
+import com.raven.app.core.media.reader.writeSavedPage
 import com.raven.app.core.media.storage.DiskSidecarRecord
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.OrphanedImportStaging
@@ -19,6 +22,7 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.sitespi.GallerySource
@@ -33,6 +37,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -107,9 +112,9 @@ class GalleryOfflineStorageTest {
         imageUrls: Map<Int, String>,
         name: String,
         reuseExisting: Boolean = false,
+        plugin: SitePlugin = QueryOnlyPageSource(item, pageCount, imageUrls),
     ): Env {
         val dispatchers = DefaultAppDispatchers()
-        val plugin = QueryOnlyPageSource(item, pageCount, imageUrls)
         fun root(name0: String): File =
             if (reuseExisting) tempFolder.root.resolve(name0).apply { mkdirs() } else tempFolder.newFolder(name0)
         val storage = StorageRootManager(
@@ -138,6 +143,35 @@ class GalleryOfflineStorageTest {
     }
 
     // ---- 1. Page identity ----
+
+    @Test
+    fun `online session dependent detail ignores old shared cache while a downloaded book can open offline`() = runBlocking {
+        val item = MediaItem(siteId = SiteId.IWARA, id = "album", url = "https://example.test/album/", kind = MediaKind.PHOTO, title = "Album")
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(MockResponse().setBody(Buffer().write(TestMediaFixtures.validPng("offline"))))
+            val urls = mapOf(1 to server.url("/image.png").toString())
+            val old = createEnv(item, 1, urls, "session")
+            val detail = old.repo.loadDetail(item.siteId, item.id, item.url).detail
+            val original = requireNotNull(old.plugin.gallerySource)
+            val unavailable = object : SitePlugin by old.plugin {
+                override val gallerySource = object : GallerySource by original {
+                    override val allowsSharedDetailCache = false
+                    override suspend fun loadGalleryDetail(url: String): GalleryDetail = throw SiteException.Network("Offline")
+                }
+            }
+            val current = createEnv(item, 1, urls, "session", reuseExisting = true, plugin = unavailable).repo
+            // loadDetail had written the old shared cache on disk.
+            assertTrue(runCatching { current.loadDetail(item.siteId, item.id, item.url) }.exceptionOrNull() is SiteException.Network)
+            old.repo.prepareDownload(item)
+            old.repo.downloadPage(detail, 1)
+            assertTrue(runCatching { current.loadDetail(item.siteId, item.id, item.url) }.exceptionOrNull() is SiteException.Network)
+            assertEquals(item.id, current.loadDetail(item.siteId, item.id, item.url, offlineOnly = true).detail.item.id)
+        } finally {
+            server.shutdown()
+        }
+    }
 
     @Test
     fun `pages of one chapter differing only in the query keep separate files and survive reopen`() = runBlocking {
@@ -306,8 +340,87 @@ class GalleryOfflineStorageTest {
         val projection = resolveGalleryScanProjection(record, existing)
 
         assertEquals(DownloadStatus.COMPLETED, projection.status)
-        assertTrue(projection.selectedPages.isEmpty())
+        assertEquals(listOf(1, 2), projection.selectedPages)
         assertEquals(2, projection.completedUnits)
+    }
+
+    @Test
+    fun `import verifies selected pages merges local pages and keeps download organization`() = runBlocking {
+        val item = MediaItem(
+            siteId = SiteId.NHENTAI, id = "lan-book", url = "https://example.test/book/",
+            title = "LAN book", kind = MediaKind.COMIC, pageCount = 5,
+        )
+        val urls = (1..5).associateWith { "https://example.test/$it.png" }
+        val sender = createEnv(item, 5, urls, "lan-sender")
+        val destination = createEnv(item, 5, urls, "lan-destination")
+        val detail = requireNotNull(sender.plugin.gallerySource).loadGalleryDetail(item.url)
+        val source = sender.repo.bookFolder(item.siteId, item.id, sender.storage.layout()).apply { mkdirs() }
+        File(source, "book.json").writeText(Json.encodeToString(GalleryDetail.serializer(), detail))
+        val layout = destination.storage.layout()
+        val target = destination.repo.bookFolder(item.siteId, item.id, layout)
+
+        suspend fun saveSource(indices: List<Int>) {
+            val links = mutableMapOf<Int, String>()
+            for (index in indices) {
+                val page = detail.pages.first { it.index == index }
+                writeSavedPage(source, downloadPageFileKey(page.pageUrl, index), page, TestMediaFixtures.validPng("lan-$index"), Json)
+                links[index] = page.pageUrl
+            }
+            File(source, "links.json").writeText(Json.encodeToString(KnownPageLinks.serializer(), KnownPageLinks(links)))
+            sender.repo.commitDownload(item.siteId, item.id, sender.storage.layout(), indices.toSet())
+        }
+
+        suspend fun install() = destination.repo.importOfflineBook(source, item.siteId, item.id, DownloadKind.COMIC, layout)
+
+        saveSource(listOf(1, 3))
+        val partial = install()
+        assertFalse(File(target, "complete").exists())
+        assertEquals(listOf(1, 3), partial.intactSelection)
+        assertEquals(5, partial.totalPages)
+        assertEquals(2, partial.completedPages)
+        val selected = destination.repo.loadDetail(item.siteId, item.id, item.url, offlineOnly = true)
+        assertFalse(selected.isComplete)
+        assertEquals(listOf(1, 3), selected.requestedPages)
+        assertEquals(listOf(1, 3), selected.downloadedPages)
+        assertArrayEquals(TestMediaFixtures.validPng("lan-3"), destination.repo.loadOriginalPage(detail, 3, offlineOnly = true).bytes)
+        assertTrue(runCatching { destination.repo.loadOriginalPage(detail, 2, offlineOnly = true) }.isFailure)
+
+        val row = projectDiskDownload(partial, null, layout.location, 10)
+        assertEquals(DownloadStatus.COMPLETED, row.status)
+        assertEquals(2, row.completedUnits)
+        assertEquals(2, row.totalUnits)
+        val organized = row.copy(
+            title = "My book", url = "https://example.test/original", coverUrl = "cover",
+            groupName = "Favorites", priority = 7, pinnedKeep = true, createdAt = 123,
+        )
+        destination.stateRepo.upsert(organized)
+        destination.stateRepo.mergeImport(row.id) { projectDiskDownload(partial, it, layout.location, 11) }
+        val persisted = requireNotNull(destination.stateRepo.getById(row.id))
+        assertEquals(organized, persisted)
+        val pending = projectDiskDownload(partial, organized.copy(status = DownloadStatus.PAUSED, selectedPages = listOf(2, 3)), layout.location, 11)
+        assertEquals(DownloadStatus.PAUSED, pending.status)
+        assertEquals(listOf(1, 2, 3), pending.selectedPages)
+        assertEquals(2, pending.completedUnits)
+        assertEquals(3, pending.totalUnits)
+        assertEquals(partial.intactSelection, install().intactSelection)
+
+        // A truncated or incorrectly advertised whole book must leave the existing selection usable.
+        File(source, "complete").writeText("5")
+        assertTrue(runCatching { install() }.isFailure)
+        assertTrue(File(source, "complete").delete())
+        val image = File(source, downloadPageFileKey(detail.pages.first().pageUrl, 1) + ".image")
+        image.writeBytes(byteArrayOf(0))
+        assertTrue(runCatching { install() }.isFailure)
+        assertArrayEquals(TestMediaFixtures.validPng("lan-1"), destination.repo.loadOriginalPage(detail, 1, offlineOnly = true).bytes)
+
+        saveSource(listOf(2, 4, 5))
+        val whole = install()
+        assertEquals(5, whole.completedPages)
+        assertTrue(whole.intactSelection.isEmpty())
+        assertTrue(File(target, "complete").isFile)
+        assertFalse(File(target, "selection.json").exists())
+        assertTrue(destination.repo.loadDetail(item.siteId, item.id, item.url, offlineOnly = true).isComplete)
+        assertEquals(5, projectDiskDownload(whole, organized, layout.location, 12).totalUnits)
     }
 
     @Test
@@ -402,7 +515,7 @@ class GalleryOfflineStorageTest {
 
             // Resuming a recovered selective task must not re-enqueue the whole book.
             assertEquals(DownloadStatus.COMPLETED, engine.getTask(queued.id)!!.status)
-            assertTrue(engine.getTask(queued.id)!!.selectedPages.isEmpty())
+            assertEquals(listOf(1, 2), engine.getTask(queued.id)!!.selectedPages)
             assertEquals(2, served)
         } finally {
             engineScope.cancel()
@@ -460,6 +573,15 @@ class GalleryOfflineStorageTest {
             assertEquals(2, repaired.completedUnits)
             assertEquals(2, repaired.totalUnits)
             assertEquals(2, served)
+
+            val target = env.repo.bookFolder(item.siteId, item.id, env.storage.layout())
+            val page = env.plugin.gallerySource!!.loadGalleryDetail(item.url).pages.first { it.index == 2 }
+            File(target, downloadPageFileKey(page.pageUrl, 2) + ".image").writeBytes(TestMediaFixtures.truncatedPng())
+            assertEquals(listOf(1, 2), engine.repair(queued.id).selectedPages)
+            engine.launchNext(engineScope)!!.join()
+            assertEquals(3, served)
+            assertEquals(listOf(1, 2), engine.getTask(queued.id)!!.selectedPages)
+            assertEquals(listOf(1, 2), env.repo.loadDetail(item.siteId, item.id, item.url, offlineOnly = true).requestedPages)
         } finally {
             engineScope.cancel()
             server.shutdown()
@@ -518,6 +640,13 @@ class GalleryOfflineStorageTest {
                 galleryGuard = guard,
             ),
         )
+
+        val afterDelete = guard.snapshotGenerations()
+        assertEquals(0L, afterDelete.getValue("unrelated"))
+        assertFalse(guard.isStale("unrelated", afterDelete.getValue("unrelated")))
+        val laterRemoval = guard.beginRemoval("unrelated")!!
+        guard.completeRemoval("unrelated", laterRemoval)
+        assertTrue(guard.isStale("unrelated", afterDelete.getValue("unrelated")))
 
         // Interleaving C: another removal advanced the global generation -> stale snapshot dropped.
         val advanced = DeletionGenerationGuard()

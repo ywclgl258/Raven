@@ -27,6 +27,19 @@ class LocalImporterAndStorageTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    @Test
+    fun `ensuring a shared directory accepts another creator and rejects a conflicting file`() {
+        val root = tempFolder.newFolder("storage-ensure")
+        val manager = StorageRootManager(null, null, privateRootOverride = root)
+        val downloads = manager.layout().videoCacheDir
+        assertTrue(downloads.createNewFile())
+        assertTrue(runCatching { manager.ensure() }.exceptionOrNull() is IllegalStateException)
+        assertTrue(downloads.isFile)
+        assertTrue(downloads.delete())
+        assertTrue(downloads.mkdirs())
+        assertEquals(downloads, manager.ensure().videoCacheDir)
+    }
+
     private fun buildZip(entries: List<Pair<String, ByteArray>>): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->

@@ -101,9 +101,6 @@ class Asmr100SitePlugin(
         ttlMs = DIRECTORY_CACHE_TTL_MS,
     )
 
-    @Volatile
-    private var lastRandomSeed: Int = 42
-
     override val feedSource: FeedSource = object : FeedSource {
         override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
 
@@ -246,11 +243,11 @@ class Asmr100SitePlugin(
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
             val page = request.page.coerceAtLeast(1)
-            val seed = resolveRandomSeed(request, page)
+            val randomSeed = resolveRandomSeed(request, page)
             val plan = Asmr100QueryBuilder.buildFeedPlan(
                 request = request,
                 apiBase = API_BASE,
-                randomSeed = seed,
+                randomSeed = randomSeed ?: 42,
                 recommenderUuidProvider = asmrAuthProvider::resolveRecommenderUuid,
             )
             val rawQuery = request.query?.trim().orEmpty()
@@ -272,6 +269,7 @@ class Asmr100SitePlugin(
                 responseText = responseText,
                 request = request,
                 page = page,
+                randomSeed = randomSeed,
                 isUnfilteredCatalog = plan is Asmr100FeedPlan.WorksGet && rawQuery.isEmpty(),
             )
         }
@@ -490,6 +488,7 @@ class Asmr100SitePlugin(
         responseText: String,
         request: FeedRequest,
         page: Int,
+        randomSeed: Int?,
         isUnfilteredCatalog: Boolean,
     ): FeedPage {
         val root = parseJsonObject(responseText)
@@ -518,6 +517,7 @@ class Asmr100SitePlugin(
         return FeedPage(
             items = items,
             nextPage = if (hasMore) page + 1 else null,
+            nextCursor = if (hasMore && randomSeed != null) "$randomSeed:${page + 1}" else null,
             hasMore = hasMore,
             totalPages = totalPages,
             totalCount = totalCount.toInt().takeIf { it > 0 },
@@ -643,15 +643,12 @@ class Asmr100SitePlugin(
         return null
     }
 
-    private fun resolveRandomSeed(request: FeedRequest, page: Int): Int {
-        val effectiveSort = Asmr100QueryBuilder.resolveEffectiveSort(request)
-        if (effectiveSort != FeedSort.RANDOM && request.section != Asmr100QueryBuilder.SECTION_RANDOM) {
-            return lastRandomSeed
-        }
-        if (page <= 1) {
-            lastRandomSeed = randomSeedProvider().coerceIn(1, 999_999)
-        }
-        return lastRandomSeed
+    private fun resolveRandomSeed(request: FeedRequest, page: Int): Int? {
+        if (Asmr100QueryBuilder.resolveEffectiveSort(request) != FeedSort.RANDOM) return null
+        if (page == 1) return randomSeedProvider().coerceIn(1, 999_999)
+        // Older saved requests and direct jumps may lack a cursor. Give those pages a stable ordering.
+        val cursor = request.cursor ?: return 42
+        return cursor.substringBefore(':').toIntOrNull()?.takeIf { it in 1..999_999 } ?: 42
     }
 
     // ---- transport ----

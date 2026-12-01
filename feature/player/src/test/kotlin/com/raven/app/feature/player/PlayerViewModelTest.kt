@@ -4,6 +4,7 @@ import app.cash.turbine.test
 import androidx.media3.common.PlaybackException
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.playback.VideoLoopRange
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -513,6 +514,42 @@ class PlayerViewModelTest {
             val afterEnd = expectMostRecentItem()
             assertNull(afterEnd.queue)
             cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun manualSelectionAndAutoContinueRouteAudioToTheSameMixedQueue() = runTest {
+        for (automatic in listOf(false, true)) {
+            val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+            val first = sampleVideoItem(SiteId.R34V, "first")
+            val audio = sampleVideoItem(SiteId.of("audio_demo"), "work").copy(kind = MediaKind.AUDIO)
+            val session = harness.playbackQueueStore.start("Mixed", "shelf", listOf(first, audio))
+            val vm = harness.createViewModel(
+                buildRegistry().first,
+                initialArgs = PlayerLaunchArgs.fromMediaItem(first, queueToken = session.token),
+            )
+            val effects = mutableListOf<PlayerSideEffect>()
+            val collect = launch { vm.sideEffects.collect { effects += it } }
+            vm.uiState.test {
+                advanceUntilIdle()
+                if (automatic) {
+                    vm.updateAutoContinuePreference(true)
+                    advanceUntilIdle()
+                    harness.playbackPort.simulateEnded()
+                    advanceUntilIdle()
+                    harness.elapsedMs += PlayerViewModel.AUTO_CONTINUE_COUNTDOWN_MS
+                    assertTrue(vm.evaluateAutoContinueTick())
+                } else {
+                    assertTrue(vm.selectQueueItem(1))
+                }
+                advanceUntilIdle()
+                assertEquals(listOf(PlayerSideEffect.OpenAudioFromQueue(audio, session.token)),
+                    effects.filterIsInstance<PlayerSideEffect.OpenAudioFromQueue>())
+                assertTrue(effects.none { it is PlayerSideEffect.OpenGalleryFromQueue })
+                assertEquals(audio, harness.playbackQueueStore.snapshot()?.currentItem)
+                cancelAndIgnoreRemainingEvents()
+            }
+            collect.cancel()
         }
     }
 

@@ -55,6 +55,7 @@ val readerFeatureModule: Module = module {
             subscriptionRepository = get(),
             handoff = get(),
             recommendedOffscreenBudgetBytes = ReaderBuffer.recommendedOffscreenBudgetBytes(androidContext()),
+            activeReaderSessions = get(),
         )
     }
 }

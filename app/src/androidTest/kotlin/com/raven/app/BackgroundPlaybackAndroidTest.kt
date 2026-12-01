@@ -136,7 +136,11 @@ class BackgroundPlaybackAndroidTest {
             deviceShell("cmd deviceidle tempwhitelist -r ${context.packageName}")
             if (initiallyInteractive) {
                 deviceShell("input keyevent KEYCODE_WAKEUP")
-                if (!initiallyLocked) deviceShell("wm dismiss-keyguard")
+                await("Screen must wake before the next UI test", 8_000L) { power.isInteractive }
+                if (!initiallyLocked) {
+                    deviceShell("wm dismiss-keyguard")
+                    await("Restore the initially unlocked keyguard", 8_000L) { !keyguard.isKeyguardLocked }
+                }
             }
         }
     }

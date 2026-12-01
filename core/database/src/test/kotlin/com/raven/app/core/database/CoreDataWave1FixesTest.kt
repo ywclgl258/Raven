@@ -66,15 +66,13 @@ import org.junit.Test
 class CoreDataWave1FixesTest {
 
     @Test
-    fun `PrivateLibraryAccess duringRestore resets restoring=false and stays locked on sync timeout`() = runTest {
+    fun `restored hidden media stays hidden while the observed index lags and unlock still works`() = runTest {
         val settings = SettingsDataStore(InMemoryPreferencesDataStore())
-        // DAO returns stale flow emission that never matches readHiddenLibrary(), forcing timeout
+        val observed = MutableStateFlow(emptyList<PrivateLibraryIdentity>())
+        var stored = emptyList<PrivateLibraryIdentity>()
         val staleDao = object : PrivateLibraryDao {
-            override fun observeHiddenLibrary(): Flow<List<PrivateLibraryIdentity>> =
-                MutableStateFlow(emptyList())
-
-            override suspend fun readHiddenLibrary(): List<PrivateLibraryIdentity> =
-                listOf(PrivateLibraryIdentity(siteId = "nhentai", targetId = "g1"))
+            override fun observeHiddenLibrary(): Flow<List<PrivateLibraryIdentity>> = observed
+            override suspend fun readHiddenLibrary(): List<PrivateLibraryIdentity> = stored
         }
         val access = PrivateLibraryAccess(
             settings = settings,
@@ -85,15 +83,46 @@ class CoreDataWave1FixesTest {
         access.unlock()
         assertTrue(access.session.value.unlocked)
 
-        val result = access.duringRestore { "restored" }
-        assertEquals("restored", result)
-
-        // Crucial P0-03 invariant: restoring MUST be reset to false and session stays locked
+        access.duringRestore {
+            stored = listOf(PrivateLibraryIdentity(siteId = "nhentai", targetId = "g1"))
+        }
         assertFalse(access.session.value.restoring)
         assertFalse(access.session.value.unlocked)
-        // Unlocking again must work (not permanently bricked!)
+        assertFalse(access.current().allowsMedia(SiteId.NHENTAI, "g1"))
+        assertFalse(access.observe().first().allowsMedia(SiteId.NHENTAI, "g1"))
         access.unlock()
-        assertTrue(access.session.value.unlocked)
+        assertTrue(access.current().allowsMedia(SiteId.NHENTAI, "g1"))
+        assertFalse(access.current(includeUnlocked = false).allowsMedia(SiteId.NHENTAI, "g1"))
+        access.lock()
+        observed.value = stored
+        runCurrent()
+        stored = emptyList()
+        observed.value = stored
+        runCurrent()
+        assertTrue(access.current().allowsMedia(SiteId.NHENTAI, "g1"))
+    }
+
+    @Test
+    fun `failed restored privacy read stays closed until an authoritative snapshot is available`() = runTest {
+        var readable = false
+        val hidden = listOf(PrivateLibraryIdentity("nhentai", "g1"))
+        val dao = object : PrivateLibraryDao {
+            override fun observeHiddenLibrary(): Flow<List<PrivateLibraryIdentity>> = MutableStateFlow(emptyList())
+            override suspend fun readHiddenLibrary(): List<PrivateLibraryIdentity> =
+                if (readable) hidden else throw IOException("test read unavailable")
+        }
+        val access = PrivateLibraryAccess(SettingsDataStore(InMemoryPreferencesDataStore()), dao, backgroundScope, 50L)
+        access.duringRestore {}
+        access.unlock()
+        assertTrue(access.session.value.restoring)
+        assertFalse(access.session.value.unlocked)
+        assertFalse(access.current().allowsMedia(SiteId.NHENTAI, "public"))
+        readable = true
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertFalse(access.session.value.restoring)
+        assertFalse(access.current().allowsMedia(SiteId.NHENTAI, "g1"))
+        assertTrue(access.current().allowsMedia(SiteId.NHENTAI, "public"))
     }
 
     @Test

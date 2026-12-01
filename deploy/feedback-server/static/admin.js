@@ -3,6 +3,7 @@
 // Every ticket field is user supplied: it only ever reaches the DOM through textContent.
 const $ = (id) => document.getElementById(id);
 let selected = null;
+let detailRequest = 0;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -90,10 +91,13 @@ function selectField(label, id, values, current) {
 }
 
 async function openTicket(id) {
+  const request = ++detailRequest;
   selected = id;
-  const data = await api("/api/admin/tickets/" + encodeURIComponent(id));
-  const item = data.ticket;
   const detail = $("detail");
+  detail.replaceChildren(el("p", "正在加载反馈…", "muted"));
+  const data = await api("/api/admin/tickets/" + encodeURIComponent(id));
+  if (request !== detailRequest) return;
+  const item = data.ticket;
   detail.replaceChildren();
 
   detail.append(table([
@@ -120,7 +124,7 @@ async function openTicket(id) {
   const save = el("button", "保存");
   save.type = "button";
   save.id = "save";
-  save.addEventListener("click", saveTicket);
+  save.addEventListener("click", () => saveTicket(item.id, request));
   const actions = table([save]);
   if (item.hasLog) {
     const link = el("a", "下载日志", "linkish");
@@ -136,12 +140,13 @@ async function openTicket(id) {
   await refresh();
 }
 
-async function saveTicket() {
-  await api("/api/admin/tickets/" + encodeURIComponent(selected), {
+async function saveTicket(id, request) {
+  if (request !== detailRequest) return;
+  await api("/api/admin/tickets/" + encodeURIComponent(id), {
     method: "POST",
     body: JSON.stringify({ status: $("editStatus").value, priority: $("editPriority").value, adminNote: $("editNote").value }),
   });
-  await openTicket(selected);
+  if (request === detailRequest) await openTicket(id);
 }
 
 boot();

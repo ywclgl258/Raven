@@ -26,6 +26,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.media.download.DownloadNotifications
 import com.raven.app.core.model.SiteId
@@ -55,6 +56,7 @@ data class AudioWorkPlayback(
     val trackLabels: List<String> = emptyList(),
     val startTrackIndex: Int = 0,
     val startPositionMs: Long = 0L,
+    val queueToken: String? = null,
 )
 
 /** 音声播放循环模式：顺序播放 / 列表循环 / 单轨循环。 */
@@ -124,6 +126,8 @@ data class AudioPlaybackState(
     val speed: Float,
     val errorMessage: String? = null,
     val repeatMode: AudioRepeatMode = AudioRepeatMode.SEQUENTIAL,
+    val isEnded: Boolean = false,
+    val queueToken: String? = null,
 ) {
     val compositeKey: String get() = "${siteId.value}:$mediaId"
     val currentTrackLabel: String
@@ -140,6 +144,7 @@ class AudioPlaybackController(
     context: Context,
     private val transportFactory: MediaTransportDataSourceFactory,
     private val settingsDataStore: SettingsDataStore,
+    history: HistoryRepository,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val privateLibrary: PrivateLibraryAccess? = null,
     private val onStartingPlayback: () -> Unit = {},
@@ -147,6 +152,13 @@ class AudioPlaybackController(
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.main)
+    private val progressRecorder = AudioProgressRecorder(scope, dispatchers.io) { progress ->
+        if (!settingsDataStore.readPersistedSettings().isIncognitoForSite(progress.siteId) &&
+            privateLibrary?.current()?.allowsMedia(progress.siteId, progress.mediaId) != false
+        ) {
+            history.saveWatchProgress(progress)
+        }
+    }
     private var player: ExoPlayer? = null
     private var sessionPlayer: BackgroundSessionPlayer? = null
     private var mediaSession: MediaSession? = null
@@ -247,6 +259,7 @@ class AudioPlaybackController(
         if (request.streams.isEmpty() || !allowsPlayback(request)) return
         onStartingPlayback()
         val exo = ensurePlayer()
+        if (currentWork != null) syncFromPlayer(forceSave = true)
         currentWork = request
         lastErrorMessage = null
         _state.update { previous ->
@@ -430,6 +443,7 @@ class AudioPlaybackController(
 
     /** 完全停止并销毁会话（关闭迷你栏、停掉通知）。 */
     fun stop() {
+        syncFromPlayer(forceSave = true)
         cancelSleepTimer()
         preferredSpeed = 1.0f
         currentWork = null
@@ -578,12 +592,12 @@ class AudioPlaybackController(
         player = null
     }
 
-    private fun syncFromPlayer() {
+    private fun syncFromPlayer(forceSave: Boolean = false) {
         val exo = player ?: return
         val work = currentWork ?: return
         val index = exo.currentMediaItemIndex.coerceIn(0, (work.streams.size - 1).coerceAtLeast(0))
         val duration = exo.duration.takeIf { it > 0L } ?: 0L
-        _state.value = AudioPlaybackState(
+        val snapshot = AudioPlaybackState(
             siteId = work.siteId,
             mediaId = work.mediaId,
             workUrl = work.workUrl,
@@ -598,8 +612,18 @@ class AudioPlaybackController(
             speed = exo.playbackParameters.speed,
             errorMessage = lastErrorMessage,
             repeatMode = _repeatMode.value,
+            isEnded = exo.playbackState == Player.STATE_ENDED,
+            queueToken = work.queueToken,
         )
+        _state.value = snapshot
+        recordProgress(snapshot, forceSave)
         restartTickerIfNeeded(exo)
+    }
+
+    private fun recordProgress(snapshot: AudioPlaybackState, force: Boolean = false) {
+        if (settingsDataStore.isIncognitoForSite(snapshot.siteId)) return
+        if (privateLibrary != null && privateLibrary.snapshot()?.allowsMedia(snapshot.siteId, snapshot.mediaId) != true) return
+        progressRecorder.record(snapshot, force)
     }
 
     private fun restartTickerIfNeeded(exo: ExoPlayer) {
@@ -607,8 +631,9 @@ class AudioPlaybackController(
         if (needsTicker && tickerJob?.isActive != true) {
             tickerJob = scope.launch {
                 while (isActive && (exo.isPlaying || (exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING))) {
-                    _state.update { snapshot ->
-                        snapshot?.copy(positionMs = exo.currentPosition.coerceAtLeast(0L))
+                    _state.value?.copy(positionMs = exo.currentPosition.coerceAtLeast(0L))?.let { snapshot ->
+                        _state.value = snapshot
+                        recordProgress(snapshot)
                     }
                     delay(POSITION_POLL_MS)
                 }

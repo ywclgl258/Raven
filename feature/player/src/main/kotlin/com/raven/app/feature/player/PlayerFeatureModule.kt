@@ -80,6 +80,7 @@ val playerFeatureModule: Module = module {
             route = params.get(),
             siteRegistry = get(),
             audioController = get(),
+            queueStore = get(),
             dispatchers = get(),
             favoriteRepository = getOrNull(),
             shelfRepository = getOrNull(),

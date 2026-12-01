@@ -200,6 +200,7 @@ internal fun rememberRavenLibraryNavigator(
                 url: String,
                 title: String,
                 coverUrl: String,
+                queueToken: String?,
             ) {
                 navController.navigate(
                     RavenRoute.AudioWork(
@@ -208,6 +209,7 @@ internal fun rememberRavenLibraryNavigator(
                         url = url,
                         title = title,
                         coverUrl = coverUrl,
+                        queueToken = queueToken,
                     ),
                 ) {
                     launchSingleTop = true

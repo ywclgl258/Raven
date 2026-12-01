@@ -240,6 +240,7 @@ fun VideoPlayerScreen(
                         navigator.requestFullscreen(landscape = effect.landscape)
                     }
                 }
+                is PlayerSideEffect.OpenAudioFromQueue -> navigator.openAudioFromQueue(effect.item, effect.queueToken)
                 is PlayerSideEffect.OpenGalleryFromQueue -> {
                     navigator.openGallery(
                         siteId = effect.item.siteId,

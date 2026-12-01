@@ -62,7 +62,7 @@ internal object AtomicFiles {
         write: (temp: File) -> Unit,
     ) {
         val parent = target.parentFile ?: throw AtomicReplaceException("无效的文件路径：${target.path}")
-        check(parent.isDirectory || parent.mkdirs()) { "无法创建目录：${parent.path}" }
+        check(parent.mkdirs() || parent.isDirectory) { "无法创建目录：${parent.path}" }
         val temp = File(parent, "${target.name}.${System.nanoTime()}.part")
         try {
             write(temp)
@@ -83,7 +83,7 @@ internal object AtomicFiles {
         rename: (from: File, to: File) -> Boolean = { from, to -> from.renameTo(to) },
     ) {
         val parent = target.parentFile ?: throw AtomicReplaceException("无效的文件路径：${target.path}")
-        check(parent.isDirectory || parent.mkdirs()) { "无法创建目录：${parent.path}" }
+        check(parent.mkdirs() || parent.isDirectory) { "无法创建目录：${parent.path}" }
         if (rename(temp, target)) return
 
         val backup = File(parent, "${target.name}.${System.nanoTime()}.bak")

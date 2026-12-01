@@ -352,6 +352,27 @@ class EhSitesPluginTest {
     }
 
     @Test
+    fun `shared image links open the matching gallery and requested page on both EH hosts`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        store.saveCookies(SiteId.EHENTAI, mapOf("ipb_member_id" to "123456", "ipb_pass_hash" to "a".repeat(32)))
+        for (plugin in listOf(EhentaiSitePlugin(http, store), ExhentaiSitePlugin(http, store))) {
+            val host = plugin.descriptor.defaultHost
+            val galleryUrl = "https://$host/g/2001001/abcdef1234/"
+            val pageUrl = "https://$host/s/bbbb2222/2001001-2"
+            val backLinks = """<a href="/g/2001002/abc/">Other</a><a href="/g/2001001/abcdef1234/?p=0">Gallery</a>"""
+            http.onUrlText(pageUrl, sampleImagePageHtml(host).replace("</body>", "$backLinks</body>"))
+            http.onUrlText(galleryUrl, sampleDetailHtml(host))
+
+            val shared = plugin.linkResolver!!.resolve(pageUrl) as ResolvedLink.Gallery
+            val source = requireNotNull(plugin.gallerySource)
+            val detail = source.loadGalleryDetail(shared.canonicalUrl)
+            assertEquals(galleryUrl, detail.item.url)
+            assertEquals(2, source.loadGalleryPage(detail, requireNotNull(shared.pageIndex)).index)
+        }
+    }
+
+    @Test
     fun `ehentai link resolver handles gallery, page, tag, uploader, and category links`() {
         val eh = EhentaiSitePlugin(FakeHttpClientAdapter(), InMemorySiteSessionStore())
         val resolver = eh.linkResolver!!

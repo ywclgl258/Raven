@@ -180,8 +180,8 @@ class ExploreViewModel(
     private val allDescriptors: List<SiteDescriptor> = siteRegistry.allDescriptors()
     private val visibilityFlow = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
     private fun visibleDescriptors(policy: PrivateLibraryVisibility? = privateLibrary?.snapshot(includeUnlocked = true)): List<SiteDescriptor> =
-        if (policy == null) allDescriptors
-        else allDescriptors.filter { policy.allowsSite(it.id) }.ifEmpty { allDescriptors }
+        if (policy == null && privateLibrary != null) emptyList()
+        else allDescriptors.filter { policy?.allowsSite(it.id) != false }
     private val loadState = MutableStateFlow(ExploreLoadState())
     private val filterEditMutex = Mutex()
     // Live settings snapshot so scroll-time persistence can read `incognitoMode` / `activeSiteId`
@@ -294,6 +294,9 @@ class ExploreViewModel(
         localContextFlow,
         loadState,
     ) { settings, policy, key, local, network ->
+        if (key.siteId.isGlobal || policy?.allowsSite(key.siteId) == false) {
+            return@combine ExploreUiState(isLoading = false, errorMessage = "当前没有可见站点")
+        }
         val plugin = siteRegistry.get(key.siteId)
         val descriptor = plugin?.descriptor
         val supportsLang = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
@@ -397,10 +400,8 @@ class ExploreViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
         initialValue = ExploreUiState(
-            activeSite = allDescriptors.firstOrNull(),
-            allSites = allDescriptors,
             isLoading = true,
         ),
     )
@@ -548,6 +549,7 @@ class ExploreViewModel(
             filterEditMutex.withLock {
                 val settings = preferencesRepository.currentSettings()
                 val siteId = resolveActiveSiteId(settings.activeSiteId)
+                if (siteId.isGlobal) return@withLock
                 val current = settings.exploreFilterFor(siteId)
                 val next = transform(current)
                 if (alsoSetLanguage != null) {
@@ -565,6 +567,7 @@ class ExploreViewModel(
     fun loadNextPage() {
         val snapshot = loadState.value
         val key = snapshot.loadedKey ?: return
+        if (visibleDescriptors().none { it.id == key.siteId }) return
         if (snapshot.isLoading || snapshot.isLoadingMore || snapshot.authGateRequired || !snapshot.hasMore) {
             return
         }
@@ -971,11 +974,6 @@ class ExploreViewModel(
         preferred: SiteId,
         policy: PrivateLibraryVisibility? = privateLibrary?.snapshot(includeUnlocked = true),
     ): SiteId {
-        val visible = visibleDescriptors(policy)
-        return if (siteRegistry.get(preferred) != null && policy?.allowsSite(preferred) != false) {
-            preferred
-        } else {
-            visible.firstOrNull()?.id ?: preferred
-        }
+        return visibleDescriptors(policy).activeBrowseSite(preferred)
     }
 }

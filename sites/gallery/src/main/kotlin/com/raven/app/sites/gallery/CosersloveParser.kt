@@ -76,7 +76,7 @@ internal object CosersloveParser {
 
     internal data class ParsedAlbumPage(
         val detail: GalleryDetail,
-        val extraPageUrls: List<String>,
+        val extraPageUrls: Map<Int, String>,
     )
 
     fun isUuid(id: String): Boolean = uuidRegex.matches(id)
@@ -263,7 +263,7 @@ internal object CosersloveParser {
         if (headingText.isNotBlank()) return headingText to count
 
         val rawText = HtmlUrlCleaner.cleanText(element.text())
-        if (count != null && countEl != null) {
+        if (count != null) {
             val trimmed = rawText.removeSuffix(countEl.text().trim()).trim()
             if (trimmed.isNotBlank()) return trimmed to count
         }

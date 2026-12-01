@@ -129,17 +129,7 @@ object BackupMerger {
                     .take(RavenBackupPayload.MAX_ITEMS_PER_SHELF)
                     .mapIndexed { index, item -> if (item.position == index) item else item.copy(position = index) }
             }
-        val retainedItemKeys = boundedShelfItems
-            .groupBy { it.shelfId }
-            .mapValues { (_, items) -> items.mapTo(HashSet(items.size)) { it.compositeKey } }
-        val boundedShelvesWithCover = boundedShelves.map { shelf ->
-            val cover = shelf.coverCompositeKey
-            if (cover.isNullOrBlank() || cover in retainedItemKeys[shelf.id].orEmpty()) {
-                shelf
-            } else {
-                shelf.copy(coverCompositeKey = null)
-            }
-        }
+        val boundedShelvesWithCover = retainValidCovers(boundedShelves, boundedShelfItems)
         val boundedSmartShelves = keepLocalFirst(mergedSmartShelves, local.smartShelves, RavenBackupPayload.MAX_SMART_SHELVES) { it.id }
         val boundedPageBookmarks = keepLocalFirst(mergedPageBookmarks, local.pageBookmarks, RavenBackupPayload.MAX_PAGE_BOOKMARKS) { it.id }
         val boundedTimeBookmarks = keepLocalFirst(mergedTimeBookmarks, local.timeBookmarks, RavenBackupPayload.MAX_TIME_BOOKMARKS) { it.id }
@@ -176,6 +166,20 @@ object BackupMerger {
             settings = mergedSettings,
             customTagTranslations = boundedCustomTags,
         )
+    }
+
+    internal fun retainValidCovers(shelves: List<Shelf>, items: List<ShelfItem>): List<Shelf> {
+        val retainedItemKeys = items
+            .groupBy { it.shelfId }
+            .mapValues { (_, items) -> items.mapTo(HashSet(items.size)) { it.compositeKey } }
+        return shelves.map { shelf ->
+            val cover = shelf.coverCompositeKey
+            if (cover.isNullOrBlank() || cover in retainedItemKeys[shelf.id].orEmpty()) {
+                shelf
+            } else {
+                shelf.copy(coverCompositeKey = null)
+            }
+        }
     }
 
     /**

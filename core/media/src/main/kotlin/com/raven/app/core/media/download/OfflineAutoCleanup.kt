@@ -9,9 +9,22 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
+import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+/** Each visible reader owns a registration, including during overlapping navigation transitions. */
+class ActiveReaderSessions {
+    private val readers = CopyOnWriteArraySet<() -> Set<String>>()
+
+    fun register(currentKeys: () -> Set<String>): () -> Unit {
+        readers.add(currentKeys)
+        return { readers.remove(currentKeys) }
+    }
+
+    fun keys(): Set<String> = readers.flatMapTo(mutableSetOf()) { it() }
+}
 
 /**
  * Shares the same eligibility query between the storage preview and the maintenance worker:
@@ -41,13 +54,13 @@ class OfflineAutoCleanup(
     }
 
     suspend fun run() = lock.withLock {
-        val active = activeMediaKeys()
         for (candidate in candidates().take(MAX_BATCH_SIZE)) {
-            if (candidate.pinnedKeep || "${candidate.siteId}:${candidate.mediaId}" in active) continue
+            if (candidate.pinnedKeep) continue
             // Recheck the current row and all protection flags before deleting any file.
             val current = dao.getById(candidate.id) ?: continue
             if (current.pinnedKeep) continue
             if (candidates(candidate.id).singleOrNull() == candidate) {
+                if ("${candidate.siteId}:${candidate.mediaId}" in activeMediaKeys()) continue
                 try {
                     val sourceRoot = current.localPath.orEmpty()
                     val customDelete = deleteAction

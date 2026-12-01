@@ -40,6 +40,8 @@ internal data class ProbeResult(
 @Serializable
 internal data class HttpObservation(val host: String, val status: Int)
 
+private class ProbeBudgetExceeded : CancellationException("Canary request budget exhausted")
+
 internal class ProbeTrace(val descriptor: SiteDescriptor) : AbstractCoroutineContextElement(Key) {
     private var requests = 0
     private val responses = mutableListOf<HttpObservation>()
@@ -47,7 +49,7 @@ internal class ProbeTrace(val descriptor: SiteDescriptor) : AbstractCoroutineCon
     @Synchronized
     fun reserveRequest() {
         if (requests >= MAX_REQUESTS_PER_PROBE) {
-            throw SiteException.Network("Canary request budget exhausted", descriptor.id)
+            throw ProbeBudgetExceeded()
         }
         requests++
     }
@@ -155,6 +157,8 @@ internal class CanaryRunner(
             } else {
                 Measurement(result("passed"), value)
             }
+        } catch (_: ProbeBudgetExceeded) {
+            Measurement(result("skipped", reason = "request-budget-exhausted"))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: SiteException) {

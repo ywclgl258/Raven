@@ -387,8 +387,8 @@ fun ExploreScreenContent(
                                     .padding(top = topChromeReservedHeightDp),
                             ) {
                                 RavenEmptyState(
-                                    title = "暂无可用站点",
-                                    message = "未检测到已注册站点。",
+                                    title = "暂无可见站点",
+                                    message = "可在设置中查看站点的可见性。",
                                 )
                             }
                         }

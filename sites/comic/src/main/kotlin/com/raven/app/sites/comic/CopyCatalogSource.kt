@@ -353,90 +353,19 @@ internal class CopyCatalogSource(
     suspend fun loadChapters(
         pathWord: String,
         groups: JsonObject?,
-        throwIfAllFailed: Boolean = true,
         forceRefresh: Boolean = false,
     ): List<CopyHotApiSupport.ChapterEntry> {
         if (!forceRefresh) {
             chapterListCache.get(pathWord)?.let { return it }
         }
-        val groupPairs = groups?.values?.mapNotNull { element ->
-            val obj = element as? JsonObject ?: return@mapNotNull null
-            val gPath = obj.safeString("path_word").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val gName = obj.safeString("name")
-            gPath to gName
-        }.orEmpty().ifEmpty { listOf("default" to "") }
-
-        val collected = LinkedHashMap<String, CopyHotApiSupport.ChapterEntry>()
-        var succeededGroups = 0
-        var firstError: Throwable? = null
-        // True when a group stopped early because of a network/parse failure instead of reaching its
-        // last page. A partial prefix must never be presented (or cached) as the full chapter list.
-        var paginationTruncated = false
-
-        for ((groupPath, groupName) in groupPairs) {
-            var offset = 0
-            var groupSucceeded = false
-            var groupComplete = false
-            var pageCount = 0
-            while (pageCount < MAX_CHAPTER_PAGES) {
-                pageCount++
-                val results = try {
-                    apiCopyOrHot(
-                        "comic/$pathWord/group/$groupPath/chapters",
-                        listOf(
-                            "limit" to CHAPTER_PAGE_SIZE.toString(),
-                            "offset" to offset.toString(),
-                            "platform" to "3",
-                        ),
-                    )
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (error: Throwable) {
-                    if (firstError == null) firstError = error
-                    break
-                }
-                groupSucceeded = true
-                val list = results.safeArray("list").orEmpty()
-                if (list.isEmpty()) {
-                    groupComplete = true
-                    break
-                }
-                list.forEach { element ->
-                    val chapter = element as? JsonObject ?: return@forEach
-                    val uuid = chapter.safeString("uuid").takeIf { it.isNotBlank() } ?: return@forEach
-                    val name = chapter.safeString("name").ifBlank { uuid }
-                    val created = chapter.safeString("datetime_created").takeIf { it.isNotBlank() }
-                    collected.putIfAbsent(
-                        uuid,
-                        CopyHotApiSupport.ChapterEntry(
-                            uuid = uuid,
-                            name = name,
-                            groupPathWord = groupPath,
-                            groupName = groupName,
-                            datetimeCreated = created,
-                        ),
-                    )
-                }
-                val total = results.safeInt("total") ?: list.size
-                offset += list.size
-                if (offset >= total || list.size < CHAPTER_PAGE_SIZE) {
-                    groupComplete = true
-                    break
-                }
-            }
-            if (groupSucceeded) succeededGroups += 1
-            if (!groupComplete) paginationTruncated = true
-        }
-        if (throwIfAllFailed && succeededGroups == 0 && firstError != null) {
-            throw firstError
-        }
-        val chapters = collected.values.toList()
-        // Caching a truncated prefix would make the reader (and the 5-minute cache) treat the
-        // remainder as non-existent; report the failure instead so a retry re-fetches it.
-        if (paginationTruncated) {
-            throw firstError ?: SiteException.ParseError(
-                message = "拷贝漫画章节目录未能完整加载，请重试",
-                siteId = SiteId.MANGACOPY,
+        val chapters = loadCopyHotChapters(descriptor, groups) { groupPath, offset, limit ->
+            apiCopyOrHot(
+                "comic/$pathWord/group/$groupPath/chapters",
+                listOf(
+                    "limit" to limit.toString(),
+                    "offset" to offset.toString(),
+                    "platform" to "3",
+                ),
             )
         }
         if (chapters.isNotEmpty()) {
@@ -447,7 +376,7 @@ internal class CopyCatalogSource(
 
     private suspend fun loadChapterFeed(pathWord: String, forceRefresh: Boolean = false): FeedPage {
         val results = fetchComicDetailResults(pathWord)
-        val chapters = loadChapters(pathWord, results.safeObject("groups"), throwIfAllFailed = true, forceRefresh = forceRefresh)
+        val chapters = loadChapters(pathWord, results.safeObject("groups"), forceRefresh = forceRefresh)
         val items = chapters.map { chapter ->
             MediaItem(
                 siteId = SiteId.MANGACOPY,
@@ -468,8 +397,6 @@ internal class CopyCatalogSource(
 
     private companion object {
         private const val PAGE_SIZE = 30
-        private const val CHAPTER_PAGE_SIZE = 100
-        private const val MAX_CHAPTER_PAGES = 50
         private const val DETAIL_CACHE_TTL_MS = 5 * 60 * 1_000L
     }
 }

@@ -299,6 +299,38 @@ class BrowseWave3FixesTest {
                 assertEquals(listOf(SiteId.R34V), s.searchableSites.map { it.id })
                 cancelAndIgnoreRemainingEvents()
             }
+
+            harness.preferencesRepository.setSiteHidden(SiteId.R34V, true)
+            advanceUntilIdle()
+            val requestsBefore = listOf(r34.homeRequests.size, nhentai.homeRequests.size,
+                r34.feedRequests.size, nhentai.feedRequests.size, r34.searchRequests.size, nhentai.searchRequests.size)
+            homeVm.uiState.test {
+                homeVm.refresh()
+                advanceUntilIdle()
+                val hidden = expectMostRecentItem()
+                assertNull(hidden.activeSite)
+                assertTrue(hidden.allSites.isEmpty())
+                cancelAndIgnoreRemainingEvents()
+            }
+            exploreVm.uiState.test {
+                exploreVm.refresh()
+                advanceUntilIdle()
+                val hidden = expectMostRecentItem()
+                assertNull(hidden.activeSite)
+                assertTrue(hidden.items.isEmpty())
+                cancelAndIgnoreRemainingEvents()
+            }
+            searchVm.uiState.test {
+                searchVm.updateQuery("unavailable")
+                searchVm.submitSearch(overrideSingleSiteId = SiteId.R34V)
+                advanceUntilIdle()
+                val hidden = expectMostRecentItem()
+                assertNull(hidden.activeSite)
+                assertTrue(hidden.searchableSites.isEmpty())
+                cancelAndIgnoreRemainingEvents()
+            }
+            assertEquals(requestsBefore, listOf(r34.homeRequests.size, nhentai.homeRequests.size,
+                r34.feedRequests.size, nhentai.feedRequests.size, r34.searchRequests.size, nhentai.searchRequests.size))
         }
 
     @Test

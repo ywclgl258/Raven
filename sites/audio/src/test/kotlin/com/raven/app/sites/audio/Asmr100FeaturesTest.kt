@@ -472,13 +472,21 @@ class Asmr100FeaturesTest {
             body = worksPayload(richWorkNode(5003), totalCount = 50),
         )
 
-        val plugin = pluginFor(http, seed = 777)
+        http.onGet(
+            url = "${Asmr100SitePlugin.API_BASE}/api/works?order=betterRandom&sort=desc&page=1&pageSize=24&seed=888",
+            body = worksPayload(richWorkNode(5004), totalCount = 50),
+        )
+        val seeds = listOf(777, 888).iterator()
+        val plugin = Asmr100SitePlugin(http, randomSeedProvider = seeds::next)
         val recent = plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "recent"))
         assertEquals("最近收录", recent.title)
         assertEquals(1, recent.items.size)
 
-        val rand1 = plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "random", page = 1))
-        val rand2 = plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "random", page = 2))
+        val random = FeedRequest(SiteId.ASMR100, section = "random")
+        val rand1 = plugin.feedSource.loadFeed(random)
+        val other = plugin.feedSource.loadFeed(random)
+        assertTrue(rand1.nextCursor != other.nextCursor)
+        val rand2 = plugin.feedSource.loadFeed(random.copy(page = 2, cursor = rand1.nextCursor))
         assertEquals("RJ05002", rand1.items.first().id)
         assertEquals("RJ05003", rand2.items.first().id)
     }

@@ -278,6 +278,7 @@ val settingsFeatureModule: Module = module {
             downloads = get(),
             storageRootManager = get(),
             videos = get(),
+            galleries = get(),
             tempDir = androidContext().cacheDir,
         )
     }

@@ -148,6 +148,10 @@ class PlayerActivity : ComponentActivity() {
             }
         }
 
+        override fun openAudioFromQueue(item: com.raven.app.core.model.MediaItem, queueToken: String) {
+            navigateBackToMain(RavenRoute.AudioWork(item.siteId.value, item.id, item.url, item.title, item.coverUrl, queueToken))
+        }
+
         override fun openGallery(
             siteId: SiteId,
             mediaId: String,

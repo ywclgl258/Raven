@@ -112,64 +112,6 @@ internal fun shouldProjectDiskSidecar(
 }
 
 /**
- * Result of reconciling one on-disk gallery record with the Room row for the same media.
- */
-internal data class GalleryScanProjection(
-    val status: DownloadStatus,
-    val selectedPages: List<Int>,
-    val completedUnits: Int,
-)
-
-/**
- * Precedence rules for a gallery task whose disk state was re-scanned after a pause, a process
- * kill or a reinstall.
- *
- * - A manager-paused/incomplete task keeps the pages the user picked. The scan result only
- *   reports how many of them are already on disk; an empty `selectedPages` used to be
- *   interpreted as "download the whole book" on resume.
- * - Once every page the user picked is present, the task is complete even when the book itself
- *   is not (a selective download never writes the `complete` marker).
- */
-internal fun resolveGalleryScanProjection(
-    record: DiskSidecarRecord,
-    existing: DownloadItem?,
-): GalleryScanProjection {
-    if (record.status == DownloadStatus.COMPLETED) {
-        return GalleryScanProjection(DownloadStatus.COMPLETED, emptyList(), record.completedPages)
-    }
-    val diskSelection = record.intactSelection.distinct().sorted()
-    val declaredSelection = record.declaredSelection.distinct().sorted()
-    val userSelection = existing?.selectedPages.orEmpty().distinct().sorted()
-    val satisfiedSelection = when {
-        userSelection.isNotEmpty() && diskSelection.containsAll(userSelection) -> userSelection
-        userSelection.isNotEmpty() -> emptyList()
-        diskSelection.isNotEmpty() -> diskSelection
-        else -> emptyList()
-    }
-    if (satisfiedSelection.isNotEmpty()) {
-        return GalleryScanProjection(
-            status = DownloadStatus.COMPLETED,
-            selectedPages = emptyList(),
-            completedUnits = maxOf(record.completedPages, satisfiedSelection.size),
-        )
-    }
-    val keepPaused = existing != null &&
-        (userSelection.isNotEmpty() || declaredSelection.isNotEmpty()) &&
-        existing.status in setOf(DownloadStatus.PAUSED, DownloadStatus.FAILED)
-    return GalleryScanProjection(
-        status = if (keepPaused) DownloadStatus.PAUSED else record.status,
-        // Room lost the selection on reinstall; the manifest still names the user's range, so
-        // resuming must not silently widen the task to the whole book.
-        selectedPages = when {
-            userSelection.isNotEmpty() -> userSelection
-            declaredSelection.isNotEmpty() -> declaredSelection
-            else -> diskSelection
-        },
-        completedUnits = record.completedPages,
-    )
-}
-
-/**
  * Unified domain facade coordinating [VideoDownloadEngine], [GalleryDownloadEngine], disk-recovered
  * sidecars ([StorageRootManager]), and [DownloadStateRepository] (Room).
  *
@@ -456,26 +398,13 @@ class DownloadCoordinator(
         runCatching { videoDownloadEngine.projectAllToRepository() }
         repeat(2) {
             val scanGeneration = videoDownloadEngine.removalGeneration()
-            // Gallery deletions bump this counter the same way Media3 removals do, so a folder
-            // snapshot taken before the delete can never be projected back into Room.
-            val galleryGeneration = galleryRemovalGuard.globalGeneration()
-            // Per-id snapshot taken before the folder walk: a delete of this specific book after the
-            // scan invalidates its record even though the global counter also moved for others.
-            val galleryGenerationSnapshot = galleryRemovalGuard.snapshotGenerations()
+            val galleryGenerations = galleryRemovalGuard.snapshotGenerations()
             val sidecars = storageRootManager.scanDiskSidecars(
                 isVideoCached = { key, root -> downloadCaches.isCached(key, root) },
                 inspectComicFolder = { siteId, folder, root ->
                     galleryPageRepository.inspectDiskBookForRecovery(siteId, folder, root)
                 },
             )
-            // Per-id snapshot: a delete of *this* book after the scan invalidates it, even when the
-            // delete's global counter moved before the scan started.
-            val galleryGenerations = sidecars
-                .filter { it.kind != DownloadKind.VIDEO }
-                .associate { record ->
-                    val id = record.compositeDownloadId
-                    id to (galleryGenerationSnapshot[id] ?: galleryGeneration)
-                }
             val projected = mutableListOf<DownloadItem>()
             var removalInterrupted = false
             for (record in sidecars) {
@@ -514,7 +443,7 @@ class DownloadCoordinator(
                                 record = verifiedRecord,
                                 existing = existing,
                                 scanGeneration = scanGeneration,
-                                galleryGeneration = galleryGenerations[id] ?: galleryGeneration,
+                                galleryGeneration = galleryGenerations.getValue(id),
                                 currentScanGeneration = { videoDownloadEngine.removalGeneration() },
                                 galleryGuard = galleryRemovalGuard,
                             )
@@ -535,7 +464,7 @@ class DownloadCoordinator(
                     } else {
                         val batch = projected.filter { item ->
                             item.kind == DownloadKind.VIDEO ||
-                                !galleryRemovalGuard.isStale(item.id, galleryGenerations[item.id] ?: galleryGeneration)
+                                !galleryRemovalGuard.isStale(item.id, galleryGenerations.getValue(item.id))
                         }
                         if (batch.isNotEmpty()) {
                             downloadStateRepository.upsertAll(batch)
@@ -666,47 +595,6 @@ class DownloadCoordinator(
         } else {
             StorageLocation.PRIVATE
         }
-        val projection = if (record.kind == DownloadKind.VIDEO) {
-            null
-        } else {
-            resolveGalleryScanProjection(record, existing)
-        }
-        val status = projection?.status ?: record.status
-        val totalUnits = if (record.kind == DownloadKind.VIDEO) 1 else record.totalPages
-        val completedUnits = if (record.kind == DownloadKind.VIDEO) {
-            if (status == DownloadStatus.COMPLETED) 1 else 0
-        } else {
-            projection?.completedUnits ?: record.completedPages
-        }
-        val fraction = when {
-            status == DownloadStatus.COMPLETED -> 1f
-            totalUnits > 0 -> (completedUnits.toFloat() / totalUnits.toFloat()).coerceIn(0f, 1f)
-            else -> 0f
-        }
-        return DownloadItem(
-            id = record.compositeDownloadId,
-            siteId = record.siteId,
-            mediaId = record.mediaId,
-            url = record.url,
-            title = record.title,
-            coverUrl = record.coverUrl,
-            kind = record.kind,
-            status = status,
-            quality = record.quality.takeIf { it.isNotBlank() },
-            groupName = existing?.groupName.orEmpty(),
-            progressFraction = fraction,
-            completedUnits = completedUnits,
-            totalUnits = totalUnits,
-            downloadedBytes = record.bytes,
-            totalBytes = if (status == DownloadStatus.COMPLETED) record.bytes else existing?.totalBytes,
-            selectedPages = projection?.selectedPages ?: record.intactSelection,
-            errorCategory = if (status == DownloadStatus.FAILED) existing?.errorCategory else null,
-            errorMessage = record.detail.takeIf { status != DownloadStatus.COMPLETED && it.isNotBlank() },
-            priority = existing?.priority ?: 0,
-            storageLocation = storageLoc,
-            localPath = record.sourceRoot.takeIf { it.isNotBlank() },
-            createdAt = existing?.createdAt ?: record.updatedAt.takeIf { it > 0L } ?: clockMs(),
-            updatedAt = record.updatedAt.takeIf { it > 0L } ?: clockMs(),
-        )
+        return projectDiskDownload(record, existing, storageLoc, clockMs())
     }
 }

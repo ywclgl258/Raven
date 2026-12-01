@@ -7,9 +7,12 @@ import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -18,15 +21,18 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 
 /** Shared policy for private library data. No persisted value can unlock it. */
 class PrivateLibraryAccess(
     private val settings: SettingsDataStore,
     private val dao: PrivateLibraryDao,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val restoreSyncTimeoutMs: Long = DEFAULT_RESTORE_SYNC_TIMEOUT_MS,
 ) {
     data class Session(
@@ -39,11 +45,36 @@ class PrivateLibraryAccess(
     private val _session = MutableStateFlow(Session())
     val session = _session.asStateFlow()
 
-    private val metadata = combine(
+    private val observedMetadata = combine(
         settings.settings.map { it.hiddenSiteIds }.distinctUntilChanged(),
         dao.observeHiddenLibrary(),
         ::libraryVisibility,
-    ).stateIn(scope, SharingStarted.Eagerly, null)
+    )
+    private data class Snapshot(val epoch: Long, val policy: PrivateLibraryVisibility)
+    private val refreshEpoch = MutableStateFlow(0L)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val metadata = refreshEpoch.flatMapLatest { epoch ->
+        if (epoch == 0L) observedMetadata.map { Snapshot(epoch, it) }
+        else flow {
+            // Immediately use the committed rows, even if Room's invalidation flow is delayed.
+            emit(Snapshot(epoch, readPersistedPolicy()))
+            var observerCaughtUp = false
+            observedMetadata.collect { observed ->
+                val policy = if (observerCaughtUp) observed else readPersistedPolicy()
+                observerCaughtUp = policy == observed
+                emit(Snapshot(epoch, policy))
+            }
+        }.retryWhen { cause, _ ->
+            if (cause is CancellationException || cause !is Exception) return@retryWhen false
+            RavenLog.e(TAG, "Waiting to read restored private library visibility", cause)
+            delay(1_000L)
+            true
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    private suspend fun readPersistedPolicy() =
+        libraryVisibility(settings.readPersistedSettings().hiddenSiteIds, dao.readHiddenLibrary())
 
     fun unlock() {
         _session.update { if (it.restoring) it else it.copy(unlocked = true) }
@@ -54,11 +85,15 @@ class PrivateLibraryAccess(
     }
 
     fun observe(includeUnlocked: Boolean = true): Flow<PrivateLibraryVisibility> =
-        combine(metadata, session) { data, current -> data.withSession(current, includeUnlocked) }
+        combine(metadata, session) { _, _ -> snapshot(includeUnlocked) }
             .filterNotNull().distinctUntilChanged()
 
     fun snapshot(includeUnlocked: Boolean = true): PrivateLibraryVisibility? =
-        metadata.value.withSession(session.value, includeUnlocked)
+        session.value.let { current ->
+            val data = metadata.value
+            if (current.restoring || (data != null && data.epoch != current.restoreEpoch)) RESTORING
+            else data?.policy?.copy(revealPrivate = includeUnlocked && current.unlocked)
+        }
 
     suspend fun current(includeUnlocked: Boolean = true): PrivateLibraryVisibility =
         snapshot(includeUnlocked) ?: observe(includeUnlocked).first()
@@ -77,32 +112,21 @@ class PrivateLibraryAccess(
             action()
         } finally {
             withContext(NonCancellable) {
-                try {
-                    val expected = libraryVisibility(settings.readPersistedSettings().hiddenSiteIds, dao.readHiddenLibrary())
-                    withTimeout(restoreSyncTimeoutMs) { metadata.first { it == expected } }
-                } catch (timeout: TimeoutCancellationException) {
-                    RavenLog.e(
-                        TAG,
-                        "Timed out waiting for private library visibility sync after restore; keeping locked state",
-                        timeout,
-                    )
-                    _session.update { it.copy(unlocked = false) }
-                } catch (error: Exception) {
-                    RavenLog.e(
-                        TAG,
-                        "Failed waiting for private library visibility sync after restore; keeping locked state",
-                        error,
-                    )
-                    _session.update { it.copy(unlocked = false) }
-                } finally {
-                    _session.update { it.copy(unlocked = false, restoring = false) }
+                val epoch = _session.value.restoreEpoch
+                refreshEpoch.value = epoch
+                val ready = withTimeoutOrNull(restoreSyncTimeoutMs) { metadata.first { it?.epoch == epoch } }
+                if (ready != null) finishRestore(epoch)
+                else scope.launch {
+                    metadata.first { it != null && it.epoch >= epoch }
+                    finishRestore(epoch)
                 }
             }
         }
     }
 
-    private fun PrivateLibraryVisibility?.withSession(current: Session, includeUnlocked: Boolean): PrivateLibraryVisibility? =
-        if (current.restoring) RESTORING else this?.copy(revealPrivate = includeUnlocked && current.unlocked)
+    private fun finishRestore(epoch: Long) {
+        _session.update { if (it.restoreEpoch == epoch) it.copy(unlocked = false, restoring = false) else it }
+    }
 
     private companion object {
         const val TAG = "PrivateLibraryAccess"
@@ -118,7 +142,7 @@ data class PrivateLibraryVisibility internal constructor(
     val revealPrivate: Boolean = false,
     val restoring: Boolean = false,
 ) {
-    val hasPrivateData: Boolean get() = hiddenSiteIds.isNotEmpty() || hiddenShelfIds.isNotEmpty()
+    val hasPrivateData: Boolean get() = restoring || hiddenSiteIds.isNotEmpty() || hiddenShelfIds.isNotEmpty() || hiddenMediaIds.isNotEmpty()
 
     fun allowsSite(siteId: SiteId): Boolean = !restoring && (revealPrivate || siteId !in hiddenSiteIds)
 

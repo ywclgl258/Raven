@@ -101,6 +101,7 @@ sealed interface RavenRoute {
         val url: String,
         val title: String = "",
         val coverUrl: String = "",
+        val queueToken: String? = null,
     ) : RavenRoute
 
     // Library Sub-Routes

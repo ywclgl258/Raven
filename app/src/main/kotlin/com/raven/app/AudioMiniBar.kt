@@ -191,13 +191,14 @@ private fun AudioMiniBarCapsule(
             colors = listOf(Color.Transparent, colors.lightRimTop, Color.Transparent),
         )
     }
-    val route = remember(playback.siteId, playback.mediaId, playback.workUrl, playback.title, playback.coverUrl) {
+    val route = remember(playback.siteId, playback.mediaId, playback.workUrl, playback.title, playback.coverUrl, playback.queueToken) {
         RavenRoute.AudioWork(
             siteId = playback.siteId.value,
             mediaId = playback.mediaId,
             url = playback.workUrl,
             title = playback.title,
             coverUrl = playback.coverUrl,
+            queueToken = playback.queueToken,
         )
     }
     val horizontalInset = if (isExpandedLayout) 16.dp else 10.dp

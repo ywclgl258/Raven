@@ -19,7 +19,6 @@ and /admin to this service.
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import threading
@@ -145,31 +144,10 @@ def create_app(
             return limited
         _limit_public_request()
         payload, log_bytes = _read_submission()
-        log_name = ""
-        log_sha = ""
-        if log_bytes:
-            log_sha = hashlib.sha256(log_bytes).hexdigest()
         try:
-            ticket = app.store.insert_ticket(
-                payload,
-                log_bytes=len(log_bytes),
-                log_sha256=log_sha,
-            )
+            ticket = app.store.insert_ticket(payload, log_dir=app.log_dir, log=log_bytes)
         except ValueError as error:
             return jsonify(ok=False, error=str(error)), 422
-        if log_bytes:
-            log_name = f"{ticket['id']}.log"
-            target = app.log_dir / log_name
-            temporary = target.with_suffix(".log.part")
-            try:
-                temporary.write_bytes(log_bytes)
-                os.chmod(temporary, 0o640)
-                os.replace(temporary, target)
-                app.store.attach_log(ticket["id"], log_name, len(log_bytes), log_sha)
-            except Exception:
-                temporary.unlink(missing_ok=True)
-                raise
-            ticket = app.store.get_ticket(ticket["id"]) or ticket
         return jsonify(ok=True, id=ticket["id"], status=ticket["status"]), 201
 
     @app.post("/api/admin/login")

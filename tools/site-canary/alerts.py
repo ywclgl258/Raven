@@ -31,11 +31,13 @@ def read_report(path):
             raise ValueError("Expected home, search and detail results")
         failures = []
         attempted = False
+        budget_limited = False
         for probe in probes:
             outcome = probe["outcome"]
             if outcome not in OUTCOMES:
                 raise ValueError("Invalid stage outcome")
             attempted |= outcome != "skipped"
+            budget_limited |= outcome == "skipped" and probe.get("reason") == "request-budget-exhausted"
             if outcome == "failed":
                 kind = probe.get("siteException") or "Unknown"
                 if not EXCEPTION.fullmatch(kind):
@@ -45,7 +47,7 @@ def read_report(path):
                     if type(status := hop.get("status")) is int and 100 <= status <= 599
                 })
                 failures.append((probe["stage"], kind, statuses))
-        sites[site] = failures if attempted else None
+        sites[site] = failures if failures or (attempted and not budget_limited) else None
     return sites
 
 

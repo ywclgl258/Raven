@@ -161,7 +161,7 @@ class NhentaiSitePlugin(
 
     override val gallerySource: GallerySource = object : GallerySource {
         override suspend fun loadGalleryDetail(url: String): GalleryDetail {
-            val id = extractGalleryId(url)
+            val id = extractGalleryId(url) ?: extractPageIdentity(url)?.first
                 ?: throw SiteException.ParseError("无法识别 nhentai 画廊地址：$url", siteId = SiteId.NHENTAI)
             val info = fetchGalleryInfo(id, forceRefresh = false)
             val cdn = fetchCdn(forceRefresh = false)

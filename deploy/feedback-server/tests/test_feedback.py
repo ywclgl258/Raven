@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from app import create_app, RateLimiter
@@ -51,6 +52,17 @@ class FeedbackServiceTest(unittest.TestCase):
 
         updated = self.client.post(f"/api/admin/tickets/{ticket_id}", json={"status": "resolved", "adminNote": "已修复"})
         self.assertEqual("resolved", updated.get_json()["ticket"]["status"])
+
+    def test_attachment_failure_rolls_back_ticket_and_retry_succeeds(self):
+        payload = {"title": "附件", "body": "提交重试", "logText": "logs"}
+        with patch("store.os.replace", side_effect=OSError("disk full")), self.assertLogs(self.app.logger, level="ERROR"):
+            self.assertEqual(500, self.client.post("/api/feedback", json=payload).status_code)
+        self.assertEqual([], self.store.list_tickets()["items"])
+        self.assertEqual([], list(self.log_dir.iterdir()))
+        response = self.client.post("/api/feedback", json=payload)
+        self.assertEqual(201, response.status_code)
+        self.assertEqual(1, len(self.store.list_tickets()["items"]))
+        self.assertTrue((self.log_dir / (response.get_json()["id"] + ".log")).is_file())
 
     def test_rejects_oversized_log(self):
         response = self.client.post("/api/feedback", json={

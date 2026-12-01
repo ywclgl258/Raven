@@ -22,7 +22,7 @@ internal suspend fun applyStartupDefaultSiteOnColdStart(
 ) {
     val settings = preferencesRepository.currentSettings()
     val allIds = siteRegistry.allPlugins().map { it.id }
-    val visibleIds = allIds.filterNot { it in settings.hiddenSiteIds }.ifEmpty { allIds }
+    val visibleIds = allIds.filterNot { it in settings.hiddenSiteIds }
     val target = resolveStartupDefaultSite(
         settings = settings,
         registeredSiteIds = visibleIds,

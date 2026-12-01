@@ -182,9 +182,7 @@ internal fun appendCacheLink(file: File, page: GalleryPage, json: Json) {
 
 /** Publishes [bytes] without ever deleting the previous copy before the new one is renamed in. */
 internal fun writeBytesAtomic(target: File, bytes: ByteArray) {
-    val parent = target.parentFile ?: throw GalleryStorageException("无效的文件路径：${target.path}")
     try {
-        check(parent.isDirectory || parent.mkdirs()) { "无法创建目录：${parent.path}" }
         // Never delete the previous copy before the new bytes are published: a refused rename
         // would otherwise leave neither the old nor the new page behind.
         AtomicFiles.writeBytes(target, bytes)

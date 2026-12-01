@@ -289,7 +289,11 @@ class IwaraSitePluginTest {
 
         // Dual-media GallerySource: filters out video attachments and caches detail
         var imageApiHits = 0
+        var switchSessionDuringLookup = false
         fakeHttp.onGetDynamic("https://apiq.iwara.tv/image/img777") { req ->
+            assertEquals(store.authEpoch(SiteId.IWARA), req.authEpoch)
+            assertFalse(req.allowCache)
+            if (switchSessionDuringLookup) plugin.authProvider.logout()
             imageApiHits++
             SiteHttpResponse(
                 code = 200,
@@ -324,6 +328,16 @@ class IwaraSitePluginTest {
         // `?reload=1` forces cache refresh
         plugin.gallerySource.resolvePageImage("https://www.iwara.tv/image/img777/art-set?reload=1#page=2")
         assertEquals(2, imageApiHits)
+
+        plugin.authProvider.logout()
+        plugin.gallerySource.resolvePageImage(p2.pageUrl)
+        assertEquals(3, imageApiHits)
+        switchSessionDuringLookup = true
+        val interrupted = runCatching { plugin.gallerySource.resolvePageImage(p2.pageUrl, forceReload = true) }
+        assertTrue(interrupted.exceptionOrNull() is SiteException.Cancelled)
+        switchSessionDuringLookup = false
+        plugin.gallerySource.resolvePageImage(p2.pageUrl)
+        assertEquals(5, imageApiHits)
 
         // LinkResolver handles API URLs (0-based -> 1-based page) and rejects insecure HTTP API URLs
         val apiResolved = plugin.linkResolver.resolve(

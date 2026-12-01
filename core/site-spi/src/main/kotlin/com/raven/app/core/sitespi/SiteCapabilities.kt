@@ -39,6 +39,9 @@ interface VideoSource {
 }
 
 interface GallerySource {
+    /** Whether online detail loading may reuse a saved gallery from a different session. */
+    val allowsSharedDetailCache: Boolean get() = true
+
     suspend fun loadGalleryDetail(url: String): GalleryDetail
     suspend fun loadGalleryPage(
         detail: GalleryDetail,

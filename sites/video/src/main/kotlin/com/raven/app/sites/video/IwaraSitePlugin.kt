@@ -79,7 +79,7 @@ class IwaraSitePlugin(
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val galleryCache = LruCache<String, JsonObject>(maxEntries = 16)
+    private val galleryCache = LruCache<Pair<Long, String>, JsonObject>(maxEntries = 16)
     private val saltMutex = Mutex()
     @Volatile
     private var currentSalt: String = DEFAULT_SALT
@@ -355,16 +355,19 @@ class IwaraSitePlugin(
     }
 
     override val gallerySource: GallerySource = object : GallerySource {
+        override val allowsSharedDetailCache: Boolean = false
+
         override suspend fun loadGalleryDetail(url: String): GalleryDetail = coroutineScope {
             val id = extractImageId(url)
                 ?: throw SiteException.ParseError("无法识别 Iwara 图库地址", siteId = SiteId.IWARA)
             val endpoint = "$API_BASE/image/$id"
-            val dataDeferred = async { fetchGalleryMetadata(id, refresh = false) }
+            val epoch = sessionStore.authEpoch(SiteId.IWARA)
+            val dataDeferred = async { fetchGalleryMetadata(id, refresh = false, epoch = epoch) }
             val relatedDeferred = async {
-                optionalArray { requireJsonObject(fetchApiJson("$endpoint/related")).arr("results") }
+                optionalArray { requireJsonObject(fetchApiJson("$endpoint/related", authEpoch = epoch)).arr("results") }
             }
             val commentsDeferred = async {
-                optionalArray { requireJsonObject(fetchApiJson("$endpoint/comments?limit=12&page=0")).arr("results") }
+                optionalArray { requireJsonObject(fetchApiJson("$endpoint/comments?limit=12&page=0", authEpoch = epoch)).arr("results") }
             }
             val data = dataDeferred.await()
             val detail = parseGalleryDetail(
@@ -372,6 +375,7 @@ class IwaraSitePlugin(
                 related = relatedDeferred.await(),
                 comments = commentsDeferred.await(),
             )
+            ensureGallerySession(epoch)
             if (detail.pageCount <= 0) {
                 throw SiteException.ParseError("该图库没有可阅读的图片文件", siteId = SiteId.IWARA)
             }
@@ -549,14 +553,23 @@ class IwaraSitePlugin(
         }
     }
 
-    private suspend fun fetchGalleryMetadata(id: String, refresh: Boolean): JsonObject {
-        if (!refresh) {
-            galleryCache.get(id)?.let { return it }
+    private suspend fun fetchGalleryMetadata(
+        id: String,
+        refresh: Boolean,
+        epoch: Long = sessionStore.authEpoch(SiteId.IWARA),
+    ): JsonObject {
+        val key = epoch to id
+        val cached = if (refresh) null else galleryCache.get(key)
+        val metadata = cached ?: requireJsonObject(fetchApiJson("$API_BASE/image/$id", allowCache = false, authEpoch = epoch))
+        ensureGallerySession(epoch)
+        if (cached == null) galleryCache.put(key, metadata)
+        return metadata
+    }
+
+    private fun ensureGallerySession(epoch: Long) {
+        if (sessionStore.authEpoch(SiteId.IWARA) != epoch) {
+            throw SiteException.Cancelled("Iwara 会话已切换", siteId = SiteId.IWARA)
         }
-        val endpoint = "$API_BASE/image/$id"
-        val obj = requireJsonObject(fetchApiJson(endpoint))
-        galleryCache.put(id, obj)
-        return obj
     }
 
     private suspend fun fetchApiJson(

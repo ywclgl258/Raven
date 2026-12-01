@@ -9,6 +9,7 @@ import com.raven.app.core.media.storage.DuplicateBookCandidate
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.StorageLayout
 import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
@@ -76,6 +77,7 @@ class GalleryPageRepository(
         resolveReadingRoot = ::resolveReadingRoot,
         readDiskBook = ::readDiskBook,
         atomicWrite = ::atomicWriteBytes,
+        mergeDownloadLinks = ::mergeDownloadLinks,
     )
 
     private val readingCache = GalleryReadingCacheStore(
@@ -242,51 +244,45 @@ class GalleryPageRepository(
             )
         }
 
-        val incognito = isIncognito(siteId)
-        val cacheFile = if (incognito) null else File(readingCacheDir(siteId), "${StorageRootManager.sha256Hex(url)}.gallery.json")
-        val cachedDetail = if (incognito) {
-            incognitoCache.getDetail(siteId, url)
-        } else {
-            cacheFile?.let { readJsonFile(it, GalleryDetail.serializer(), MAX_BOOK_JSON_BYTES) }
-        }
         val plugin = siteRegistryProvider().require(siteId)
         val gallerySource = plugin.gallerySource
             ?: throw SiteException.Unsupported("站点 ${siteId.value} 不支持图集浏览", siteId = siteId)
+        val allowSharedCache = gallerySource.allowsSharedDetailCache
+        val incognito = isIncognito(siteId)
+        val cacheFile = if (allowSharedCache && !incognito) {
+            File(readingCacheDir(siteId), "${StorageRootManager.sha256Hex(url)}.gallery.json")
+        } else null
 
-        try {
+        val detail = try {
             val fresh = gallerySource.loadGalleryDetail(url)
-            if (incognito) {
+            if (allowSharedCache && incognito) {
                 incognitoCache.putDetail(siteId, url, fresh)
             } else if (cacheFile != null) {
                 runCatching { atomicWriteBytes(cacheFile, json.encodeToString(GalleryDetail.serializer(), fresh).toByteArray()) }
             }
-            val audit = diskBook?.audit()
-            OfflineGallerySnapshot(
-                detail = fresh,
-                downloadedPages = audit?.validPages.orEmpty(),
-                requestedPages = diskBook?.selection.orEmpty(),
-                sourceRoot = resolvedRoot,
-                isComplete = diskBook?.hasCompleteMarker == true && audit?.isComplete == true,
-            )
+            fresh
         } catch (ce: CancellationException) {
             throw ce
         } catch (auth: SiteException.AuthRequired) {
             throw auth
         } catch (error: Exception) {
-            val fallback = diskBook?.detail ?: cachedDetail
-            if (fallback != null && (error is IOException || error is SiteException)) {
-                val audit = diskBook?.audit()
-                OfflineGallerySnapshot(
-                    detail = fallback,
-                    downloadedPages = audit?.validPages.orEmpty(),
-                    requestedPages = diskBook?.selection.orEmpty(),
-                    sourceRoot = resolvedRoot,
-                    isComplete = diskBook?.hasCompleteMarker == true && audit?.isComplete == true,
-                )
+            if (!allowSharedCache || error is SiteException.Cancelled || error is SiteException.Forbidden ||
+                (error !is IOException && error !is SiteException)
+            ) throw error
+            diskBook?.detail ?: (if (incognito) {
+                incognitoCache.getDetail(siteId, url)
             } else {
-                throw error
-            }
+                cacheFile?.let { readJsonFile(it, GalleryDetail.serializer(), MAX_BOOK_JSON_BYTES) }
+            }) ?: throw error
         }
+        val audit = diskBook?.audit()
+        OfflineGallerySnapshot(
+            detail = detail,
+            downloadedPages = audit?.validPages.orEmpty(),
+            requestedPages = diskBook?.selection.orEmpty(),
+            sourceRoot = resolvedRoot,
+            isComplete = diskBook?.hasCompleteMarker == true && audit?.isComplete == true,
+        )
     }
 
     // ---- Page URL Cache & Self-Healing ----
@@ -860,6 +856,14 @@ class GalleryPageRepository(
         knownRoot: String = "",
     ) = downloadAudit.remove(siteId, mediaId, sourceRoot, knownRoot)
 
+    suspend fun importOfflineBook(
+        stagedFolder: File,
+        siteId: SiteId,
+        mediaId: String,
+        kind: DownloadKind,
+        layout: StorageLayout,
+    ): DiskSidecarRecord = downloadAudit.importBook(stagedFolder, siteId, mediaId, kind, layout)
+
     fun inspectDiskBookForRecovery(
         siteId: SiteId,
         folder: File,
@@ -901,6 +905,12 @@ class GalleryPageRepository(
 
     @Synchronized
     private fun rememberDownloadLink(folder: File, page: GalleryPage) = appendDownloadLink(folder, page, json)
+
+    @Synchronized
+    private fun mergeDownloadLinks(folder: File, added: Map<Int, String>) {
+        val links = KnownPageLinks(readKnownLinks(folder, json) + added)
+        atomicWriteBytes(File(folder, "links.json"), json.encodeToString(KnownPageLinks.serializer(), links).toByteArray())
+    }
 
     @Synchronized
     private fun rememberCacheLink(siteId: SiteId, galleryUrl: String, page: GalleryPage) {

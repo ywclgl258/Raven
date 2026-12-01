@@ -198,7 +198,9 @@ class FeedbackStore:
             self._conn.execute("DELETE FROM sessions WHERE token_hash = ?", (hash_token(token),))
             self._conn.commit()
 
-    def insert_ticket(self, fields: dict[str, Any], log_name: str = "", log_bytes: int = 0, log_sha256: str = "") -> dict[str, Any]:
+    def insert_ticket(self, fields: dict[str, Any], *, log_dir: Path | None = None, log: bytes = b"") -> dict[str, Any]:
+        if log and log_dir is None:
+            raise ValueError("log directory is required")
         created = now_ms()
         ticket_id = new_ticket_id(created)
         row = {
@@ -222,9 +224,9 @@ class FeedbackStore:
             "install_id": _clip(fields.get("installId") or fields.get("install_id"), 64),
             "client_ip": _clip(fields.get("client_ip"), 64),
             "user_agent": _clip(fields.get("user_agent"), 240),
-            "log_name": log_name,
-            "log_bytes": log_bytes,
-            "log_sha256": log_sha256,
+            "log_name": f"{ticket_id}.log" if log else "",
+            "log_bytes": len(log),
+            "log_sha256": hashlib.sha256(log).hexdigest() if log else "",
             "admin_note": "",
             "exported_at": 0,
         }
@@ -232,27 +234,37 @@ class FeedbackStore:
             raise ValueError("title and body are required")
         columns = ", ".join(row)
         placeholders = ", ".join("?" for _ in row)
-        with self._lock:
-            self._conn.execute(
-                f"INSERT INTO tickets({columns}) VALUES ({placeholders})",
-                tuple(row.values()),
-            )
-            self._add_event_locked(ticket_id, "public", "created", row["source"])
-            self._conn.commit()
-        return self.get_ticket(ticket_id) or row
+        installed = None
+        try:
+            with self._lock, self._conn:
+                self._conn.execute(
+                    f"INSERT INTO tickets({columns}) VALUES ({placeholders})",
+                    tuple(row.values()),
+                )
+                self._add_event_locked(ticket_id, "public", "created", row["source"])
+                if log:
+                    target = log_dir / row["log_name"]
+                    temporary = target.with_suffix(".log.part")
+                    try:
+                        with temporary.open("wb") as stream:
+                            stream.write(log)
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                        os.chmod(temporary, 0o640)
+                        os.replace(temporary, target)
+                        installed = target
+                    finally:
+                        temporary.unlink(missing_ok=True)
+        except Exception:
+            if installed is not None:
+                installed.unlink(missing_ok=True)
+            raise
+        return _public_ticket(row)
 
     def get_ticket(self, ticket_id: str) -> dict[str, Any] | None:
         with self._lock:
             row = self._conn.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
         return _public_ticket(row) if row else None
-
-    def attach_log(self, ticket_id: str, name: str, size: int, digest: str) -> None:
-        with self._lock:
-            self._conn.execute(
-                "UPDATE tickets SET log_name = ?, log_bytes = ?, log_sha256 = ? WHERE id = ?",
-                (name, size, digest, ticket_id),
-            )
-            self._conn.commit()
 
     def list_tickets(
         self,
@@ -398,7 +410,7 @@ def mark_exported(db_path: Path, ticket_ids: list[str], timeout_seconds: float =
         conn.close()
 
 
-def _public_ticket(row: sqlite3.Row) -> dict[str, Any]:
+def _public_ticket(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     item = dict(row)
     item["hasLog"] = int(item.get("log_bytes") or 0) > 0
     return item

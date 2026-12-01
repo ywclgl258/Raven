@@ -131,6 +131,8 @@ interface PlayerNavigator {
 
     fun openCrossSiteWorkSearch(siteId: SiteId, query: String) {}
 
+    fun openAudioFromQueue(item: MediaItem, queueToken: String)
+
     fun openExternalUrl(url: String)
 
     fun openGallery(

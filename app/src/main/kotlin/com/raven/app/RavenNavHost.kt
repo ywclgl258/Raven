@@ -301,6 +301,13 @@ fun RavenAppShell(
                 }
             }
 
+            override fun openQueueAudioWork(
+                siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String,
+                offlineOnly: Boolean, queueToken: String,
+            ) {
+                if (!offlineOnly) libraryNavigator.openAudioWork(siteId, mediaId, url, title, coverUrl, queueToken)
+            }
+
             // Mixed gallery→video queue: preserve the offline flag and queue token so the player
             // does not re-query online metadata and can continue along the same queue.
             override fun openQueueVideo(
@@ -658,12 +665,13 @@ fun RavenAppShell(
                         return@composable
                     }
                     val viewModel: AudioWorkViewModel = koinViewModel(
-                        key = "audio_work_${route.siteId}_${route.mediaId}",
+                        key = "audio_work_${route.siteId}_${route.mediaId}_${route.queueToken.orEmpty()}",
                         parameters = { parametersOf(route) },
                     )
                     CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
                         AudioWorkScreen(
                             viewModel = viewModel,
+                            onOpenQueueItem = { item, token -> libraryNavigator.openMedia(item, queueToken = token) },
                             onBack = { navController.popBackStack() },
                             onOpenSearch = { query -> openSearchRoute(query, false, SiteId.of(route.siteId)) },
                             onOpenMedia = { media -> browseNavigator.openMedia(media) },

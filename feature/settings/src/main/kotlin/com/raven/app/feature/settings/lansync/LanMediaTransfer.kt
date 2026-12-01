@@ -60,7 +60,7 @@ private const val CHUNK_OFFSET_BYTES = Long.SIZE_BYTES
 private const val CATALOG: Byte = 8
 private const val SELECTION: Byte = 9
 private const val BEGIN: Byte = 10
-private const val RESUME: Byte = 11
+internal const val RESUME: Byte = 11
 internal const val MEDIA_CHUNK_FRAME: Byte = 12
 private const val COMMITTED: Byte = 13
 
@@ -192,7 +192,6 @@ internal suspend fun receiveSelectedMedia(
         destination.receive(peerId, offer) { staging ->
             receiveMediaPayload(channel, header, staging)
             destination.install(offer, staging)
-            staging.delete()
         }
         channel.send(COMMITTED, id)
     }
@@ -227,7 +226,6 @@ internal suspend fun receiveMediaPayload(channel: LanMediaChannel, header: LanMe
         prefixFile.delete()
         throw LanSyncException(LanSyncErrorCode.CHECKSUM_MISMATCH, "整包 SHA-256 校验失败，已丢弃接收数据")
     }
-    prefixFile.delete()
 }
 
 private fun validResumeOffset(offset: Long, bytes: Long): Boolean =

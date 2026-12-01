@@ -222,8 +222,8 @@ fun HomeScreenContent(
                 "none" -> {
                     Box(modifier = Modifier.fillMaxSize()) {
                         RavenEmptyState(
-                            title = "暂无可用站点",
-                            message = "未检测到已注册的站点插件。",
+                            title = "暂无可见站点",
+                            message = "可在设置中查看站点的可见性。",
                             modifier = Modifier.align(Alignment.Center),
                         )
                     }

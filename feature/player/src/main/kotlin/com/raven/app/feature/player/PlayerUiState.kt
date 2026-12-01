@@ -131,6 +131,7 @@ sealed interface PlayerSheet {
 sealed interface PlayerSideEffect {
     data class ShowMessage(val message: String) : PlayerSideEffect
     data class RequestAutoFullscreen(val landscape: Boolean) : PlayerSideEffect
+    data class OpenAudioFromQueue(val item: MediaItem, val queueToken: String) : PlayerSideEffect
     data class OpenGalleryFromQueue(
         val item: MediaItem,
         val offlineOnly: Boolean,

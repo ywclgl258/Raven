@@ -292,11 +292,6 @@ class GalleryDownloadEngine(
 
             // A selective task must never widen to the whole book: only pages the user picked are
             // eligible for repair, and a fully valid selection is complete without the book marker.
-            val selectedSet = selectedPages.toSet()
-            val damagedSelection = damaged.filter { it in selectedSet }
-            if (damagedSelection.isNotEmpty()) {
-                return@withLock enqueue(item, selectedPages = damagedSelection, recheckSavedPages = true)
-            }
             val validSet = audit.validPages.toSet()
             if (!selectedPages.all { it in validSet }) {
                 return@withLock enqueue(item, selectedPages = selectedPages, recheckSavedPages = true)

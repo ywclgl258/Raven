@@ -1,6 +1,6 @@
 # Raven（渡鸦）仓库协作与发布红线（AGENTS.md）
 
-> 本文档是 `d:\Raven` 仓库的最高优先级工程规则，适用于所有 AI Agent、IDE 助手、CLI 自动化脚本、开发者与 CI/CD 流水线。任何改动、构建与交付都必须严格遵守。
+> 本文档是 `d:\Raven` 仓库的最高优先级工程规则，适用于所有 AI Agent（Codex / AGY / Pi 等）、IDE 助手、CLI 自动化脚本、开发者与 CI/CD 流水线。任何改动、构建与交付都必须严格遵守。
 
 ---
 
@@ -18,11 +18,38 @@
 
 ---
 
-## 2. 统一打包与签名一致性红线（覆盖安装保障）
+## 2. 代码精简、反臃肿与交付前自查红线（AI Agent 强制执行）
+
+所有 AI Agent（Codex / AGY / Pi 等）在编写或修改 Kotlin、Jetpack Compose、Gradle 脚本及前端落地页代码时，**严禁堆砌复制粘贴的“面条代码”或盲目过度设计**，必须严格遵守以下条款：
+
+### 2.1 数据驱动与反重复红线（DRY & 表驱动）
+- **禁止面条式 `when` / `if-else` 链**：除状态机核心流转外，严禁在 UI 层或业务层编写超过 3 个分支的重复渲染/映射 `when` 或 `if-else`；必须改用 `Map` 字典映射、密封类（`sealed interface`）多态分发或配置数据列表循环渲染。
+- **Compose 组件拆解与体积红线**：
+  - 单个 `@Composable` 函数严禁超过 **80 行**；单个 `.kt` 文件严禁超过 **250 行**（纯数据配置表除外）。改动若导致文件超限，必须先按职责拆分私有子组件或独立文件，再行添加新功能。
+  - 相同或高度相似的 UI 布局/修饰符（`Modifier`）组合出现 **≥ 2 次**时，必须抽离为可复用的无状态 `@Composable` 组件或 `Modifier` 扩展函数，禁止复制粘贴整段布局块。
+- **站点插件零拷贝接入**：在 `:sites:*` 新增或修改站点解析逻辑时，公共 HTTP 请求头、分页构造、正则安全转义（`\}` / `\]`）与解析工具必须复用 `:core:*` 已有基建，严禁跨站点复制粘贴大段解析模板。
+
+### 2.2 禁止过度设计与假修复（Anti-Overengineering & No Fake Fix）
+- **最小够用原则（YAGNI）**：严禁为单次调用的简单逻辑擅自引入多余的抽象工厂、无意义单实现接口（`XxxService` + `XxxServiceImpl`）或未使用的配置项。
+- **严禁“掩耳盗铃式”假修复**：
+  - 严禁使用空的 `catch (_: Exception) {}` 吞掉异常来强行通过编译或掩盖网络/解析报错；所有异常必须走统一的错误状态封装或明确日志记录。
+  - 严禁在正式业务代码中残留写死的假数据（Mock）、临时调试开关或硬编码测试 URL。
+
+### 2.3 交付前强制自查清单（Pre-Completion Self-Audit）
+在结束任何代码修改任务并向用户汇报前，Agent **必须**在内部完成以下 5 项核对（若任一项不通过，必须先重构修复再输出最终答复）：
+1. **瘦身检查**：本次改动是否存在重复粘贴的代码块、超过 3 层的嵌套或可合并为 `Map`/循环的冗余分支？是否已精简到最少行数？
+2. **红线回归**：是否误触 `Color(0x...)` 硬编码、`#FF8DB4`、套娃 `AlertDialog`、未转义正则 `\}`/`\]`、`Thread.sleep` 或跨模块 `when (siteId)`？
+3. **边界与空安全**：是否处理了网络超时、空列表、空字段（避免非空断言 `!!` 导致崩溃）以及 Compose 重组（Recomposition）性能隐患？
+4. **越界破坏检查**：是否意外删除了原有功能、修改了无关模块或破坏了既有接口契约？
+5. **编译与静态验证**：修改完成后，优先运行最小范围的 Gradle 编译/检查命令（如 `:app:compileDebugKotlin` 或对应受影响模块的 `:sites:xxx:compileDebugKotlin`）确认零编译错误，**切勿直接执行未授权的 Git 推送或发版命令**。
+
+---
+
+## 3. 统一打包与签名一致性红线（覆盖安装保障）
 
 Android 通过 **包名 + 签名证书指纹** 校验覆盖安装合法性。签名一旦漂移，已有用户将无法覆盖升级（触发 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`），只能卸载重装并丢失本地片库、收藏、下载记录与加密会话。所有构建主体必须无条件遵守以下条款：
 
-### 2.1 唯一官方打包入口
+### 3.1 唯一官方打包入口
 - **所有正式 Release APK / AAB 必须且只能通过本仓库 Gradle Wrapper 构建**：
   ```powershell
   # Windows PowerShell
@@ -34,32 +61,32 @@ Android 通过 **包名 + 签名证书指纹** 校验覆盖安装合法性。签
   ```
 - `:app:assembleRelease`、`:app:bundleRelease`、`:app:packageRelease` 已在 `app/build.gradle.kts` 中强制挂载 `:app:validateReleaseSigning` 前置校验任务。
 
-### 2.2 唯一外部签名配置源
+### 3.2 唯一外部签名配置源
 - 外部签名配置目录由环境变量 `RAVEN_SIGNING_HOME` 指定，读取 `${RAVEN_SIGNING_HOME}/signing.properties`。
 - 未设置环境变量时，默认回退至用户主目录：
   - Windows：`%USERPROFILE%\.raven\signing\signing.properties`（当前主开发机目录：`C:\Users\ywclg\.raven\signing`）
   - Linux / macOS：`~/.raven/signing/signing.properties`
 - `signing.properties`、`*.jks`、`*.keystore` 必须始终位于**仓库目录之外**（`.gitignore` 已屏蔽），模板与多机/CI 注入方法见 [docs/SIGNING.md](docs/SIGNING.md)。
 
-### 2.3 锁定官方发布证书公钥指纹
+### 3.3 锁定官方发布证书公钥指纹
 - [release.properties](release.properties) 中锁定的唯一官方发布证书元数据：
   - **Certificate SHA-256**：`1F9407377D2D3AB5C04527CF6E587F0B789BA8B971D60AD8F99360D05CA52F3A`
   - **Subject / 算法**：`CN=Raven`，RSA 4096-bit（PKCS12）
   - **签名方案**：APK Signature Scheme **v1 + v2 + v3** 全启用
 - 构建时 `app/build.gradle.kts` 会把该指纹写入 `BuildConfig.RELEASE_CERT_SHA256`，供应用内更新器 `RavenUpdater` 与 `AndroidApkSignatureVerifier` 执行端侧校验。
 
-### 2.4 五条绝对禁止项（硬红线）
+### 3.4 五条绝对禁止项（硬红线）
 1. **严禁**生成新的或替代用的 Release Keystore；若发现本机缺失密钥，必须从受信任备份恢复，绝不可重新 `keytool -genkeypair`。
 2. **严禁**将 Release 构建回退到 Debug 签名，或产出未签名的 `app-release-unsigned.apk` 作为正式交付物。
 3. **严禁**为了绕过 `:app:validateReleaseSigning` 而修改 `release.properties` 中的 `releaseCertificate` 字段或弱化校验任务。
 4. **严禁**在 Git 仓库、提交信息、终端输出、日志、聊天记录或命令行参数中提交、读取、打印或回显私钥内容、Keystore 密码或 Key 密码。
 5. **严禁**脱离 Gradle 对 APK 进行二次重签（如手工运行 `apksigner sign` / `jarsigner` 替换签名）。
 
-### 2.5 Debug 与 Release 严格隔离
+### 3.5 Debug 与 Release 严格隔离
 - Debug 构建（`.\gradlew.bat :app:assembleDebug`，包名 `com.raven.app.debug`）仅用于本地开发与真机调试，**严禁作为正式版本或正式更新交付给用户**。
 - 若多台开发机之间需要互相覆盖安装 Debug 包，应显式共享同一份开发用 `debug.keystore`，而非在各机随意重新生成或借用 Release 密钥。
 
-### 2.6 交付前强制验签清单
+### 3.6 交付前强制验签清单
 任何正式 APK 在归档、上传 GitHub Release 或交付前，**必须**执行 `apksigner` 验签并逐项核对通过：
 
 ```powershell
@@ -75,7 +102,7 @@ apksigner verify --verbose --print-certs --min-sdk-version 23 --max-sdk-version 
 2. 两次验签的证书 SHA-256 摘要均精确等于 `1F9407377D2D3AB5C04527CF6E587F0B789BA8B971D60AD8F99360D05CA52F3A`（不区分大小写）。
 3. APK 包名为 `com.raven.app`，且 `versionCode` 严格大于上一已发布版本、`versionName` 与本次发布说明一致。
 
-### 2.7 发布后必须同步官网与 VPS 更新通道
+### 3.7 发布后必须同步官网与 VPS 更新通道
 - 任何正式版本在创建 GitHub Release 后，**必须同时更新官网**并发布 VPS 备用更新通道；只发 GitHub、不改官网视为发布未完成。
 - 官网源码唯一入口：仓库内 [`deploy/website/index.html`](deploy/website/index.html)，线上根目录 `/var/www/raven-site/public`。
 - VPS 更新通道：`/var/www/raven-update/public/raven/releases`，客户端读取的清单为 `latest`；官网 APK 镜像目录为 `/var/www/raven-site/public/download`。
@@ -97,11 +124,11 @@ apksigner verify --verbose --print-certs --min-sdk-version 23 --max-sdk-version 
 
 ---
 
-## 3. 文档导航
+## 4. 文档导航
 
 - 签名配置、备份、CI 注入与验签实操：[docs/SIGNING.md](docs/SIGNING.md)
 - 新开发者接手、环境红线与日常开发命令：[docs/ONBOARDING.md](docs/ONBOARDING.md)
-- 18 模块系统架构与工程契约：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 19 模块系统架构与工程契约：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - 设计系统与 UI 架构手册：[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)
 - 24 站插件架构与新站接入：[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)
 - 数据、媒体内核、加密备份与更新器：[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)

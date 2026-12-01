@@ -66,6 +66,7 @@ class AudioWorkViewModelTest {
         harness: PlayerTestHarness,
         fakeAudio: FakeAudioWorkPlaybackPort,
         detail: VideoDetail = sampleAudioDetail(),
+        queueToken: String? = null,
     ): AudioWorkViewModel {
         val plugin = FakeVideoSitePlugin(
             descriptor = sampleVideoDescriptor(testAudioSite, "AudioDemo"),
@@ -77,6 +78,7 @@ class AudioWorkViewModelTest {
             url = detail.item.url,
             title = detail.item.title,
             coverUrl = detail.item.coverUrl,
+            queueToken = queueToken,
         )
         return AudioWorkViewModel(
             route = route,
@@ -92,7 +94,34 @@ class AudioWorkViewModelTest {
             tagDictionary = harness.tagDictionary,
             preferencesRepository = harness.preferencesRepository,
             clockMs = harness.clock,
+            queueStore = harness.playbackQueueStore,
         )
+    }
+
+    @Test
+    fun mixedQueueAudioRetainsItsTokenAndAdvancesExactlyOnceAfterSuccessfulHandoff() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val fakeAudio = FakeAudioWorkPlaybackPort()
+        val audio = sampleAudioDetail().item
+        val next = sampleVideoItem(SiteId.R34V, "video")
+        val session = harness.playbackQueueStore.start("Mixed", "shelf", listOf(audio, next))
+        val vm = createVm(harness, fakeAudio, queueToken = session.token)
+        val collect = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        vm.playPrimaryAction()
+        advanceUntilIdle()
+        assertEquals(session.token, fakeAudio.playCalls.single().queueToken)
+
+        vm.advanceQueue { _, _ -> error("handoff failed") }
+        assertEquals(audio, harness.playbackQueueStore.snapshot()?.currentItem)
+        assertEquals(0, fakeAudio.stopCalls)
+        val opened = mutableListOf<Pair<MediaItem, String>>()
+        vm.advanceQueue { item, token -> opened += item to token }
+        vm.advanceQueue { item, token -> opened += item to token }
+        assertEquals(listOf(next to session.token), opened)
+        assertEquals(next, harness.playbackQueueStore.snapshot()?.currentItem)
+        assertEquals(1, fakeAudio.stopCalls)
+        collect.cancel()
     }
 
     @Test

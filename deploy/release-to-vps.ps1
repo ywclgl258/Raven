@@ -45,6 +45,13 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function Assert-ReleaseCertificate([string]$report, [string]$expected, [string]$scheme) {
+    if ($report -notmatch '(?m)^Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F]{64})\s*$') {
+        Fail "$scheme certificate digest not found"
+    }
+    if ($Matches[1].ToUpperInvariant() -ne $expected) { Fail "$scheme certificate does not match releaseCertificate" }
+}
+
 function Fail([string]$Message) {
     Write-Error $Message
     exit 1
@@ -137,12 +144,12 @@ $verify = (& $apksigner verify --verbose --print-certs $apkPath 2>&1 | Out-Strin
 if ($LASTEXITCODE -ne 0) { Fail "apksigner verification failed`n$verify" }
 if ($verify -notmatch "Verified using v2 scheme.*: true") { Fail "APK is missing v2 signature" }
 if ($verify -notmatch "Verified using v3 scheme.*: true") { Fail "APK is missing v3 signature" }
-if ($verify -notmatch "Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F]+)") { Fail "APK certificate digest not found" }
-if ($Matches[1].ToUpperInvariant() -ne $expectedCert) { Fail "APK certificate does not match releaseCertificate" }
+Assert-ReleaseCertificate $verify $expectedCert "v2/v3"
 
 $verifyV1 = (& $apksigner verify --verbose --print-certs --min-sdk-version 23 --max-sdk-version 23 $apkPath 2>&1 | Out-String)
 if ($LASTEXITCODE -ne 0) { Fail "apksigner v1 verification failed`n$verifyV1" }
 if ($verifyV1 -notmatch "Verified using v1 scheme.*: true") { Fail "APK is missing v1 signature" }
+Assert-ReleaseCertificate $verifyV1 $expectedCert "v1"
 
 $sha256 = [System.BitConverter]::ToString(
     [System.Security.Cryptography.SHA256]::Create().ComputeHash(

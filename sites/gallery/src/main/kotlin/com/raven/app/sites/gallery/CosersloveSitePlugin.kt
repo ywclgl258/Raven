@@ -148,15 +148,30 @@ class CosersloveSitePlugin(
             descriptor = descriptor,
         )
 
-        val extraUrls = parsed.extraPageUrls.take(MAX_ALBUM_CONTENT_PAGES - 1)
-        val finalDetail = if (extraUrls.isEmpty()) {
+        val finalDetail = if (parsed.extraPageUrls.isEmpty()) {
             parsed.detail
         } else {
-            val merged = LinkedHashMap<String, GalleryPage>(parsed.detail.pages.size * (extraUrls.size + 1))
+            val urls = parsed.extraPageUrls.toSortedMap()
+            val imagesByPage = sortedMapOf<Int, List<CosersloveParser.ParsedAlbumImage>>()
+            while (true) {
+                if (urls.lastKey() > MAX_ALBUM_CONTENT_PAGES) {
+                    throw SiteException.ParseError("图集超过 $MAX_ALBUM_CONTENT_PAGES 个内容分页", id)
+                }
+                val (number, url) = urls.entries.firstOrNull { it.key !in imagesByPage } ?: break
+                val (doc, _) = fetchDocument(url)
+                val images = CosersloveParser.extractAlbumImagesFromPage(doc, albumId)
+                if (images.isEmpty()) throw SiteException.ParseError("图集第 $number 个内容分页没有图片", id)
+                imagesByPage[number] = images
+                for ((linkedPage, linkedUrl) in CosersloveAlbumParser.extractAdditionalAlbumPageUrls(doc, albumId)) {
+                    urls.putIfAbsent(linkedPage, linkedUrl)
+                }
+            }
+            if (imagesByPage.size != urls.lastKey() - 1) {
+                throw SiteException.ParseError("图集内容分页不完整，请重试", id)
+            }
+            val merged = LinkedHashMap<String, GalleryPage>()
             parsed.detail.pages.forEach { p -> merged.putIfAbsent(p.imageUrl, p) }
-            for (extraUrl in extraUrls) {
-                val (extraDoc, _) = fetchDocument(extraUrl)
-                val extraImages = CosersloveParser.extractAlbumImagesFromPage(extraDoc, albumId)
+            for (extraImages in imagesByPage.values) {
                 for (img in extraImages) {
                     merged.putIfAbsent(
                         img.imageUrl,

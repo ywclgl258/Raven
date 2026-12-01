@@ -12,6 +12,7 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
+import com.raven.app.core.media.download.ActiveReaderSessions
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.reader.AutoWebtoonDetector
@@ -82,6 +83,7 @@ class ReaderViewModel internal constructor(
     subscriptionRepository: SubscriptionRepository? = null,
     handoff: ReaderChapterHandoff = ReaderChapterHandoff(),
     private val recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
+    private val activeReaderSessions: ActiveReaderSessions? = null,
 ) : ViewModel() {
 
     internal constructor(
@@ -99,6 +101,7 @@ class ReaderViewModel internal constructor(
         subscriptionRepository: SubscriptionRepository,
         handoff: ReaderChapterHandoff,
         recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
+        activeReaderSessions: ActiveReaderSessions,
     ) : this(
         route = route,
         siteRegistry = siteRegistry,
@@ -114,6 +117,7 @@ class ReaderViewModel internal constructor(
         subscriptionRepository = subscriptionRepository,
         handoff = handoff,
         recommendedOffscreenBudgetBytes = recommendedOffscreenBudgetBytes,
+        activeReaderSessions = activeReaderSessions,
         resolveConcurrency = { requested ->
             val targetSiteId = try {
                 SiteId.of(route.siteId)
@@ -161,6 +165,14 @@ class ReaderViewModel internal constructor(
         ),
     )
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
+
+    internal fun protectOpenDownloads(): () -> Unit = activeReaderSessions?.register {
+        val state = uiState.value
+        buildSet {
+            add("${state.siteId}:${state.mediaId}")
+            state.appendedChapters.forEach { add("${state.siteId}:${it.mediaId}") }
+        }
+    } ?: {}
 
     private val _events = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<ReaderEvent> = _events.asSharedFlow()

@@ -63,6 +63,20 @@ class AlertStateTests(unittest.TestCase):
         alerts.run(report, self.path, 3, 2, self.submit)
         self.assertEqual([("missav", 3, self.failures)], self.sent)
 
+    def test_budget_limited_detail_does_not_count_or_reset_a_failure(self):
+        report_path = self.path.with_name("report.json")
+        probes = [
+            {"stage": "home", "outcome": "passed"},
+            {"stage": "search", "outcome": "passed"},
+            {"stage": "detail", "outcome": "skipped", "reason": "request-budget-exhausted"},
+        ]
+        rows = [{"siteId": f"site{index}", "probes": probes} for index in range(26)]
+        report_path.write_text(json.dumps({"sites": rows}), encoding="utf-8")
+        self.assertIsNone(alerts.read_report(report_path)["site0"])
+        probes[1].update(outcome="failed", siteException="Network", http=[{"status": 503}])
+        report_path.write_text(json.dumps({"sites": rows}), encoding="utf-8")
+        self.assertEqual([("search", "Network", [503])], alerts.read_report(report_path)["site0"])
+
     def test_report_rejects_duplicate_or_missing_sites(self):
         report = self.path.with_name("report.json")
         sample = {"siteId": "missav", "probes": [{"stage": stage, "outcome": "skipped"} for stage in alerts.STAGES]}

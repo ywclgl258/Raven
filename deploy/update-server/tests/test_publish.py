@@ -22,6 +22,9 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -80,6 +83,17 @@ class Workspace:
 
     def cleanup(self) -> None:
         self._root.cleanup()
+
+
+class ToolOutputTests(unittest.TestCase):
+    def test_android_tool_output_uses_utf8(self):
+        command = [sys.executable, "-c", "import sys;sys.stdout.buffer.write(bytes.fromhex('e6b8a1e9b8a6'))"]
+        self.assertEqual("渡鸦", support.publisher._run_checked(command, what="test"))
+
+    def test_malformed_tool_output_is_a_controlled_failure(self):
+        command = [sys.executable, "-c", "import sys;sys.stderr.buffer.write(bytes([255]))"]
+        with self.assertRaises(support.publisher.SignatureError):
+            support.publisher._run_checked(command, what="test")
 
 
 class StructureTests(unittest.TestCase):
@@ -379,6 +393,32 @@ class RealApkValidationTests(unittest.TestCase):
         self.assertEqual(24, identity.min_sdk)
         self.assertEqual(("v1", "v2", "v3"), identity.schemes)
         self.assertEqual(self.cert_sha256, identity.cert_sha256)
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows release dry-run")
+    def test_dry_run_rejects_a_different_api23_certificate(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            sdk = Path(scratch)
+            build_tools = sdk / "build-tools" / "36.0.0"
+            build_tools.mkdir(parents=True)
+            shutil.copy2(self.toolchain.aapt2, build_tools / "aapt2.exe")
+            (build_tools / "apksigner.bat").write_text(
+                "@echo off\n"
+                'if "%4"=="--min-sdk-version" goto v1\n'
+                "echo Verified using v2 scheme: true\n"
+                "echo Verified using v3 scheme: true\n"
+                f"echo Signer #1 certificate SHA-256 digest: {self.cert_sha256}\n"
+                "exit /b 0\n:v1\n"
+                "echo Verified using v1 scheme: true\n"
+                f"echo Signer #1 certificate SHA-256 digest: {'0' * 64}\n",
+                encoding="ascii",
+            )
+            result = subprocess.run(
+                ["pwsh", "-NoProfile", "-File", str(REPO_ROOT / "deploy/release-to-vps.ps1"),
+                 "-Apk", str(RELEASE_APK), "-DryRun"],
+                capture_output=True, env={**os.environ, "ANDROID_HOME": str(sdk)}, timeout=60,
+            )
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn(b"v1 certificate does not match releaseCertificate", result.stdout + result.stderr)
 
     def test_plain_zip_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

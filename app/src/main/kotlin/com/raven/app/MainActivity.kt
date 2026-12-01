@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     private val launcherAppearance: LauncherAppearance by inject()
     private val audioPlaybackController: AudioPlaybackController by inject()
 
+    private val pendingStateStorage by lazy { PendingHostStateStorage(cacheDir) }
     private var pendingNavigationRoute by mutableStateOf<RavenRoute?>(null)
     private var pendingSharedLink by mutableStateOf<SharedLinkPrompt?>(null)
     private var pendingLauncherShortcut by mutableStateOf<LauncherShortcut?>(null)
@@ -139,9 +140,16 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.STANDARD_UI)
         (application as RavenApplication).observeFirstFrame(window.decorView)
         pendingInstallApk = savedInstanceState?.getString(STATE_INSTALL_APK)?.let(::File)
-        pendingLauncherShortcut = savedInstanceState?.getString(STATE_LAUNCHER_SHORTCUT)?.let(LauncherShortcut::valueOf)
+        pendingLauncherShortcut = savedInstanceState?.getString(STATE_LAUNCHER_SHORTCUT)?.let { name ->
+            LauncherShortcut.entries.find { it.name == name }
+        }
         if (savedInstanceState?.getBoolean(STATE_OPEN_UPDATE_INBOX) == true) {
             pendingNavigationRoute = RavenRoute.GlobalInbox
+        }
+        pendingStateStorage.read(savedInstanceState)?.let { pending ->
+            pendingNavigationRoute = pending.route ?: pendingNavigationRoute
+            pendingOpenActiveAudioWork = pending.openActiveAudio
+            pendingSharedLink = pending.sharedText?.let(siteRegistry::sharedLinkPrompt)
         }
         DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
         lifecycle.addObserver(
@@ -238,8 +246,9 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
                             openLauncherShortcut(shortcut)
                             pendingLauncherShortcut = null
                         }
-                        LaunchedEffect(pendingOpenActiveAudioWork) {
-                            if (!pendingOpenActiveAudioWork) return@LaunchedEffect
+                        LaunchedEffect(pendingOpenActiveAudioWork, lockState.isDecoySession) {
+                            if (!pendingOpenActiveAudioWork || lockState.isDecoySession) return@LaunchedEffect
+                            privateLibrary.current()
                             pendingOpenActiveAudioWork = false
                             resolveActiveAudioWorkRoute(audioPlaybackController, appLockCoordinator.state.value, privateLibrary)
                                 ?.let { pendingNavigationRoute = it }
@@ -255,9 +264,9 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
                                     safeCoverMode = safeCoverMode,
                                     onToggleSafeCoverMode = toggleSafeCoverMode,
                                     navController = rememberNavController(),
-                                    pendingNavigationRoute = pendingNavigationRoute,
+                                    pendingNavigationRoute = pendingNavigationRoute.takeUnless { lockState.isDecoySession },
                                     onConsumeNavigationRoute = { pendingNavigationRoute = null },
-                                    pendingSharedLink = pendingSharedLink,
+                                    pendingSharedLink = pendingSharedLink.takeUnless { lockState.isDecoySession },
                                     onDismissSharedLink = { pendingSharedLink = null },
                                     privateLibrary = privateLibrary,
                                 )
@@ -279,6 +288,8 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         outState.putString(STATE_INSTALL_APK, pendingInstallApk?.absolutePath)
         outState.putString(STATE_LAUNCHER_SHORTCUT, pendingLauncherShortcut?.name)
         outState.putBoolean(STATE_OPEN_UPDATE_INBOX, pendingNavigationRoute == RavenRoute.GlobalInbox)
+        val pending = PendingHostState(pendingNavigationRoute, pendingSharedLink?.rawText, pendingOpenActiveAudioWork)
+        pendingStateStorage.write(outState, pending)
         super.onSaveInstanceState(outState)
     }
 
@@ -298,8 +309,12 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     override fun onStop() {
         biometricCancelSignal?.cancel()
         biometricCancelSignal = null
-        pendingOpenActiveAudioWork = false
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) pendingStateStorage.discard()
+        super.onDestroy()
     }
 
     private fun postHostNotice(
@@ -427,12 +442,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         // 2. External ACTION_SEND text/plain URL sharing
         val sharedText = MainActivityIntentContract.extractSharedText(intent)
         if (!sharedText.isNullOrBlank()) {
-            val matched = siteRegistry.resolveLinkFromText(sharedText)
-            pendingSharedLink = SharedLinkPrompt(
-                rawText = sharedText,
-                plugin = matched?.first,
-                resolved = matched?.second,
-            )
+            pendingSharedLink = siteRegistry.sharedLinkPrompt(sharedText)
         }
     }
 
@@ -693,4 +703,9 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         const val STATE_OPEN_UPDATE_INBOX = "pending_open_update_inbox"
         const val STATE_LAUNCHER_SHORTCUT = "pending_launcher_shortcut"
     }
+}
+
+private fun SiteRegistry.sharedLinkPrompt(text: String): SharedLinkPrompt {
+    val matched = resolveLinkFromText(text)
+    return SharedLinkPrompt(rawText = text, plugin = matched?.first, resolved = matched?.second)
 }

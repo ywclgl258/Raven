@@ -256,12 +256,25 @@ class EhSharedEngine(
 
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
         requireAccess()
-        val canonical = canonicalGalleryUrl(url)
+        val canonical = canonicalGalleryUrl(url) ?: galleryFromSharedPage(url)
             ?: throw SiteException.ParseError("无法识别画廊地址：$url", siteId = siteId)
         val html = fetchHtml(canonical)
         val detail = parseGalleryDetail(html, canonical)
         previewPageCache.put(previewCacheKey(canonical, 0), detail.pages)
         return detail
+    }
+
+    private suspend fun galleryFromSharedPage(url: String): String? {
+        val page = linkResolver.resolve(url) as? ResolvedLink.Gallery ?: return null
+        if (page.pageIndex == null) return null
+        val html = fetchHtml(page.canonicalUrl)
+        checkAccess(html)
+        // A single-image link carries an image key. The gallery token is in its back link.
+        return Jsoup.parse(html, page.canonicalUrl).select("a[href]").firstNotNullOfOrNull { anchor ->
+            canonicalGalleryUrl(anchor.absUrl("href"))?.takeIf { gallery ->
+                ComicUrl.parse(gallery)?.pathSegments?.getOrNull(1) == page.id
+            }
+        }
     }
 
     override suspend fun loadGalleryPage(

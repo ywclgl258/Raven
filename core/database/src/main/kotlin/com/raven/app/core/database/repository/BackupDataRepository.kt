@@ -105,6 +105,7 @@ class BackupDataRepository(
         val appSettings = settingsDataStore.readPersistedSettings()
         val portableSettings = settingsDataStore.exportPortableSettings()
         val policy = privateLibrary?.current(includeUnlocked = true)
+        check(policy?.restoring != true) { "片库隐私设置正在恢复，请稍后重试备份" }
         val raw = transactionRunner {
             readLocalSnapshot(
                 appVersion = appVersion,
@@ -152,12 +153,15 @@ class BackupDataRepository(
                 }
             }
         }
+        val visibleShelves = shelves.filter { !it.isHidden && policy.allowsShelf(it.id) }
+        val visibleShelfIds = visibleShelves.mapTo(hashSetOf()) { it.id }
+        val visibleItems = shelfItems.filter { it.shelfId in visibleShelfIds && policy.allowsMedia(it.siteId, it.mediaId) }
         return copy(
             watchProgress = watchProgress.filter { policy.allowsMedia(it.siteId, it.mediaId) },
             readingProgress = readingProgress.filter { allowsWork(it.siteId, it.mediaId, it.seriesId) },
             favorites = favorites.filter { policy.allowsMedia(it.siteId, it.targetId) },
-            shelves = shelves.filter { !it.isHidden && policy.allowsShelf(it.id) },
-            shelfItems = shelfItems.filter { policy.allowsShelf(it.shelfId) && policy.allowsMedia(it.siteId, it.mediaId) },
+            shelves = BackupMerger.retainValidCovers(visibleShelves, visibleItems),
+            shelfItems = visibleItems,
             smartShelves = smartShelves.filter(::allowsSmartShelf),
             pageBookmarks = pageBookmarks.filter { policy.allowsMedia(it.siteId, it.mediaId) },
             timeBookmarks = timeBookmarks.filter { policy.allowsMedia(it.siteId, it.mediaId) },

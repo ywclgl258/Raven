@@ -2,6 +2,7 @@ package com.raven.app.feature.settings.lansync
 
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.repository.DownloadStateRepository
+import com.raven.app.core.media.download.projectDiskDownload
 import com.raven.app.core.media.playback.VideoCachePackager
 import com.raven.app.core.media.storage.DiskSidecarRecord
 import com.raven.app.core.media.storage.StorageLayout
@@ -9,10 +10,8 @@ import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
-import com.raven.app.core.model.GalleryDetail
-import com.raven.app.core.model.MediaKind
+import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.StorageLocation
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -26,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -44,10 +45,12 @@ class LanMediaCatalog(
     private val downloads: DownloadStateRepository,
     private val storageRootManager: StorageRootManager,
     private val videos: VideoCachePackager,
+    private val galleries: GalleryPageRepository,
     private val tempDir: File,
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
     private val privateLibrary: PrivateLibraryAccess? = null,
 ) : LanMediaSource, LanMediaDestination {
+    private val galleryInstallLocks = Array(16) { Mutex() }
 
     suspend fun listOffers(): List<LanMediaOffer> = withContext(Dispatchers.IO) {
         val offers = LinkedHashMap<String, LanMediaOffer>()
@@ -60,7 +63,7 @@ class LanMediaCatalog(
         val sidecars = runCatching {
             storageRootManager.scanDiskSidecars(
                 isVideoCached = { cacheKey, root -> videos.isCached(cacheKey, root) },
-                inspectComicFolder = ::inspectComicFolder,
+                inspectComicFolder = galleries::inspectDiskBookForRecovery,
             )
         }.getOrDefault(emptyList())
         sidecars.filter { it.status == DownloadStatus.COMPLETED }.forEach { record ->
@@ -92,15 +95,7 @@ class LanMediaCatalog(
     }
 
     override suspend fun receive(peerId: String, offer: LanMediaOffer, block: suspend (File) -> Unit) {
-        val dir = exportDir()
-        val staging = File(dir, "lan-incoming-${UUID.randomUUID()}.part")
-        val tagFile = File(dir, "${staging.name}.sha256")
-        try {
-            block(staging)
-        } finally {
-            staging.delete()
-            tagFile.delete()
-        }
+        LanMediaStaging.receive(exportDir(), peerId, offer, block)
     }
 
     override suspend fun install(offer: LanMediaOffer, payload: File) = withContext(Dispatchers.IO) {
@@ -207,62 +202,35 @@ class LanMediaCatalog(
     }
 
     private suspend fun installGallery(offer: LanMediaOffer, payload: File) {
-        val header = DataInputStream(BufferedInputStream(payload.inputStream(), COPY_BUFFER_BYTES)).use {
-            readGalleryHeader(it) ?: throw LanSyncException(LanSyncErrorCode.INVALID_PROTOCOL, "媒体包清单无效")
-        }
-        if (header.files.isEmpty() || header.files.size > MAX_FILES) {
-            throw LanSyncException(LanSyncErrorCode.VALIDATION_FAILED, "媒体包清单为空或超限")
-        }
-        if (header.files.none { it.relativePath == "book.json" }) {
-            throw LanSyncException(LanSyncErrorCode.VALIDATION_FAILED, "媒体包缺少图集清单")
-        }
-        val total = header.files.sumOf { it.sizeBytes }
-        if (total !in 1..MAX_PACKAGE_BYTES) {
-            throw LanSyncException(LanSyncErrorCode.VALIDATION_FAILED, "媒体包大小无效")
-        }
-        if (payload.length() != galleryHeaderBytes(header) + total) {
-            throw LanSyncException(LanSyncErrorCode.VALIDATION_FAILED, "接收字节数与声明不符")
-        }
         val layout = storageRootManager.ensure()
-        val folder = bookFolder(offer.siteId, offer.mediaId, layout)
-        if (!folder.isDirectory && !folder.mkdirs()) throw IOException("无法创建接收目录：${folder.name}")
-        val root = folder.canonicalFile
-        DataInputStream(BufferedInputStream(payload.inputStream(), COPY_BUFFER_BYTES)).use { input ->
-            skipBytes(input, galleryHeaderBytes(header))
-            for (entry in header.files) {
-                currentCoroutineContext().ensureActive()
-                val target = confinedChild(root, entry.relativePath)
-                    ?: throw LanSyncException(
-                        LanSyncErrorCode.VALIDATION_FAILED,
-                        "媒体包包含越界路径：${entry.relativePath}",
-                    )
-                target.parentFile?.mkdirs()
-                writeStreamAtomic(target, input, entry.sizeBytes)
+        val scratch = File(exportDir(), "gallery-${UUID.randomUUID()}")
+        val staged = File(scratch, StorageRootManager.sha256Hex(offer.mediaId))
+        try {
+            check(staged.mkdirs()) { "无法创建图集暂存目录" }
+            DataInputStream(BufferedInputStream(payload.inputStream(), COPY_BUFFER_BYTES)).use { input ->
+                val header = readGalleryHeader(input) ?: throw LanSyncException(LanSyncErrorCode.INVALID_PROTOCOL, "媒体包清单无效")
+                requireMedia(header.files.size in 1..MAX_FILES && header.files.any { it.relativePath == "book.json" }, "图集清单无效")
+                val root = staged.canonicalFile
+                var bytes = 0L
+                val targets = HashSet<File>()
+                for (entry in header.files) {
+                    currentCoroutineContext().ensureActive()
+                    requireMedia(entry.sizeBytes in 0..(MAX_PACKAGE_BYTES - bytes), "图集文件大小无效")
+                    val file = confinedChild(root, entry.relativePath)
+                    requireMedia(file != null && targets.add(file.canonicalFile), "图集文件路径无效或重复")
+                    writeStreamAtomic(requireNotNull(file), input, entry.sizeBytes)
+                    bytes += entry.sizeBytes
+                }
+                requireMedia(bytes > 0 && input.read() == -1, "接收字节数与声明不符")
             }
+            galleryInstallLocks[offer.downloadId.hashCode().mod(galleryInstallLocks.size)].withLock {
+                val record = galleries.importOfflineBook(staged, offer.siteId, offer.mediaId, offer.kind, layout)
+                storageRootManager.writeComicSidecar(record, layout)
+                persistRow(record, layout)
+            }
+        } finally {
+            scratch.deleteRecursively()
         }
-        val pageCount = readPageCount(folder)
-        if (pageCount <= 0) throw LanSyncException(LanSyncErrorCode.VALIDATION_FAILED, "图集页数无效")
-        writeCompleteMarker(folder, pageCount)
-        if (layout.location == StorageLocation.PRIVATE) {
-            storageRootManager.forgetSharedGallery("")
-        }
-        val now = System.currentTimeMillis()
-        storageRootManager.writeComicSidecar(
-            DiskSidecarRecord(
-                kind = offer.kind,
-                siteId = offer.siteId,
-                mediaId = offer.mediaId,
-                title = offer.title,
-                totalPages = pageCount,
-                completedPages = pageCount,
-                bytes = total,
-                updatedAt = now,
-                status = DownloadStatus.COMPLETED,
-                sourceRoot = layout.root.absolutePath,
-            ),
-            layout,
-        )
-        persistRow(offer, total, now, layout)
     }
 
     // ---- Video packages ----
@@ -283,49 +251,33 @@ class LanMediaCatalog(
         }
         val layout = storageRootManager.ensure()
         val now = System.currentTimeMillis()
-        storageRootManager.writeVideoSidecar(
-            DiskSidecarRecord(
-                kind = DownloadKind.VIDEO,
-                siteId = offer.siteId,
-                mediaId = offer.mediaId,
-                quality = offer.quality,
-                cacheKey = imported.cacheKey,
-                title = offer.title,
-                bytes = imported.totalBytes,
-                updatedAt = now,
-                status = DownloadStatus.COMPLETED,
-                sourceRoot = layout.root.absolutePath,
-            ),
-            layout,
+        val record = DiskSidecarRecord(
+            kind = DownloadKind.VIDEO,
+            siteId = offer.siteId,
+            mediaId = offer.mediaId,
+            quality = offer.quality,
+            cacheKey = imported.cacheKey,
+            title = offer.title,
+            bytes = imported.totalBytes,
+            updatedAt = now,
+            status = DownloadStatus.COMPLETED,
+            sourceRoot = layout.root.absolutePath,
         )
-        persistRow(offer, imported.totalBytes, now, layout)
+        storageRootManager.writeVideoSidecar(record, layout)
+        persistRow(record, layout)
     }
 
-    private suspend fun persistRow(offer: LanMediaOffer, bytes: Long, now: Long, layout: StorageLayout) {
-        downloads.upsert(
-            DownloadItem(
-                id = offer.downloadId,
-                siteId = offer.siteId,
-                mediaId = offer.mediaId,
-                url = "",
-                title = offer.title,
-                kind = offer.kind,
-                status = DownloadStatus.COMPLETED,
-                quality = offer.quality.takeIf(String::isNotBlank),
-                downloadedBytes = bytes,
-                totalBytes = bytes,
-                localPath = layout.root.absolutePath,
-                createdAt = now,
-                updatedAt = now,
-            ),
-        )
+    private suspend fun persistRow(record: DiskSidecarRecord, layout: StorageLayout) {
+        downloads.mergeImport(record.compositeDownloadId) { existing ->
+            projectDiskDownload(record, existing, layout.location, System.currentTimeMillis())
+        }
     }
 
     // ---- Shared helpers ----
 
     private fun exportDir(): File {
         val dir = File(tempDir, "lansync-media")
-        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("无法创建媒体传输暂存目录")
+        if (!dir.mkdirs() && !dir.isDirectory) throw IOException("无法创建媒体传输暂存目录")
         return dir
     }
 
@@ -360,57 +312,6 @@ class LanMediaCatalog(
         val body = ByteArray(length)
         input.readFully(body)
         return json.decodeFromString(GalleryPackageHeader.serializer(), body.toString(Charsets.UTF_8))
-    }
-
-    private fun galleryHeaderBytes(header: GalleryPackageHeader): Long {
-        val body = json.encodeToString(GalleryPackageHeader.serializer(), header).toByteArray(Charsets.UTF_8)
-        return GALLERY_MAGIC.size.toLong() + Int.SIZE_BYTES + body.size
-    }
-
-    private fun skipBytes(input: InputStream, count: Long) {
-        var remaining = count
-        val buffer = ByteArray(COPY_BUFFER_BYTES)
-        while (remaining > 0L) {
-            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-            if (read < 0) throw IOException("媒体包在声明长度前结束")
-            remaining -= read
-        }
-    }
-
-    private fun inspectComicFolder(siteId: SiteId, folder: File, sourceRoot: String): DiskSidecarRecord? {
-        val bookFile = File(folder, "book.json")
-        if (!bookFile.isFile) return null
-        val detail = runCatching {
-            json.decodeFromString(GalleryDetail.serializer(), bookFile.readText())
-        }.getOrNull() ?: return null
-        if (detail.item.siteId != siteId || folder.name != StorageRootManager.sha256Hex(detail.item.id)) return null
-        if (!File(folder, "complete").isFile) return null
-        return DiskSidecarRecord(
-            kind = if (detail.item.kind == MediaKind.PHOTO) DownloadKind.PHOTO else DownloadKind.COMIC,
-            siteId = siteId,
-            mediaId = detail.item.id,
-            title = detail.item.title,
-            coverUrl = detail.item.coverUrl,
-            totalPages = detail.pageCount,
-            completedPages = detail.pageCount,
-            status = DownloadStatus.COMPLETED,
-            sourceRoot = sourceRoot,
-        )
-    }
-
-    private fun readPageCount(folder: File): Int = runCatching {
-        json.decodeFromString(GalleryDetail.serializer(), File(folder, "book.json").readText()).pageCount
-    }.getOrDefault(0)
-
-    private fun writeCompleteMarker(folder: File, pageCount: Int) {
-        val completeFile = File(folder, "complete")
-        if (completeFile.isFile && completeFile.readText().trim() == pageCount.toString()) return
-        val temp = File(folder, "complete.importing")
-        temp.writeText(pageCount.toString())
-        if (!temp.renameTo(completeFile)) {
-            temp.copyTo(completeFile, overwrite = true)
-            temp.delete()
-        }
     }
 
     companion object {
@@ -453,7 +354,7 @@ class LanMediaCatalog(
 
         private fun writeStreamAtomic(target: File, input: InputStream, expectedBytes: Long) {
             val parent = target.parentFile ?: throw IOException("无效的文件路径")
-            if (!parent.isDirectory && !parent.mkdirs()) throw IOException("无法创建目录")
+            if (!parent.mkdirs() && !parent.isDirectory) throw IOException("无法创建目录")
             val temp = File(parent, "${target.name}.importing")
             try {
                 var remaining = expectedBytes

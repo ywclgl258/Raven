@@ -379,6 +379,10 @@ class HitomiSitePluginTest {
         }
 
         val resolver = plugin.linkResolver!!
+        val shared = resolver.resolve("https://hitomi.la/reader/123456.html#2") as ResolvedLink.Gallery
+        val sharedDetail = plugin.gallerySource.loadGalleryDetail(shared.canonicalUrl)
+        assertEquals(detail.item.id, sharedDetail.item.id)
+        assertEquals(2, plugin.gallerySource.loadGalleryPage(sharedDetail, requireNotNull(shared.pageIndex)).index)
         assertEquals(
             ResolvedLink.Gallery(SiteId.HITOMI, "123456", "https://hitomi.la/galleries/123456.html"),
             resolver.resolve("https://hitomi.la/manga/test-123456.html"),
