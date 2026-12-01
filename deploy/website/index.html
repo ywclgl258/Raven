@@ -278,7 +278,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero" aria-labelledby="title" data-od-id="hero">
       <div class="hero-copy">
-        <div class="version">ANDROID&nbsp; / &nbsp;v0.9.10</div>
+        <div class="version">ANDROID&nbsp; / &nbsp;v0.9.11</div>
         <h1 id="title">Raven<span>渡鸦</span></h1>
         <p class="hero-line">一个 App，浏览视频、漫画、图集与音声</p>
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
@@ -368,6 +368,20 @@
       </div>
       <div>
         <details class="release" open>
+          <summary><span class="version release-version">v0.9.11</span><span class="label">转场重做为原尺寸淡入淡出，新增浅色与动态配色主题，启动与包体优化</span><time datetime="2026-12-01">2026-12-01</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>进入与返回不再整页缩放：新页面以原尺寸淡入覆盖上一页，返回时当前页淡出露出上一页；系统边缘返回由 Navigation Compose 跟踪手势进度，播放器窗口同步改为淡入淡出。</li>
+              <li>新增 Material 3 主题：跟随系统、浅色与深色三种模式，Android 12 及以上可选壁纸动态配色，默认仍为 Raven 深色；系统栏图标随主题切换，主题偏好随加密备份迁移。</li>
+              <li>大屏适配：普通详情页保持侧边导航稳定，不再随进出页面重排；重复漫画检查在宽窗口使用列表与详情双栏；筛选与播放器部分自定义控件补齐 48dp 触摸目标与读屏标签。</li>
+              <li>站点没有内置安全验证时，「用浏览器打开」会通过系统浏览器完成验证，返回后可继续导入 Cookie。</li>
+              <li>性能与体积：启动移除一次同步包信息查询、收紧存储扫描路径、分离取色与封面解码缓存；接入 Startup Profile 与 Baseline Profile；收紧 Media3 的 R8 保留规则，正式包 12.27 MiB。</li>
+              <li>依赖升级到 Kotlin 2.4.21、Compose BOM 2026.11.01，并以 API 37.1 编译（最低仍支持 Android 7.0）。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.11">查看 v0.9.11 发布详情</a>
+          </div>
+        </details>
+        <details class="release">
           <summary><span class="version release-version">v0.9.10</span><span class="label">正式上线 CosersLove 写真站，全应用图标与交互控件渡鸦主题重绘</span><time datetime="2026-12-01">2026-12-01</time></summary>
           <div class="release-content">
             <ul>
@@ -524,13 +538,13 @@
     <section id="download" class="section" aria-labelledby="download-title" data-od-id="download">
       <div class="download-panel">
         <div>
-          <div class="version">v0.9.10 · 正式版</div>
+          <div class="version">v0.9.11 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p>Android 7.0+ · APK 12.80 MiB · <code>com.raven.app</code></p>
+          <p>Android 7.0+ · APK 12.27 MiB · <code>com.raven.app</code></p>
         </div>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v0.9.10/Raven-v0.9.10-release.apk">GitHub 下载</a>
-          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v0.9.10-release.apk" download>VPS 镜像下载</a>
+          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v0.9.11/Raven-v0.9.11-release.apk">GitHub 下载</a>
+          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v0.9.11-release.apk" download>VPS 镜像下载</a>
         </div>
         <div class="install-guide">
           <details>
@@ -544,8 +558,8 @@
           <details>
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
-            <code class="hash">da3b9a5146d4b238aaba7a305e715189a99474ef1a254173a59b146a307ba000</code>
-            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v0.9.10/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
+            <code class="hash">c37ccb28ff3fd451723e6b49292075c95cfcfa72676418d6714fe617a90d675e</code>
+            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v0.9.11/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
       </div>
