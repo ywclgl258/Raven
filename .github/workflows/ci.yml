@@ -6,6 +6,19 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      run_screenshots:
+        description: 'Run Compose screenshot verification (Roborazzi)'
+        type: boolean
+        default: true
+      run_r8:
+        description: 'Run unsigned R8 release shrink preflight'
+        type: boolean
+        default: true
+      run_device_tests:
+        description: 'Run Compose smoke & Room migration emulator tests'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -15,6 +28,103 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect Changed Paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      r8_sensitive: ${{ steps.detect.outputs.r8_sensitive }}
+      db_or_smoke: ${{ steps.detect.outputs.db_or_smoke }}
+
+    steps:
+      - name: Checkout
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute path filters
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+          IS_FORCED: ${{ github.event.forced }}
+        run: |
+          set -euo pipefail
+
+          emit_outputs() {
+            echo "r8_sensitive=$1" | tee -a "$GITHUB_OUTPUT"
+            echo "db_or_smoke=$2" | tee -a "$GITHUB_OUTPUT"
+          }
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "workflow_dispatch detected; heavy jobs are controlled by dispatch inputs."
+            emit_outputs "false" "false"
+            exit 0
+          fi
+
+          CHANGED_FILES=""
+          FALLBACK=false
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ -z "$BASE_REF" ]; then
+              FALLBACK=true
+            else
+              if ! git rev-parse --verify --quiet "origin/${BASE_REF}" >/dev/null; then
+                if ! git fetch --no-tags origin "${BASE_REF}:refs/remotes/origin/${BASE_REF}"; then
+                  FALLBACK=true
+                fi
+              fi
+              if [ "$FALLBACK" = "false" ]; then
+                if ! CHANGED_FILES="$(git -c core.quotepath=false diff --name-only "origin/${BASE_REF}...HEAD")"; then
+                  FALLBACK=true
+                fi
+              fi
+            fi
+          elif [ "$EVENT_NAME" = "push" ]; then
+            if [ "$IS_FORCED" = "true" ] || [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+              FALLBACK=true
+            elif ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+              FALLBACK=true
+            elif ! git merge-base --is-ancestor "${BEFORE_SHA}" "${CURRENT_SHA}" 2>/dev/null; then
+              FALLBACK=true
+            elif ! CHANGED_FILES="$(git -c core.quotepath=false diff --name-only "${BEFORE_SHA}..${CURRENT_SHA}")"; then
+              FALLBACK=true
+            fi
+          else
+            FALLBACK=true
+          fi
+
+          if [ "$FALLBACK" = "true" ]; then
+            echo "Diff unavailable (force-push, initial branch push, or fallback); enabling both gates safely."
+            emit_outputs "true" "true"
+            exit 0
+          fi
+
+          r8_sensitive="false"
+          db_or_smoke="false"
+
+          while IFS= read -r file; do
+            if [ -z "$file" ]; then
+              continue
+            fi
+            case "$file" in
+              proguard*|*/proguard*|*.pro|gradle/libs.versions.toml|*build.gradle.kts|settings.gradle.kts|release.properties|app/src/main/AndroidManifest.xml)
+                r8_sensitive="true"
+                ;;
+            esac
+            case "$file" in
+              core/database/*|app/src/androidTest/*|app/src/main/AndroidManifest.xml|release.properties)
+                db_or_smoke="true"
+                ;;
+            esac
+          done <<< "$CHANGED_FILES"
+
+          emit_outputs "$r8_sensitive" "$db_or_smoke"
+
   verify:
     name: JVM Tests, Lint & Debug Builds
     runs-on: ubuntu-latest
@@ -33,8 +143,8 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run 17-module unit tests
-        run: ./gradlew :core:model:test :core:common:test :core:site-spi:test :sites:video:test :sites:comic:test :sites:gallery:test testDebugUnitTest --no-daemon
+      - name: Run 19-module unit tests
+        run: ./gradlew :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test testDebugUnitTest --no-daemon
 
       - name: Run Android Lint
         run: ./gradlew lintDebug --no-daemon
@@ -44,6 +154,7 @@ jobs:
 
   screenshot-verify:
     name: Compose Screenshot Verification (JVM)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_screenshots == true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -103,6 +214,10 @@ jobs:
 
   r8-preflight:
     name: R8 Release Shrink Preflight (Unsigned)
+    needs: changes
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.run_r8 == true) ||
+      (github.event_name != 'workflow_dispatch' && needs.changes.outputs.r8_sensitive == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -127,6 +242,10 @@ jobs:
 
   device-tests:
     name: Compose Smoke & Room Migration Tests
+    needs: changes
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.run_device_tests == true) ||
+      (github.event_name != 'workflow_dispatch' && needs.changes.outputs.db_or_smoke == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 25
 

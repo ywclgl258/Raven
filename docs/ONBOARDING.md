@@ -297,6 +297,38 @@ Roborazzi 在 JVM 上使用 Robolectric API 34 原生绘制，覆盖首页瀑布
 
 Windows PowerShell 下可用 `.\gradlew.bat` 运行相同任务。原生绘制可能受宿主系统和字体影响，CI 基线统一以 Ubuntu 渲染为准。验证失败时在各模块的 `build/reports/roborazzi/` 和 `build/outputs/roborazzi/` 查看报告与对比图。
 
+### 3.6 本地一键门禁与 GitHub CI 分层触发
+
+日常提交前优先运行本地门禁脚本 `scripts/local-gate.ps1`（同时兼容 Windows PowerShell 5.1 与 PowerShell 7 `pwsh`；若未配置 `ANDROID_HOME`，会自动读取根目录 `local.properties` 的 `sdk.dir` 注入当前进程）：
+
+```powershell
+# 1. push 前快检（默认）：audit-stats -Verify -> check-redlines -> detekt
+powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
+
+# 2. push 前快检 + 纯 JVM 核心与站点单测
+.\scripts\local-gate.ps1 -Mode Quick -IncludeUnitTests
+
+# 3. 完整本地门禁：Quick + 全部 19 模块 JVM 单测（含 :sites:audio:test）+ lintDebug + :app:assembleDebug
+.\scripts\local-gate.ps1 -Mode Full
+
+# 4. 发版前本地预检：Full + verifyRoborazziDebug + 临时隔离 RAVEN_SIGNING_HOME 的无签名 R8 预检
+.\scripts\local-gate.ps1 -Mode Release
+
+# 5. 单独校验 / 录制 Roborazzi 截图基线
+.\scripts\local-gate.ps1 -Mode Screenshots
+.\scripts\local-gate.ps1 -Mode Screenshots -RecordScreenshots
+```
+
+`.github/workflows/ci.yml` 采用分层触发策略，减少日常提交噪音并在发版前支持一键全量回归：
+
+| CI Job | 触发时机 | 覆盖范围 |
+|---|---|---|
+| `static-gates` | 每次 `push` / `pull_request` / `workflow_dispatch` | `audit-stats.ps1 -Verify`、Detekt 基线、`check-redlines.ps1` |
+| `verify` | 每次 `push` / `pull_request` / `workflow_dispatch` | 19 模块 JVM 单测（含 `:sites:audio:test`）、`lintDebug`、Debug APK 与 `androidTest` 编译 |
+| `r8-preflight` | `changes` 命中 `proguard*` / `*.pro` / `gradle/libs.versions.toml` / `*build.gradle.kts` / `settings.gradle.kts` / `release.properties` / `app/src/main/AndroidManifest.xml`（全 0 SHA / 强推 / diff 失败兜底触发），或手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 临时空签名目录执行 `:app:minifyReleaseWithR8` 无签名预检 |
+| `device-tests` | `changes` 命中 `core/database/**` / `app/src/androidTest/**` / `app/src/main/AndroidManifest.xml` / `release.properties`（同上安全兜底），或手动 `workflow_dispatch`（`run_device_tests`，默认 `true`） | Android 14 模拟器 Compose 冒烟与 Room 迁移测试 |
+| `screenshot-verify` | 仅手动 `workflow_dispatch` 且 `run_screenshots` 为 `true`（默认 `true`） | Ubuntu 24.04 下 `verifyRoborazziDebug` 截图回归 |
+
 ---
 
 ## 4. 代码红线与评审清单（PR Checklist）
