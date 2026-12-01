@@ -18,6 +18,7 @@ import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.feature.reader.resolveReaderParent
 
 @Composable
@@ -60,8 +61,7 @@ internal fun GalleryDetailStage(
                 )
             }
             2 -> {
-                val canVerifyChallenge = uiState.challengeRequired ||
-                    uiState.siteDescriptor?.hasCapability(com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION) == true
+                val supportsVerification = uiState.siteDescriptor?.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) == true
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -71,8 +71,12 @@ internal fun GalleryDetailStage(
                         title = "图集加载失败",
                         message = uiState.errorMessage ?: "无法获取图集详情，请检查网络或重试。",
                         onRetry = { viewModel.loadDetail(forceRefresh = true) },
-                        secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else null,
-                        onSecondaryActionClick = if (canVerifyChallenge) {
+                        secondaryActionLabel = when {
+                            supportsVerification -> "打开安全验证"
+                            uiState.challengeRequired -> "用浏览器打开"
+                            else -> null
+                        },
+                        onSecondaryActionClick = if (supportsVerification || uiState.challengeRequired) {
                             { navigator.openSiteChallenge(uiState.siteId, uiState.url) }
                         } else null,
                     )

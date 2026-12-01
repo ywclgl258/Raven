@@ -60,9 +60,10 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         if (!isCurrent(view)) return
         if (verificationMode == VerificationMode.CHALLENGE) {
-            if (challengePolicy?.isAllowedMainFrameUrl(url) != true) {
+            challengeLoadFailed = challengePolicy?.isAllowedMainFrameUrl(url) != true
+            if (challengeLoadFailed) {
                 view.stopLoading()
-                updateStatus("已拦截非官方安全验证地址。", isError = true)
+                handleMainFrameError(view, url, "已拦截非官方安全验证地址。")
             }
             return
         }
@@ -89,6 +90,7 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
     override fun onPageFinished(view: WebView, url: String) {
         if (!isCurrent(view) || view.url?.let { it != url } == true) return
         if (verificationMode == VerificationMode.CHALLENGE) {
+            if (challengeLoadFailed || challengePolicy?.isAllowedMainFrameUrl(url) != true) return
             val clearance = collectChallengeClearance(url)
             if (clearance != null) {
                 updatePhase(SiteAuthPhase.TARGET_READY)
@@ -140,11 +142,12 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
                 // Cloudflare challenge pages intentionally respond with HTTP 403/503 while rendering the widget.
                 return
             }
-            handleMainFrameError(
-                view = view,
-                url = request.url.toString(),
-                message = "官方页面返回 HTTP ${errorResponse.statusCode}。可重试、重新登录，或用浏览器登录后手动导入 Cookie。",
-            )
+            val message = if (verificationMode == VerificationMode.CHALLENGE) {
+                "官方验证页面返回 HTTP ${errorResponse.statusCode}。可重新加载或用浏览器打开。"
+            } else {
+                "官方页面返回 HTTP ${errorResponse.statusCode}。可重试、重新登录，或用浏览器登录后手动导入 Cookie。"
+            }
+            handleMainFrameError(view, request.url.toString(), message)
         }
     }
 

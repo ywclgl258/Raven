@@ -22,6 +22,7 @@ internal fun SiteAuthSession.collectChallengeClearance(currentUrl: String? = nul
 
 internal fun SiteAuthSession.completeChallenge() {
     val web = browser?.takeIf(::isCurrent) ?: return
+    if (challengeLoadFailed || challengePolicy?.isAllowedMainFrameUrl(web.url.orEmpty()) != true) return
     val store = sessionStore
     val clearance = collectChallengeClearance(web.url)
     val userAgent = runCatching { web.settings.userAgentString }.getOrNull().orEmpty().trim()

@@ -5,11 +5,13 @@ import android.webkit.WebView
 import androidx.core.net.toUri
 
 internal fun SiteAuthSession.restoreOrStart(web: WebView) {
-    val restoredHistory = savedBrowserState?.takeUnless { phase == SiteAuthPhase.RESETTING }
-        ?.let { runCatching { web.restoreState(it) }.getOrNull() }
+    val previousState = savedBrowserState
     savedBrowserState = null
 
     if (verificationMode == VerificationMode.CHALLENGE) {
+        challengeLoadFailed = false
+        updatePhase(SiteAuthPhase.RESETTING)
+        updateStatus(openingLoginMessage())
         val start = challengePolicy?.startUrl ?: return
         cookieManager?.removeAllCookies {
             if (isCurrent(web)) {
@@ -22,6 +24,8 @@ internal fun SiteAuthSession.restoreOrStart(web: WebView) {
         }
         return
     }
+    val restoredHistory = previousState?.takeUnless { phase == SiteAuthPhase.RESETTING }
+        ?.let { runCatching { web.restoreState(it) }.getOrNull() }
     val activeAuth = authMode ?: return
     val activePolicy = policy ?: return
     when (phase) {
@@ -64,7 +68,9 @@ internal fun SiteAuthSession.isCurrent(web: WebView): Boolean =
 internal fun SiteAuthSession.handleMainFrameError(view: WebView, url: String, message: String) {
     if (!isCurrent(view)) return
     if (verificationMode == VerificationMode.CHALLENGE) {
+        challengeLoadFailed = true
         pageProgress = 0
+        updatePhase(SiteAuthPhase.TARGET_FAILED)
         updateStatus(message, isError = true)
         return
     }
@@ -103,7 +109,12 @@ internal fun SiteAuthSession.openInExternalBrowser() {
     runCatching {
         activity.startActivity(Intent(Intent.ACTION_VIEW, target.toUri()))
     }.onFailure {
-        updateStatus("未找到可用的外部浏览器，请更新系统 WebView 或手动导入 Cookie。", isError = true)
+        val message = if (verificationMode == VerificationMode.CHALLENGE) {
+            "未找到可用的外部浏览器，可在此页重新加载验证。"
+        } else {
+            "未找到可用的外部浏览器，请更新系统 WebView 或手动导入 Cookie。"
+        }
+        updateStatus(message, isError = true)
     }
 }
 

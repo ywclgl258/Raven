@@ -50,6 +50,7 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
     var pendingLoadJob: kotlinx.coroutines.Job? = null
     var resumeVerification = false
     var forumErrorShown = false
+    var challengeLoadFailed = false
     var targetVisitStarted = false
 
     fun updatePhase(next: SiteAuthPhase) {

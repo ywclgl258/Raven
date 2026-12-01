@@ -16,7 +16,9 @@ import androidx.webkit.WebViewFeature
  */
 @SuppressLint("SetJavaScriptEnabled")
 internal fun SiteAuthSession.createSecureWebView(): WebView? = try {
-    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+    if (verificationMode == VerificationMode.LOGIN &&
+        !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+    ) {
         updatePhase(SiteAuthPhase.FORUM)
         updateStatus(
             "当前设备的 Android System WebView 版本过低（不支持安全脚本隔离）。请前往应用商店更新 Android System WebView，或点击「用浏览器打开」登录后返回使用「手动导入 Cookie」。",
@@ -88,8 +90,14 @@ internal fun SiteAuthSession.createSecureWebView(): WebView? = try {
     web
 } catch (_: RuntimeException) {
     browser?.let(::releaseBrowser)
-    updatePhase(SiteAuthPhase.FORUM)
-    updateStatus("系统 WebView 不可用，请更新 Android System WebView，或改用外部浏览器登录后手动导入 Cookie。", isError = true)
+    val message = if (verificationMode == VerificationMode.CHALLENGE) {
+        updatePhase(SiteAuthPhase.TARGET_FAILED)
+        "系统 WebView 不可用，请更新 Android System WebView，或点击「用浏览器打开」。"
+    } else {
+        updatePhase(SiteAuthPhase.FORUM)
+        "系统 WebView 不可用，请更新 Android System WebView，或改用外部浏览器登录后手动导入 Cookie。"
+    }
+    updateStatus(message, isError = true)
     null
 }
 

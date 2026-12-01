@@ -42,7 +42,8 @@ internal fun AuthActions(
                 else -> "验证登录"
             },
             icon = RavenIcons.Outlined.Check,
-            enabled = phase.canVerify,
+            enabled = phase.canVerify &&
+                (verificationMode != VerificationMode.CHALLENGE || phase != SiteAuthPhase.TARGET_FAILED),
             loading = phase == SiteAuthPhase.VERIFYING || phase == SiteAuthPhase.COPYING_IDENTITY,
             onClick = onPrimaryAction,
             modifier = Modifier.testTag("site_auth_verify_button"),

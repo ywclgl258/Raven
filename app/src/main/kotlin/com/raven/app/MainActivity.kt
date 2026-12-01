@@ -16,7 +16,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
+import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -24,6 +26,7 @@ import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.player.PlayerLaunchArgs
@@ -171,8 +174,25 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     }
 
     override fun launchChallengeVerification(siteId: SiteId, targetUrl: String?) {
-        val challengeIntent = SiteAuthActivity.createChallengeIntent(this, siteId, targetUrl)
-        startMediaActivity(challengeIntent)
+        val descriptor = siteRegistry.get(siteId)?.descriptor ?: return
+        if (descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION)) {
+            startMediaActivity(SiteAuthActivity.createChallengeIntent(this, siteId, targetUrl))
+            return
+        }
+
+        val url = targetUrl?.let(UrlSanitizer::parseUriOrNull)?.takeIf {
+            it.scheme.equals("https", ignoreCase = true) && it.rawUserInfo == null &&
+                (it.port == -1 || it.port == 443) && it.host?.let(descriptor::matchesHost) == true
+        }
+        if (url == null) {
+            postHostNotice("无法打开站点的官方 HTTPS 页面")
+            return
+        }
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, url.toASCIIString().toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
+        }.onFailure {
+            postHostNotice("未找到可用的外部浏览器")
+        }
     }
 
     private fun startMediaActivity(intent: Intent) {
