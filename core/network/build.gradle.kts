@@ -6,6 +6,14 @@ android {
     namespace = "com.raven.app.core.network"
 }
 
+// Local JVM tests need OkHttp's classpath-backed public suffix list.
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("com.squareup.okhttp3:okhttp"))
+            .using(module("com.squareup.okhttp3:okhttp-jvm:${libs.versions.okhttp.get()}"))
+    }
+}
+
 dependencies {
     api(project(":core:model"))
     api(project(":core:common"))

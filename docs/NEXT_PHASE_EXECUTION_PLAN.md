@@ -153,7 +153,7 @@
 
 > **实测约束**：`img.coserslove.com` 全站图源为 `.avif`，而当前 [libs.versions.toml](../gradle/libs.versions.toml) 仅含 `coil-compose`、`coil-network-okhttp`、`coil-gif`，Android 原生仅 API 31+ 支持 AVIF。
 
-1. **依赖选型与合规核验**：引入轻量开源原生 AVIF 解码组件（基于 `libavif/dav1d`），核验满足 `minSdk = 24`、`compileSdk = 36`、16 KB 页对齐与 R8 规则，不越过 API-36 依赖上限。
+1. **依赖选型与合规核验**：引入轻量开源原生 AVIF 解码组件（基于 `libavif/dav1d`），核验满足 `minSdk = 24`、[当前编译 SDK 基线（API 37.1）](ONBOARDING.md#11-工具链与-sdk-基线)、16 KB 页对齐与 R8 规则。
 2. **双链路统一接入**：
    - **Coil 3 封面与头像链路（`:core:network`）**：在 `ImageLoader.Builder.components` 注册 AVIF `Decoder.Factory`（API 31+ 可优先系统 `ImageDecoder`，API 24–30 走软件 AVIF 解码）。
    - **阅读器原图 / 缩略图 / 导出链路（`:core:media`）**：在 [GalleryPageRepository.kt](../core/media/src/main/kotlin/com/raven/app/core/media/reader/GalleryPageRepository.kt) 解码入口嗅探 ISO-BMFF `ftypavif` / `ftypavis` 魔数并分派至 AVIF 解码器，遵循既有动态像素预算（3–8 MP），确保阅读滤镜（F4）、自动白边裁边（F5）、缩略图胶囊（F6）与 CBZ 导出全链可用。

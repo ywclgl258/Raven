@@ -1,6 +1,6 @@
 # New findings fail the check. The baseline records findings already present at adoption.
 # Use ./gradlew detektBaseline only when intentionally updating that list.
-# Detekt 2.0.0-alpha.3 uses Kotlin 2.3.21, matching Raven.
+# Detekt 2.0.0-alpha.3 runs with its own Kotlin 2.3.21 compiler.
 
 config:
   validation: true

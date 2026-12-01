@@ -1,7 +1,7 @@
 # Raven · 渡鸦
 
 > **多源原生媒体浏览、影院级播放与沉浸式阅读 Android 客户端**  
-> Package: `com.raven.app`（Debug: `com.raven.app.debug`） · Kotlin `2.3.21` · Jetpack Compose · Material 3 Adaptive · Media3 `1.11.1` · Room `2.8.5` · Koin `4.2.2`
+> Package: `com.raven.app`（Debug: `com.raven.app.debug`） · Kotlin `2.4.21` · Jetpack Compose · Material 3 Adaptive · Media3 `1.11.1` · Room `2.8.5` · Koin `4.2.2`
 > 当前版本：`0.9.10`（`versionCode = 23`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
 Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，将 **Dark Obsidian（纯黑曜石 OLED）× Apple HIG Precision（苹果级克制与精致）× Netflix Cinema（流媒体影院氛围）** 设计语言贯通至 25 个视频、漫画、连载漫画、写真与音声站点，提供统一的沉浸浏览、离线下载、个人资料库、全能播放器与四模式阅读器体验。
@@ -14,7 +14,7 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 |---|---|---|
 | **[AGENTS.md](AGENTS.md)** | 仓库协作与发布红线（Agent / IDE / CI 必读） | 核心工程不变量、正式版统一打包与签名一致性红线、锁定 SHA-256 指纹、Debug/Release 边界、交付前 `apksigner` 强制验签清单 |
 | **[docs/SIGNING.md](docs/SIGNING.md)** | 正式发布签名与覆盖安装操作指南 | 签名一致性原因、外部 `RAVEN_SIGNING_HOME/signing.properties` 占位模板、密钥备份清单、多机与 GitHub Actions CI 注入、`validateReleaseSigning` + `RavenUpdater` 双重校验与 `apksigner` 验签步骤 |
-| **[docs/ONBOARDING.md](docs/ONBOARDING.md)** | 新开发者接手与日常开发指南 | 5 分钟环境配置、Windows `kotlin.incremental=false` / AGP 9 / API 37 红线、19 模块全景地图、常用命令速查、8 条代码红线（含 ICU `PatternNative` 正则与自动播放不自动全屏）、新增页面/Feature 7 步 SOP、Git 与 Release 签名规范 |
+| **[docs/ONBOARDING.md](docs/ONBOARDING.md)** | 新开发者接手与日常开发指南 | 5 分钟环境配置、Windows `kotlin.incremental=false` / AGP 9 / API 37.1 红线、19 模块全景地图、常用命令速查、8 条代码红线（含 ICU `PatternNative` 正则与自动播放不自动全屏）、新增页面/Feature 7 步 SOP、Git 与 Release 签名规范 |
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 19 模块依赖 DAG、Koin 14 模块装配约定、设计令牌、32 个 `RavenRoute` 类型（31 个已注册目的地 + `ReaderParent` 导航参数）、Room 27 表与 DataStore 57 个固定 Key + 2 类动态站点 Key、加密备份线协议与 14 条站点协议不变量 |
 | **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 站点插件架构、25 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、`SiteKit` 协议工具、25 站维护总表与排障手册、从零接入新站的实战骨架与契约测试 |
 | **[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)** | 设计系统与 UI 架构手册 | 品牌与自适应图标（`0.68` 安全区缩放）、色板/排版(`tnum`)/圆角/动效磨砂令牌、`:core:designsystem` 全量组件目录、3-Activity 拓扑与 31 个已注册目的地、Feature Navigator 解耦、无障碍与 `testTag` 规范 |
@@ -84,7 +84,7 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 
 ## 构建与测试
 
-环境要求：**JDK 17** · **Android SDK API 36**（`compileSdk = 36`, `targetSdk = 36`, `minSdk = 24`, `buildTools = 36.0.0`）· **Gradle Wrapper `9.1.0`** · **AGP `9.0.1`**（内置 Kotlin，覆盖至 `2.3.21`）。首次构建需在根目录创建 `local.properties` 指定 `sdk.dir`（已纳入 `.gitignore`）。
+使用 **JDK 17**。SDK 基线为 `minSdk = 24`、`targetSdk = 36`、`compileSdk` 使用 API 37.1。本地 SDK 安装要求见 [接手指南](docs/ONBOARDING.md#11-工具链与-sdk-基线)。插件与依赖版本以 [版本目录](gradle/libs.versions.toml) 为准，Gradle 发行版以 [Wrapper 配置](gradle/wrapper/gradle-wrapper.properties) 为准。首次构建需在根目录创建 `local.properties` 指定 `sdk.dir`（已纳入 `.gitignore`）。
 
 `build-logic/` 是独立 included build，提供 `raven.android.library` 与 `raven.compose.library` 两个约定插件，集中维护 SDK、JDK 17、单测和 Compose stability 默认配置；它不计入 17 个业务模块。模块脚本仍自行声明 namespace、项目依赖和特殊配置。
 

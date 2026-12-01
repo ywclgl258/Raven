@@ -6,7 +6,7 @@
 
 ---
 
-## 1. Branding, Identity & Locked Toolchain
+## 1. Branding, Identity & Toolchain
 
 ### 1.1 Application Identity & Launcher Assets
 | Item | Release | Debug | Source / Notes |
@@ -22,23 +22,21 @@
 - **Foreground layer**: Stylized winged raven silhouette in Raven Crimson `#FF4D58` (`108dp × 108dp`, `viewport 1254×1254`, aligned inside Android Adaptive Icon safe zone).
 - **Monochrome layer**: Matching pure white `#FFFFFF` silhouette (`108dp × 108dp`, `viewport 1254×1254`) for Android 13+ themed icons.
 
-### 1.2 Locked Toolchain & API-36 Compatibility Matrix
-All versions in [libs.versions.toml](../gradle/libs.versions.toml) are verified against `compileSdk = 36`, `AGP 9.0.1`, and `JDK 17` (do **NOT** bump AndroidX/Compose/Coil past API-36 limits; `compose-bom:2026.08+`, `core-ktx:1.19+`, `lifecycle:2.11+`, `navigation:2.10+`, and `coil3:3.6+` require `minCompileSdk = 37`).
+### 1.2 Toolchain Sources & SDK Baseline
 
-| Layer | Artifact / Tool | Locked Version | Hard Rules |
-|---|---|---|---|
-| **Build Tool** | Gradle Wrapper | `9.1.0` | Reuses cached `gradle-9.1.0-all.zip` |
-| **Android Plugin** | AGP (`application` / `library`) | `9.0.1` | Built-in Kotlin enabled; **NEVER** apply `org.jetbrains.kotlin.android` or `kotlin-kapt` |
-| **Kotlin** | KGP / JVM / Compose / Serialization | `2.3.21` | Overrides AGP's bundled `2.2.10` via root `buildscript { classpath(libs.kotlin.gradle.plugin) }` |
-| **KSP** | `com.google.devtools.ksp` | `2.3.14` | Applied **ONLY** in `:core:database` (Room compiler) |
-| **DI** | Koin BOM (`core`, `android`, `compose`, `workmanager`) | `4.2.2` | Zero global KSP overhead (crucial for Windows `kotlin.incremental=false`) |
-| **Android SDK** | `compileSdk` / `targetSdk` / `minSdk` / `buildTools` | `36` / `36` / `24` / `36.0.0` | `JavaVersion.VERSION_17`, `JvmTarget.JVM_17`; pure-JVM modules must avoid API 26+ JDK APIs (`java.time.*`, `java.util.Base64`) |
-| **Compose** | `compose-bom` / `adaptive` / `adaptive-nav-suite` / `androidx-window` | `2026.06.01` / `1.2.0` / `1.4.0` / `1.3.0` | Material 3 `1.4.0`; `androidx-window` for foldable Tabletop/Book postures; zero dead third-party `backdrop` library |
-| **AndroidX** | `core-ktx` / `activity` / `lifecycle` / `navigation` / `webkit` | `1.18.0` / `1.13.0` / `2.10.0` / `2.9.8` / `1.12.1` | Type-safe `@Serializable` Compose navigation |
-| **Persistence** | `room` / `datastore-preferences` / `work` | `2.8.5` / `1.3.0` / `2.12.0` | Exported Room schemas (`1.json`–`11.json`) in `core/database/schemas` |
-| **Media & Image** | `media3` / `coil3` / `libavif` | `1.11.1` / `3.4.0` / `1.3.0.841110fd` | Media3 `exoplayer`, `hls`, `dash`, `datasource-okhttp`, `ui`, `database`, `session`; Coil3 `compose`, `network-okhttp`, `gif`; native AVIF decode |
-| **Network & Parse** | `okhttp` / `jsoup` / `serialization` / `coroutines` / `zxing-core` | `4.12.0` / `1.24.1` / `1.10.0` / `1.11.0` / `3.5.3` | Single OkHttp `4.12.0` pool across Network, Coil3, and Media3; `zxing-core` pure-JVM offline QR codec for LAN pairing (zero GMS/tracker) |
-| **Test Stack** | `junit` / `coroutines-test` / `turbine` / `mockwebserver` | `4.13.2` / `1.11.0` / `1.2.1` / `4.12.0` | Pure JVM fast-path tests in every module |
+The app compiles against Android API 37.1 and uses `targetSdk = 36` and `minSdk = 24`. The shared Android library convention compiles against the same SDK and supports the same minimum API. Guard Android 17 API calls at runtime to preserve API 24 support. The app follows Android 16 target SDK behavior and is subject to Android 17 changes that apply to all apps. [Android 17 SDK setup](https://developer.android.com/about/versions/17/setup-sdk) · [Android 17 behavior changes for all apps](https://developer.android.com/about/versions/17/behavior-changes-all)
+
+The version catalog pins Kotlin `2.4.21` and supplies the plugin and dependency versions. The Wrapper properties define the Gradle distribution. The app build script and Android library convention define the SDK values. [Version catalog](../gradle/libs.versions.toml) · [Wrapper properties](../gradle/wrapper/gradle-wrapper.properties) · [App build script](../app/build.gradle.kts) · [Android library convention](../build-logic/src/main/kotlin/RavenAndroidLibraryPlugin.kt)
+
+| Layer | Engineering contract |
+|---|---|
+| **Android build** | Use AGP built-in Kotlin with the catalog-backed Kotlin classpath. Keep `org.jetbrains.kotlin.android` and `kotlin-kapt` out of Android modules. Use JDK 17 and Java/Kotlin JVM target 17. |
+| **SDK tooling** | Install `platforms;android-37.1` for the approved compile baseline. Choose an Android Studio release that supports the catalog’s AGP. Build Tools `36.0.0` is the AGP 9.5 minimum and default. See [AGP 9.5 compatibility](https://developer.android.com/build/releases/agp-9-5-0-release-notes). |
+| **Persistence & DI** | Apply KSP only in `:core:database` for Room. Koin handles dependency injection without global code generation. |
+| **Dependencies** | Select the latest stable versions compatible with the approved SDK baseline and the resolved toolchain. Check AAR and Kotlin metadata, BOM alignment, and transitive dependencies before changing catalog pins. Preserve the shared OkHttp pool across network, Coil, and Media3. |
+| **Runtime compatibility** | Keep code packaged from pure JVM modules compatible with API 24, including Java API availability. |
+
+See the [onboarding compatibility checks](ONBOARDING.md#13-四大环境与工具链避坑红线) for the supported tooling ranges and project verification commands.
 
 > **Local Environment Note**: `local.properties` sets `sdk.dir=D\:/Android/Sdk` and is git-ignored. `gradle.properties` enables parallel + build caching with `-Xmx4g` and **never** hardcodes localhost proxy ports.
 
@@ -123,7 +121,7 @@ All four `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 17 | `:feature:settings` | Android Lib + Compose | `com.raven.app.feature.settings` | Grouped Inset Settings, Site Accounts + `SiteAuthActivity`, Blocked Terms (`blocked_terms_enabled` + `block_tags_globally`), Storage Health/Migration, Duplicate Scanner, Encrypted Backup/Restore, WebDAV Sync (with conflict diff card), LAN Sync (with zero-credential QR pairing), Privacy Lock (Main + Decoy PIN), Updater | Settings Feature Builder |
 | 18 | `:app` | Android App + Compose | `com.raven.app` | `RavenApplication` (Koin root + `RavenBackgroundMaintenanceWorker`), `MainActivity`, `PlayerActivity` (PiP), Type-Safe `NavHost` (31 routes), `AudioMiniBar`, `network_security_config.xml` + `isrg_root_x1.pem` | App Integration Builder |
 | 19 | `:tools:site-canary` | Pure JVM CLI | `com.raven.app.tools.sitecanary` | Standalone CLI site availability & protocol health canary (`CanaryRunner`, `CanaryHttpClient`); excluded from release APK | Tooling / Ops |
-| 20 | `build-logic` | Included Build | — | Shared Gradle convention plugins locking AGP 9 built-in Kotlin `2.3.21`, SDK 36, JDK 17 | Build System |
+| 20 | `build-logic` | Included Build | — | Shared Gradle convention plugins for AGP built-in Kotlin, Android API 37.1 for compilation, `minSdk = 24`, and JVM target 17 | Build System |
 
 ### 2.3 Hard Architectural Invariants for Parallel Builders
 1. **Zero global mutable site state**: `SiteRegistry` is strictly immutable. Every model, Room entity, DAO query, ViewModel state, and Navigation route takes an explicit `SiteId`.

@@ -8,17 +8,16 @@
 
 ## 1. 5 分钟上手环境配置
 
-### 1.1 工具链与 SDK 基线（已实测锁定）
+### 1.1 工具链与 SDK 基线
 
-| 组件 | 锁定版本 / 要求 | 验证来源 |
-|---|---|---|
-| **JDK** | **JDK 17**（本机实测 Microsoft OpenJDK `17.0.19+10-LTS`） | `JavaVersion.VERSION_17` / `JvmTarget.JVM_17`（无需 JDK 21） |
-| **Gradle Wrapper** | **`9.1.0`** (`gradle-9.1.0-all.zip`) | `gradle/wrapper/gradle-wrapper.properties` |
-| **AGP** | **`9.0.1`**（内置 Kotlin，禁用 `kotlin-android` / `kapt`） | `gradle/libs.versions.toml` |
-| **Kotlin** | **`2.3.21`**（覆盖 AGP 内置 `2.2.10`） | 根 `build.gradle.kts` `buildscript { classpath(libs.kotlin.gradle.plugin) }` |
-| **KSP** | **`2.3.14`**（**仅**在 `:core:database` 启用 Room 注解处理） | `core/database/build.gradle.kts` |
-| **Android SDK** | `compileSdk = 36` · `targetSdk = 36` · `minSdk = 24` · `buildTools = 36.0.0` | `app/build.gradle.kts` |
-| **核心框架** | Compose BOM `2026.06.01`（Material3 `1.4.0`）· Navigation `2.9.8` · Koin `4.2.2` · Room `2.8.5` · DataStore `1.3.0` · Media3 `1.11.1` · Coil 3 `3.4.0` · OkHttp `4.12.0` | `gradle/libs.versions.toml` |
+| 组件 | 要求与配置来源 |
+|---|---|
+| **JDK / JVM** | 用 JDK 17 运行 Gradle，Java 和 Kotlin 字节码目标均为 17。 |
+| **Gradle Wrapper** | 发行版以 [Wrapper 配置](../gradle/wrapper/gradle-wrapper.properties) 的 `distributionUrl` 为准。 |
+| **插件与依赖** | Kotlin 使用 `2.4.21`。AGP、Kotlin、KSP 和依赖版本以 [版本目录](../gradle/libs.versions.toml) 为准。KSP 仅在 `:core:database` 用于 Room。 |
+| **Android SDK** | 应用使用 `minSdk = 24`、`targetSdk = 36`、`compileSdk` 使用 API 37.1。库约定使用相同的 `minSdk` 和 `compileSdk`。配置见 [app/build.gradle.kts](../app/build.gradle.kts) 和 [Android 库约定插件](../build-logic/src/main/kotlin/RavenAndroidLibraryPlugin.kt)。 |
+
+开发机和构建 Android 模块的 CI 作业需要安装 `platforms;android-37.1` 和 `build-tools;36.0.0`。调用 Android 17 API 时须按运行版本提供兼容路径。`targetSdk = 36` 采用 Android 16 的目标 SDK 行为，仍须在 Android 17 上验证适用于所有应用的变更。[Android 17 SDK 安装指南](https://developer.android.com/about/versions/17/setup-sdk) · [Android 17 全应用行为变更](https://developer.android.com/about/versions/17/behavior-changes-all)
 
 ### 1.2 本地初始化步骤
 
@@ -52,7 +51,7 @@
      ```
 5. **首次跑通冒烟验证**：
    ```powershell
-   # 1. 验证 Kotlin Gradle Plugin 已解析为 2.3.21
+   # 1. 对照版本目录核对实际解析的 Kotlin Gradle Plugin
    .\gradlew.bat buildEnvironment --no-daemon | Select-String "kotlin-gradle-plugin"
 
    # 2. 运行全部 18 模块 JVM 单元测试（当前源码静态计数 785 处 @Test）
@@ -72,26 +71,15 @@
   2. 日常迭代**务必只跑受影响的单模块测试**（例如 `.\gradlew.bat :feature:browse:testDebugUnitTest --no-daemon`），仅在提交前执行全量测试。
   3. 命令行优先附加 `--no-daemon`，避免 Windows 下残留后台 Daemon 锁定 `build/` 目录。
 
-#### 避坑 2：AGP `9.0.1` 内置 Kotlin —— 严禁 `kotlin-android` 与 `kapt`
-- AGP `9.0.1` 默认开启 **built-in Kotlin**，其自带依赖为 `kotlin-gradle-plugin:2.2.10`。
-- 根 `build.gradle.kts` 通过 `buildscript { dependencies { classpath(libs.kotlin.gradle.plugin) } }` 将内置 KGP 统一升级至 **`2.3.21`**，与 KSP `2.3.14`、Koin `4.2.2`、Coil 3 `3.4.0`、Serialization `1.10.0` 完全对齐。
-- **硬规则**：
-  - 所有 Android 模块（`:app` / Android Library）**严禁**应用 `org.jetbrains.kotlin.android` 插件，也**严禁**应用 `kotlin-kapt`。
-  - 仅 3 个纯 JVM 模块（`:core:model`、`:core:common`、`:core:site-spi`）使用 `id("org.jetbrains.kotlin.jvm")`。
-  - 所有模块的字节码目标必须使用新 DSL `kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }`，禁止使用已废弃的 `kotlinOptions {}`。
+#### 避坑 2：AGP 内置 Kotlin 与工具链兼容性
+- Android 模块使用 AGP 内置 Kotlin，严禁应用 `org.jetbrains.kotlin.android` 或 `kotlin-kapt`。纯 JVM 模块通过版本目录使用 `org.jetbrains.kotlin.jvm`。Kotlin 编译配置使用 `compilerOptions`，JVM 目标保持 17。
+- API 37 的最低要求为 Android Studio Panda 3（2025.3.3 Patch 1）及 AGP `9.1.1`。当前版本目录中的 AGP 为 `9.5.3`，要求 Gradle `9.6.0` 或更高并可在 JDK 17 上运行。当前 Wrapper 满足该要求。建议使用支持 AGP 9.5 的 Android Studio，例如 Rabbit 2（2026.2.2 Patch 3）。[Android API 级别兼容矩阵](https://developer.android.com/build/releases/about-agp#api-level-support) · [AGP 9.5 发布说明](https://developer.android.com/build/releases/agp-9-5-0-release-notes)
+- Kotlin `2.4.21` 的完整支持范围涵盖 Wrapper 使用的 Gradle `9.6.0`，AGP 上限为 `9.3.1`。当前 AGP `9.5.3` 超出该范围。调整工具链版本时，验证 Kotlin Gradle Plugin、Compose 编译器、序列化插件、KSP 和 Release R8。[Kotlin Gradle 插件兼容矩阵](https://kotlinlang.org/docs/gradle-configure-project.html) · [Kotlin 字节码的 AGP / D8 / R8 要求](https://developer.android.com/build/kotlin-support)
 
-#### 避坑 3：API 37 `minCompileSdk` 依赖上限红线
-当前锁定 `compileSdk = 36` + `AGP 9.0.1` + `Kotlin 2.3.21`。在未安装 `platforms;android-37` 且未升级 AGP `>= 9.1.0` 之前，**严禁将以下依赖越过 API 36 / Kotlin 2.3 兼容上限**（否则 AAR 元数据检查会直接阻断构建）：
-
-| 依赖 | 当前锁定版本 | 禁止越过的版本 | 失败原因 |
-|---|---|---|---|
-| `androidx.compose:compose-bom` | `2026.06.01` | `>= 2026.08.00` | `ui:1.12+` / `material3:1.5+` 要求 `minCompileSdk = 37` + `AGP >= 9.1.0` |
-| `androidx.core:core-ktx` | `1.18.0` | `>= 1.19.0` | 要求 `minCompileSdk = 37` + `AGP >= 9.1.0` |
-| `androidx.lifecycle:*` | `2.10.0` | `>= 2.11.0` | 要求 `minCompileSdk = 37` |
-| `androidx.navigation:navigation-compose` | `2.9.8` | `>= 2.10.0` | 要求 `minCompileSdk = 37` |
-| `io.coil-kt.coil3:*` | `3.4.0` | `3.5.x` / `>= 3.6.0` | `3.5.0` 为 Kotlin 2.4 元数据；`3.6.x` 要求 `minCompileSdk = 37` |
-| `kotlinx-serialization-json` | `1.10.0` | `>= 1.13.0` | 基于 Kotlin `2.4.x` 编译，触发元数据不兼容 |
-| `com.squareup.okhttp3:okhttp` | `4.12.0` | `5.x` | 与 `media3-datasource-okhttp:1.11.1` 及 `coil-network-okhttp:3.4.0` 保持单一版本一致 |
+#### 避坑 3：按实际元数据选用最新稳定依赖
+1. 核对候选版本和传递依赖的 AAR 最低编译 SDK（含次版本）和最低 AGP 版本、清单 `minSdk`、Kotlin 元数据与 JVM 字节码。候选版本须与 API 37.1 编译平台及当前工具链兼容。需要更高 `minSdk` 或 `targetSdk` 的候选版本应单独评估。
+2. Compose 按 BOM 管理，依赖和插件版本集中固定在版本目录。升级 Coil、Media3 或 OkHttp 时，核对传递版本并保留共享 OkHttp 客户端。
+3. 变更依赖后，用 Wrapper 验证 AAR 元数据、受影响模块的编译和测试，以及 Release R8。对应的执行入口见 §3。
 
 #### 避坑 4：Pure JVM 模块的 `minSdk = 24` API 边界
 `:core:model`、`:core:common`、`:core:site-spi` 虽然以 JVM 17 编译，但会在 Android API 24 设备上运行。因此**禁止在纯 JVM 模块中使用 Android API 26+ 才引入的 JDK API**（如 `java.time.*`、`java.util.Base64`、`java.nio.file.*`）。请复用项目内置跨版本工具：`TimestampParser`（`:core:common`）与 `Base64Codec`（`:core:security`）。
@@ -224,7 +212,7 @@ flowchart TB
 pwsh -File scripts/check-redlines.ps1
 pwsh -File scripts/audit-stats.ps1 -Verify
 
-# JDK 17、Android SDK 36、Build Tools 36.0.0：用临时空签名目录运行 Detekt 和 R8
+# 使用 §1.1 的 JDK 与 SDK 环境及临时空签名目录运行 Detekt 和 R8
 $previousSigningHome = $env:RAVEN_SIGNING_HOME
 $unsignedSigningDir = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
 try {
@@ -522,10 +510,10 @@ viewModel { params ->
 
 若需求足够独立、需要新增第 6 个 Feature 模块：
 1. 在 `settings.gradle.kts` 的 `include(...)` 追加 `":feature:<name>"`。
-2. 复制 `feature/browse/build.gradle.kts` 作为模板：
-   - 仅启用 `alias(libs.plugins.android.library)`、`alias(libs.plugins.kotlin.compose)`、`alias(libs.plugins.kotlin.serialization)`（**严禁** `kotlin-android` / `kapt`）；
-   - 设置 `namespace = "com.raven.app.feature.<name>"`、`compileSdk = 36`、`minSdk = 24`、`JvmTarget.JVM_17`；
-   - 只允许依赖 `:core:*`，**禁止依赖其他 `:feature:*` 或 `:sites:*`**。
+2. 参照 [feature/browse/build.gradle.kts](../feature/browse/build.gradle.kts) 配置模块。
+   - 应用 `raven.compose.library` 约定插件，从 Android 库约定继承 SDK 与 JVM 目标。按需应用 `raven.screenshots`。
+   - 设置 `namespace = "com.raven.app.feature.<name>"`。
+   - 项目依赖仅限 `:core:*` 模块。
 3. 在 `app/build.gradle.kts` 添加 `implementation(project(":feature:<name>"))`，并在 `app/src/main/kotlin/com/raven/app/AppModule.kt` 的 `allRavenKoinModules` 中注册 `<name>FeatureModule`。
 4. 更新 `app/src/test/kotlin/com/raven/app/AppDiGraphTest.kt` 中的模块数断言（当前为 `13`）并跑通全量测试。
 

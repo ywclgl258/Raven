@@ -8,7 +8,7 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        // Override AGP 9.0.1's bundled Kotlin Gradle Plugin (2.2.10 -> 2.3.21)
+        // Use the catalog-pinned Kotlin Gradle Plugin with AGP's built-in Kotlin.
         classpath(libs.kotlin.gradle.plugin)
     }
 }

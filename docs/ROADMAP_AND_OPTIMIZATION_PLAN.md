@@ -322,7 +322,7 @@ flowchart LR
 | **Phase 1：工程收敛** | `v0.9.7 – v0.9.9` | 2–3 周 | 1. 拆分 Top 4 热点大类（`PlayerViewModel` / `ReaderViewModel` / `PlayerSessionController` / `MangacopySitePlugin`）<br>2. 清零 100 处裸 M3 按钮为 `RavenButton`<br>3. 补齐 Baseline Profile、冷启动延迟非首屏同步、Compose 稳定性审计<br>4. 接入 Detekt + 红线门禁 + CI R8 Shrink 预检 + 全量修复文档漂移 | 无 | **验收**：所有生产单文件 `< 1,000` 行；裸 M3 按钮 `= 0`；713+ 单测与 Lint 全绿；R8 Shrink 通过。<br>**回滚**：按单模块 PR 独立回退，零数据库 Schema 变更 |
 | **Phase 2：1.0 体验闭环** | `v1.0.0` | 3–4 周 | 1. **F1** `LanCastHttpProxy`（打通离线/防盗链/PNG-HLS 投屏）<br>2. **F2** `RavenPlaybackService` 真后台音频与锁屏控制<br>3. **F8** 后台追更 + WebDAV 自动同步 + 隐私安全通知<br>4. **F4 / F6 / F7** 阅读器滤镜、拖动缩略图浮窗与连载章节无缝衔接<br>5. **F12-B / C** 存储空间体检页 + App Shortcuts | Phase 1 拆分 `PlayerSessionController` 与 `ReaderViewModel` 完成 | **验收**：后台音频熄屏 30 分钟稳定不断线；离线/防盗链/`rou.video` 投屏实测可用；发布 `v1.0.0` 正式包并完成官网与 VPS 同步。<br>**回滚**：滤镜/自动同步等新开关均支持独立关闭降级 |
 | **Phase 3：韧性与智能** | `v1.1.0` | 4–6 周 | 1. **F11** 签名 `mirrors.json` 热更新（复用 VPS 更新通道）<br>2. **F12-A** 24 站定时 Canary 巡检 + QQ Bot/反馈后台告警<br>3. **F9** Room v9 FTS4 全局秒级检索 + 端侧推荐画像调权<br>4. **F3 / F5** 全场景 VTT 拖动缩略图 + 自动白边裁切 | Phase 2 稳定运行；`RavenDatabase` 升级 v9 需过全量设备迁移测试 | **验收**：镜像换域零发版生效；万级记录 FTS 检索 `< 50ms` `[INFERENCE]`；Canary 巡检日跑全自动。<br>**回滚**：镜像热更新 fail-closed 自动回退内置域名；FTS 仅增虚表不破坏既有业务表 |
-| **Phase 4：多端与生态** | `v1.2.0+` | 长期演进 | 1. **F10** `LanSync` 差异预览与局域网离线漫画/视频加密快传<br>2. 平板/折叠屏/桌面 `>= 840dp` List-Detail 双栏与全键盘快捷键<br>3. Compose 截图回归测试纳入 CI<br>4. 工具链评估升级至 Android API 37 + AGP 9.1+（**触发条件**：本机 SDK 与 CI 均安装 `platforms;android-37` 且 Compose/AndroidX BOM 稳定发布） | Phase 3 完成；API 37 SDK 环境就绪 | **验收**：手机↔平板离线包零流量加密互传 SHA-256 100% 校验通过；四断点截图零回归。<br>**回滚**：`LanSync` 保持与旧版本协议版本号向下兼容协商 |
+| **Phase 4：多端与生态** | `v1.2.0+` | 长期演进 | 1. **F10** `LanSync` 差异预览与局域网离线漫画/视频加密快传<br>2. 平板/折叠屏/桌面 `>= 840dp` List-Detail 双栏与全键盘快捷键<br>3. Compose 截图回归测试纳入 CI<br>4. 工具链采用 [当前编译 SDK 基线（API 37.1）](ONBOARDING.md#11-工具链与-sdk-基线) | Phase 3 完成；API 37.1 SDK 环境就绪 | **验收**：手机↔平板离线包零流量加密互传 SHA-256 100% 校验通过；四断点截图零回归。<br>**回滚**：`LanSync` 保持与旧版本协议版本号向下兼容协商 |
 
 ---
 
@@ -376,7 +376,7 @@ flowchart LR
 | F12-B / F12-C 存储体检、快捷方式、键鼠与宽屏 | 已完成 | 840dp List-Detail、静态/动态快捷方式、播放器与阅读器键盘映射 |
 | §5.3–§5.5 性能与可观测性 | 已完成 | `-Praven.composeMetrics=true`、设备分档解码预算、网络诊断面板 |
 | §6.2 Compose 截图回归、§6.3 匿名错误聚合 | 已完成 | Roborazzi 四断点 + 200% 字体；反馈报告含脱敏错误计数 |
-| Phase 4 API 37 / AGP 9.1 升级 | 未触发 | 本机与 CI 均未安装 `platforms;android-37`，按文档触发条件保留 |
+| Phase 4 编译 SDK 基线 | 已配置 | 应用和 Android 库采用 API 37.1，构建 Android 模块的 CI 作业安装 `platforms;android-37.1`。 |
 
 **仍需人工设备验证**（不属于代码交付缺口）：真实 DLNA 电视/机顶盒起播与拖动、手机↔平板实体设备 LAN 快传、30 分钟熄屏音频浸泡、蓝牙/耳机焦点切换，以及生产环境 `mirrors.json` 发布与首个定时巡检结果。
 

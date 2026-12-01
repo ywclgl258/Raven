@@ -12,7 +12,11 @@ class RavenAndroidLibraryPlugin : Plugin<Project> {
         target.pluginManager.apply("com.android.library")
 
         target.extensions.configure<LibraryExtension> {
-            compileSdk = 36
+            compileSdk {
+                version = release(37) {
+                    minorApiLevel = 1
+                }
+            }
             buildToolsVersion = "36.0.0"
 
             defaultConfig {
