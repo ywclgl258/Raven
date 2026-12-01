@@ -383,7 +383,6 @@ internal fun LibraryExpandableInlineSearchRow(
     leadingContent: @Composable RowScope.() -> Unit,
     trailingActions: @Composable RowScope.() -> Unit = {},
 ) {
-    val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val layoutDirection = LocalLayoutDirection.current
     val feedback = LocalRavenFeedback.current
@@ -456,147 +455,195 @@ internal fun LibraryExpandableInlineSearchRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 leadingContent()
-                val searchBtnInteraction = remember { MutableInteractionSource() }
-                IconButton(
+                InlineSearchToggleButton(
+                    query = query,
+                    enabled = !effectiveExpanded,
+                    searchButtonContainer = searchButtonContainer,
+                    searchButtonTestTag = searchButtonTestTag,
                     onClick = {
                         feedback.perform(RavenFeedbackEffect.TAP)
                         onExpandedChange(true)
                     },
-                    enabled = !effectiveExpanded,
-                    interactionSource = searchBtnInteraction,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .then(
-                            if (searchButtonContainer) {
-                                Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (query.isNotBlank()) colors.crimson.copy(alpha = 0.16f) else colors.surface2,
-                                    )
-                                    .border(0.5.dp, colors.hairline, CircleShape)
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .ravenSquashPress(interactionSource = searchBtnInteraction)
-                        .testTag(searchButtonTestTag),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        RavenMorphIcon(
-                            glyph = RavenMorphIcons.SearchOutline,
-                            tint = if (query.isNotBlank()) colors.crimson else colors.inkPrimary,
-                            size = 20.dp,
-                            strokeWidth = 1.9.dp,
-                            springPreset = MorphSpringPreset.SNAPPY,
-                            contentDescription = "搜索",
-                        )
-                        if (query.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.crimson),
-                            )
-                        }
-                    }
-                }
+                )
                 trailingActions()
             }
         }
 
         if (effectiveExpanded || expandProgress > 0.01f) {
-            val cancelFraction = ((expandProgress - 0.15f) / 0.85f).coerceIn(0f, 1f)
-            Row(
+            InlineSearchExpandedRow(
+                query = query,
+                onQueryChange = onQueryChange,
+                placeholder = placeholder,
+                effectiveExpanded = effectiveExpanded,
+                expandProgress = { expandProgress },
+                searchFocusRequester = searchFocusRequester,
+                onSearch = { keyboardController?.hide() },
+                onCollapse = collapseSearch,
+                onCancelClick = {
+                    feedback.perform(RavenFeedbackEffect.TAP)
+                    collapseSearch()
+                },
+            )
+        }
+    }
+}
+
+/** Collapsed-state search icon button of [LibraryExpandableInlineSearchRow]. */
+@Composable
+private fun InlineSearchToggleButton(
+    query: String,
+    enabled: Boolean,
+    searchButtonContainer: Boolean,
+    searchButtonTestTag: String,
+    onClick: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val searchBtnInteraction = remember { MutableInteractionSource() }
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = searchBtnInteraction,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .then(
+                if (searchButtonContainer) {
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (query.isNotBlank()) colors.crimson.copy(alpha = 0.16f) else colors.surface2,
+                        )
+                        .border(0.5.dp, colors.hairline, CircleShape)
+                } else {
+                    Modifier
+                },
+            )
+            .ravenSquashPress(interactionSource = searchBtnInteraction)
+            .testTag(searchButtonTestTag),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            RavenMorphIcon(
+                glyph = RavenMorphIcons.SearchOutline,
+                tint = if (query.isNotBlank()) colors.crimson else colors.inkPrimary,
+                size = 20.dp,
+                strokeWidth = 1.9.dp,
+                springPreset = MorphSpringPreset.SNAPPY,
+                contentDescription = "搜索",
+            )
+            if (query.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(colors.crimson),
+                )
+            }
+        }
+    }
+}
+
+/** Expanded-state search field + 「取消」 row of [LibraryExpandableInlineSearchRow]. */
+@Composable
+private fun InlineSearchExpandedRow(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    effectiveExpanded: Boolean,
+    expandProgress: () -> Float,
+    searchFocusRequester: FocusRequester,
+    onSearch: (String) -> Unit,
+    onCollapse: () -> Unit,
+    onCancelClick: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
+    val layoutDirection = LocalLayoutDirection.current
+    val cancelFraction = ((expandProgress() - 0.15f) / 0.85f).coerceIn(0f, 1f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (!effectiveExpanded) Modifier.clearAndSetSemantics {} else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .layout { measurable, constraints ->
+                    val collapsedPx = 48.dp.roundToPx().coerceAtMost(constraints.maxWidth)
+                    val widthPx = computeExpandingSearchWidthPx(
+                        progress = expandProgress(),
+                        collapsedWidthPx = collapsedPx,
+                        expandedWidthPx = constraints.maxWidth,
+                    )
+                    val placeable = measurable.measure(
+                        constraints.copy(minWidth = widthPx, maxWidth = widthPx),
+                    )
+                    layout(constraints.maxWidth, placeable.height) {
+                        placeable.placeRelative(
+                            x = constraints.maxWidth - widthPx,
+                            y = 0,
+                        )
+                    }
+                },
+        ) {
+            RavenSearchField(
+                query = query,
+                onQueryChange = onQueryChange,
+                placeholder = placeholder,
+                onSearch = onSearch,
+                focusRequester = searchFocusRequester,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (!effectiveExpanded) Modifier.clearAndSetSemantics {} else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .layout { measurable, constraints ->
-                            val collapsedPx = 48.dp.roundToPx().coerceAtMost(constraints.maxWidth)
-                            val widthPx = computeExpandingSearchWidthPx(
-                                progress = expandProgress,
-                                collapsedWidthPx = collapsedPx,
-                                expandedWidthPx = constraints.maxWidth,
-                            )
-                            val placeable = measurable.measure(
-                                constraints.copy(minWidth = widthPx, maxWidth = widthPx),
-                            )
-                            layout(constraints.maxWidth, placeable.height) {
-                                placeable.placeRelative(
-                                    x = constraints.maxWidth - widthPx,
-                                    y = 0,
-                                )
-                            }
-                        },
-                ) {
-                    RavenSearchField(
-                        query = query,
-                        onQueryChange = onQueryChange,
-                        placeholder = placeholder,
-                        onSearch = { keyboardController?.hide() },
-                        focusRequester = searchFocusRequester,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onPreviewKeyEvent { keyEvent ->
-                                if (
-                                    keyEvent.type == KeyEventType.KeyUp &&
-                                    keyEvent.key == Key.Escape &&
-                                    query.isEmpty()
-                                ) {
-                                    collapseSearch()
-                                    true
-                                } else {
-                                    false
-                                }
-                            },
-                    )
-                }
-
-                val cancelInteraction = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .graphicsLayer {
-                            alpha = cancelFraction
-                            if (!motionReduced) {
-                                val sign = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
-                                translationX = sign * (1f - cancelFraction) * 8.dp.toPx()
-                            }
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (
+                            keyEvent.type == KeyEventType.KeyUp &&
+                            keyEvent.key == Key.Escape &&
+                            query.isEmpty()
+                        ) {
+                            onCollapse()
+                            true
+                        } else {
+                            false
                         }
-                        .clip(RavenShapes.PillShape)
-                        .ravenSpringPress(interactionSource = cancelInteraction)
-                        .clickable(
-                            enabled = effectiveExpanded,
-                            interactionSource = cancelInteraction,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = {
-                                feedback.perform(RavenFeedbackEffect.TAP)
-                                collapseSearch()
-                            },
-                        )
-                        .semantics { contentDescription = "取消搜索" }
-                        .padding(horizontal = 8.dp)
-                        .testTag("inline_search_cancel"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "取消",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.crimson,
-                        maxLines = 1,
-                    )
+                    },
+            )
+        }
+
+        val cancelInteraction = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .graphicsLayer {
+                    alpha = cancelFraction
+                    if (!motionReduced) {
+                        val sign = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
+                        translationX = sign * (1f - cancelFraction) * 8.dp.toPx()
+                    }
                 }
-            }
+                .clip(RavenShapes.PillShape)
+                .ravenSpringPress(interactionSource = cancelInteraction)
+                .clickable(
+                    enabled = effectiveExpanded,
+                    interactionSource = cancelInteraction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onCancelClick,
+                )
+                .semantics { contentDescription = "取消搜索" }
+                .padding(horizontal = 8.dp)
+                .testTag("inline_search_cancel"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "取消",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.crimson,
+                maxLines = 1,
+            )
         }
     }
 }

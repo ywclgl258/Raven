@@ -132,32 +132,7 @@ fun ProfileScreenContent(
                     item(key = "profile_hero_${hero.compositeKey}") {
                         ProfileHeroFeatureCard(
                             hero = hero,
-                            onContinueClick = {
-                                when {
-                                    hero.kind.isAudio -> navigator.openAudioWork(
-                                        siteId = hero.siteId,
-                                        mediaId = hero.mediaId,
-                                        url = hero.url,
-                                        title = hero.title,
-                                        coverUrl = hero.coverUrl,
-                                    )
-                                    hero.kind.isVideo -> navigator.openVideo(
-                                        siteId = hero.siteId,
-                                        mediaId = hero.mediaId,
-                                        url = hero.url,
-                                        title = hero.title,
-                                        coverUrl = hero.coverUrl,
-                                        offlineOnly = hero.siteId.isLocal,
-                                    )
-                                    else -> navigator.openReader(
-                                        siteId = hero.siteId,
-                                        mediaId = hero.mediaId,
-                                        url = hero.url,
-                                        startPage = hero.resumePage,
-                                        offlineOnly = hero.siteId.isLocal,
-                                    )
-                                }
-                            },
+                            onContinueClick = { navigator.continueProfileHero(hero) },
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
@@ -244,6 +219,33 @@ fun ProfileScreenContent(
                 }
             },
             modifier = Modifier.align(Alignment.TopCenter),
+        )
+    }
+}
+
+private fun LibraryNavigator.continueProfileHero(hero: ProfileHeroItem) {
+    when {
+        hero.kind.isAudio -> openAudioWork(
+            siteId = hero.siteId,
+            mediaId = hero.mediaId,
+            url = hero.url,
+            title = hero.title,
+            coverUrl = hero.coverUrl,
+        )
+        hero.kind.isVideo -> openVideo(
+            siteId = hero.siteId,
+            mediaId = hero.mediaId,
+            url = hero.url,
+            title = hero.title,
+            coverUrl = hero.coverUrl,
+            offlineOnly = hero.siteId.isLocal,
+        )
+        else -> openReader(
+            siteId = hero.siteId,
+            mediaId = hero.mediaId,
+            url = hero.url,
+            startPage = hero.resumePage,
+            offlineOnly = hero.siteId.isLocal,
         )
     }
 }

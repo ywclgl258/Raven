@@ -562,7 +562,6 @@ private fun FavoritesListContent(
     onSearchExpandedChange: (Boolean) -> Unit,
     onAddToShelf: (FavoriteItem) -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     val orderedKeys = remember(uiState.items) { uiState.items.map { it.compositeKey } }
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -657,119 +656,32 @@ private fun FavoritesListContent(
                         onLongClick = { viewModel.toggleSelectItem(fav) },
                         subtitle = "$siteLabel · ${fav.kind.displayLabel()} · ${formatRelativeTime(fav.addedAt)}",
                         trailingContent = {
-                            if (uiState.selectionMode) {
-                                SelectCheckBadge(selected = selected)
-                            } else {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { onAddToShelf(fav) },
-                                        modifier = Modifier.size(48.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = RavenIcons.Outlined.BookmarkAdd,
-                                            contentDescription = "加入片单",
-                                            tint = colors.inkSecondary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { viewModel.removeFavorite(fav) },
-                                        modifier = Modifier.size(48.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = RavenIcons.Outlined.DeleteOutline,
-                                            contentDescription = "取消收藏",
-                                            tint = colors.inkTertiary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                            }
+                            FavoriteMediaRowTrailing(
+                                selectionMode = uiState.selectionMode,
+                                selected = selected,
+                                onAddToShelf = { onAddToShelf(fav) },
+                                onRemove = { viewModel.removeFavorite(fav) },
+                            )
                         },
                         modifier = Modifier
                             .animateItem()
                             .padding(horizontal = 16.dp),
                     )
                 } else {
-                    // Tag / Author / Character favorite row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .clip(RavenShapes.CardShape)
-                            .background(colors.surface1)
-                            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
-                            .ravenSpringPress()
-                            .clickable(role = Role.Button) {
-                                if (uiState.selectionMode) {
-                                    viewModel.toggleSelectItem(fav)
-                                } else {
-                                    navigator.openFavorite(fav, viewModel.pluginFor(fav.siteId))
-                                }
+                    FavoriteTagRow(
+                        fav = fav,
+                        siteLabel = siteLabel,
+                        selectionMode = uiState.selectionMode,
+                        selected = selected,
+                        onClick = {
+                            if (uiState.selectionMode) {
+                                viewModel.toggleSelectItem(fav)
+                            } else {
+                                navigator.openFavorite(fav, viewModel.pluginFor(fav.siteId))
                             }
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RavenShapes.ControlShape)
-                                .background(colors.surface2),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (fav.kind == FavoriteKind.AUTHOR) {
-                                    RavenIcons.Outlined.Person
-                                } else {
-                                    RavenIcons.Outlined.Tag
-                                },
-                                contentDescription = null,
-                                tint = colors.crimson,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                text = fav.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.inkPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RavenStatusPill(text = fav.kind.displayLabel())
-                                Text(
-                                    text = "$siteLabel · ${formatRelativeTime(fav.addedAt)}",
-                                    style = MaterialTheme.typography.bodySmall.tabular(),
-                                    color = colors.inkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        if (uiState.selectionMode) {
-                            SelectCheckBadge(selected = selected)
-                        } else {
-                            IconButton(
-                                onClick = { viewModel.removeFavorite(fav) },
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = RavenIcons.Outlined.DeleteOutline,
-                                    contentDescription = "取消收藏",
-                                    tint = colors.inkTertiary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    }
+                        },
+                        onRemove = { viewModel.removeFavorite(fav) },
+                    )
                 }
             }
         }

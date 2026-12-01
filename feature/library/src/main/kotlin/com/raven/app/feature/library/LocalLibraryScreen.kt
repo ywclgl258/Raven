@@ -563,41 +563,15 @@ fun LocalLibraryScreen(
                 modifier = Modifier.fillMaxSize(),
             )
 
-            RavenExpandableSearchTopBar(
-                title = "本地库管理",
-                subtitle = capacitySummary,
-                searchQuery = uiState.searchQuery,
-                onSearchQueryChange = viewModel::updateSearchQuery,
+            LocalLibraryStandaloneTopBar(
+                capacitySummary = capacitySummary,
+                uiState = uiState,
+                viewModel = viewModel,
+                navigator = navigator,
                 searchExpanded = effectiveSearchExpanded,
                 onSearchExpandedChange = { searchExpanded = it },
-                searchPlaceholder = "搜索本地漫画或视频…",
                 frostedFraction = topBarFrostedFraction,
-                showBottomHairline = topBarFrostedFraction > 0.05f,
                 collapseFraction = scrollFraction,
-                ambientTint = colors.crimson,
-                ambientGlowAlpha = 0.08f,
-                navigationIcon = {
-                    IconButton(onClick = navigator::navigateBack) {
-                        Icon(
-                            imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                            contentDescription = "返回",
-                            tint = colors.inkPrimary,
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = viewModel::toggleSelectionMode,
-                        modifier = Modifier.testTag("local_library_multiselect_button"),
-                    ) {
-                        Icon(
-                            imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
-                            contentDescription = "批量管理",
-                            tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
-                        )
-                    }
-                },
-                searchButtonTestTag = "local_library_search_button",
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .onSizeChanged { topBarHeightPx = it.height },
@@ -636,17 +610,101 @@ fun LocalLibraryScreen(
         }
     }
 
+    LocalLibraryBookDialogs(
+        bookActions = bookActions,
+        editingBook = editingBook,
+        removingBook = removingBook,
+        onBookActionsChange = { bookActions = it },
+        onEditingBookChange = { editingBook = it },
+        onRemovingBookChange = { removingBook = it },
+        viewModel = viewModel,
+    )
+
+    LocalLibraryBatchDialogs(
+        uiState = uiState,
+        viewModel = viewModel,
+        showBatchDeleteConfirm = showBatchDeleteConfirm,
+        onDismissBatchDelete = { showBatchDeleteConfirm = false },
+        showShelfPicker = showShelfPicker,
+        onDismissShelfPicker = { showShelfPicker = false },
+    )
+
+}
+
+@Composable
+private fun LocalLibraryStandaloneTopBar(
+    capacitySummary: String,
+    uiState: LocalLibraryUiState,
+    viewModel: LocalLibraryViewModel,
+    navigator: LibraryNavigator,
+    searchExpanded: Boolean,
+    onSearchExpandedChange: (Boolean) -> Unit,
+    frostedFraction: Float,
+    collapseFraction: Float,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRavenColors.current
+    RavenExpandableSearchTopBar(
+        title = "本地库管理",
+        subtitle = capacitySummary,
+        searchQuery = uiState.searchQuery,
+        onSearchQueryChange = viewModel::updateSearchQuery,
+        searchExpanded = searchExpanded,
+        onSearchExpandedChange = onSearchExpandedChange,
+        searchPlaceholder = "搜索本地漫画或视频…",
+        frostedFraction = frostedFraction,
+        showBottomHairline = frostedFraction > 0.05f,
+        collapseFraction = collapseFraction,
+        ambientTint = colors.crimson,
+        ambientGlowAlpha = 0.08f,
+        navigationIcon = {
+            IconButton(onClick = navigator::navigateBack) {
+                Icon(
+                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                    contentDescription = "返回",
+                    tint = colors.inkPrimary,
+                )
+            }
+        },
+        actions = {
+            IconButton(
+                onClick = viewModel::toggleSelectionMode,
+                modifier = Modifier.testTag("local_library_multiselect_button"),
+            ) {
+                Icon(
+                    imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
+                    contentDescription = "批量管理",
+                    tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
+                )
+            }
+        },
+        searchButtonTestTag = "local_library_search_button",
+        modifier = modifier,
+    )
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun LocalLibraryBookDialogs(
+    bookActions: LocalBook?,
+    editingBook: LocalBook?,
+    removingBook: LocalBook?,
+    onBookActionsChange: (LocalBook?) -> Unit,
+    onEditingBookChange: (LocalBook?) -> Unit,
+    onRemovingBookChange: (LocalBook?) -> Unit,
+    viewModel: LocalLibraryViewModel,
+) {
     bookActions?.let { book ->
-        RavenBottomSheet(onDismissRequest = { bookActions = null }, title = book.title) {
+        RavenBottomSheet(onDismissRequest = { onBookActionsChange(null) }, title = book.title) {
             RavenGroupedSection {
                 RavenGroupedRow(title = "编辑元数据", showChevron = true, onClick = {
-                    bookActions = null
-                    editingBook = book
+                    onBookActionsChange(null)
+                    onEditingBookChange(book)
                 })
                 RavenGroupedDivider()
                 RavenGroupedRow(title = "移除本地副本", destructive = true, onClick = {
-                    bookActions = null
-                    removingBook = book
+                    onBookActionsChange(null)
+                    onRemovingBookChange(book)
                 })
             }
         }
@@ -654,8 +712,8 @@ fun LocalLibraryScreen(
     editingBook?.let { book ->
         LocalMetadataEditor(
             book = book,
-            onSave = { value -> viewModel.saveMetadata(value) { editingBook = null } },
-            onDismiss = { editingBook = null },
+            onSave = { value -> viewModel.saveMetadata(value) { onEditingBookChange(null) } },
+            onDismiss = { onEditingBookChange(null) },
         )
     }
 
@@ -666,13 +724,23 @@ fun LocalLibraryScreen(
             confirmLabel = "移除",
             destructive = true,
             onConfirm = {
-                removingBook = null
+                onRemovingBookChange(null)
                 viewModel.removeBook(book.id)
             },
-            onDismissRequest = { removingBook = null },
+            onDismissRequest = { onRemovingBookChange(null) },
         )
     }
+}
 
+@Composable
+private fun LocalLibraryBatchDialogs(
+    uiState: LocalLibraryUiState,
+    viewModel: LocalLibraryViewModel,
+    showBatchDeleteConfirm: Boolean,
+    onDismissBatchDelete: () -> Unit,
+    showShelfPicker: Boolean,
+    onDismissShelfPicker: () -> Unit,
+) {
     if (showBatchDeleteConfirm) {
         val selectedBytes = uiState.books
             .filter { it.id in uiState.selectedIds }
@@ -683,10 +751,10 @@ fun LocalLibraryScreen(
             confirmLabel = "全部删除",
             destructive = true,
             onConfirm = {
-                showBatchDeleteConfirm = false
+                onDismissBatchDelete()
                 viewModel.removeSelectedBooks()
             },
-            onDismissRequest = { showBatchDeleteConfirm = false },
+            onDismissRequest = onDismissBatchDelete,
         )
     }
     if (showShelfPicker) {
@@ -695,10 +763,9 @@ fun LocalLibraryScreen(
             itemCount = uiState.selectedIds.size,
             onSelectShelf = { shelfId -> viewModel.addSelectedToShelf(shelfId) },
             onCreateAndAdd = { name -> viewModel.createShelfAndAddSelected(name) },
-            onDismiss = { showShelfPicker = false },
+            onDismiss = onDismissShelfPicker,
         )
     }
-
 }
 
 @Composable

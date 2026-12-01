@@ -554,31 +554,8 @@ fun HistoryScreen(
                         onClick = {
                             if (uiState.selectionMode) {
                                 viewModel.toggleSelectEntry(entry)
-                            } else if (entry.kind.isAudio) {
-                                navigator.openAudioWork(
-                                    siteId = entry.siteId,
-                                    mediaId = entry.mediaId,
-                                    url = entry.url,
-                                    title = entry.title,
-                                    coverUrl = entry.coverUrl,
-                                )
-                            } else if (entry.kind.isVideo) {
-                                navigator.openVideo(
-                                    siteId = entry.siteId,
-                                    mediaId = entry.mediaId,
-                                    url = entry.url,
-                                    title = entry.title,
-                                    coverUrl = entry.coverUrl,
-                                    offlineOnly = entry.siteId.isLocal,
-                                )
                             } else {
-                                navigator.openReader(
-                                    siteId = entry.siteId,
-                                    mediaId = entry.mediaId,
-                                    url = entry.url,
-                                    startPage = entry.resumePage,
-                                    offlineOnly = entry.siteId.isLocal,
-                                )
+                                navigator.openHistoryEntry(entry)
                             }
                         },
                         onLongClick = { viewModel.toggleSelectEntry(entry) },
@@ -590,34 +567,12 @@ fun HistoryScreen(
                             }
                         },
                         trailingContent = {
-                            if (uiState.selectionMode) {
-                                SelectCheckBadge(selected = selected)
-                            } else {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { shelfPickerTargets = listOf(entry) },
-                                        modifier = Modifier.size(48.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = RavenIcons.Outlined.BookmarkAdd,
-                                            contentDescription = "加入片单",
-                                            tint = colors.inkSecondary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { viewModel.removeEntry(entry) },
-                                        modifier = Modifier.size(48.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = RavenIcons.Outlined.DeleteOutline,
-                                            contentDescription = "删除历史",
-                                            tint = colors.inkTertiary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                            }
+                            HistoryRowTrailing(
+                                selectionMode = uiState.selectionMode,
+                                selected = selected,
+                                onAddToShelf = { shelfPickerTargets = listOf(entry) },
+                                onRemove = { viewModel.removeEntry(entry) },
+                            )
                         },
                         modifier = Modifier
                             .animateItem()
@@ -776,5 +731,70 @@ fun HistoryScreen(
                 viewModel.clearHistory(targetSite)
             },
         )
+    }
+}
+
+private fun LibraryNavigator.openHistoryEntry(entry: HistoryEntryUi) {
+    when {
+        entry.kind.isAudio -> openAudioWork(
+            siteId = entry.siteId,
+            mediaId = entry.mediaId,
+            url = entry.url,
+            title = entry.title,
+            coverUrl = entry.coverUrl,
+        )
+        entry.kind.isVideo -> openVideo(
+            siteId = entry.siteId,
+            mediaId = entry.mediaId,
+            url = entry.url,
+            title = entry.title,
+            coverUrl = entry.coverUrl,
+            offlineOnly = entry.siteId.isLocal,
+        )
+        else -> openReader(
+            siteId = entry.siteId,
+            mediaId = entry.mediaId,
+            url = entry.url,
+            startPage = entry.resumePage,
+            offlineOnly = entry.siteId.isLocal,
+        )
+    }
+}
+
+@Composable
+private fun HistoryRowTrailing(
+    selectionMode: Boolean,
+    selected: Boolean,
+    onAddToShelf: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    if (selectionMode) {
+        SelectCheckBadge(selected = selected)
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onAddToShelf,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = RavenIcons.Outlined.BookmarkAdd,
+                    contentDescription = "加入片单",
+                    tint = colors.inkSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = RavenIcons.Outlined.DeleteOutline,
+                    contentDescription = "删除历史",
+                    tint = colors.inkTertiary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
     }
 }
