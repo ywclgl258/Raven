@@ -742,6 +742,7 @@ internal fun sampleStreams(prefix: String = "v1"): List<VideoStream> = listOf(
 // ---- Lightweight Reactive In-Memory DAOs ----
 
 internal class InMemoryWatchProgressDao : WatchProgressDao {
+    var writeError: Exception? = null
     private val rows = MutableStateFlow<List<WatchProgressEntity>>(emptyList())
     override fun observeRecent(limit: Int) = rows.map { it.sortedByDescending { e -> e.updatedAt }.take(limit) }
     override fun observeAll() = rows.map { it.sortedByDescending { e -> e.updatedAt } }
@@ -752,6 +753,7 @@ internal class InMemoryWatchProgressDao : WatchProgressDao {
         rows.value.firstOrNull { it.siteId == siteId && it.mediaId == mediaId }
     override suspend fun getAll() = rows.value
     override suspend fun upsert(entity: WatchProgressEntity) {
+        writeError?.let { throw it }
         rows.update { list -> list.filterNot { it.siteId == entity.siteId && it.mediaId == entity.mediaId } + entity }
     }
     override suspend fun upsertAll(entities: List<WatchProgressEntity>) = entities.forEach { upsert(it) }

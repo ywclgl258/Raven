@@ -1,5 +1,6 @@
 package com.raven.app.core.media.storage
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.LocalMediaMetadata
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -99,7 +100,7 @@ internal object LocalMetadataReader {
         try {
             setFeature(feature, value)
         } catch (_: ParserConfigurationException) {
-            // AOSP Harmony DocumentBuilderFactoryImpl only supports NAMESPACES and VALIDATION.
+            RavenLog.d("LocalMetadata", "XML parser does not support optional feature $feature")
         }
     }
 

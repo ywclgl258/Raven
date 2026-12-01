@@ -1,5 +1,6 @@
 package com.raven.app.feature.player
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.cast.LanCastDevice
 import com.raven.app.core.media.cast.LanCastManager
 import com.raven.app.core.media.cast.LanCastSource
@@ -81,14 +82,16 @@ internal class PlayerCastController(
         release()
         stopJob = scope.launch {
             pendingCast?.join()
-            try {
+            val notice = try {
                 cast.stop()
+                "已断开投屏"
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (_: Exception) {
-                // Local media access was already revoked when closing the relay.
+            } catch (error: Exception) {
+                RavenLog.w("PlayerCast", "Renderer did not confirm stop (${error.javaClass.simpleName})")
+                "已关闭本地投屏，设备未确认停止播放"
             }
-            if (showMessage) message("已断开投屏")
+            if (showMessage) message(notice)
         }
     }
 

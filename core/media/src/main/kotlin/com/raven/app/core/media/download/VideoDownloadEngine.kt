@@ -263,8 +263,8 @@ class VideoDownloadEngine(
                                     }
                                 } catch (ce: CancellationException) {
                                     throw ce
-                                } catch (_: Exception) {
-                                    // Leave failed state intact in repository.
+                                } catch (error: Exception) {
+                                    RavenLog.w("VideoDownloadEngine", "Stream refresh failed (${error.javaClass.simpleName})")
                                 } finally {
                                     refreshJobs.remove(id, coroutineContext[Job])
                                     if (!refreshQueued && !generationGuard.isRemoving(id)) {

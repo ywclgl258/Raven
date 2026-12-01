@@ -1,6 +1,7 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
@@ -190,8 +191,8 @@ internal class ReaderChapterPrefetcher(
                         throw cancelled
                     } catch (_: SiteException.RateLimited) {
                         break
-                    } catch (_: Exception) {
-                        // A page whose link failed can still load through the regular reader buffer.
+                    } catch (error: Exception) {
+                        RavenLog.d("ReaderPrefetch", "Page link deferred to reader buffer (${error.javaClass.simpleName})")
                     }
                 }
                 coroutineContext.ensureActive()

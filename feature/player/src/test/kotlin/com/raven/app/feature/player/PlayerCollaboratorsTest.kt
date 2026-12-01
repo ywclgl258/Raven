@@ -1,10 +1,14 @@
 package com.raven.app.feature.player
 
+import com.raven.app.core.media.cast.LanCastDevice
+import com.raven.app.core.media.cast.LanCastManager
+import com.raven.app.core.media.cast.LanCastSource
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -30,6 +34,29 @@ class PlayerCollaboratorsTest {
         clockMs = harness.clock,
         elapsedRealtimeMs = harness.elapsedClock,
     )
+
+    @Test
+    fun stopRevokesLocalCastAndReportsWhenRendererCannotConfirm() = runTest {
+        val device = LanCastDevice("tv", "TV", "http://192.168.1.2/control", "", "192.168.1.2")
+        val local = MutableStateFlow(PlayerLocalState(activeCastDevice = device))
+        val notices = mutableListOf<String>()
+        val controller = PlayerCastController(
+            castManager = LanCastManager(context = null, lanUrlValidator = { false }),
+            scope = this,
+            localState = local,
+            state = { PlayerUiState() },
+            currentStreamUrl = { null },
+            fallbackUrl = { null },
+            pausePlayback = {},
+            message = notices::add,
+            currentSource = { LanCastSource.Cached("movie") },
+        )
+        controller.cast(device)
+        controller.stop()
+        assertEquals(null, local.value.activeCastDevice)
+        advanceUntilIdle()
+        assertEquals(listOf("已关闭本地投屏，设备未确认停止播放"), notices)
+    }
 
     @Test
     fun progressPolicyResetsCompletedEntriesAndResumesPartialOnes() = runTest {

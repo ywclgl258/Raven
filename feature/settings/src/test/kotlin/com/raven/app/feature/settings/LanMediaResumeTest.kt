@@ -6,6 +6,8 @@ import com.raven.app.feature.settings.lansync.LanMediaChannel
 import com.raven.app.feature.settings.lansync.LanMediaHeader
 import com.raven.app.feature.settings.lansync.LanMediaOffer
 import com.raven.app.feature.settings.lansync.LanMediaStaging
+import com.raven.app.feature.settings.lansync.LanSyncErrorCode
+import com.raven.app.feature.settings.lansync.LanSyncException
 import com.raven.app.feature.settings.lansync.MEDIA_CHUNK_BYTES
 import com.raven.app.feature.settings.lansync.MEDIA_CHUNK_FRAME
 import com.raven.app.feature.settings.lansync.RESUME
@@ -33,6 +35,18 @@ class LanMediaResumeTest {
         mediaOfferId(DownloadKind.COMIC, SiteId.HITOMI, "book", ""),
         DownloadKind.COMIC, SiteId.HITOMI, "book", "book",
     )
+
+    @Test fun stagingWithoutParentReturnsValidationErrorBeforeReadingOrWriting() = runBlocking {
+        val header = LanMediaHeader(offer, 1L, "a".repeat(64))
+        val out = ByteArrayOutputStream()
+        try {
+            receiveMediaPayload(channel(byteArrayOf(), out), header, File("no-parent.part"))
+            fail("Expected staging validation to reject a parentless path")
+        } catch (error: LanSyncException) {
+            assertEquals(LanSyncErrorCode.VALIDATION_FAILED, error.errorCode)
+            assertEquals(0, out.size())
+        }
+    }
 
     @Test fun reconnectUsesOnlyTheSamePeersVerifiedPrefix() = runBlocking {
         val dir = temporary.newFolder()

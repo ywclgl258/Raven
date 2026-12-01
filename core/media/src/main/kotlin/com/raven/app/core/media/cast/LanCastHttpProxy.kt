@@ -1,5 +1,6 @@
 package com.raven.app.core.media.cast
 
+import com.raven.app.core.common.log.RavenLog
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -76,8 +77,8 @@ internal class LanCastHttpProxy(
             scope.launch {
                 try {
                     while (!closed) accept(server.accept())
-                } catch (_: IOException) {
-                    // Closing the listening socket unblocks accept().
+                } catch (error: IOException) {
+                    if (!closed) RavenLog.w("LanCast", "Relay listener failed (${error.javaClass.simpleName})")
                 } finally {
                     close()
                 }
@@ -95,8 +96,8 @@ internal class LanCastHttpProxy(
             scope.launch {
                 try {
                     socket.use(::handle)
-                } catch (_: IOException) {
-                    // A renderer can disconnect while seeking or stopping playback.
+                } catch (error: IOException) {
+                    if (!closed) RavenLog.d("LanCast", "Relay request ended early (${error.javaClass.simpleName})")
                 } finally {
                     synchronized(clients) { clients.remove(socket) }
                 }

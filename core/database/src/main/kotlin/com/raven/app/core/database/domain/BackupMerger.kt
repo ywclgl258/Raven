@@ -350,8 +350,9 @@ object BackupMerger {
         for (id in allShelfIds) {
             val first = localShelfMap[id]
             val second = incomingShelfMap[id]
+            val available = first ?: second
             val merged = when {
-                first == null && second == null -> Shelf(
+                available == null -> Shelf(
                     id = Shelf.WATCH_LATER_ID,
                     name = RavenDatabase.DEFAULT_WATCH_LATER_NAME,
                     isSystem = true,
@@ -359,13 +360,8 @@ object BackupMerger {
                     modifiedAt = now,
                 )
 
-                first == null -> second!!.let { s ->
-                    if (id == Shelf.WATCH_LATER_ID) s.copy(isSystem = true) else s
-                }
-
-                second == null -> first.let { f ->
-                    if (id == Shelf.WATCH_LATER_ID) f.copy(isSystem = true) else f
-                }
+                first == null || second == null ->
+                    if (id == Shelf.WATCH_LATER_ID) available.copy(isSystem = true) else available
 
                 else -> {
                     val winner = if (second.modifiedAt > first.modifiedAt) second else first
@@ -428,7 +424,7 @@ object BackupMerger {
                 val localItem = localByKey[key]
                 val incomingItem = incomingByKey[key]
                 val resolved = when {
-                    localItem == null -> incomingItem!!
+                    localItem == null -> incomingByKey.getValue(key)
                     incomingItem == null -> localItem
                     else -> mergeCollidingShelfItem(
                         localItem = localItem,
@@ -467,8 +463,8 @@ object BackupMerger {
             else -> incomingItem.copy(completed = localItem.completed || incomingItem.completed)
         }
         val explicitCompletion = listOf(localItem, incomingItem)
-            .filter { it.completionChangedAt != null }
-            .maxByOrNull { it.completionChangedAt!! }
+            .maxWithOrNull(compareBy { it.completionChangedAt })
+            ?.takeIf { it.completionChangedAt != null }
         return latestState.copy(
             completed = explicitCompletion?.completed ?: latestState.completed,
             completionChangedAt = explicitCompletion?.completionChangedAt,

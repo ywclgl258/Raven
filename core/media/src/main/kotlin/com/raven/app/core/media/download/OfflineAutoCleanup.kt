@@ -1,5 +1,6 @@
 package com.raven.app.core.media.download
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.entity.DownloadItemEntity
@@ -53,7 +54,8 @@ class OfflineAutoCleanup(
             .map { it.toDomain() }
     }
 
-    suspend fun run() = lock.withLock {
+    suspend fun run(): Unit = lock.withLock {
+        var failedDeletes = 0
         for (candidate in candidates().take(MAX_BATCH_SIZE)) {
             if (candidate.pinnedKeep) continue
             // Recheck the current row and all protection flags before deleting any file.
@@ -72,10 +74,11 @@ class OfflineAutoCleanup(
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (_: Exception) {
-                    // Isolate individual delete errors so remaining eligible items can still be cleaned up.
+                    failedDeletes++
                 }
             }
         }
+        if (failedDeletes > 0) RavenLog.w("OfflineAutoCleanup", "Download deletion failures in this cleanup run: $failedDeletes")
     }
 
     private suspend fun candidates(downloadId: String? = null): List<DownloadItemEntity> {

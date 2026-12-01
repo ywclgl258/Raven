@@ -256,6 +256,7 @@ class ImageFavoritesViewModel(
             var message: String? = null
             try {
                 val images = bookmarkRepository.observeImageFavorites().first().filter { it.id in selection.ids }
+                var failures = 0
                 images.forEachIndexed { index, favorite ->
                     setExportProgress("正在导出 ${index + 1} / ${images.size}")
                     try {
@@ -264,10 +265,9 @@ class ImageFavoritesViewModel(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        // Leave failed images selected so retrying will not duplicate the successful exports.
+                        failures++
                     }
                 }
-                val failures = images.size - savedIds.size
                 message = when {
                     images.isEmpty() -> "所选图片已不在收藏中"
                     failures == 0 -> "已保存 ${savedIds.size} 张图片到系统相册"

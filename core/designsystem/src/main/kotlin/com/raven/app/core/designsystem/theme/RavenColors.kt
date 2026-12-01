@@ -54,6 +54,8 @@ object RavenColors {
     val Error: Color = Color(0xFFFF453A)
     // Deeper WCAG AA filled-surface Error for InkPrimary (#F5F5F7) destructive buttons (4.75:1 AA).
     val ErrorFill: Color = Color(0xFFD2281C)
+    val ErrorContainer: Color = Color(0xFF3B1517)
+    val OnErrorContainer: Color = Color(0xFFFFB4AB)
 
     // Dark shimmer loading gradient stops
     val ShimmerBase: Color = Color(0xFF16161C)
@@ -143,8 +145,8 @@ val RavenDarkColorScheme: ColorScheme = darkColorScheme(
     scrim = RavenColors.Canvas,
     error = RavenColors.Error,
     onError = RavenColors.Canvas,
-    errorContainer = Color(0xFF3B1517),
-    onErrorContainer = Color(0xFFFFB4AB),
+    errorContainer = RavenColors.ErrorContainer,
+    onErrorContainer = RavenColors.OnErrorContainer,
     surfaceBright = RavenColors.Surface3,
     surfaceDim = RavenColors.Canvas,
     surfaceContainerLowest = RavenColors.Canvas,

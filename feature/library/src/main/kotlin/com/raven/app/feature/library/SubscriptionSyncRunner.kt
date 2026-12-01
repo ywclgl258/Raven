@@ -3,6 +3,7 @@ package com.raven.app.feature.library
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
@@ -462,8 +463,8 @@ open class SubscriptionSyncRunner(
                     }
                 } catch (ce: CancellationException) {
                     throw ce
-                } catch (_: Throwable) {
-                    // Continue remaining target sites inside this saved search
+                } catch (error: Exception) {
+                    RavenLog.w("SubscriptionSync", "Saved search failed for one site (${error.javaClass.simpleName})")
                 }
             }
 
@@ -514,7 +515,7 @@ open class SubscriptionSyncRunner(
             }
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             SourceCheckOutcome(sourceId = sourceId, failed = true)
         }
     }

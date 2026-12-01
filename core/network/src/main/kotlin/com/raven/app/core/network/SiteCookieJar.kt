@@ -1,5 +1,6 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.security.SessionVaultException
@@ -95,8 +96,9 @@ class SiteCookieJar(
                 // Compare-and-write under the store's lock: a logout/login that bumped the epoch
                 // after this request left rejects the write atomically and keeps the session cleared.
                 persistSiteCookiesLocked(accountId, bucket, expectedEpoch = dispatchEpoch)
-            } catch (_: SessionVaultException) {
-                // Skip persisting when KeyStore decryption/encryption fails rather than crashing requests.
+            } catch (error: SessionVaultException) {
+                val category = (error.cause ?: error).javaClass.simpleName
+                RavenLog.w("SiteCookieJar", "Unable to persist session cookies ($category)")
             }
         }
     }

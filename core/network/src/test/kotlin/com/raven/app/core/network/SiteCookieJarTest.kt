@@ -1,5 +1,6 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
@@ -235,8 +236,18 @@ class SiteCookieJarTest {
             .path("/")
             .expiresAt(System.currentTimeMillis() + 60_000L)
             .build()
-        // Must not throw SessionVaultException
-        jar.saveFromResponse("https://rule34video.com/".toHttpUrl(), listOf(cookie))
+        val diagnostics = mutableListOf<RavenLog.Entry>()
+        val sink = RavenLog.Sink { if (it.tag == "SiteCookieJar") diagnostics.add(it) }
+        RavenLog.addSink(sink)
+        try {
+            jar.saveFromResponse("https://rule34video.com/".toHttpUrl(), listOf(cookie))
+        } finally {
+            RavenLog.removeSink(sink)
+        }
+        val warning = diagnostics.single()
+        assertEquals(RavenLog.Level.WARN, warning.level)
+        assertEquals("Unable to persist session cookies (SessionVaultException)", warning.message)
+        assertNull(warning.throwable)
         assertTrue(jar.loadForRequest("https://rule34video.com/".toHttpUrl()).isEmpty())
     }
 

@@ -200,8 +200,9 @@ internal suspend fun receiveSelectedMedia(
 
 /** A partial last write is truncated to the preceding full chunk on restart. */
 internal suspend fun receiveMediaPayload(channel: LanMediaChannel, header: LanMediaHeader, staging: File) {
-    val prefixFile = File(staging.parentFile, "${staging.name}.sha256")
-    requireMedia(StorageRootManager.directChild(staging.parentFile!!, prefixFile), "媒体暂存目录无效")
+    val parent = staging.parentFile ?: throw LanSyncException(LanSyncErrorCode.VALIDATION_FAILED, "媒体暂存目录无效")
+    val prefixFile = File(parent, "${staging.name}.sha256")
+    requireMedia(StorageRootManager.directChild(parent, prefixFile), "媒体暂存目录无效")
     val tag = StorageRootManager.sha256Hex(LanSyncJson.codec.encodeToString(header))
     RandomAccessFile(staging, "rw").use { output ->
         val samePayload = prefixFile.isFile && prefixFile.length() == tag.length.toLong() && prefixFile.readText() == tag

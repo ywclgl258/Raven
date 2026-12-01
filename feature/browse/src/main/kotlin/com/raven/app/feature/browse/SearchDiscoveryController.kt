@@ -3,6 +3,7 @@ package com.raven.app.feature.browse
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.BlockedTermExcludeInjection
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
@@ -136,8 +137,8 @@ internal class SearchDiscoveryController(
             }
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: Throwable) {
-            // Fall through to popular feed lookup
+        } catch (error: Exception) {
+            RavenLog.w("SearchDiscovery", "Home lookup failed, trying popular feed (${error.javaClass.simpleName})")
         }
         return try {
             val page = plugin.feedSource?.loadFeed(
@@ -151,7 +152,8 @@ internal class SearchDiscoveryController(
             page?.items.orEmpty().distinctBy { it.compositeKey }.take(20)
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: Throwable) {
+        } catch (error: Exception) {
+            RavenLog.w("SearchDiscovery", "Popular feed lookup failed (${error.javaClass.simpleName})")
             emptyList()
         }
     }

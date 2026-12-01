@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.dao.BlockedTermDao
 import com.raven.app.core.database.dao.DownloadItemDao
@@ -64,6 +65,7 @@ import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -157,6 +159,33 @@ class CleanupAndStorageFixesTest {
         updatedAt = updatedAt,
         pinnedKeep = pinnedKeep,
     )
+
+    @Test
+    fun cleanupPropagatesCancellationAndCountsFailedDeletesWithoutBlockingOtherItems() = runBlocking {
+        val items = listOf("first", "second").map { comicDownload(it, it, 1L, "") }
+        val dao = InMemoryDownloadDao(initial = items, ageCandidates = items)
+        val prefs = testPreferences().apply { setOfflineCleanup(OfflineAutoCleanupPolicy.WEEK) }
+        var cancel = true
+        val attempts = mutableListOf<String>()
+        val cleanup = OfflineAutoCleanup(dao, prefs, dummyCoordinator(), deleteAction = { id, _ ->
+            attempts += id
+            if (cancel) throw CancellationException("cancel cleanup")
+            if (id == items.first().id) throw IOException("unavailable")
+            dao.deleteById(id)
+        })
+        try {
+            cleanup.run()
+            throw AssertionError("Cleanup must propagate cancellation")
+        } catch (expected: CancellationException) {
+            assertEquals(listOf(items.first().id), attempts)
+        }
+        cancel = false
+        attempts.clear()
+        cleanup.run()
+        assertEquals(items.map { it.id }, attempts)
+        assertEquals(listOf(items.first()), dao.getAll())
+        assertEquals("Download deletion failures in this cleanup run: 1", RavenLog.errors().last { it.tag == "OfflineAutoCleanup" }.message)
+    }
 
     @Test
     fun `offline auto cleanup protects pinnedKeep, passes sourceRoot, and enforces series retention and autoDeleteRead`() =

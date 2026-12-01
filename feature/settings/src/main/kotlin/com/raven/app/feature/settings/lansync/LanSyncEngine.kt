@@ -661,7 +661,7 @@ class LanSyncClient(
         } else {
             null
         }
-        val authMode = if (trustedPeer != null && normalizedPin.isEmpty()) {
+        val authMode = if (trustedPeer != null) {
             LanAuthMode.TRUSTED
         } else {
             LanAuthMode.PIN
@@ -746,12 +746,11 @@ class LanSyncClient(
                 }
 
                 val ecdhSecret = LanSyncCrypto.computeEcdhSharedSecret(clientKeyPair.private, serverPubBytes)
-                val authSecret = when (authMode) {
-                    LanAuthMode.PIN -> {
-                        val salt = LanSyncCrypto.computePinSalt(clientNonce, serverNonce, helloAck.serverDeviceId)
-                        LanSyncCrypto.derivePinAuthSecret(pinChars, salt, pbkdf2Iterations)
-                    }
-                    LanAuthMode.TRUSTED -> trustedPeer!!.decodeSharedSecret()
+                val authSecret = if (trustedPeer != null) {
+                    trustedPeer.decodeSharedSecret()
+                } else {
+                    val salt = LanSyncCrypto.computePinSalt(clientNonce, serverNonce, helloAck.serverDeviceId)
+                    LanSyncCrypto.derivePinAuthSecret(pinChars, salt, pbkdf2Iterations)
                 }
                 val transcriptHash = LanSyncCrypto.computeTranscriptHash(
                     clientDeviceId = localIdentity.localDeviceId,

@@ -1,6 +1,7 @@
 package com.raven.app.feature.library
 
 import app.cash.turbine.test
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.MediaItem
@@ -723,6 +724,33 @@ class SubscriptionsViewModelTest {
 
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun savedSearchRecordsSiteFailureAndKeepsSuccessfulResults() = runTest {
+        val item = sampleMedia(SiteId.R34V, "available")
+        val healthy = eligibleSubscriptionPlugin(SiteId.R34V, "Video", MediaKind.VIDEO, "video.test", listOf(item))
+        val unavailable = FakeLibrarySitePlugin(
+            descriptor = SiteDescriptor(SiteId.NHENTAI, "Comic", primaryKind = MediaKind.COMIC, defaultHost = "comic.test"),
+            searchHandler = { throw java.io.IOException("private query details") },
+        )
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder(), plugins = listOf(unavailable, healthy))
+        val saved = harness.subscriptionRepository.saveSavedSearch(
+            SavedSearch("saved", "Search", query = "term", siteIds = listOf(unavailable.id, healthy.id)),
+        )
+        val runner = SubscriptionSyncRunner(
+            subscriptionRepository = harness.subscriptionRepository,
+            blockedTermsRepository = harness.blockedTermsRepository,
+            preferencesRepository = harness.preferencesRepository,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+        )
+        runner.syncAll()
+        val entries = harness.subscriptionRepository.observeInboxBySource(InboxSourceKind.SAVED_SEARCH, saved.id).first()
+        assertEquals(listOf(item.compositeKey), entries.map { it.item.compositeKey })
+        val warning = RavenLog.errors().last { it.tag == "SubscriptionSync" }
+        assertEquals("Saved search failed for one site (IOException)", warning.message)
+        assertNull(warning.throwable)
     }
 
     @Test

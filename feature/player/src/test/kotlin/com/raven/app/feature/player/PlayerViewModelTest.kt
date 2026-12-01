@@ -2,6 +2,7 @@ package com.raven.app.feature.player
 
 import app.cash.turbine.test
 import androidx.media3.common.PlaybackException
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.playback.VideoLoopRange
 import com.raven.app.core.model.MediaKind
@@ -1088,6 +1089,22 @@ class PlayerViewModelTest {
     }
 
     // ---- Review item #4: pause / ON_STOP progress must survive the ExoPlayer thread constraint ----
+
+    @Test
+    fun switchingMediaContinuesAfterPreviousProgressCannotBeSaved() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val initial = PlayerLaunchArgs(SiteId.R34V, "first", "https://r34v.example/video/first")
+        val vm = harness.createViewModel(buildRegistry().first, initialArgs = initial)
+        advanceUntilIdle()
+        harness.playbackPort.seekTo(87_000L)
+        harness.watchDao.writeError = IllegalStateException("private playback details")
+        vm.open(initial.copy(mediaId = "next", url = "https://r34v.example/video/next"))
+        advanceUntilIdle()
+        assertEquals("next", harness.playbackPort.state.value.mediaId)
+        val diagnostic = RavenLog.errors().last { it.tag == "Player" }
+        assertEquals("Unable to save previous playback progress (IllegalStateException)", diagnostic.message)
+        assertNull(diagnostic.throwable)
+    }
 
     @Test
     fun `pause flushes the exact position even when the player handle cannot be read`() = runTest {

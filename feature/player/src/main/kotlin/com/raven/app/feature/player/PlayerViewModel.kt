@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -258,8 +259,8 @@ class PlayerViewModel internal constructor(
                     progressPolicy.flush(previousTarget)
                 } catch (ce: CancellationException) {
                     throw ce
-                } catch (_: Throwable) {
-                    // Progress persistence is best-effort during an in-place switch or retry.
+                } catch (error: Exception) {
+                    RavenLog.w("Player", "Unable to save previous playback progress (${error.javaClass.simpleName})")
                 }
             }
             mediaLoader.closeSeekPreview()

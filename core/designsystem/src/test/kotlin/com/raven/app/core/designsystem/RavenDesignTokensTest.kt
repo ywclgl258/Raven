@@ -74,6 +74,8 @@ class RavenDesignTokensTest {
         assertEquals(RavenColors.Crimson, RavenDarkColorScheme.primary)
         assertEquals(RavenColors.PrimaryCtaContainer, RavenDarkColorScheme.secondary)
         assertEquals(RavenColors.PrimaryCtaInk, RavenDarkColorScheme.onSecondary)
+        assertEquals(Color(0xFF3B1517), RavenDarkColorScheme.errorContainer)
+        assertEquals(Color(0xFFFFB4AB), RavenDarkColorScheme.onErrorContainer)
         assertEquals(Color.Transparent, RavenDarkColorScheme.surfaceTint)
         assertEquals(RavenColors.Hairline, RavenDarkColorScheme.outlineVariant)
         assertEquals(RavenColors.OutlineSubtle, RavenDarkColorScheme.outline)

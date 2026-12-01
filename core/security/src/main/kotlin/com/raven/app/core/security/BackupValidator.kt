@@ -108,11 +108,10 @@ class BackupValidator(
             if (allowRelative && url.startsWith('/') && !url.startsWith("//")) {
                 return
             }
-            val uri = UrlSanitizer.parseUriOrNull(url)
-            checkRule(uri != null && UrlSanitizer.isHttpsUrl(url)) {
+            checkRule(UrlSanitizer.isHttpsUrl(url)) {
                 "备份地址必须为合法的 HTTPS 链接：$url"
             }
-            val host = uri!!.host?.lowercase().orEmpty()
+            val host = UrlSanitizer.extractHost(url).orEmpty()
             checkRule(hostMatchesSite(registry, siteId, host)) {
                 "备份作品地址域名 ($host) 不属于来源站点 (${siteId.value})"
             }
@@ -165,10 +164,12 @@ class BackupValidator(
             checkRule(reading.updatedAt >= 0L) { "阅读时间戳无效" }
             validateSiteUrl(reading.url, reading.siteId, allowBlank = true, allowRelative = true)
             validateOptionalHttpsOrLocalImageUrl(reading.coverUrl, reading.siteId)
-            checkRule(reading.seriesId.isNullOrBlank() || reading.seriesId!!.length <= MAX_ID_LENGTH) { "阅读记录作品系列 ID 无效" }
+            val seriesId = reading.seriesId
+            checkRule(seriesId.isNullOrBlank() || seriesId.length <= MAX_ID_LENGTH) { "阅读记录作品系列 ID 无效" }
             checkRule((reading.seriesTitle?.length ?: 0) <= MAX_TEXT_LENGTH) { "阅读记录系列标题过长" }
-            if (!reading.seriesUrl.isNullOrBlank()) {
-                validateSiteUrl(reading.seriesUrl!!, reading.siteId, allowBlank = true, allowRelative = true)
+            val seriesUrl = reading.seriesUrl
+            if (!seriesUrl.isNullOrBlank()) {
+                validateSiteUrl(seriesUrl, reading.siteId, allowBlank = true, allowRelative = true)
             }
         }
 
