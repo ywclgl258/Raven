@@ -24,7 +24,7 @@ internal object HitomiProtocol {
     val QUERY_TERM_REGEX = Regex("""-?(?:[^\s"]|"[^"]*")+""")
     private val GG_PREFIX_REGEX = Regex("""\bb\s*:\s*['"]([0-9]+/)['"]""")
     private val GG_DEFAULT_REGEX = Regex("""var\s+o\s*=\s*([01])\s*;""")
-    private val GG_CASE_BLOCK_REGEX = Regex("""((?:\s*case\s+\d+\s*:\s*)+)o\s*=\s*([01])\s*;\s*break\s*;""")
+    private val GG_CASE_BLOCK_REGEX = Regex("""((?:\s*case\s+\d+\s*:\s*)++)o\s*=\s*([01])\s*;\s*break\s*;""")
     private val GG_CASE_NUM_REGEX = Regex("""case\s+(\d+)""")
 
     /** Pure regex-only `gg.js` parser — remote JavaScript is NEVER evaluated. */

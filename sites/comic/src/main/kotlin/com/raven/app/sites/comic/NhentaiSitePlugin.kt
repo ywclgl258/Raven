@@ -32,6 +32,7 @@ import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.StreamSlice
@@ -59,6 +60,7 @@ class NhentaiSitePlugin(
 ) : SitePlugin {
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
+    override val pacingPolicy = SitePacingPolicy(rateLimitCooldownMs = 30_000L)
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val cdnMutex = Mutex()
@@ -461,7 +463,7 @@ class NhentaiSitePlugin(
         if (!forceRefresh) {
             cdnCache.get(CDN_CACHE_KEY)?.let { return@withLock it }
         }
-        val element = fetchJson("${descriptor.baseUrl}/api/v2/cdn")
+        val element = fetchJson("${descriptor.baseUrl}/api/v2/cdn", forceRefresh)
         val parsed = parseCdn(element.asObjectOrThrow("nhentai CDN 响应格式无效"))
         cdnCache.put(CDN_CACHE_KEY, parsed)
         parsed
@@ -471,7 +473,7 @@ class NhentaiSitePlugin(
         if (!forceRefresh) {
             galleryCache.get(id)?.let { return it }
         }
-        val element = fetchJson("${descriptor.baseUrl}/api/v2/galleries/$id")
+        val element = fetchJson("${descriptor.baseUrl}/api/v2/galleries/$id", forceRefresh)
         val obj = element.asObjectOrThrow("nhentai 画廊详情格式无效")
         galleryCache.put(id, obj)
         return obj
@@ -490,14 +492,13 @@ class NhentaiSitePlugin(
             }.filter { it.id != id }.distinctBy { it.id }
         }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
 
-    private suspend fun fetchJson(url: String): JsonElement {
+    private suspend fun fetchJson(url: String, forceRefresh: Boolean = false): JsonElement {
         val response = try {
             httpClient.getText(
                 url = url,
                 siteId = SiteId.NHENTAI,
                 kind = SiteRequestKind.API,
-                headers = mapOf("Cache-Control" to "no-cache"),
-                allowCache = false,
+                allowCache = !forceRefresh,
             )
         } catch (e: CancellationException) {
             throw e

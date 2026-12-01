@@ -537,6 +537,7 @@ class HitomiSitePlugin(
         offset: Long? = null,
         length: Int = 0,
         allowMissing: Boolean = false,
+        forceRefresh: Boolean = false,
     ): BinaryPayload {
         val maxBytes = if (offset != null) length else MAX_INDEX_BYTES
         if (maxBytes !in 1..MAX_INDEX_BYTES || (offset != null && offset !in 0L..MAX_RANGE_OFFSET)) {
@@ -548,9 +549,8 @@ class HitomiSitePlugin(
                 url = url,
                 siteId = SiteId.HITOMI,
                 kind = SiteRequestKind.API,
-                headers = mapOf("Cache-Control" to "no-cache"),
                 rangeHeader = rangeHeader,
-                allowCache = false,
+                allowCache = !forceRefresh && rangeHeader == null,
             )
         } catch (e: CancellationException) {
             throw e
@@ -614,7 +614,7 @@ class HitomiSitePlugin(
         if (!forceRefresh) {
             routingCache.get(ROUTING_CACHE_KEY)?.let { return@withLock it }
         }
-        val script = fetchBinary("$CDN_BASE/gg.js").bytes.toString(Charsets.UTF_8)
+        val script = fetchBinary("$CDN_BASE/gg.js", forceRefresh = forceRefresh).bytes.toString(Charsets.UTF_8)
         val parsed = parseGgRouting(script)
         routingCache.put(ROUTING_CACHE_KEY, parsed)
         parsed
@@ -624,7 +624,7 @@ class HitomiSitePlugin(
         if (!forceRefresh) {
             detailCache.get(id)?.let { return it }
         }
-        val script = fetchBinary("$CDN_BASE/galleries/$id.js").bytes.toString(Charsets.UTF_8)
+        val script = fetchBinary("$CDN_BASE/galleries/$id.js", forceRefresh = forceRefresh).bytes.toString(Charsets.UTF_8)
         val parsed = parseGalleryInfoScript(script, id)
         detailCache.put(id, parsed)
         return parsed

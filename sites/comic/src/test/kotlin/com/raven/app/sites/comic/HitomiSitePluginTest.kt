@@ -141,6 +141,19 @@ class HitomiSitePluginTest {
     }
 
     @Test
+    fun `gg routing accepts a switch with thousands of consecutive cases`() {
+        val script = buildString {
+            append("var o = 0; switch (g) {\n")
+            repeat(4096) { bucket -> append("case $bucket:\n") }
+            append("o = 1; break; } { b: '1740000000/' }")
+        }
+
+        val routing = HitomiSitePlugin.parseGgRouting(script)
+        assertEquals(4096, routing.overrides.size)
+        assertEquals(1, routing.overrides[4095])
+    }
+
+    @Test
     fun `nozomi range 206 pagination works for latest, popular, category, language, and rejects non-206`() = runTest {
         val http = FakeHttpClientAdapter()
         val allIds = (1000 downTo 981).toList() // 20 items -> 2 pages (12 + 8)

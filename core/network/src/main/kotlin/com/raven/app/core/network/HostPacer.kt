@@ -29,6 +29,8 @@ class HostPacer(
         val mutex = Mutex()
         @Volatile var nextSlotMs: Long = 0L
         @Volatile var lastUsedMs: Long = 0L
+        @Volatile var cooldownVersion: Long = 0L
+        var cooldownUntilMs: Long = 0L
     }
 
     init {
@@ -53,18 +55,22 @@ class HostPacer(
         val normalizedHost = host.trim().lowercase(Locale.ROOT)
         if (normalizedHost.isEmpty() || gapMs <= 0L) return 0L
         val slot = getOrCreateSlot(normalizedHost)
-        val waitMs = slot.mutex.withLock {
-            val now = clockMs()
-            val start = maxOf(now, slot.nextSlotMs)
-            slot.nextSlotMs = start + gapMs
-            slot.lastUsedMs = now
-            (start - now).coerceAtLeast(0L)
+        var totalWaitMs = 0L
+        while (true) {
+            val (waitMs, cooldownVersion) = slot.mutex.withLock {
+                val now = clockMs()
+                val start = maxOf(now, slot.nextSlotMs)
+                slot.nextSlotMs = start + gapMs
+                slot.lastUsedMs = now
+                (start - now).coerceAtLeast(0L) to slot.cooldownVersion
+            }
+            if (waitMs > 0L) {
+                if (totalWaitMs == 0L) waits.incrementAndGet()
+                totalWaitMs += waitMs
+                delayFn(waitMs)
+            }
+            if (cooldownVersion == slot.cooldownVersion) return totalWaitMs
         }
-        if (waitMs > 0L) {
-            waits.incrementAndGet()
-            delayFn(waitMs)
-        }
-        return waitMs
     }
 
     /**
@@ -115,8 +121,11 @@ class HostPacer(
         slot.mutex.withLock {
             val now = clockMs()
             val targetMs = now + cooldownMs
-            if (targetMs > slot.nextSlotMs) {
+            if (targetMs > slot.cooldownUntilMs) {
+                // Invalidate pending reservations so they reserve staggered slots after cooldown.
+                slot.cooldownUntilMs = targetMs
                 slot.nextSlotMs = targetMs
+                slot.cooldownVersion++
             }
             slot.lastUsedMs = now
         }

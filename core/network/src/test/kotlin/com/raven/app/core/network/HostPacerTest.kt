@@ -11,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -163,6 +164,28 @@ class HostPacerTest {
         assertEquals(0L, pacer.pace("rule34video.com", 400L))
         assertEquals(0L, pacer.pace("hanime1.me", 400L))
         assertEquals(0L, currentTime)
+    }
+
+    @Test
+    fun `cooldown reschedules queued requests without a burst`() = runTest {
+        val pacer = HostPacer(clockMs = { currentTime })
+        val host = "example.com"
+        val dispatchedAt = mutableListOf<Long>()
+        pacer.pace(host, 400L)
+        val queued = List(2) {
+            launch {
+                pacer.pace(host, 400L)
+                dispatchedAt += currentTime
+            }
+        }
+        runCurrent()
+        advanceTimeBy(100L)
+        pacer.penalize(host, 2_000L)
+        advanceTimeBy(1_999L)
+        assertTrue(dispatchedAt.isEmpty())
+        queued.joinAll()
+        assertEquals(listOf(2_100L, 2_500L), dispatchedAt)
+        assertEquals(2L, pacer.waitCount)
     }
 
     @Test

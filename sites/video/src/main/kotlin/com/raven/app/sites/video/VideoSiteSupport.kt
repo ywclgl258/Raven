@@ -136,7 +136,7 @@ internal object VideoSiteSupport {
             )
             else -> SiteException.Forbidden(
                 isChallenge = false,
-                message = "访问被站点拒绝或触发风控 (HTTP 403)，建议切换代理路线/节点或稍后重试",
+                message = "原站拒绝访问（HTTP 403）。可在系统浏览器打开同一页面，确认原站是否可访问。",
                 siteId = siteId,
             )
         }
@@ -254,7 +254,6 @@ internal object VideoSiteSupport {
                 } catch (error: SiteException) {
                     val retryable = when (error) {
                         is SiteException.Forbidden,
-                        is SiteException.RateLimited,
                         is SiteException.Network,
                         is SiteException.TlsError -> true
                         else -> false
