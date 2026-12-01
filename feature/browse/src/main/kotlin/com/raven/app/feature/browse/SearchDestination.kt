@@ -55,7 +55,9 @@ internal fun SearchDestination(
     }
     val motionReduced = LocalMotionReduced.current
     val overlays = rememberSearchOverlays()
-    val controlsVisible = rememberSaveable { mutableStateOf(true) }
+    val controlsVisible = rememberSaveable(
+        uiState.mode, uiState.hasSearchedSingleSite, uiState.hasSearchedCrossSite, uiState.submittedQuery,
+    ) { mutableStateOf(true) }
 
     val activeSite = uiState.activeSite
     val siteShortNames = remember(uiState.allSites) {
@@ -69,8 +71,7 @@ internal fun SearchDestination(
         SearchMode.SINGLE_SITE -> uiState.hasSearchedSingleSite
         SearchMode.CROSS_SITE -> uiState.hasSearchedCrossSite
     }
-    val resultsAtTop = remember { mutableStateOf(true) }
-    ResetSearchScrollOnStageChange(uiState, controlsVisible, resultsAtTop)
+    val resultsAtTop = remember(controlsVisible) { mutableStateOf(controlsVisible.value) }
 
     val autoHideScrollConnection = rememberSearchScrollConnection(hasActiveResults, controlsVisible)
     SearchControlsAtListTop(controlsVisible, resultsAtTop)

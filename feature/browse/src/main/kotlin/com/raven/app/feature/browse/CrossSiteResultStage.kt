@@ -1,15 +1,11 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.layout.ColumnScope
-
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenErrorState
@@ -79,13 +75,9 @@ internal fun ColumnScope.CrossSiteResultStage(
 
 @Composable
 internal fun CrossSiteGridScroll(
-    uiState: SearchUiState,
     onAtTopChange: ((Boolean) -> Unit)?,
     gridState: LazyStaggeredGridState,
 ) {
-    LaunchedEffect(uiState.crossSiteFilterSiteId) {
-        gridState.scrollToItem(0)
-    }
     if (onAtTopChange != null) {
         val currentCallback by rememberUpdatedState(onAtTopChange)
         LaunchedEffect(gridState) {

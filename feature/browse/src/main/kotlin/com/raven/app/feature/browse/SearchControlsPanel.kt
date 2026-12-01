@@ -119,7 +119,7 @@ internal fun rememberSearchScrollConnection(
     controlsVisible: MutableState<Boolean>,
 ): NestedScrollConnection {
     val currentHasResults by rememberUpdatedState(hasActiveResults)
-    val autoHideScrollConnection = remember {
+    val autoHideScrollConnection = remember(controlsVisible) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (!currentHasResults) return Offset.Zero
@@ -132,23 +132,6 @@ internal fun rememberSearchScrollConnection(
         }
     }
     return autoHideScrollConnection
-}
-
-@Composable
-internal fun ResetSearchScrollOnStageChange(
-    uiState: SearchUiState,
-    controlsVisible: MutableState<Boolean>,
-    resultsAtTop: MutableState<Boolean>,
-) {
-    LaunchedEffect(
-        uiState.mode,
-        uiState.hasSearchedSingleSite,
-        uiState.hasSearchedCrossSite,
-        uiState.submittedQuery,
-    ) {
-        controlsVisible.value = true
-        resultsAtTop.value = true
-    }
 }
 
 @Composable

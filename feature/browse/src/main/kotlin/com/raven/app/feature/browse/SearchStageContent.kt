@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -71,6 +71,7 @@ internal fun ColumnScope.SearchStageContent(
     headerEnter: EnterTransition,
     headerExit: ExitTransition,
 ) {
+    val stageState = rememberSaveableStateHolder()
     Box(
         modifier = Modifier
             .weight(1f)
@@ -83,7 +84,7 @@ internal fun ColumnScope.SearchStageContent(
             SearchMode.SINGLE_SITE -> if (uiState.hasSearchedSingleSite) "single_results" else "discovery"
             SearchMode.CROSS_SITE -> if (uiState.hasSearchedCrossSite) "cross_results" else "discovery"
         }
-        key(searchStage) {
+        stageState.SaveableStateProvider(searchStage) {
             when (searchStage) {
                 "discovery" -> {
                     SearchDiscoveryStage(

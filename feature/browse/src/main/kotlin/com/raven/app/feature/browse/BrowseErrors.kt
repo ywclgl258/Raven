@@ -41,9 +41,7 @@ fun Throwable.toBrowseErrorMessage(): String {
 private fun SiteException.RateLimited.rateLimitMessage(): String {
     val retry = retryAfterSeconds
     if (retry != null && retry > 0L) {
-        return "当前路线已触发站点限流，建议切换代理路线/节点，或 ${retry} 秒后重试"
+        return "已触发站点限流，请等待 ${retry} 秒后再试"
     }
-    val sanitized = sanitizeBrowseMessage(message, "")
-    return sanitized.takeIf { it.contains("路线") || it.contains("节点") }
-        ?: "当前路线已触发站点限流，建议切换代理路线/节点或稍后重试"
+    return "已触发站点限流，请稍后再试"
 }

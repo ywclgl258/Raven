@@ -31,15 +31,14 @@ class BrowseErrorFormattingTest {
     }
 
     @Test
-    fun `toBrowseErrorMessage explains rate limits with route-switch guidance`() {
+    fun `toBrowseErrorMessage tells users to wait after rate limiting`() {
         val withRetry = SiteException.RateLimited(retryAfterSeconds = 30L, siteId = SiteId.R34V).toBrowseErrorMessage()
         assertTrue("Expected rate-limit hint, got: $withRetry", withRetry.contains("限流"))
-        assertTrue("Expected route-switch hint, got: $withRetry", withRetry.contains("路线") || withRetry.contains("节点"))
         assertTrue("Expected retry seconds, got: $withRetry", withRetry.contains("30"))
 
         val defaultRateLimited = SiteException.RateLimited(siteId = SiteId.R34V).toBrowseErrorMessage()
         assertTrue("Expected Chinese rate-limit hint, got: $defaultRateLimited", defaultRateLimited.contains("限流"))
-        assertTrue("Expected route-switch hint, got: $defaultRateLimited", defaultRateLimited.contains("路线") || defaultRateLimited.contains("节点"))
+        assertTrue("Expected wait guidance, got: $defaultRateLimited", defaultRateLimited.contains("稍后"))
 
         val plainForbidden = SiteException.Forbidden(isChallenge = false, message = "", siteId = SiteId.R34V).toBrowseErrorMessage()
         assertTrue("Expected route-switch hint on 403 fallback, got: $plainForbidden", plainForbidden.contains("路线") || plainForbidden.contains("节点"))
@@ -84,7 +83,7 @@ class BrowseErrorFormattingTest {
                 assertFalse("RateLimited must not show auth gate", rateLimitedState.authGateRequired)
                 assertNotNull(rateLimitedState.errorMessage)
                 assertTrue(rateLimitedState.errorMessage!!.contains("限流"))
-                assertTrue(rateLimitedState.errorMessage!!.contains("路线") || rateLimitedState.errorMessage!!.contains("节点"))
+                assertTrue(rateLimitedState.errorMessage!!.contains("20 秒"))
 
                 // HTTP 403 Forbidden (non-challenge) must also not open the login gate.
                 nextError = SiteException.Forbidden(

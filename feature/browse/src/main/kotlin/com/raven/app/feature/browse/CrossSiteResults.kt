@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,11 +40,13 @@ internal fun CrossSiteResultsBody(
     onAtTopChange: ((Boolean) -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
-    val gridState = rememberLazyStaggeredGridState()
+    val gridState = key(uiState.submittedQuery, uiState.crossSiteFilterSiteId?.value) {
+        rememberLazyStaggeredGridState()
+    }
     val aspectRatioCache = remember { mutableStateMapOf<String, Float>() }
     val showEmptyBuckets = rememberSaveable(uiState.submittedQuery) { mutableStateOf(false) }
     var crossTagNoticeDismissed by rememberSaveable(uiState.submittedQuery) { mutableStateOf(false) }
-    CrossSiteGridScroll(uiState, onAtTopChange, gridState)
+    CrossSiteGridScroll(onAtTopChange, gridState)
     val siteShortNames = remember(uiState.allSites) {
         uiState.allSites.associate { it.id to it.shortName }
     }
