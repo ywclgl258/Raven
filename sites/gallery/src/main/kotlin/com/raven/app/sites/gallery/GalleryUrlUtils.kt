@@ -11,8 +11,6 @@ import java.net.URI
  * shared across all photo/gallery plugins without depending on OkHttp or `:core:network`.
  */
 internal object GalleryUrlUtils {
-    private val whitespaceRegex = Regex("\\s+")
-    private val srcsetSplitRegex = Regex(",\\s+(?=(?:https?://|//|/|[^\\s,]+\\.[a-zA-Z]{2,5}))")
     private val srcsetWidthRegex = Regex("(\\d+)w$", RegexOption.IGNORE_CASE)
     private val srcsetDensityRegex = Regex("(\\d+(?:\\.\\d+)?)x$", RegexOption.IGNORE_CASE)
     private val imageExtensionRegex = Regex(
@@ -147,23 +145,13 @@ internal object GalleryUrlUtils {
      * Supports both width descriptors (`1200w`) and pixel density descriptors (`2x`).
      */
     fun pickBestSrcsetUrl(srcset: String, baseUrl: String): String? {
-        val trimmed = srcset.trim()
-        if (trimmed.isEmpty()) return null
-        val entries = srcsetSplitRegex.split(trimmed)
         var bestUrl: String? = null
         var bestScore = -1.0
-        for (entry in entries) {
-            val tokens = entry.trim().split(whitespaceRegex).filter { it.isNotEmpty() }
-            if (tokens.isEmpty()) continue
-            val resolved = resolveAbsoluteUrl(tokens[0], baseUrl) ?: continue
-            val descriptor = tokens.getOrNull(1).orEmpty()
-            val score = when {
-                srcsetWidthRegex.matches(descriptor) ->
-                    srcsetWidthRegex.find(descriptor)!!.groupValues[1].toDoubleOrNull() ?: 1.0
-                srcsetDensityRegex.matches(descriptor) ->
-                    (srcsetDensityRegex.find(descriptor)!!.groupValues[1].toDoubleOrNull() ?: 1.0) * 1000.0
-                else -> 1.0
-            }
+        for ((url, descriptor) in GallerySrcset.candidates(srcset)) {
+            val resolved = resolveAbsoluteUrl(url, baseUrl) ?: continue
+            val width = srcsetWidthRegex.matchEntire(descriptor)?.groupValues?.get(1)?.toDoubleOrNull()
+            val density = srcsetDensityRegex.matchEntire(descriptor)?.groupValues?.get(1)?.toDoubleOrNull()
+            val score = width ?: density?.times(1000.0) ?: 1.0
             if (score > bestScore) {
                 bestScore = score
                 bestUrl = resolved

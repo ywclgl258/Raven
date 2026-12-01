@@ -1,0 +1,78 @@
+package com.raven.app.feature.browse
+
+import com.raven.app.core.common.BlockedTermExcludeInjection
+import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.model.ExploreFilterState
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SitePlugin
+
+internal class ExploreFeedRequests(private val tagDictionary: TagDictionary) {
+    fun supportedSorts(plugin: SitePlugin?, siteId: SiteId, filter: ExploreFilterState): List<FeedSort> {
+        val request = build(plugin, siteId, filter, page = 1, cursor = null, effectiveBlockedTerms = emptyList())
+        return plugin?.feedSource?.supportedSorts(request)?.takeIf { it.isNotEmpty() }
+            ?: plugin?.descriptor?.feedSorts?.takeIf { it.isNotEmpty() }
+            ?: listOf(FeedSort.NEWEST)
+    }
+
+    fun normalize(plugin: SitePlugin?, stored: ExploreFilterState, siteLanguage: ComicLanguage): ExploreFilterState {
+        val descriptor = plugin?.descriptor ?: return stored
+        val effectiveLanguage = when {
+            !descriptor.hasCapability(SiteCapability.LANGUAGE_FILTER) -> ComicLanguage.ALL
+            stored.language != ComicLanguage.ALL -> stored.language
+            else -> siteLanguage
+        }
+        val validSectionIds = descriptor.sections.filterNot { it.isDirectory }.mapTo(HashSet()) { it.id }
+        val validCategories = descriptor.sections.mapNotNull { it.category.takeIf(String::isNotBlank) }.toSet()
+        val provisional = stored.copy(
+            section = stored.section?.takeIf { validSectionIds.isEmpty() || it in validSectionIds },
+            category = stored.category?.takeIf { validCategories.isEmpty() || it in validCategories },
+            language = effectiveLanguage,
+        )
+        val supportedSorts = supportedSorts(plugin, descriptor.id, provisional)
+        val safeSort = provisional.sort.takeIf { it == FeedSort.DEFAULT || it in supportedSorts } ?: FeedSort.DEFAULT
+        return provisional.copy(sort = safeSort)
+    }
+
+    fun build(
+        plugin: SitePlugin?,
+        siteId: SiteId,
+        filter: ExploreFilterState,
+        page: Int,
+        cursor: String?,
+        effectiveBlockedTerms: Collection<String>,
+        blockedTermsEnabled: Boolean = true,
+    ): FeedRequest {
+        val descriptor = plugin?.descriptor
+        val sections = descriptor?.sections?.filterNot { it.isDirectory }.orEmpty()
+        val matchedSpec = sections.firstOrNull { spec ->
+            (!filter.section.isNullOrBlank() && spec.id == filter.section) ||
+                (!filter.category.isNullOrBlank() && spec.category == filter.category)
+        }
+        val effectiveSort = filter.sort.takeUnless { it == FeedSort.DEFAULT }
+            ?: matchedSpec?.defaultSort ?: descriptor?.feedSorts?.firstOrNull() ?: FeedSort.NEWEST
+        val effectiveLanguage = if (descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true) {
+            filter.language
+        } else {
+            ComicLanguage.ALL
+        }
+        return FeedRequest(
+            siteId = siteId,
+            section = filter.section ?: sections.firstOrNull()?.id ?: "latest",
+            category = filter.category,
+            sort = effectiveSort,
+            language = effectiveLanguage,
+            page = page,
+            cursor = cursor,
+            mediaKind = matchedSpec?.mediaKind,
+            advancedFilters = if (blockedTermsEnabled) {
+                BlockedTermExcludeInjection.apply(filter.advancedFilters, effectiveBlockedTerms, tagDictionary)
+            } else {
+                filter.advancedFilters
+            },
+        )
+    }
+}

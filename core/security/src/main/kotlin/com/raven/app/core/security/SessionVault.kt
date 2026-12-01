@@ -115,16 +115,16 @@ class SessionVault(
      */
     private inline fun <T> mutateLocked(block: () -> T): T {
         val outermost = mutationDepth.get() == 0
-        mutationDepth.set(mutationDepth.get() + 1)
+        mutationDepth.set((mutationDepth.get() ?: 0) + 1)
         try {
             return synchronized(lock, block)
         } finally {
-            mutationDepth.set(mutationDepth.get() - 1)
+            mutationDepth.set((mutationDepth.get() ?: 0) - 1)
             if (outermost) dispatchPendingEpochListeners()
         }
     }
 
-    private val mutationDepth = ThreadLocal.withInitial { 0 }
+    private val mutationDepth: ThreadLocal<Int> = ThreadLocal.withInitial { 0 }
 
     override fun getCookies(siteId: SiteId): Map<String, String> = synchronized(lock) {
         readRecordLocked(siteId.accountId).cookies.toMap()

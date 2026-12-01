@@ -48,6 +48,8 @@ class SiteDirectoryViewModel(
 
     private var loadJob: Job? = null
     private var paginateJob: Job? = null
+    private var requestGeneration = 0L
+    private var requestedQuery: String? = null
 
     val uiState: StateFlow<SiteDirectoryUiState> = combine(
         preferencesRepository.settings,
@@ -87,17 +89,14 @@ class SiteDirectoryViewModel(
                 preferencesRepository.recordSectionOpen(targetSiteId, initialSection)
             }
         }
-        viewModelScope.launch {
-            activeSection.collect { section ->
-                triggerLoad(section = section, remoteQuery = null, isRefresh = false)
-            }
-        }
+        triggerLoad(section = activeSection.value, remoteQuery = null, isRefresh = false)
     }
 
     fun selectSection(sectionId: String) {
         if (sectionId == activeSection.value) return
         filterQuery.value = ""
         activeSection.value = sectionId
+        triggerLoad(section = sectionId, remoteQuery = null, isRefresh = false)
         val targetSiteId = siteId
         if (targetSiteId != null && sectionId.isNotBlank()) {
             viewModelScope.launch {
@@ -108,9 +107,8 @@ class SiteDirectoryViewModel(
 
     fun updateFilterQuery(query: String) {
         filterQuery.value = query
-        // Clearing the box after a remote query had loaded leaves page-1 results that no longer
-        // correspond to the input. Reload the unfiltered first page so the list matches the state.
-        if (query.isBlank() && loadState.value.loadedQuery != null) {
+        // Clearing an active or already loaded remote query restores the unfiltered first page.
+        if (query.isBlank() && (requestedQuery != null || loadState.value.loadedQuery != null)) {
             triggerLoad(section = activeSection.value, remoteQuery = null, isRefresh = false)
         }
     }
@@ -131,16 +129,16 @@ class SiteDirectoryViewModel(
 
     fun loadNextPage() {
         val snap = loadState.value
-        if (snap.isLoading || snap.isLoadingMore || snap.authGateRequired || !snap.hasMore) return
+        if (snap.isLoading || snap.isRefreshing || snap.isLoadingMore || snap.authGateRequired || !snap.hasMore) return
         // Guard: page 2 must use the exact query that produced page 1. Mixing a freshly typed/cleared
         // filter text with the retained page-1 results would silently change the result set mid-list.
         if (snap.loadedQuery != null || filterQuery.value.trim().isNotEmpty()) return
         val dirSource = plugin?.directorySource ?: return
         val section = activeSection.value
 
-        paginateJob?.cancel()
+        val generation = requestGeneration
+        loadState.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
         paginateJob = viewModelScope.launch {
-            loadState.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
             val nextPage = snap.currentPage + 1
             try {
                 val incoming = withContext(dispatchers.io) {
@@ -150,8 +148,8 @@ class SiteDirectoryViewModel(
                         query = snap.loadedQuery,
                     )
                 }
+                if (generation != requestGeneration) return@launch
                 loadState.update { state ->
-                    if (state.loadedQuery != snap.loadedQuery) return@update state
                     val seen = state.rawEntries.mapTo(HashSet()) { "${it.id}:${it.url}" }
                     val appended = incoming.filter { seen.add("${it.id}:${it.url}") }
                     state.copy(
@@ -165,6 +163,7 @@ class SiteDirectoryViewModel(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
+                if (generation != requestGeneration) return@launch
                 loadState.update {
                     it.copy(
                         isLoadingMore = false,
@@ -176,8 +175,17 @@ class SiteDirectoryViewModel(
     }
 
     private fun triggerLoad(section: String, remoteQuery: String?, isRefresh: Boolean) {
+        val generation = ++requestGeneration
+        requestedQuery = remoteQuery
         loadJob?.cancel()
         paginateJob?.cancel()
+        loadState.update { current ->
+            if (isRefresh && current.rawEntries.isNotEmpty()) {
+                current.copy(isRefreshing = true, isLoading = false, isLoadingMore = false, errorMessage = null)
+            } else {
+                DirectoryLoadState(isLoading = true)
+            }
+        }
         loadJob = viewModelScope.launch {
             val targetPlugin = plugin
             val dirSource = targetPlugin?.directorySource
@@ -189,17 +197,10 @@ class SiteDirectoryViewModel(
                 return@launch
             }
 
-            loadState.update { current ->
-                if (isRefresh && current.rawEntries.isNotEmpty()) {
-                    current.copy(isRefreshing = true, isLoading = false, isLoadingMore = false, errorMessage = null)
-                } else {
-                    DirectoryLoadState(isLoading = true)
-                }
-            }
-
             try {
                 if (targetPlugin.authProvider.requiresAuthGate) {
                     val auth = withContext(dispatchers.io) { targetPlugin.authProvider.currentAuthState() }
+                    if (generation != requestGeneration) return@launch
                     if (!auth.isAuthenticated) {
                         loadState.value = DirectoryLoadState(
                             isLoading = false,
@@ -212,6 +213,7 @@ class SiteDirectoryViewModel(
                 val entries = withContext(dispatchers.io) {
                     dirSource.loadDirectory(section = section, page = 1, query = remoteQuery)
                 }
+                if (generation != requestGeneration) return@launch
                 val unique = entries.distinctBy { "${it.id}:${it.url}" }
                 loadState.value = DirectoryLoadState(
                     isLoading = false,
@@ -225,6 +227,7 @@ class SiteDirectoryViewModel(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
+                if (generation != requestGeneration) return@launch
                 val isAuth = error is SiteException.AuthRequired
                 loadState.update { current ->
                     if (isRefresh && current.rawEntries.isNotEmpty() && !isAuth) {

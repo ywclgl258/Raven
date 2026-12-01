@@ -23,7 +23,7 @@ plugins {
 }
 
 // Run syntax-based analysis in a standalone process, independent of AGP's Kotlin integration.
-val detektCli: Configuration by configurations.creating {
+val detektCli = configurations.create("detektCli") {
     isCanBeConsumed = false
     isCanBeResolved = true
     attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, Usage.JAVA_RUNTIME))

@@ -548,12 +548,27 @@ class Asmr100FeaturesTest {
         )
 
         val plugin = pluginFor(http)
-        val p1 = plugin.searchSource.search(FeedRequest(SiteId.ASMR100, query = "072LABO", scope = SearchScope.AUTHOR, page = 1))
+        val request = FeedRequest(SiteId.ASMR100, query = "072LABO", scope = SearchScope.AUTHOR)
+        val p1 = plugin.searchSource.search(request)
         assertEquals(listOf("RJ06001"), p1.items.map { it.id })
 
-        // Page 2 should go directly to $circle:072LABO$ using the cached fallback decision.
+        val pageTwo = request.copy(page = 2)
+        val differentSearches = listOf(
+            pageTwo.copy(language = ComicLanguage.JAPANESE) to "\$lang:JPN\$",
+            pageTwo.copy(advancedFilters = AdvancedSearchFilters(excludeTags = listOf("BL"))) to "\$-tag:BL\$",
+        )
+        for ((otherSearch, token) in differentSearches) {
+            val beforeCount = http.requests.size
+            assertTrue(plugin.searchSource.search(otherSearch).items.isEmpty())
+            assertEquals(beforeCount + 1, http.requests.size)
+            val body = http.requests.last().body?.toString(Charsets.UTF_8).orEmpty()
+            assertTrue(body.contains("\$va:072LABO\$"))
+            assertTrue(body.contains(token))
+        }
+
+        // The original search still pages directly through its circle results.
         val beforeCount = http.requests.size
-        val p2 = plugin.searchSource.search(FeedRequest(SiteId.ASMR100, query = "072LABO", scope = SearchScope.AUTHOR, page = 2))
+        val p2 = plugin.searchSource.search(pageTwo)
         assertEquals(listOf("RJ06002"), p2.items.map { it.id })
         assertEquals(beforeCount + 1, http.requests.size)
         assertTrue(http.requests.last().body?.toString(Charsets.UTF_8).orEmpty().contains("\$circle:072LABO\$"))

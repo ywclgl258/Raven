@@ -96,7 +96,7 @@ class Asmr100SitePlugin(
     )
 
     /** Remembers untyped `SearchScope.AUTHOR` queries that resolved via `$circle:` fallback for page 2+. */
-    private val authorCircleFallbackCache = LruCache<String, Boolean>(
+    private val authorCircleFallbackCache = LruCache<FeedRequest, Boolean>(
         maxEntries = 128,
         ttlMs = DIRECTORY_CACHE_TTL_MS,
     )
@@ -263,7 +263,7 @@ class Asmr100SitePlugin(
                     body = plan.body.toString(),
                     allowCache = false,
                 )
-                is Asmr100FeedPlan.SearchPost -> executeSearchPlan(request, rawQuery, page, plan)
+                is Asmr100FeedPlan.SearchPost -> executeSearchPlan(request, page, plan)
             }
             return parseFeedResponse(
                 responseText = responseText,
@@ -451,12 +451,15 @@ class Asmr100SitePlugin(
 
     private suspend fun executeSearchPlan(
         request: FeedRequest,
-        rawQuery: String,
         page: Int,
         plan: Asmr100FeedPlan.SearchPost,
     ): String {
         val fallbackBody = plan.authorCircleFallbackBody
-        val cacheKey = rawQuery.lowercase(Locale.ROOT)
+        val cacheKey = request.copy(
+            page = 1,
+            cursor = null,
+            query = request.query?.trim()?.lowercase(Locale.ROOT),
+        )
         if (fallbackBody != null && page > 1 && authorCircleFallbackCache.get(cacheKey) == true) {
             return postApiJson("/api/search/", fallbackBody.toString(), allowCache = false)
         }

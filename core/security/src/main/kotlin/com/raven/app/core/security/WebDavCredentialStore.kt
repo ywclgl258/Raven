@@ -93,10 +93,13 @@ class WebDavCredentialStore(
         private val SAFE_FILENAME_REGEX = Regex("^[A-Za-z0-9._-]{1,120}$")
 
         fun validateAndNormalize(config: WebDavConfig): WebDavConfig {
-            val trimmedUrl = config.endpointUrl.trim().trimEnd('/')
+            val trimmedUrl = config.endpointUrl.trim()
             require(UrlSanitizer.isHttpsUrl(trimmedUrl)) {
                 "WebDAV 服务器地址必须使用安全的 HTTPS 协议"
             }
+            val suffixStart = trimmedUrl.indexOfAny(charArrayOf('?', '#')).takeIf { it >= 0 }
+                ?: trimmedUrl.length
+            val endpointUrl = trimmedUrl.substring(0, suffixStart).trimEnd('/') + trimmedUrl.substring(suffixStart)
             val username = config.username.trim()
             require(username.isNotEmpty()) { "WebDAV 用户名不能为空" }
             require(config.password.isNotEmpty()) { "WebDAV 密码不能为空" }
@@ -108,7 +111,7 @@ class WebDavCredentialStore(
                 "远端备份文件名仅允许字母、数字、点、下划线与连字符"
             }
             return config.copy(
-                endpointUrl = trimmedUrl,
+                endpointUrl = endpointUrl,
                 username = username,
                 remoteFileName = fileName,
             )

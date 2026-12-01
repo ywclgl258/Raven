@@ -1,0 +1,69 @@
+package com.raven.app.feature.reader
+
+import com.raven.app.core.media.download.ActiveReaderSessions
+import com.raven.app.core.media.download.PlaybackQueueStore
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SiteRegistry
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+internal class ReaderSession(
+    route: RavenRoute.Reader,
+    siteRegistry: SiteRegistry,
+    playbackQueueStore: PlaybackQueueStore,
+) {
+    private val parsedSiteId = runCatching { SiteId.of(route.siteId) }.getOrNull()
+    val siteId = parsedSiteId ?: SiteId.GLOBAL
+    val isInvalidSiteId = parsedSiteId == null
+    val mediaId = route.mediaId
+    val offlineOnly = route.offlineOnly || siteId.isLocal
+    val plugin = if (isInvalidSiteId) null else siteRegistry.get(siteId)
+    private val descriptor = plugin?.descriptor
+    val supportsOriginalImages = descriptor?.hasCapability(SiteCapability.ORIGINAL_IMAGES) == true
+
+    // Keep placeholder geometry across reading mode changes, reloads, and configuration changes.
+    val sharedAspectRatios: MutableMap<Int, Float> = ConcurrentHashMap()
+
+    private val mutableState = MutableStateFlow(
+        ReaderUiState(
+            siteId = siteId,
+            mediaId = mediaId,
+            url = route.url,
+            offlineOnly = offlineOnly,
+            siteDisplayName = when {
+                isInvalidSiteId -> route.siteId
+                siteId.isLocal -> "本地导入"
+                descriptor != null -> descriptor.displayName
+                else -> siteId.value
+            },
+            supportsOriginalImages = supportsOriginalImages,
+            supportsChallengeVerification = descriptor?.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) == true,
+            currentPage = route.startPage.coerceAtLeast(1),
+            queueSession = if (isInvalidSiteId) null else playbackQueueStore.sessionFor(route.queueToken, siteId, mediaId),
+        ),
+    )
+    val uiState = mutableState.asStateFlow()
+    val state get() = mutableState.value
+
+    private val mutableEvents = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 8)
+    val events = mutableEvents.asSharedFlow()
+
+    fun update(transform: (ReaderUiState) -> ReaderUiState) = mutableState.update(transform)
+    suspend fun emitEvent(event: ReaderEvent) = mutableEvents.emit(event)
+    fun tryEmitEvent(event: ReaderEvent) = mutableEvents.tryEmit(event)
+    fun notice(message: String) = update { it.copy(snackbarMessage = message) }
+
+    fun protectOpenDownloads(activeReaderSessions: ActiveReaderSessions?): () -> Unit = activeReaderSessions?.register {
+        val state = uiState.value
+        buildSet {
+            add("${state.siteId}:${state.mediaId}")
+            state.appendedChapters.forEach { add("${state.siteId}:${it.mediaId}") }
+        }
+    } ?: {}
+}

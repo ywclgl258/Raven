@@ -715,11 +715,8 @@ class SiteHttpClientTest {
             assertTrue("Expected SiteException.Cancelled, got $caught", caught is SiteException.Cancelled)
             assertEquals(0, server.requestCount)
 
-            // Raw mapping: an interceptor that throws inside the chain must not escape as a
-            // non-IOException. SiteAuthCancelledException IS an IOException, and the mapper turns
-            // it back into the typed cancellation.
-            val raw = SiteAuthCancelledException("Iwara 会话已切换", siteId = SiteId.IWARA)
-            assertTrue("SiteAuthCancelledException must be an IOException", raw is IOException)
+            // Keep the interceptor failure an IOException and map it back to typed cancellation.
+            val raw: IOException = SiteAuthCancelledException("Iwara 会话已切换", siteId = SiteId.IWARA)
             val mapped = SiteHttpErrorMapper.fromThrowable(raw, SiteId.IWARA)
             assertTrue(mapped is SiteException.Cancelled)
             assertEquals("Iwara 会话已切换", mapped.message)

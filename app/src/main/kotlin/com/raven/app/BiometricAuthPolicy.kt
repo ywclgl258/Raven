@@ -1,5 +1,6 @@
 package com.raven.app
 
+import android.annotation.SuppressLint
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
@@ -48,12 +49,16 @@ object BiometricAuthPolicy {
     const val API_BIOMETRIC_MANAGER: Int = Build.VERSION_CODES.Q
     const val API_BIOMETRIC_AUTHENTICATORS: Int = Build.VERSION_CODES.R
 
+    // The inlined result code is data. Callers probe the framework manager only on API 29+.
+    @SuppressLint("InlinedApi")
     const val BIOMETRIC_RESULT_SUCCESS: Int = BiometricManager.BIOMETRIC_SUCCESS
 
     /**
      * Allows both Class 3 (Strong) and Class 2 (Weak) biometrics without `DEVICE_CREDENTIAL`,
      * preserving Raven's dedicated encrypted PIN / decoy-PIN negative button flow.
+     * The flags are inlined integers. Callers pass this mask to the framework only on API 30+.
      */
+    @SuppressLint("InlinedApi")
     const val ALLOWED_BIOMETRIC_AUTHENTICATORS: Int =
         BiometricManager.Authenticators.BIOMETRIC_STRONG or
             BiometricManager.Authenticators.BIOMETRIC_WEAK
@@ -93,6 +98,8 @@ object BiometricAuthPolicy {
         -> managerAvailable && canAuthenticateResult == BIOMETRIC_RESULT_SUCCESS
     }
 
+    // These inlined codes are compared as integers. The prompt callback is installed on API 28+.
+    @SuppressLint("InlinedApi")
     fun shouldReportBiometricError(errorCode: Int): Boolean =
         errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
             errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED

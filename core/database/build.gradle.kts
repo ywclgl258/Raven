@@ -10,7 +10,7 @@ android {
 
     sourceSets {
         getByName("androidTest").assets.directories.add("$projectDir/schemas")
-        getByName("test").resources.srcDir("$projectDir/schemas")
+        getByName("test").resources.directories.add("$projectDir/schemas")
     }
 }
 

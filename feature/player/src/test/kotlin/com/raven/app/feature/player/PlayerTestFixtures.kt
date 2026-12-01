@@ -1256,7 +1256,10 @@ internal class InMemorySeriesSkipRuleDao : SeriesSkipRuleDao {
             map.values.sortedByDescending { it.updatedAt }
         }
     }
+    var deleteFailure: Exception? = null
+
     override suspend fun delete(siteId: String, seriesKey: String) {
+        deleteFailure?.let { throw it }
         rows.update { list -> list.filterNot { it.siteId == siteId && it.seriesKey == seriesKey } }
     }
     override suspend fun deleteBySite(siteId: String) {

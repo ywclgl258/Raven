@@ -36,8 +36,8 @@ internal class CanaryHttpClient(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .proxy(Proxy.NO_PROXY)
         .dns(object : Dns {
-            override fun lookup(host: String): List<InetAddress> =
-                Dns.SYSTEM.lookup(host).filter(::isPublicAddress).ifEmpty { throw UnknownHostException() }
+            override fun lookup(hostname: String): List<InetAddress> =
+                Dns.SYSTEM.lookup(hostname).filter(::isPublicAddress).ifEmpty { throw UnknownHostException() }
         })
         .followRedirects(false)
         .followSslRedirects(false)

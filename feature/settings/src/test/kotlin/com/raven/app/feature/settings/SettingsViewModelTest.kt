@@ -1,6 +1,9 @@
 package com.raven.app.feature.settings
 
 import app.cash.turbine.test
+import coil3.ImageLoader
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.StorageRootManager
@@ -21,6 +24,7 @@ import com.raven.app.core.security.VaultCipher
 import com.raven.app.core.security.VaultStorage
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import java.io.File
+import java.lang.reflect.Proxy
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -52,6 +56,7 @@ class SettingsViewModelTest {
     private fun buildFixture(
         server: MockWebServer? = null,
         isDebug: Boolean = false,
+        imageLoader: ImageLoader? = null,
     ): Pair<SettingsViewModel, FakeDatabaseBundle> {
         val db = FakeDatabaseBundle()
         val sessionStore = InMemorySiteSessionStore()
@@ -185,6 +190,7 @@ class SettingsViewModelTest {
             ravenUpdater = updater,
             appInfo = appInfo,
             dispatchers = mainDispatcherRule.appDispatchers,
+            imageLoader = imageLoader,
             privacyLockStore = privacyLockStore,
             appLockCoordinator = appLockCoordinator,
         )
@@ -243,6 +249,66 @@ class SettingsViewModelTest {
             advanceUntilIdle()
             assertNull(expectMostRecentItem().settings.startupDefaultSiteId)
             assertNull(db.preferencesRepository.currentSettings().startupDefaultSiteId)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `image cache failure reports feedback and allows a successful retry`() = runTest {
+        var bytes = 4096L
+        var failClear = true
+        var memoryClears = 0
+        val disk = DiskCache::class.java.cast(Proxy.newProxyInstance(
+            DiskCache::class.java.classLoader,
+            arrayOf(DiskCache::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getSize" -> bytes
+                "clear" -> {
+                    check(!failClear) { "disk unavailable" }
+                    bytes = 0L
+                    null
+                }
+                else -> error("Unexpected cache call ${method.name}")
+            }
+        })
+        val memory = MemoryCache::class.java.cast(Proxy.newProxyInstance(
+            MemoryCache::class.java.classLoader,
+            arrayOf(MemoryCache::class.java),
+        ) { _, method, _ ->
+            check(method.name == "clear") { "Unexpected memory cache call ${method.name}" }
+            memoryClears++
+            null
+        })
+        val loader = ImageLoader::class.java.cast(Proxy.newProxyInstance(
+            ImageLoader::class.java.classLoader,
+            arrayOf(ImageLoader::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getDiskCache" -> disk
+                "getMemoryCache" -> memory
+                else -> error("Unexpected image loader call ${method.name}")
+            }
+        })
+        val (vm, _) = buildFixture(imageLoader = loader)
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals(4096L, vm.uiState.value.mediaCache.imageBytes)
+            vm.clearImageCache()
+            advanceUntilIdle()
+            val failed = vm.uiState.value
+            assertEquals("部分图片缓存清理失败：disk unavailable", failed.feedbackMessage)
+            assertEquals(4096L, failed.mediaCache.imageBytes)
+            assertFalse(failed.mediaCache.isClearing)
+            assertEquals(1, memoryClears)
+
+            failClear = false
+            vm.clearImageCache()
+            advanceUntilIdle()
+            val retried = vm.uiState.value
+            assertEquals("已清理封面与缩略图缓存", retried.feedbackMessage)
+            assertEquals(0L, retried.mediaCache.imageBytes)
+            assertFalse(retried.mediaCache.isClearing)
             cancelAndIgnoreRemainingEvents()
         }
     }

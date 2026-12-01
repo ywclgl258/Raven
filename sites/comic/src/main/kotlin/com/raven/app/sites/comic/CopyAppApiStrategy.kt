@@ -176,7 +176,7 @@ internal class CopyAppApiStrategy(
             val headers = buildCopyHeaders(token.takeIf { isCredentialHost(host) })
             // `buildCopyHeaders` may persist the stable device identity on first use; capture the
             // epoch after that write so it cannot look like an account switch.
-            val requestEpoch = if (token != null) sessionStore?.authEpoch(SiteId.MANGACOPY) else null
+            val requestEpoch = if (token != null) sessionStore.authEpoch(SiteId.MANGACOPY) else null
             try {
                 val results = transport.request(
                     host = host,

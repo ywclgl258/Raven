@@ -1,6 +1,5 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.lazy.items
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
@@ -8,7 +7,9 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -68,57 +69,51 @@ class HistoryViewModel(
         controls.update { it.copy(selectionMode = false, selectedKeys = emptySet()) }
     }
 
-    @Volatile
-    private var pendingUndo: HistoryRemovalSnapshot? = null
-    private val undoTokenGenerator = java.util.concurrent.atomic.AtomicLong(0L)
-
     fun removeEntry(entry: HistoryEntryUi) {
         viewModelScope.launch(dispatchers.io) {
             try {
                 val captured = historyRepository.captureForUndo(entry)
                 historyRepository.deleteEntry(entry)
-                val token = undoTokenGenerator.incrementAndGet()
-                pendingUndo = captured
                 controls.update {
-                    it.copy(message = null, undoAvailable = true, undoToken = token)
+                    it.copy(message = null, pendingUndo = captured, undoToken = it.undoToken + 1)
                 }
-            } catch (ce: kotlinx.coroutines.CancellationException) {
-                throw ce
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
-                controls.update { it.copy(message = "删除失败：${error.message ?: "请重试"}", undoAvailable = false) }
+                controls.update { it.copy(message = "删除失败：${error.message ?: "请重试"}") }
             }
         }
     }
 
-    fun undoLastRemoval() {
-        val pending = synchronized(this) {
-            val snapshot = pendingUndo
-            pendingUndo = null
-            snapshot
-        } ?: return
+    fun undoLastRemoval() = undoLastRemoval(expectedToken = null)
+
+    fun undoLastRemoval(expectedToken: Long?) {
+        val claimed = controls.getAndUpdate { current ->
+            if (expectedToken == null || current.undoToken == expectedToken) current.copy(pendingUndo = null)
+            else current
+        }
+        if (expectedToken != null && claimed.undoToken != expectedToken) return
+        val pending = claimed.pendingUndo ?: return
         viewModelScope.launch(dispatchers.io) {
-            try {
+            val message = try {
                 pending.watches.forEach { historyRepository.saveWatchProgress(it) }
                 pending.readings.forEach { historyRepository.saveReadingProgress(it) }
-                controls.update { it.copy(message = "已恢复刚才删除的历史记录", undoAvailable = false) }
-            } catch (ce: kotlinx.coroutines.CancellationException) {
-                throw ce
+                "已恢复刚才删除的历史记录"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
-                controls.update {
-                    it.copy(message = "恢复失败：${error.message ?: "请重试"}", undoAvailable = false)
-                }
+                "恢复失败：${error.message ?: "请重试"}"
+            }
+            controls.update { current ->
+                if (current.undoToken == claimed.undoToken) current.copy(message = message) else current
             }
         }
     }
 
     fun dismissUndo(expectedToken: Long? = null) {
-        synchronized(this) {
-            if (expectedToken != null && controls.value.undoToken != expectedToken) return
-            pendingUndo = null
-        }
         controls.update { current ->
-            if (expectedToken != null && current.undoToken != expectedToken) current
-            else current.copy(undoAvailable = false)
+            if (expectedToken == null || current.undoToken == expectedToken) current.copy(pendingUndo = null)
+            else current
         }
     }
 

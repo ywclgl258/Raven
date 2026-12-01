@@ -35,7 +35,7 @@ internal fun ReaderReadingSurface(
                 onConsumePendingOffset = viewModel::consumePendingStripRestoreOffset,
                 onSingleTap = viewModel::toggleChrome,
                 onRetryPage = viewModel::retryAppendedChapterPage,
-                onRetryAppendChapter = { viewModel.warmNextChapter(forceRetry = true) },
+                onRetryAppendChapter = viewModel::retryAppendNextChapter,
                 onInteractionChanged = viewModel::onInteractionStateChanged,
                 onEndReached = viewModel::onStripEndReached,
                 onChapterPullReleased = viewModel::onStripChapterPullReleased,

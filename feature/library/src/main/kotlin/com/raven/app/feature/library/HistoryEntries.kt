@@ -66,9 +66,8 @@ internal data class HistoryControls(
     val selectionMode: Boolean = false,
     val selectedKeys: Set<String> = emptySet(),
     val message: String? = null,
-    val undoAvailable: Boolean = false,
+    val pendingUndo: HistoryRemovalSnapshot? = null,
     val undoToken: Long = 0L,
-
 )
 
 internal fun observeHistory(
@@ -162,7 +161,7 @@ internal fun observeHistory(
         selectionMode = ctrl.selectionMode,
         selectedKeys = ctrl.selectedKeys.intersect(validKeys),
         message = ctrl.message,
-        undoAvailable = ctrl.undoAvailable,
+        undoAvailable = ctrl.pendingUndo != null,
         undoToken = ctrl.undoToken,
     )
 }.flowOn(dispatchers.default).stateIn(

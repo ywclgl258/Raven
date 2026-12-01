@@ -116,8 +116,8 @@ class EhSitesPluginTest {
         assertTrue(ex.authProvider.requiresAuthGate)
         assertTrue(ex.descriptor.networkProfile.requiresAuthGate)
         assertTrue(ex.descriptor.networkProfile.disableFeedSnapshot)
-        assertTrue(eh.gallerySource!!.rejectCrossHostImageRedirect)
-        assertTrue(ex.gallerySource!!.rejectCrossHostImageRedirect)
+        assertTrue(eh.gallerySource.rejectCrossHostImageRedirect)
+        assertTrue(ex.gallerySource.rejectCrossHostImageRedirect)
 
         val exMode = ex.authProvider.mode as AuthMode.WebViewCookie
         assertEquals("https://forums.e-hentai.org/index.php?act=Login", exMode.loginUrl)
@@ -144,7 +144,7 @@ class EhSitesPluginTest {
 
         // Unauthenticated ExHentai feed must immediately throw AuthRequired without hitting network
         try {
-            ex.feedSource!!.loadFeed(FeedRequest(SiteId.EXHENTAI))
+            ex.feedSource.loadFeed(FeedRequest(SiteId.EXHENTAI))
             fail("Expected SiteException.AuthRequired")
         } catch (_: SiteException.AuthRequired) {
             assertEquals(0, http.recordedRequests.size)
@@ -194,7 +194,7 @@ class EhSitesPluginTest {
         assertTrue(verifyReq.headers["Cookie"]?.contains("nw=1") == true)
 
         // Now ExHentai feed succeeds
-        val page = ex.feedSource!!.loadFeed(FeedRequest(SiteId.EXHENTAI))
+        val page = ex.feedSource.loadFeed(FeedRequest(SiteId.EXHENTAI))
         assertEquals(2, page.items.size)
 
         // ExHentai and E-Hentai share one account, so logging out of either signs both out.
@@ -220,7 +220,7 @@ class EhSitesPluginTest {
         }
 
         // Category Doujinshi (2) -> f_cats = 1023 xor 2 = 1021, CHINESE_AND_JAPANESE -> ~language:chinese$ ~language:japanese$
-        val catPage = eh.feedSource!!.loadFeed(
+        val catPage = eh.feedSource.loadFeed(
             FeedRequest(
                 siteId = SiteId.EHENTAI,
                 category = "2",
@@ -253,7 +253,7 @@ class EhSitesPluginTest {
 
         // Follow #unext cursor without duplicating f_search tokens
         val cursorWithSearch = "https://e-hentai.org/?next=2001000&f_search=language%3Achinese%24"
-        eh.feedSource!!.loadFeed(
+        eh.feedSource.loadFeed(
             FeedRequest(
                 siteId = SiteId.EHENTAI,
                 language = ComicLanguage.CHINESE,
@@ -266,7 +266,7 @@ class EhSitesPluginTest {
         assertEquals("language:chinese$", cursorReqUrl.queryParameter("f_search"))
 
         // Popular page applies client-side language filter
-        val popPage = eh.feedSource!!.loadFeed(
+        val popPage = eh.feedSource.loadFeed(
             FeedRequest(
                 siteId = SiteId.EHENTAI,
                 section = "popular",
@@ -280,7 +280,7 @@ class EhSitesPluginTest {
 
         // Reject cross-host cursor URLs
         try {
-            eh.feedSource!!.loadFeed(FeedRequest(SiteId.EHENTAI, cursor = "https://evil.example.com/?next=1"))
+            eh.feedSource.loadFeed(FeedRequest(SiteId.EHENTAI, cursor = "https://evil.example.com/?next=1"))
             fail("Expected SiteException.ParseError")
         } catch (_: SiteException.ParseError) {
             // expected
@@ -305,7 +305,7 @@ class EhSitesPluginTest {
             sampleImagePageHtml("e-hentai.org", imgSrc = "https://ehgt.org/img/509.gif"),
         )
 
-        val detail = eh.gallerySource!!.loadGalleryDetail(galleryUrl)
+        val detail = eh.gallerySource.loadGalleryDetail(galleryUrl)
         assertEquals("2001001", detail.item.id)
         assertEquals(4, detail.pageCount)
         assertEquals(2, detail.previewPageSize)
@@ -317,7 +317,7 @@ class EhSitesPluginTest {
         assertTrue(detail.characters.any { it.label == "alice" })
 
         // Page 3 triggers paginated ?p=1 fetch and resolves display image + original metadata + nl token
-        val page3 = eh.gallerySource!!.loadGalleryPage(detail, pageIndex = 3)
+        val page3 = eh.gallerySource.loadGalleryPage(detail, pageIndex = 3)
         assertEquals(3, page3.index)
         assertEquals("https://hath.network/h/sample-display.jpg", page3.imageUrl)
         assertEquals("https://e-hentai.org/fullimg.php?gid=2001001&page=3&key=xyz", page3.originalImageUrl)
@@ -325,7 +325,7 @@ class EhSitesPluginTest {
         assertEquals("4.2 MB", page3.originalSizeLabel)
 
         // preferOriginal = true returns fullimg.php as imageUrl
-        val page3Orig = eh.gallerySource!!.resolvePageImage(
+        val page3Orig = eh.gallerySource.resolvePageImage(
             pageUrl = "https://e-hentai.org/s/cccc3333/2001001-3",
             preferOriginal = true,
         )
@@ -334,17 +334,17 @@ class EhSitesPluginTest {
         // reloadUrlOnError returns ?nl= URL on Forbidden / TlsError / Network, null on QuotaExceeded
         assertEquals(
             "https://e-hentai.org/s/cccc3333/2001001-3?nl=12345-67890",
-            eh.gallerySource!!.reloadUrlOnError(SiteException.Forbidden(isChallenge = false), page3),
+            eh.gallerySource.reloadUrlOnError(SiteException.Forbidden(isChallenge = false), page3),
         )
         assertEquals(
             "https://e-hentai.org/s/cccc3333/2001001-3?nl=12345-67890",
-            eh.gallerySource!!.reloadUrlOnError(SiteException.TlsError("reset"), page3),
+            eh.gallerySource.reloadUrlOnError(SiteException.TlsError("reset"), page3),
         )
-        assertNull(eh.gallerySource!!.reloadUrlOnError(SiteException.QuotaExceeded(), page3))
+        assertNull(eh.gallerySource.reloadUrlOnError(SiteException.QuotaExceeded(), page3))
 
         // 509.gif throws SiteException.QuotaExceeded
         try {
-            eh.gallerySource!!.loadGalleryPage(detail, pageIndex = 4)
+            eh.gallerySource.loadGalleryPage(detail, pageIndex = 4)
             fail("Expected SiteException.QuotaExceeded")
         } catch (_: SiteException.QuotaExceeded) {
             // expected
@@ -375,7 +375,7 @@ class EhSitesPluginTest {
     @Test
     fun `ehentai link resolver handles gallery, page, tag, uploader, and category links`() {
         val eh = EhentaiSitePlugin(FakeHttpClientAdapter(), InMemorySiteSessionStore())
-        val resolver = eh.linkResolver!!
+        val resolver = eh.linkResolver
 
         val galleryLink = resolver.resolve("https://www.e-hentai.org/g/987654/abcdef0123/?p=2")
         assertEquals(
@@ -425,7 +425,7 @@ class EhSitesPluginTest {
         val ex = ExhentaiSitePlugin(http, store)
 
         // The freshly imported session must NOT cancel the list: the tag equals the account epoch.
-        val page = ex.feedSource!!.loadFeed(FeedRequest(SiteId.EXHENTAI))
+        val page = ex.feedSource.loadFeed(FeedRequest(SiteId.EXHENTAI))
         assertEquals(2, page.items.size)
 
         // Regression (review P1): the tag the plugin attaches and the value the network layer checks
@@ -468,7 +468,7 @@ class EhSitesPluginTest {
             FakeHttpClientAdapter.htmlResponse(req.url, sampleFeedHtml("e-hentai.org"))
         }
 
-        eh.searchSource!!.search(
+        eh.searchSource.search(
             FeedRequest(
                 siteId = SiteId.EHENTAI,
                 query = "elf",
@@ -494,7 +494,7 @@ class EhSitesPluginTest {
             FakeHttpClientAdapter.htmlResponse(req.url, sampleFeedHtml("e-hentai.org"))
         }
 
-        eh.searchSource!!.search(
+        eh.searchSource.search(
             FeedRequest(siteId = SiteId.EHENTAI, query = "female:big breasts", scope = SearchScope.TAG),
         )
         val url = ComicUrl.requireParse(http.recordedRequests.last().url)
@@ -512,7 +512,7 @@ class EhSitesPluginTest {
             </body></html>
         """.trimIndent()
         http.onUrlText("https://e-hentai.org/g/1/aaaaaaaaaa/", detailHtml)
-        val detail = eh.gallerySource!!.loadGalleryDetail("https://e-hentai.org/g/1/aaaaaaaaaa/")
+        val detail = eh.gallerySource.loadGalleryDetail("https://e-hentai.org/g/1/aaaaaaaaaa/")
         assertEquals(listOf("alice"), detail.authors.map { it.id })
     }
 
@@ -531,7 +531,7 @@ class EhSitesPluginTest {
         }
         val ex = ExhentaiSitePlugin(exHttp, exStore)
         try {
-            ex.feedSource!!.loadFeed(FeedRequest(SiteId.EXHENTAI))
+            ex.feedSource.loadFeed(FeedRequest(SiteId.EXHENTAI))
             fail("Expected SiteException.Forbidden challenge")
         } catch (err: SiteException.Forbidden) {
             assertTrue(err.isChallenge)
@@ -549,23 +549,23 @@ class EhSitesPluginTest {
         ehHttp.onMatch({ req -> req.url.contains("f_search=tag") }) { req ->
             FakeHttpClientAdapter.htmlResponse(req.url, translatedFirstHtml)
         }
-        val langFeed = eh.searchSource!!.search(FeedRequest(SiteId.EHENTAI, query = "tag"))
+        val langFeed = eh.searchSource.search(FeedRequest(SiteId.EHENTAI, query = "tag"))
         assertEquals("chinese", langFeed.items.single().language)
 
         ehHttp.onMatch({ req -> req.url.contains("f_search=none") }) { req ->
             FakeHttpClientAdapter.htmlResponse(req.url, "<html><body><p>No hits found</p></body></html>")
         }
-        assertTrue(eh.searchSource!!.search(FeedRequest(SiteId.EHENTAI, query = "none")).items.isEmpty())
+        assertTrue(eh.searchSource.search(FeedRequest(SiteId.EHENTAI, query = "none")).items.isEmpty())
 
         ehHttp.onMatch({ req -> req.url.contains("f_search=quota") }) { req ->
             FakeHttpClientAdapter.htmlResponse(req.url, "Image View Limit Exceeded")
         }
-        assertTrue(runCatching { eh.searchSource!!.search(FeedRequest(SiteId.EHENTAI, query = "quota")) }.exceptionOrNull() is SiteException.QuotaExceeded)
+        assertTrue(runCatching { eh.searchSource.search(FeedRequest(SiteId.EHENTAI, query = "quota")) }.exceptionOrNull() is SiteException.QuotaExceeded)
 
         ehHttp.onMatch({ req -> req.url.contains("f_search=ban") }) { req ->
             FakeHttpClientAdapter.htmlResponse(req.url, "Your IP address has been temporarily banned")
         }
-        assertTrue(runCatching { eh.searchSource!!.search(FeedRequest(SiteId.EHENTAI, query = "ban")) }.exceptionOrNull() is SiteException.RateLimited)
+        assertTrue(runCatching { eh.searchSource.search(FeedRequest(SiteId.EHENTAI, query = "ban")) }.exceptionOrNull() is SiteException.RateLimited)
     }
 
     @Test
@@ -637,13 +637,13 @@ class EhSitesPluginTest {
         """.trimIndent()
         http.onMatch({ true }) { req -> FakeHttpClientAdapter.htmlResponse(req.url, listingHtml) }
 
-        val home = eh.feedSource!!.loadHome(ComicLanguage.ALL, listOf("big-breasts", "guro"))
+        val home = eh.feedSource.loadHome(ComicLanguage.ALL, listOf("big-breasts", "guro"))
         val reqUrl = ComicUrl.requireParse(http.recordedRequests.last().url)
         val fSearch = reqUrl.queryParameter("f_search").orEmpty()
         assertTrue("Expected quoted exact suffix in $fSearch", fSearch.contains("-\"big breasts$\""))
         assertTrue("Expected -guro$ in $fSearch", fSearch.contains("-guro$"))
         // Item had female:big breasts so local filter also excludes it; test direct parse without excludes
-        val plain = eh.feedSource!!.loadHome(ComicLanguage.ALL)
+        val plain = eh.feedSource.loadHome(ComicLanguage.ALL)
         val item = plain.primaryFeedPage!!.items.single()
         val slugs = item.tags.map { it.slug }
         assertTrue(slugs.contains("female:big breasts"))

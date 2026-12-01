@@ -38,7 +38,7 @@ class WordPressPhotoEngineTest {
                 </figure>
                 <figure>
                   <img src="https://cdn.example.net/small.webp"
-                       srcset="https://cdn.example.net/photo.webp?resize=400,600 400w, https://cdn.example.net/photo.webp?resize=1600,2400 1600w, https://cdn.example.net/photo.webp?resize=800,1200 800w" />
+                       srcset="https://cdn.example.net/photo.webp?resize=400,600 400w,/photo.webp?resize=800,1200 800w,https://cdn.example.net/photo.webp?resize=1600,2400 1600w" />
                 </figure>
                 <figure><img src="https://cdn.example.net/icon.svg" /></figure>
                 <figure><img src="https://secure.gravatar.com/avatar/12345.jpg" /></figure>

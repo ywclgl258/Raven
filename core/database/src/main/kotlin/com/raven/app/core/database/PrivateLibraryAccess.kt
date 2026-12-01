@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
+import kotlin.ConsistentCopyVisibility
 
 /** Shared policy for private library data. No persisted value can unlock it. */
 class PrivateLibraryAccess(
@@ -135,6 +136,7 @@ class PrivateLibraryAccess(
     }
 }
 
+@ConsistentCopyVisibility
 data class PrivateLibraryVisibility internal constructor(
     val hiddenSiteIds: Set<SiteId>,
     private val hiddenShelfIds: Set<String>,

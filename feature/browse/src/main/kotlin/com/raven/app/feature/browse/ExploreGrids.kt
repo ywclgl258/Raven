@@ -2,6 +2,7 @@ package com.raven.app.feature.browse
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,7 +64,10 @@ internal fun ExploreVideoGrid(
         nearEnd = { with(gridState.layoutInfo) { nearGridEnd(totalItemsCount, visibleItemsInfo.lastOrNull()?.index) } },
         firstVisibleKey = { gridState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { mediaKey(it.key) } },
     )
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    ExploreGridFrame(
+        isLoadingMore, paginationError, hasMore, onLoadNextPage,
+        scrollToTop = { RavenScrollToTopButton(gridState = gridState, modifier = it) },
+    ) { footer ->
         val columns = computeVideoGridColumns(maxWidth.value.toInt())
         LazyVerticalGrid(
             state = gridState,
@@ -90,25 +94,8 @@ internal fun ExploreVideoGrid(
                 )
             }
 
-            item(
-                key = "video_grid_footer",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                BrowsePaginationFooter(
-                    isLoadingMore = isLoadingMore,
-                    errorMessage = paginationError,
-                    hasMore = hasMore,
-                    onRetry = onLoadNextPage,
-                )
-            }
+            item(key = "video_grid_footer", span = { GridItemSpan(maxLineSpan) }, content = { footer() })
         }
-
-        RavenScrollToTopButton(
-            gridState = gridState,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 22.dp),
-        )
     }
 }
 
@@ -140,7 +127,10 @@ internal fun ExploreGalleryGrid(
         nearEnd = { with(gridState.layoutInfo) { nearGridEnd(totalItemsCount, visibleItemsInfo.lastOrNull()?.index) } },
         firstVisibleKey = { gridState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { mediaKey(it.key) } },
     )
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    ExploreGridFrame(
+        isLoadingMore, paginationError, hasMore, onLoadNextPage,
+        scrollToTop = { RavenScrollToTopButton(staggeredGridState = gridState, modifier = it) },
+    ) { footer ->
         val columns = computeGalleryGridColumns(maxWidth.value.toInt())
         LazyVerticalStaggeredGrid(
             state = gridState,
@@ -170,25 +160,30 @@ internal fun ExploreGalleryGrid(
                 )
             }
 
-            item(
-                key = "gallery_grid_footer",
-                span = StaggeredGridItemSpan.FullLine,
-            ) {
-                BrowsePaginationFooter(
-                    isLoadingMore = isLoadingMore,
-                    errorMessage = paginationError,
-                    hasMore = hasMore,
-                    onRetry = onLoadNextPage,
-                )
-            }
+            item(key = "gallery_grid_footer", span = StaggeredGridItemSpan.FullLine, content = { footer() })
         }
+    }
+}
 
-        RavenScrollToTopButton(
-            staggeredGridState = gridState,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 22.dp),
-        )
+@Composable
+private fun ExploreGridFrame(
+    isLoadingMore: Boolean,
+    paginationError: String?,
+    hasMore: Boolean,
+    onLoadNextPage: () -> Unit,
+    scrollToTop: @Composable (Modifier) -> Unit,
+    grid: @Composable BoxWithConstraintsScope.(@Composable () -> Unit) -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        grid {
+            BrowsePaginationFooter(
+                isLoadingMore = isLoadingMore,
+                errorMessage = paginationError,
+                hasMore = hasMore,
+                onRetry = onLoadNextPage,
+            )
+        }
+        scrollToTop(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 22.dp))
     }
 }
 

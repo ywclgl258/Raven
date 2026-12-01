@@ -3,7 +3,7 @@ package com.raven.app.core.media.download
 import android.content.Context
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
-import com.raven.app.core.media.storage.AtomicFiles
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import java.io.File
@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /**
  * Active sequential playback/reading queue identified by a compact UUID [token] (never passing
@@ -27,7 +26,7 @@ data class PlaybackQueueSession(
     val token: String,
     val shelfId: String,
     val title: String,
-    val items: List<MediaItem>,
+    @Serializable(with = PlaybackQueueItemsSerializer::class) val items: List<MediaItem>,
     val currentIndex: Int = 0,
     val offlineOnly: Boolean = false,
 ) {
@@ -44,56 +43,6 @@ data class OfflineQueueStartResult(
     val session: PlaybackQueueSession,
     val skippedCount: Int,
 )
-
-/**
- * Pluggable persistence backend for [PlaybackQueueStore] (in-memory for JVM tests, atomic JSON file on Android).
- */
-interface PlaybackQueuePersistence {
-    fun load(): PlaybackQueueSession?
-    fun save(session: PlaybackQueueSession?)
-}
-
-class InMemoryPlaybackQueuePersistence : PlaybackQueuePersistence {
-    @Volatile
-    private var stored: PlaybackQueueSession? = null
-
-    override fun load(): PlaybackQueueSession? = stored
-
-    override fun save(session: PlaybackQueueSession?) {
-        stored = session
-    }
-}
-
-class AtomicFilePlaybackQueuePersistence(
-    private val file: File,
-) : PlaybackQueuePersistence {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
-
-    override fun load(): PlaybackQueueSession? = runCatching {
-        if (!file.isFile || file.length() !in 1L..MAX_QUEUE_JSON_BYTES) return null
-        json.decodeFromString(PlaybackQueueSession.serializer(), file.readText())
-    }.getOrNull()
-
-    override fun save(session: PlaybackQueueSession?) {
-        if (session == null) {
-            file.delete()
-            return
-        }
-        val parent = file.parentFile ?: return
-        check(parent.isDirectory || parent.mkdirs()) { "无法创建播放队列存储目录" }
-        val encoded = json.encodeToString(PlaybackQueueSession.serializer(), session)
-        // Keeps the previous queue snapshot until the replacement is published; deleting the
-        // destination first would lose the only recoverable session when the rename is refused.
-        AtomicFiles.writeText(file, encoded)
-    }
-
-    companion object {
-        private const val MAX_QUEUE_JSON_BYTES: Long = 16L * 1024L * 1024L
-    }
-}
 
 /**
  * UUID-token sequential playback & reading queue supporting online and offline-only sessions
@@ -235,7 +184,6 @@ class PlaybackQueueStore(
     fun end(token: String) {
         synchronized(lock) {
             if (_currentSession.value?.token != token) return
-            _currentSession.value = null
             persistLatestLocked(null)
         }
     }
@@ -262,18 +210,17 @@ class PlaybackQueueStore(
     }
 
     private fun writeLocked(session: PlaybackQueueSession): PlaybackQueueSession = synchronized(lock) {
-        _currentSession.value = session
         persistLatestLocked(session)
         session
     }
 
     private fun persistLatestLocked(session: PlaybackQueueSession?) {
         val scope = applicationScope
+        if (scope == null) persistence.save(session)
+        _currentSession.value = session
         if (scope != null) {
             persistDirty.set(true)
             scheduleAsyncPersist(scope)
-        } else {
-            persistence.save(session)
         }
     }
 
@@ -284,6 +231,7 @@ class PlaybackQueueStore(
                 while (persistDirty.getAndSet(false)) {
                     val snapshotToSave = synchronized(lock) { _currentSession.value }
                     runCatching { persistence.save(snapshotToSave) }
+                        .onFailure { RavenLog.w("PlaybackQueueStore", "Unable to save playback queue", it) }
                 }
             } finally {
                 persistRunning.set(false)

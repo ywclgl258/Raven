@@ -78,6 +78,7 @@ class R34vAndHanimeSitePluginTest {
         )
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun `r34v home loads latest and popular sequentially without request bursts`() = runTest {
         val latestUrl = "https://rule34video.com/latest-updates/"

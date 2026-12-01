@@ -35,6 +35,28 @@ internal class ReaderAppendedChapterCache(
         ratios.getOrPut(chapterId) { ConcurrentHashMap() }
 
 
+    fun fromPrepared(prepared: PreparedReaderChapter): SerialStripChapter {
+        val (item, snapshot, links, preferOriginal) = prepared
+        val detail = snapshot.detail
+        val ratioMap = ratiosFor(item.id)
+        for (page in detail.pages) {
+            val width = page.width ?: continue
+            val height = page.height ?: continue
+            if (width > 0 && height > 0) ratioMap.putIfAbsent(page.index, width.toFloat() / height)
+        }
+        return SerialStripChapter(
+            mediaId = item.id,
+            title = item.title.ifBlank { detail.item.title },
+            url = item.url,
+            detail = detail,
+            sourceRoot = snapshot.sourceRoot,
+            pageNumbers = (1..maxOf(detail.pageCount, detail.pages.size)).toList(),
+            pageAspectRatios = ratioMap.toMap(),
+            preparedPageLinks = links,
+            preparedPreferOriginal = preferOriginal,
+        )
+    }
+
     /** (Re)creates the buffer for an appended chapter and mirrors its window into the UI state. */
     fun attach(
         chapter: SerialStripChapter,

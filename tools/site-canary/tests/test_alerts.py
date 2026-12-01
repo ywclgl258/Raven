@@ -77,6 +77,30 @@ class AlertStateTests(unittest.TestCase):
         report_path.write_text(json.dumps({"sites": rows}), encoding="utf-8")
         self.assertEqual([("search", "Network", [503])], alerts.read_report(report_path)["site0"])
 
+    def test_challenge_skip_preserves_failure_streak_and_real_failure_still_counts(self):
+        report_path = self.path.with_name("report.json")
+        probes = [
+            {"stage": "home", "outcome": "passed"},
+            {"stage": "search", "outcome": "skipped", "reason": "challenge-verification-required"},
+            {"stage": "detail", "outcome": "passed"},
+        ]
+        rows = [{"siteId": f"site{index}", "probes": probes} for index in range(26)]
+
+        def read_site():
+            report_path.write_text(json.dumps({"sites": rows}), encoding="utf-8")
+            return {"site0": alerts.read_report(report_path)["site0"]}
+
+        alerts.run({"site0": self.failures}, self.path, 1, 2, self.submit)
+        report = read_site()
+        self.assertIsNone(report["site0"])
+        self.assertTrue(alerts.run(report, self.path, 2, 2, self.submit))
+        self.assertEqual(1, alerts.read_state(self.path)["sites"]["site0"]["streak"])
+        self.assertEqual([], self.sent)
+
+        probes[0].update(outcome="failed", siteException="Network", http=[{"status": 503}])
+        self.assertTrue(alerts.run(read_site(), self.path, 3, 2, self.submit))
+        self.assertEqual([("site0", 2, [("home", "Network", [503])])], self.sent)
+
     def test_report_rejects_duplicate_or_missing_sites(self):
         report = self.path.with_name("report.json")
         sample = {"siteId": "missav", "probes": [{"stage": stage, "outcome": "skipped"} for stage in alerts.STAGES]}

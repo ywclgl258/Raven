@@ -9,10 +9,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -57,23 +59,19 @@ class PlaybackQueueStoreTest {
         assertEquals(item2, started.nextItem)
         assertEquals(2, started.remainingCount)
 
-        // Wrong token or wrong item fails validation
         assertNull(store.sessionFor("wrong", SiteId.R34V, "1"))
         assertNull(store.sessionFor("tok-1", SiteId.R34V, "2"))
         assertNotNull(store.sessionFor("tok-1", SiteId.R34V, "1"))
 
-        // Advance from item1 -> item2
         val step2 = store.advance("tok-1", SiteId.R34V, "1")
         assertNotNull(step2)
         assertEquals(1, step2!!.currentIndex)
         assertEquals(item2, step2.currentItem)
 
-        // Rollback via restore()
         store.restore(previous = started, replacement = step2)
         assertEquals(0, store.snapshot()!!.currentIndex)
 
-        // Advance to end
-        val at1 = store.advance("tok-1", SiteId.R34V, "1")!!
+        assertNotNull(store.advance("tok-1", SiteId.R34V, "1"))
         val at2 = store.advance("tok-1", SiteId.R34V, "2")!!
         assertFalse(at2.hasNext)
         assertNull(store.advance("tok-1", SiteId.NHENTAI, "3"))
@@ -106,7 +104,6 @@ class PlaybackQueueStoreTest {
         assertTrue(result.session.offlineOnly)
         assertEquals(listOf("a", "c"), result.session.items.map { it.id })
 
-        // Fresh store instance reloads persisted session cleanly
         val reloaded = PlaybackQueueStore(
             persistence = AtomicFilePlaybackQueuePersistence(queueFile),
             dispatchers = CustomAppDispatchers(dispatcher),
@@ -118,29 +115,78 @@ class PlaybackQueueStoreTest {
     }
 
     @Test
-    fun `queue store persists asynchronously via applicationScope without blocking caller`() = runTest {
+    fun `async queue start restores oversized UTF-8 snapshots and latest navigation`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val queueFile = File(tempFolder.newFolder("queue-async"), "playback-queue.json")
+        val queueFile = File(tempFolder.root, "playback-queue.json")
+        val persistence = AtomicFilePlaybackQueuePersistence(queueFile)
         val store = PlaybackQueueStore(
-            persistence = AtomicFilePlaybackQueuePersistence(queueFile),
+            persistence = persistence,
             dispatchers = CustomAppDispatchers(dispatcher),
             applicationScope = this,
         )
-
-        val started = store.start(
-            title = "Async Shelf",
-            shelfId = "async-1",
-            items = listOf(sampleItem("x"), sampleItem("y")),
-        )
-        // Not flushed to disk yet on caller thread before dispatcher runs.
-        assertFalse(queueFile.exists())
+        val previous = store.start("Previous shelf", "previous", listOf(sampleItem("old")))
         advanceUntilIdle()
-        assertTrue(queueFile.isFile)
-        assertEquals(started, AtomicFilePlaybackQueuePersistence(queueFile).load())
+        assertEquals(previous, persistence.load())
+
+        val title = "界🙂".repeat(800)
+        val items = List(3_000) { index -> sampleItem(index.toString()).copy(title = title) }
+        val started = store.start("Async Shelf", "async-1", items)
+        assertEquals(previous, persistence.load())
+        advanceUntilIdle()
+        assertTrue(queueFile.length() > (16L * 1024 * 1024))
+        assertEquals(started, PlaybackQueueStore(persistence).snapshot())
+
+        val advanced = store.advance(started.token, SiteId.R34V, "0")
+        val selected = store.select(started.token, SiteId.R34V, "1", items.lastIndex)
+        assertEquals(1, advanced?.currentIndex)
+        assertEquals(items.last(), selected?.currentItem)
+        advanceUntilIdle()
+        assertEquals(selected, PlaybackQueueStore(persistence).snapshot())
 
         store.end(started.token)
         advanceUntilIdle()
-        assertFalse(queueFile.exists())
+        assertNull(persistence.load())
+    }
+
+    @Test
+    fun `queue restores legacy JSON at and above 16 MiB`() {
+        val queueFile = tempFolder.newFile("legacy-queue.json")
+        val persistence = AtomicFilePlaybackQueuePersistence(queueFile)
+        val item = sampleItem("legacy")
+        val prefix = """{"token":"legacy","shelfId":"shelf","items":[${Json.encodeToString(item)}],"title":""" + '"'
+        val suffix = "\"}"
+        val maxOldBytes = 16 * 1024 * 1024
+        val titleBytes = maxOldBytes - prefix.length - suffix.length
+        val title = "界".repeat(titleBytes / 3) + "a".repeat(titleBytes % 3)
+        queueFile.bufferedWriter().use { it.append(prefix).append(title).append(suffix) }
+        assertEquals(maxOldBytes.toLong(), queueFile.length())
+        val expected = PlaybackQueueSession("legacy", "shelf", title, listOf(item))
+        assertEquals(expected, persistence.load())
+
+        queueFile.bufferedWriter().use { it.append(prefix).append(title).append('a').append(suffix) }
+        assertEquals(maxOldBytes + 1L, queueFile.length())
+        assertEquals(expected.copy(title = title + 'a'), PlaybackQueueStore(persistence).snapshot())
+    }
+
+    @Test
+    fun `queue persistence enforces item limit for saves and legacy restores`() {
+        val queueFile = tempFolder.newFile("item-limit-queue.json")
+        val persistence = AtomicFilePlaybackQueuePersistence(queueFile)
+        val item = sampleItem("legacy")
+        val items = List(PlaybackQueueStore.MAX_QUEUE_ITEMS) { item }
+        val session = PlaybackQueueSession("token", "shelf", "Queue", items)
+        persistence.save(session)
+        assertEquals(session, persistence.load())
+        assertThrows(IllegalArgumentException::class.java) { persistence.save(session.copy(items = items + item)) }
+        assertEquals(session, persistence.load())
+
+        val encodedItem = Json.encodeToString(item)
+        queueFile.bufferedWriter().use { writer ->
+            writer.append("""{"token":"legacy","shelfId":"shelf","title":"Queue","items":[""")
+            repeat(PlaybackQueueStore.MAX_QUEUE_ITEMS) { writer.append(encodedItem).append(',') }
+            writer.append(encodedItem).append("]}")
+        }
+        assertNull(PlaybackQueueStore(persistence).snapshot())
     }
 
     @Test
@@ -155,7 +201,6 @@ class PlaybackQueueStoreTest {
         assertNull(store.select("select-token", SiteId.R34V, "1", -1))
         assertNull(store.select("select-token", SiteId.R34V, "1", items.size))
         assertEquals(0, store.snapshot()?.currentIndex)
-
         val upcoming = store.select("select-token", SiteId.R34V, "1", 2)
         assertEquals(2, upcoming?.currentIndex)
         assertEquals("3", upcoming?.currentItem?.id)

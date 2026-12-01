@@ -3,7 +3,6 @@ package com.raven.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.BlockedTermExcludeInjection
 import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryAccess
@@ -13,48 +12,23 @@ import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
-import com.raven.app.core.database.model.AppSettings
-import com.raven.app.core.model.AdvancedSearchFilters
-import com.raven.app.core.model.LikedMedia
-import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.LibraryTagPreference
 import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartRecommendationCard
 import com.raven.app.core.model.TagRef
-import com.raven.app.core.model.WeightedTagDisplay
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-/** 「发现 → 猜你喜欢」的端侧推荐状态：口味画像调权 + 智能推荐瀑布流，全部本地计算，零上传。 */
-data class ExploreRecommendationsUiState(
-    val isLoading: Boolean = false,
-    val likedWorksCount: Int = 0,
-    val likedTagWeights: List<WeightedTagDisplay> = emptyList(),
-    val recommendations: List<SmartRecommendationCard> = emptyList(),
-    val error: String? = null,
-)
-
-private data class RecommendationState(
-    val items: List<SmartRecommendationCard> = emptyList(),
-    val isLoading: Boolean = false,
-    val error: String? = null,
-    val lastLikesSignature: String? = null,
-)
 
 class ExploreRecommendationsViewModel(
     private val likeRepository: LikeRepository,
@@ -72,73 +46,21 @@ class ExploreRecommendationsViewModel(
     private val recommendationState = MutableStateFlow(RecommendationState())
     private val recommendationVisible = MutableStateFlow(false)
     private var recommendationJob: Job? = null
+    private val candidateSource = ExploreRecommendationCandidates(siteRegistry, blockedTermsRepository, tagDictionary, privateLibrary)
     private val recommendationCandidates = MutableStateFlow<List<MediaItem>?>(null)
 
     private val likesFlow = likeRepository.observeAll()
-    private val settingsFlow = preferencesRepository.settings
-    private val tasteAdjustments = tastePreferences.adjustments
-    private val visibilityFlow = privateLibrary?.observe() ?: kotlinx.coroutines.flow.flowOf<PrivateLibraryVisibility?>(null)
+    private val visibilityFlow = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
 
-    private val blockedGroupedFlow = blockedTermsRepository.observeAllGrouped()
-    private val cachedTagsFlow = mediaTagCacheRepository.observeAllTags()
-
-    private val recommendationInputsFlow = combine(
+    val uiState: StateFlow<ExploreRecommendationsUiState> = combine(
         likesFlow,
         recommendationState,
-        settingsFlow,
-        tasteAdjustments,
-        combine(visibilityFlow, blockedGroupedFlow, cachedTagsFlow) { vis, blocked, cached ->
-            Triple(vis, blocked, cached)
-        },
+        preferencesRepository.settings,
+        tastePreferences.adjustments,
+        combine(visibilityFlow, blockedTermsRepository.observeAllGrouped(), mediaTagCacheRepository.observeAllTags(), ::Triple),
     ) { likes, recState, appSettings, adjustments, (visibility, blockedBySite, cachedTags) ->
-        val blockedEnabled = appSettings.blockedTermsEnabled
-        val globalBlocked = blockedBySite[SiteId.GLOBAL].orEmpty()
-        val filteredItems = recState.items.filter { rec ->
-            val allowedByVisibility = visibility == null || visibility.allowsMedia(rec.item.siteId, rec.item.id)
-            if (!allowedByVisibility) return@filter false
-            val siteBlocked = (globalBlocked + blockedBySite[rec.item.siteId].orEmpty()).distinct()
-            ContentFilter.isAllowed(
-                item = rec.item,
-                blockedTerms = siteBlocked,
-                tagDictionary = tagDictionary,
-                extraTags = cachedTags[rec.item.compositeKey].orEmpty(),
-                enabled = blockedEnabled,
-            )
-        }
-        RecommendationInputs(
-            likes = likes,
-            recState = if (filteredItems.size == recState.items.size) recState else recState.copy(items = filteredItems),
-            appSettings = appSettings,
-            adjustments = adjustments,
-        )
-    }
-
-    val uiState: StateFlow<ExploreRecommendationsUiState> = recommendationInputsFlow.map { inputs ->
-        val (likes, recState, appSettings, adjustments) = inputs
-        val now = clockMs()
-        val translateTags = appSettings.translateTags
-        val rawWeights = LikeRecommendationEngine.computeTagWeights(
-            likes = likes, nowMs = now, limit = if (adjustments.isEmpty()) 16 else Int.MAX_VALUE,
-        )
-        val adjustedWeights = adjustedLibraryTagWeights(rawWeights, adjustments)
-        val displayWeights = adjustedWeights.take(16).plus(adjustedWeights.drop(16).filter { entry ->
-            LikeRecommendationEngine.canonicalTagKey(entry.tag) in adjustments
-        }).map { entry ->
-            WeightedTagDisplay(
-                tag = entry.tag,
-                displayLabel = formatTagDisplay(entry.tag, translateTags),
-                normalizedWeight = entry.normalizedWeight,
-                likeCount = entry.likeCount,
-                preference = adjustments[LikeRecommendationEngine.canonicalTagKey(entry.tag)]
-                    ?: LibraryTagPreference.DEFAULT,
-            )
-        }
-        ExploreRecommendationsUiState(
-            isLoading = recState.isLoading,
-            likedWorksCount = likes.size,
-            likedTagWeights = displayWeights,
-            recommendations = recState.items,
-            error = recState.error,
+        buildRecommendationUiState(
+            likes, recState, appSettings, adjustments, visibility, blockedBySite, cachedTags, tagDictionary, clockMs(),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -217,8 +139,6 @@ class ExploreRecommendationsViewModel(
             val weights = LikeRecommendationEngine.computeTagWeights(likes = likes, nowMs = clockMs(), limit = 20)
             if (weights.isEmpty()) {
                 recommendationState.value = RecommendationState(
-                    isLoading = false,
-                    items = emptyList(),
                     error = "已点赞的作品缺少可用标签，多点赞几个带标签的作品即可生成推荐",
                     lastLikesSignature = signature,
                 )
@@ -243,13 +163,13 @@ class ExploreRecommendationsViewModel(
                 }.getOrDefault(emptyMap())
 
                 val candidates = if (localOnly) recommendationCandidates.value.orEmpty() else {
-                    fetchRecommendationCandidates(
+                    candidateSource.load(
                         activeSite = appSettings?.activeSiteId,
                         blockedEnabled = blockedEnabled,
                         blockedGlobal = blockedGlobal,
                     ).also { recommendationCandidates.value = it }
                 }
-                val adjustments = tasteAdjustments.first()
+                val adjustments = tastePreferences.adjustments.first()
 
                 val blockedBySite = if (!blockedEnabled) {
                     emptyMap()
@@ -326,67 +246,4 @@ class ExploreRecommendationsViewModel(
             }
         }
     }
-
-    private suspend fun fetchRecommendationCandidates(
-        activeSite: SiteId?,
-        blockedEnabled: Boolean,
-        blockedGlobal: Collection<String>,
-    ): List<MediaItem> = coroutineScope {
-        val policy = privateLibrary?.current(includeUnlocked = true)
-        // Public browse requests never contain liked tags, local history, or adjustments.
-        siteRegistry.allPlugins()
-            .filter { plugin ->
-                !plugin.id.isLocal &&
-                    plugin.feedSource != null &&
-                    !plugin.authProvider.requiresAuthGate &&
-                    policy?.allowsSite(plugin.id) != false
-            }
-            .sortedByDescending { it.id == activeSite }
-            .take(3)
-            .map { plugin ->
-                async {
-                    try {
-                        val effectiveBlocked = if (blockedEnabled) {
-                            runCatching {
-                                blockedTermsRepository.observeEffectiveTermsBySite(plugin.id).first()
-                            }.getOrDefault(blockedGlobal)
-                        } else {
-                            emptyList()
-                        }
-                        val filters = if (blockedEnabled) {
-                            BlockedTermExcludeInjection.apply(
-                                AdvancedSearchFilters(),
-                                effectiveBlocked,
-                                tagDictionary,
-                            )
-                        } else {
-                            AdvancedSearchFilters()
-                        }
-                        plugin.feedSource?.loadFeed(
-                            FeedRequest(siteId = plugin.id, advancedFilters = filters),
-                        )?.items.orEmpty()
-                            .filter { item -> policy?.allowsMedia(item.siteId, item.id) != false }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                }
-            }.awaitAll().flatten().distinctBy { it.compositeKey }
-    }
-
-    private fun formatTagDisplay(tag: TagRef, translateTags: Boolean): String {
-        val raw = tag.label.ifBlank { tag.slug }
-        if (!translateTags) return raw
-        return tagDictionary.translate(tag.slug, tag.namespace)
-            ?: tagDictionary.translate(raw, tag.namespace)
-            ?: raw
-    }
-
-    private data class RecommendationInputs(
-        val likes: List<LikedMedia>,
-        val recState: RecommendationState,
-        val appSettings: AppSettings,
-        val adjustments: Map<String, LibraryTagPreference>,
-    )
 }

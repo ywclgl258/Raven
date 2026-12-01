@@ -54,6 +54,30 @@ class CompletionPolicyTest {
     }
 
     @Test
+    fun `audio track tails keep the recorder completion flag and remain resumable`() {
+        val track = watch(positionMs = 110_000L, durationMs = 120_000L).copy(quality = "track:1")
+        assertFalse(CompletionPolicy.resolveWatchProgress(track).completed)
+        assertTrue(CompletionPolicy.isWatchResumable(track))
+
+        val finishedTrack = track.copy(positionMs = track.durationMs)
+        assertFalse(CompletionPolicy.resolveWatchProgress(finishedTrack).completed)
+        assertTrue(CompletionPolicy.isWatchResumable(finishedTrack))
+
+        val completedWork = track.copy(completed = true)
+        assertTrue(CompletionPolicy.resolveWatchProgress(completedWork).completed)
+        assertFalse(CompletionPolicy.isWatchResumable(completedWork))
+        assertTrue(CompletionPolicy.isWatchCompleted(track.copy(quality = "track:1x")))
+    }
+
+    @Test
+    fun `audio resumes from a brief first track position or the start of a later track`() {
+        val track = watch(positionMs = 0L, durationMs = 0L).copy(quality = "track:0")
+        assertFalse(CompletionPolicy.isWatchResumable(track))
+        assertTrue(CompletionPolicy.isWatchResumable(track.copy(positionMs = 1L)))
+        assertTrue(CompletionPolicy.isWatchResumable(track.copy(quality = "track:1")))
+    }
+
+    @Test
     fun `explicit completed flag always wins even with zero duration`() {
         val explicit = watch(positionMs = 0L, durationMs = 0L, completed = true)
         assertTrue(CompletionPolicy.isWatchStarted(explicit))

@@ -14,15 +14,10 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.model.DownloadItem
-import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
-import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.MediaKind
-import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SiteRegistry
-import java.util.Calendar
-import java.util.TimeZone
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,88 +25,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
-
-private const val DAY_MILLIS: Long = 24L * 60L * 60L * 1000L
-
-/**
- * Time window applied to local progress, favorites, completed downloads, and shelf activity
- * before aggregating [StatsUiState]. Comparing timestamps to [startEpochMs] keeps the filter
- * deterministic with an injected clock and avoids collecting a separate repository copy.
- */
-enum class StatsTimeRange(
-    val label: String,
-    private val lookbackMs: Long?,
-) {
-    ALL("全部", null),
-    LAST_7_DAYS("近 7 天", 7L * DAY_MILLIS),
-    LAST_30_DAYS("近 30 天", 30L * DAY_MILLIS);
-
-    internal fun startEpochMs(nowMs: Long): Long? = lookbackMs?.let { nowMs - it }
-}
-
-/**
- * Per-site aggregated activity breakdown shown in [StatsScreen].
- */
-data class SiteActivityStat(
-    val siteId: SiteId,
-    val siteName: String,
-    val watchedCount: Int,
-    val watchDurationMs: Long,
-    val readCount: Int,
-    val readPages: Int,
-    val favoriteCount: Int,
-    val completedDownloads: Int,
-) {
-    val totalInteractions: Int get() = watchedCount + readCount + favoriteCount + completedDownloads
-}
-
-/**
- * Localized high-frequency tag stat aggregated from cached tags of engaged works.
- */
-data class TagFrequencyStat(
-    val slug: String,
-    val label: String,
-    val count: Int,
-)
-
-/**
- * Media-kind share item for the segmented distribution bar on [StatsScreen].
- */
-data class StatsMediaKindShare(
-    val kind: MediaKind,
-    val label: String,
-    val count: Int,
-    val fraction: Float,
-)
-
-/**
- * Daily interaction bucket for the mini activity bar chart on [StatsScreen].
- */
-data class StatsDailyActivityPoint(
-    val dayStartEpochMs: Long,
-    val label: String,
-    val count: Int,
-)
-
-data class StatsUiState(
-    val isLoading: Boolean = true,
-    val selectedRange: StatsTimeRange = StatsTimeRange.ALL,
-    val hasAnyData: Boolean = false,
-    val totalWatchDurationMs: Long = 0L,
-    val totalWatchedCount: Int = 0,
-    val completedWatchCount: Int = 0,
-    val totalReadPages: Int = 0,
-    val totalReadCount: Int = 0,
-    val completedReadCount: Int = 0,
-    val favoriteCount: Int = 0,
-    val shelfCount: Int = 0,
-    val downloadCompletedCount: Int = 0,
-    val downloadTotalBytes: Long = 0L,
-    val siteBreakdowns: List<SiteActivityStat> = emptyList(),
-    val topTags: List<TagFrequencyStat> = emptyList(),
-    val mediaKindShares: List<StatsMediaKindShare> = emptyList(),
-    val dailyActivity: List<StatsDailyActivityPoint> = emptyList(),
-)
 
 private data class StatsLibrarySnapshot(
     val shelves: List<ShelfWithSummary>,
@@ -121,11 +34,7 @@ private data class StatsLibrarySnapshot(
     val visibility: PrivateLibraryVisibility?,
 )
 
-/**
- * Reactive personal analytics ViewModel aggregating watch progress duration, reading progress
- * pages, per-site distribution, offline storage footprint, media-kind breakdown, daily activity,
- * and top recurring tags.
- */
+/** Reactive personal library statistics. */
 class StatsViewModel(
     historyRepository: HistoryRepository,
     favoriteRepository: FavoriteRepository,
@@ -140,7 +49,6 @@ class StatsViewModel(
 ) : ViewModel() {
 
     private val selectedRange = MutableStateFlow(StatsTimeRange.ALL)
-
     fun selectRange(range: StatsTimeRange) {
         selectedRange.value = range
     }
@@ -283,13 +191,7 @@ class StatsViewModel(
             MediaKind.AUDIO to 0,
         )
         kindByWork.values.forEach { kind ->
-            val bucket = when (kind) {
-                MediaKind.VIDEO -> MediaKind.VIDEO
-                MediaKind.COMIC -> MediaKind.COMIC
-                MediaKind.PHOTO -> MediaKind.PHOTO
-                MediaKind.AUDIO -> MediaKind.AUDIO
-                else -> MediaKind.COMIC
-            }
+            val bucket = kind.takeIf { it in kindCounts } ?: MediaKind.COMIC
             kindCounts[bucket] = (kindCounts[bucket] ?: 0) + 1
         }
         val totalKindWorks = kindCounts.values.sum()
@@ -314,15 +216,7 @@ class StatsViewModel(
             rangedFavorites.forEach { add(it.addedAt) }
             completedDownloads.forEach { add(it.updatedAt) }
         }
-        val dailyActivity = buildDailyActivityBuckets(
-            timestamps = activityTimestamps,
-            nowMs = nowMs,
-            bucketDays = when (library.range) {
-                StatsTimeRange.LAST_7_DAYS -> 7
-                StatsTimeRange.LAST_30_DAYS -> 30
-                StatsTimeRange.ALL -> 14
-            },
-        )
+        val dailyActivity = buildDailyActivityBuckets(activityTimestamps, nowMs, library.range.bucketDays)
 
         StatsUiState(
             isLoading = false,
@@ -350,64 +244,4 @@ class StatsViewModel(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = StatsUiState(),
     )
-}
-
-private fun isTagCacheKeyAllowed(key: String, policy: PrivateLibraryVisibility): Boolean {
-    val sep = key.indexOf(':')
-    if (sep <= 0 || sep >= key.lastIndex) return false
-    val siteId = SiteId.of(key.substring(0, sep))
-    val mediaId = key.substring(sep + 1)
-    return policy.allowsMedia(siteId, mediaId)
-}
-
-private fun FavoriteKind.toStatsMediaKind(): MediaKind? = when (this) {
-    FavoriteKind.VIDEO -> MediaKind.VIDEO
-    FavoriteKind.COMIC -> MediaKind.COMIC
-    FavoriteKind.PHOTO -> MediaKind.PHOTO
-    FavoriteKind.AUDIO -> MediaKind.AUDIO
-    FavoriteKind.TAG, FavoriteKind.AUTHOR, FavoriteKind.CHARACTER -> null
-}
-
-private fun DownloadKind.toStatsMediaKind(): MediaKind = when (this) {
-    DownloadKind.VIDEO -> MediaKind.VIDEO
-    DownloadKind.COMIC -> MediaKind.COMIC
-    DownloadKind.PHOTO -> MediaKind.PHOTO
-}
-
-private fun MediaKind.statsLabel(): String = when (this) {
-    MediaKind.VIDEO -> "视频"
-    MediaKind.COMIC -> "漫画"
-    MediaKind.PHOTO -> "写真"
-    MediaKind.AUDIO -> "音声"
-    else -> "其他"
-}
-
-private fun buildDailyActivityBuckets(
-    timestamps: List<Long>,
-    nowMs: Long,
-    bucketDays: Int,
-): List<StatsDailyActivityPoint> {
-    if (bucketDays <= 0) return emptyList()
-    val todayDayIndex = Math.floorDiv(nowMs, DAY_MILLIS)
-    val startDayIndex = todayDayIndex - (bucketDays - 1)
-    val counts = IntArray(bucketDays)
-    for (ts in timestamps) {
-        if (ts <= 0L) continue
-        val offset = (Math.floorDiv(ts, DAY_MILLIS) - startDayIndex).toInt()
-        if (offset in 0 until bucketDays) {
-            counts[offset] += 1
-        }
-    }
-    val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
-    return List(bucketDays) { idx ->
-        val dayStartMs = (startDayIndex + idx) * DAY_MILLIS
-        cal.timeInMillis = dayStartMs
-        val month = cal.get(Calendar.MONTH) + 1
-        val day = cal.get(Calendar.DAY_OF_MONTH)
-        StatsDailyActivityPoint(
-            dayStartEpochMs = dayStartMs,
-            label = "$month/$day",
-            count = counts[idx],
-        )
-    }
 }

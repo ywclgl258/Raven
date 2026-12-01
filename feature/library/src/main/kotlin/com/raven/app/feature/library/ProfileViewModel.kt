@@ -14,13 +14,10 @@ import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.model.DownloadStatus
-import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
-import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.SmartShelfRule
@@ -36,78 +33,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
-/**
- * Unified unfinished watch/reading activity item displayed on the Profile hub.
- */
-data class ProfileContinueItem(
-    val siteId: SiteId,
-    val siteLabel: String,
-    val workId: String,
-    val mediaId: String,
-    val url: String,
-    val kind: MediaKind,
-    val title: String,
-    val coverUrl: String,
-    val progressFraction: Float,
-    val resumeLabel: String,
-    val updatedAt: Long,
-    val resumePage: Int = 1,
-    val mediaItem: MediaItem,
-    val chapterTitle: String? = null,
-) {
-    val compositeKey: String get() = "${siteId.value}:$workId"
-}
-
-enum class ProfileHeroSource {
-    CONTINUE_ACTIVITY,
-    WATCH_LATER_FALLBACK,
-}
-
-/**
- * Hero Feature Card model for [ProfileScreen]: prioritizes the newest unfinished work matching the
- * active [LibraryMediaFilter], automatically skipping completed works and falling back to Watch Later.
- */
-data class ProfileHeroItem(
-    val source: ProfileHeroSource,
-    val siteId: SiteId,
-    val siteLabel: String,
-    val mediaId: String,
-    val url: String,
-    val kind: MediaKind,
-    val title: String,
-    val coverUrl: String,
-    val progressFraction: Float?,
-    val statusBadge: String,
-    val resumeCaption: String,
-    val ctaLabel: String,
-    val resumePage: Int = 1,
-    val mediaItem: MediaItem,
-) {
-    val compositeKey: String get() = "${siteId.value}:$mediaId"
-}
-
-data class ProfileUiState(
-    val isLoading: Boolean = false,
-    val selectedFilter: LibraryMediaFilter = LibraryMediaFilter.ALL,
-    val activeSite: SiteDescriptor? = null,
-    val activeSiteSupportsAccount: Boolean = false,
-    val isIncognito: Boolean = false,
-    val webDavLastSyncAt: Long = 0L,
-    val webDavHasConflict: Boolean = false,
-    val heroItem: ProfileHeroItem? = null,
-    val continueItems: List<ProfileContinueItem> = emptyList(),
-    val shelfContinueItems: List<ProfileContinueItem> = emptyList(),
-    val watchLaterItems: List<ShelfItem> = emptyList(),
-    val unfinishedSmartShelfId: String? = null,
-    val unreadInboxCount: Int = 0,
-    val totalHistoryCount: Int = 0,
-    val tagSubscriptionCount: Int = 0,
-    val siteLabels: Map<SiteId, String> = emptyMap(),
-) {
-    val hasAnyContent: Boolean
-        get() = heroItem != null || continueItems.isNotEmpty() || watchLaterItems.isNotEmpty()
-}
 
 private data class ProfileActivitySnapshot(
     val watches: List<WatchProgress>,
@@ -266,7 +191,7 @@ class ProfileViewModel(
         val filteredWatchLater = activity.watchLater
             .filter { kindFilter == null || it.kind == kindFilter }
 
-        val heroItem = resolveHeroItem(
+        val heroItem = siteRegistry.resolveProfileHeroItem(
             continueItems = allContinue,
             watchLaterItems = filteredWatchLater,
         )
@@ -305,61 +230,4 @@ class ProfileViewModel(
         )
     }
 
-    private fun resolveHeroItem(
-        continueItems: List<ProfileContinueItem>,
-        watchLaterItems: List<ShelfItem>,
-    ): ProfileHeroItem? {
-        val topContinue = continueItems.firstOrNull()
-        if (topContinue != null) {
-            val actionLabel = when {
-                topContinue.kind.isAudio -> "继续收听"
-                topContinue.kind.isVideo -> "继续观看"
-                else -> "继续阅读"
-            }
-            return ProfileHeroItem(
-                source = ProfileHeroSource.CONTINUE_ACTIVITY,
-                siteId = topContinue.siteId,
-                siteLabel = topContinue.siteLabel,
-                mediaId = topContinue.mediaId,
-                url = topContinue.url,
-                kind = topContinue.kind,
-                title = topContinue.title,
-                coverUrl = topContinue.coverUrl,
-                progressFraction = topContinue.progressFraction.takeIf { it > 0f },
-                statusBadge = actionLabel,
-                resumeCaption = "${topContinue.siteLabel} · ${topContinue.resumeLabel}",
-                ctaLabel = actionLabel,
-                resumePage = topContinue.resumePage,
-                mediaItem = topContinue.mediaItem,
-            )
-        }
-
-        val fallback = watchLaterItems.firstOrNull { !it.completed } ?: watchLaterItems.firstOrNull()
-        if (fallback != null) {
-            val siteLabel = siteRegistry.displayNameFor(fallback.siteId)
-            val actionLabel = when {
-                fallback.kind.isAudio -> "开始收听"
-                fallback.kind.isVideo -> "开始观看"
-                else -> "开始阅读"
-            }
-            return ProfileHeroItem(
-                source = ProfileHeroSource.WATCH_LATER_FALLBACK,
-                siteId = fallback.siteId,
-                siteLabel = siteLabel,
-                mediaId = fallback.mediaId,
-                url = fallback.url,
-                kind = fallback.kind,
-                title = fallback.title,
-                coverUrl = fallback.coverUrl,
-                progressFraction = null,
-                statusBadge = "稍后看推荐",
-                resumeCaption = "$siteLabel · ${fallback.kind.displayLabel()}",
-                ctaLabel = actionLabel,
-                resumePage = 1,
-                mediaItem = fallback.toMediaItem(),
-            )
-        }
-
-        return null
-    }
 }

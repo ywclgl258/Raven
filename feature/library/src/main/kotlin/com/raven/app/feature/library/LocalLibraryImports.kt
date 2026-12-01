@@ -7,16 +7,16 @@ import com.raven.app.core.model.MediaItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal class LocalLibraryImports(
     private val scope: CoroutineScope,
     private val dispatchers: AppDispatchers,
     private val localLibraryImporter: LocalLibraryImporter,
-    private val controls: MutableStateFlow<LocalLibraryControls>,
-    private val refreshStorageInfo: () -> Unit,
+    private val state: () -> LocalImportState,
+    private val updateState: ((LocalImportState) -> LocalImportState) -> Unit,
+    private val refreshStorageInfo: () -> Unit = {},
+    private val errorFallback: String = "请重试",
 ) {
     fun importArchive(uri: Uri) = runImport("正在导入 CBZ / ZIP 压缩包…") {
         localLibraryImporter.importArchive(uri, ::updateProgress)
@@ -31,7 +31,7 @@ internal class LocalLibraryImports(
     }
 
     private fun updateProgress(progress: String) {
-        controls.update { it.copy(importState = it.importState.copy(progressMessage = progress)) }
+        updateState { it.copy(progressMessage = progress) }
     }
 
     private var importJob: Job? = null
@@ -41,52 +41,24 @@ internal class LocalLibraryImports(
         startMessage: String,
         action: suspend () -> MediaItem,
     ) {
-        if (controls.value.importState.isImporting) return
+        if (state().isImporting) return
         retryImportAction = action
         importJob = scope.launch(dispatchers.io) {
-            controls.update {
-                it.copy(
-                    importState = LocalImportState(
-                        isImporting = true,
-                        progressMessage = startMessage,
-                        canRetry = false,
-                    ),
-                )
-            }
+            updateState { LocalImportState(isImporting = true, progressMessage = startMessage) }
             try {
                 val item = action()
                 retryImportAction = null
                 refreshStorageInfo()
-                controls.update {
-                    it.copy(
-                        importState = LocalImportState(
-                            isImporting = false,
-                            lastMessage = "已导入「${item.title}」",
-                            isError = false,
-                        ),
-                    )
-                }
+                updateState { LocalImportState(lastMessage = "已导入「${item.title}」") }
             } catch (ce: CancellationException) {
-                controls.update {
-                    it.copy(
-                        importState = LocalImportState(
-                            isImporting = false,
-                            lastMessage = "已取消导入",
-                            isError = false,
-                            canRetry = retryImportAction != null,
-                        ),
-                    )
-                }
+                updateState { LocalImportState(lastMessage = "已取消导入", canRetry = retryImportAction != null) }
                 throw ce
             } catch (error: Throwable) {
-                controls.update {
-                    it.copy(
-                        importState = LocalImportState(
-                            isImporting = false,
-                            lastMessage = "导入失败：${error.message ?: "请重试"}",
-                            isError = true,
-                            canRetry = retryImportAction != null,
-                        ),
+                updateState {
+                    LocalImportState(
+                        lastMessage = "导入失败：${error.message ?: errorFallback}",
+                        isError = true,
+                        canRetry = retryImportAction != null,
                     )
                 }
             }

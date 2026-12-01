@@ -805,6 +805,51 @@ class SerialChapterNavigationTest {
         }
     }
 
+    @Test
+    fun `failed smooth append pauses scrolling and footer retry appends in place`() = runTest(mainDispatcherRule.dispatcher) {
+        val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+        val chapters = chapters()
+        val current = serialDetail(chapters[0], pageCount = 8).copy(chaptersUrl = null)
+        val next = serialDetail(chapters[1], pageCount = 8)
+        var attempts = 0
+        val viewModel = reader(
+            harness = harness,
+            detail = current,
+            persistenceScope = backgroundScope,
+            chapterLoader = SerialChapterLoader { _, _ -> chapters },
+            pageLoader = FakeReaderPageLoader(
+                detailLoader = { _, mediaId, _, _ ->
+                    val detail = if (mediaId == next.item.id) {
+                        if (attempts++ == 0) error("暂时无法加载")
+                        next
+                    } else {
+                        current
+                    }
+                    OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false)
+                },
+            ),
+        )
+        advanceUntilIdle()
+        viewModel.setReadingMode(ReaderMode.STRIP)
+        viewModel.events.test {
+            viewModel.setSmoothStripScroll(true)
+            viewModel.onStripEndReached()
+            advanceUntilIdle()
+            assertEquals("暂时无法加载", viewModel.uiState.value.appendNextChapterError)
+            assertFalse(viewModel.uiState.value.smoothStripScroll)
+            assertEquals("下一话加载失败，连续滚动已暂停", viewModel.uiState.value.snackbarMessage)
+            assertFalse(viewModel.uiState.value.isAppendingNextChapter)
+            assertEquals(1, attempts)
+
+            viewModel.retryAppendNextChapter()
+            advanceUntilIdle()
+            assertEquals(2, attempts)
+            assertNull(viewModel.uiState.value.appendNextChapterError)
+            assertEquals(listOf(next.item.id), viewModel.uiState.value.appendedChapters.map { it.mediaId })
+            expectNoEvents()
+        }
+    }
+
     private fun reader(
         harness: ReaderTestHarness,
         detail: GalleryDetail,

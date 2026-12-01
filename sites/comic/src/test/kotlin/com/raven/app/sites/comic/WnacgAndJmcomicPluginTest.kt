@@ -104,7 +104,7 @@ class WnacgAndJmcomicPluginTest {
         assertEquals(SiteNetworkProfile.DESKTOP_WINDOWS_UA, plugin.descriptor.networkProfile.userAgent)
 
         // Latest feed with pagination
-        val latest = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.WNACG, page = 1))
+        val latest = plugin.feedSource.loadFeed(FeedRequest(SiteId.WNACG, page = 1))
         assertEquals(1, latest.items.size)
         assertEquals("77777", latest.items.single().id)
         assertEquals(24, latest.items.single().pageCount)
@@ -116,18 +116,18 @@ class WnacgAndJmcomicPluginTest {
         assertEquals(SiteNetworkProfile.DESKTOP_WINDOWS_UA, http.recordedRequests.last().headers["User-Agent"])
 
         // Chinese language filter -> cate-1
-        val cn = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.WNACG, language = ComicLanguage.CHINESE))
+        val cn = plugin.feedSource.loadFeed(FeedRequest(SiteId.WNACG, language = ComicLanguage.CHINESE))
         assertEquals(listOf("80002", "80000"), cn.items.map { it.id })
 
         // Dual language filter merges cate-1 and cate-12 descending by numeric ID
-        val dual = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.WNACG, language = ComicLanguage.CHINESE_AND_JAPANESE))
+        val dual = plugin.feedSource.loadFeed(FeedRequest(SiteId.WNACG, language = ComicLanguage.CHINESE_AND_JAPANESE))
         assertEquals(listOf("80003", "80002", "80001", "80000"), dual.items.map { it.id })
 
         // Author search and tag browse
-        val authorRes = plugin.searchSource!!.search(FeedRequest(SiteId.WNACG, query = "demo author", scope = SearchScope.AUTHOR))
+        val authorRes = plugin.searchSource.search(FeedRequest(SiteId.WNACG, query = "demo author", scope = SearchScope.AUTHOR))
         assertEquals("77778", authorRes.items.single().id)
 
-        val tagRes = plugin.searchSource!!.search(FeedRequest(SiteId.WNACG, query = "全彩", scope = SearchScope.TAG))
+        val tagRes = plugin.searchSource.search(FeedRequest(SiteId.WNACG, query = "全彩", scope = SearchScope.TAG))
         assertEquals("77779", tagRes.items.single().id)
     }
 
@@ -138,7 +138,7 @@ class WnacgAndJmcomicPluginTest {
         http.onUrlText("https://www.wnacg.com/photos-gallery-aid-77777.html", wnacgReaderHtmlWithWriteln)
 
         val plugin = WnacgSitePlugin(http)
-        val detail = plugin.gallerySource!!.loadGalleryDetail("https://wnacg.com/photos-slide-aid-77777.html")
+        val detail = plugin.gallerySource.loadGalleryDetail("https://wnacg.com/photos-slide-aid-77777.html")
         assertEquals("77777", detail.item.id)
         assertEquals(2, detail.pageCount) // shoucang.jpg stripped!
         assertEquals("https://img2.wnimg1.ru/data/77777/001.jpg", detail.pages[0].imageUrl)
@@ -147,11 +147,11 @@ class WnacgAndJmcomicPluginTest {
         assertEquals("UploaderDemo", detail.authors.single().name)
         assertEquals("全彩", detail.tags.single().label)
 
-        val page2 = plugin.gallerySource!!.resolvePageImage("https://www.wnacg.com/photos-index-aid-77777.html#2")
+        val page2 = plugin.gallerySource.resolvePageImage("https://www.wnacg.com/photos-index-aid-77777.html#2")
         assertEquals(2, page2.index)
         assertEquals("https://img5.qy0.ru/data/77777/002.webp", page2.imageUrl)
 
-        val resolver = plugin.linkResolver!!
+        val resolver = plugin.linkResolver
         assertEquals(
             ResolvedLink.Gallery(SiteId.WNACG, "77777", "https://www.wnacg.com/photos-index-aid-77777.html#2", pageIndex = 2),
             resolver.resolve("https://wnacg.com/photos-gallery-aid-77777.html#2"),
@@ -241,7 +241,7 @@ class WnacgAndJmcomicPluginTest {
         )
 
         // First call probes jmcomic-zzz.one (challenge) -> fails over to 18comic.ink
-        val feed1 = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.JMCOMIC, page = 1))
+        val feed1 = plugin.feedSource.loadFeed(FeedRequest(SiteId.JMCOMIC, page = 1))
         assertEquals(1, feed1.items.size)
         assertEquals("500001", feed1.items.single().id)
         assertTrue(feed1.hasMore)
@@ -251,7 +251,7 @@ class WnacgAndJmcomicPluginTest {
         // Second call within 10-min lease uses 18comic.ink directly without re-probing jmcomic-zzz.one
         val beforeCount = http.recordedRequests.size
         now += 5 * 60 * 1000L
-        plugin.feedSource!!.loadFeed(FeedRequest(SiteId.JMCOMIC, page = 1))
+        plugin.feedSource.loadFeed(FeedRequest(SiteId.JMCOMIC, page = 1))
         val newRequests = http.recordedRequests.drop(beforeCount)
         assertEquals(1, newRequests.size)
         assertTrue(newRequests.single().url.startsWith("https://18comic.ink/"))
@@ -259,13 +259,13 @@ class WnacgAndJmcomicPluginTest {
         // Changing routeKey invalidates lease immediately and re-probes
         http.routeKey = "route-wifi-2"
         val beforeRouteChange = http.recordedRequests.size
-        plugin.feedSource!!.loadFeed(FeedRequest(SiteId.JMCOMIC, page = 1))
+        plugin.feedSource.loadFeed(FeedRequest(SiteId.JMCOMIC, page = 1))
         assertTrue(http.recordedRequests.drop(beforeRouteChange).any { it.url.startsWith("https://jmcomic-zzz.one/") })
 
         // Advancing clock past 10-minute lease expires lease and re-probes
         now += 11 * 60 * 1000L
         val beforeExpiry = http.recordedRequests.size
-        plugin.feedSource!!.loadFeed(FeedRequest(SiteId.JMCOMIC, page = 1))
+        plugin.feedSource.loadFeed(FeedRequest(SiteId.JMCOMIC, page = 1))
         assertTrue(http.recordedRequests.drop(beforeExpiry).any { it.url.startsWith("https://jmcomic-zzz.one/") })
     }
 
@@ -286,7 +286,7 @@ class WnacgAndJmcomicPluginTest {
         assertSame(JmcomicStripMath, plugin.imageUnscrambler)
 
         // Load multi-chapter album detail
-        val detail = plugin.gallerySource!!.loadGalleryDetail("https://18comic.ink/album/500001/title")
+        val detail = plugin.gallerySource.loadGalleryDetail("https://18comic.ink/album/500001/title")
         assertEquals("500001", detail.item.id)
         assertEquals("https://jmcomic-zzz.one/album/500001#chapters", detail.chaptersUrl)
         assertEquals(2, detail.pageCount)
@@ -302,13 +302,13 @@ class WnacgAndJmcomicPluginTest {
         assertNull(detail.pages[1].unscrambleSeed)
 
         // Resolve #chapters link and load chapters feed
-        val resolver = plugin.linkResolver!!
+        val resolver = plugin.linkResolver
         assertEquals(
             "https://jmcomic-zzz.one/album/500001#chapters",
             resolver.canonicalize("https://18comic.vip/album/500001#chapters"),
         )
         val chaptersLink = resolver.resolve("https://18comic.vip/album/500001#chapters") as ResolvedLink.Feed
-        val chapterFeed = plugin.feedSource!!.loadFeed(chaptersLink.request)
+        val chapterFeed = plugin.feedSource.loadFeed(chaptersLink.request)
         assertEquals(2, chapterFeed.items.size)
         assertEquals("chapter-500010", chapterFeed.items[0].id)
         assertEquals("chapter-500011", chapterFeed.items[1].id)
@@ -377,7 +377,7 @@ class WnacgAndJmcomicPluginTest {
         }
         val plugin = JmcomicSitePlugin(http)
         try {
-            plugin.feedSource!!.loadFeed(FeedRequest(SiteId.JMCOMIC))
+            plugin.feedSource.loadFeed(FeedRequest(SiteId.JMCOMIC))
             fail("Expected SiteException.Network when all mirrors fail with invalid redirect")
         } catch (_: SiteException.Network) {
             // expected
@@ -439,7 +439,7 @@ class WnacgAndJmcomicPluginTest {
             )
         }
         val jmWithDynamicCdn = JmcomicSitePlugin(http)
-        val feed = jmWithDynamicCdn.feedSource!!.loadFeed(FeedRequest(SiteId.JMCOMIC))
+        val feed = jmWithDynamicCdn.feedSource.loadFeed(FeedRequest(SiteId.JMCOMIC))
         assertEquals("https://cdn-msp9.jmcomic-zzz.org/media/albums/500001_3x4.jpg", feed.items.single().coverUrl)
 
         val wnacgHttp = FakeHttpClientAdapter()
@@ -450,7 +450,7 @@ class WnacgAndJmcomicPluginTest {
             )
         }
         val wnacg = WnacgSitePlugin(wnacgHttp)
-        val wFeed = wnacg.feedSource!!.loadFeed(FeedRequest(SiteId.WNACG))
+        val wFeed = wnacg.feedSource.loadFeed(FeedRequest(SiteId.WNACG))
         assertEquals("https://t7.wnimg1.ru/data/cover/909.jpg", wFeed.items.single().coverUrl)
         assertTrue(wnacg.descriptor.matchesMediaHost("t7.wnimg1.ru"))
         assertTrue(jmWithDynamicCdn.descriptor.matchesMediaHost("cdn-msp9.jmcomic-zzz.org"))
@@ -463,7 +463,7 @@ class WnacgAndJmcomicPluginTest {
             FakeHttpClientAdapter.htmlResponse(req.url, "bad gateway", code = 502)
         }
         val jm = JmcomicSitePlugin(http)
-        val err = runCatching { jm.feedSource!!.loadFeed(FeedRequest(SiteId.JMCOMIC)) }.exceptionOrNull()
+        val err = runCatching { jm.feedSource.loadFeed(FeedRequest(SiteId.JMCOMIC)) }.exceptionOrNull()
         assertTrue(err is SiteException.Network)
         // Before fix, 4 candidates each re-probed all 4 candidates (up to 16 probes + 4 calls = 20 requests).
         // With bounded single initial probe + candidate loop, total requests stay <= 8.
@@ -493,7 +493,7 @@ class WnacgAndJmcomicPluginTest {
             pageCount = 2,
             pages = emptyList(),
         )
-        val resolved = jmFallback.gallerySource!!.loadGalleryPage(detailWithoutPages, pageIndex = 1, forceReload = true)
+        val resolved = jmFallback.gallerySource.loadGalleryPage(detailWithoutPages, pageIndex = 1, forceReload = true)
         assertEquals("https://cdn-msp.18comic.ink/media/photos/888001/00001.webp", resolved.imageUrl)
     }
 
@@ -536,12 +536,12 @@ class WnacgAndJmcomicPluginTest {
         val jm = JmcomicSitePlugin(http)
         assertTrue(jm.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.LISTING_TAGS))
 
-        val feed = jm.feedSource!!.loadFeed(FeedRequest(SiteId.JMCOMIC))
+        val feed = jm.feedSource.loadFeed(FeedRequest(SiteId.JMCOMIC))
         val card = feed.items.single()
         assertEquals(listOf("漢化", "巨乳"), card.tags.map { it.label })
         assertEquals("AuthorA", card.author?.name)
 
-        val detail = jm.gallerySource!!.loadGalleryDetail("https://jmcomic-zzz.one/album/555001")
+        val detail = jm.gallerySource.loadGalleryDetail("https://jmcomic-zzz.one/album/555001")
         assertEquals(listOf("漢化", "觸手"), detail.tags.map { it.label })
         assertEquals(listOf("漢化", "觸手"), detail.item.tags.map { it.label })
         assertEquals("AuthorA", detail.authors.single().name)

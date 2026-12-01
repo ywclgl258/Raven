@@ -1,0 +1,56 @@
+package com.raven.app.feature.library
+
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteId
+
+/** Time window applied before aggregating [StatsUiState]. */
+enum class StatsTimeRange(val label: String, private val lookbackMs: Long?, internal val bucketDays: Int) {
+    ALL("全部", null, 14),
+    LAST_7_DAYS("近 7 天", 7L * DAY_MILLIS, 7),
+    LAST_30_DAYS("近 30 天", 30L * DAY_MILLIS, 30);
+
+    internal fun startEpochMs(nowMs: Long): Long? = lookbackMs?.let { nowMs - it }
+}
+
+/** Per-site activity breakdown shown in [StatsScreen]. */
+data class SiteActivityStat(
+    val siteId: SiteId,
+    val siteName: String,
+    val watchedCount: Int,
+    val watchDurationMs: Long,
+    val readCount: Int,
+    val readPages: Int,
+    val favoriteCount: Int,
+    val completedDownloads: Int,
+) {
+    val totalInteractions: Int get() = watchedCount + readCount + favoriteCount + completedDownloads
+}
+
+/** Localized tag frequency aggregated from cached tags of engaged works. */
+data class TagFrequencyStat(val slug: String, val label: String, val count: Int)
+
+/** Media-kind share item for the segmented distribution bar on [StatsScreen]. */
+data class StatsMediaKindShare(val kind: MediaKind, val label: String, val count: Int, val fraction: Float)
+
+/** Daily interaction bucket for the activity chart on [StatsScreen]. */
+data class StatsDailyActivityPoint(val dayStartEpochMs: Long, val label: String, val count: Int)
+
+data class StatsUiState(
+    val isLoading: Boolean = true,
+    val selectedRange: StatsTimeRange = StatsTimeRange.ALL,
+    val hasAnyData: Boolean = false,
+    val totalWatchDurationMs: Long = 0L,
+    val totalWatchedCount: Int = 0,
+    val completedWatchCount: Int = 0,
+    val totalReadPages: Int = 0,
+    val totalReadCount: Int = 0,
+    val completedReadCount: Int = 0,
+    val favoriteCount: Int = 0,
+    val shelfCount: Int = 0,
+    val downloadCompletedCount: Int = 0,
+    val downloadTotalBytes: Long = 0L,
+    val siteBreakdowns: List<SiteActivityStat> = emptyList(),
+    val topTags: List<TagFrequencyStat> = emptyList(),
+    val mediaKindShares: List<StatsMediaKindShare> = emptyList(),
+    val dailyActivity: List<StatsDailyActivityPoint> = emptyList(),
+)

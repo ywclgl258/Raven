@@ -71,19 +71,24 @@ internal fun StripEndEffect(
     scrollTouch: StripScrollTouch?,
     onEndReached: () -> Unit,
 ) {
-    val currentCanStopAtSerialEnd by rememberUpdatedState(!uiState.isSerialComic || (uiState.hasReachedFinalSerialChapter && uiState.nextStripChapter == null && !uiState.isAppendingNextChapter))
+    val currentOnEndReached by rememberUpdatedState(onEndReached)
+    // The catalog and append status can change while the viewport is stationary at the footer.
+    val shouldHandleSerialEnd =
+        uiState.hasReachedFinalSerialChapter || (scrollTouch != null &&
+            (uiState.nextStripChapter != null || uiState.appendNextChapterError != null || uiState.chapterListError != null))
+    val canHandleEnd by rememberUpdatedState(
+        !uiState.isSerialComic || (!uiState.isAppendingNextChapter && shouldHandleSerialEnd),
+    )
 
     LaunchedEffect(listState, stripEntries, scrollTouch) {
         snapshotFlow {
             val totalCount = listState.layoutInfo.totalItemsCount
-            totalCount > 0 &&
+            canHandleEnd && totalCount > 0 &&
                 (listState.isScrollInProgress || scrollTouch != null) &&
                 !listState.canScrollForward &&
                 (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= totalCount - 1
         }.collect { atEnd ->
-            // When smooth auto-scroll reaches the chapter bottom, invoke onEndReached so serial
-            // comics seamlessly append the next chapter instead of stalling forever at the footer.
-            if (atEnd && (currentCanStopAtSerialEnd || scrollTouch != null)) onEndReached()
+            if (atEnd) currentOnEndReached()
         }
     }
 }

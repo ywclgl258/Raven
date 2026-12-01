@@ -32,7 +32,7 @@ internal fun HistoryUndoEffect(
             duration = SnackbarDuration.Long,
         )
         when (result) {
-            SnackbarResult.ActionPerformed -> viewModel.undoLastRemoval()
+            SnackbarResult.ActionPerformed -> viewModel.undoLastRemoval(expectedToken = token)
             SnackbarResult.Dismissed -> viewModel.dismissUndo(expectedToken = token)
         }
     }

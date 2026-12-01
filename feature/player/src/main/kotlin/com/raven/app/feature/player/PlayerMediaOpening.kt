@@ -1,0 +1,137 @@
+package com.raven.app.feature.player
+
+import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.PlaybackPreferences
+import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+internal class PlayerMediaOpening(
+    private val session: PlayerSessionState,
+    private val playback: PlayerPlaybackPort,
+    private val mediaLoader: PlayerMediaLoader,
+    private val progressPolicy: PlayerProgressPolicy,
+    private val queue: PlayerQueueController,
+    private val cast: PlayerCastController,
+    private val subtitles: PlayerSubtitles,
+    private val privateLibrary: PrivateLibraryAccess?,
+) {
+    private var loadJob: Job? = null
+    private val activeTarget = session.activeTarget
+    private val localState = session.localState
+
+    fun canOpenMedia(siteId: SiteId, mediaId: String): Boolean =
+        privateLibrary == null || privateLibrary.snapshot()?.allowsMedia(siteId, mediaId) == true
+
+    fun open(args: PlayerLaunchArgs, forceReload: Boolean, flushSameTargetFirst: Boolean = false) {
+        if (!canOpenMedia(args.siteId, args.mediaId)) {
+            queue.switchInFlightKey = null
+            session.postNotice("请先解锁私密空间")
+            return
+        }
+        val previousTarget = activeTarget.value
+        if (!forceReload && previousTarget != null && previousTarget == args && localState.value.loadError == null) {
+            return
+        }
+
+        queue.clearCountdown()
+        val switchingMedia = previousTarget != null && previousTarget.compositeKey != args.compositeKey
+        // Clear the old source's error before it can affect the new load.
+        if (switchingMedia) {
+            playback.pause()
+            playback.clearLoop()
+            playback.clearPlaybackError()
+            subtitles.resetOffset()
+            cast.stop(showMessage = false)
+        }
+        cancel()
+        subtitles.cancel()
+        mediaLoader.cancelPendingWork()
+
+        val pendingQueueSwitch = queue.switchInFlightKey
+        loadJob = session.scope.launch {
+            if (previousTarget != null && (switchingMedia || flushSameTargetFirst)) {
+                try {
+                    progressPolicy.flush(previousTarget)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (error: Exception) {
+                    RavenLog.w("Player", "Unable to save previous playback progress (${error.javaClass.simpleName})")
+                }
+            }
+            mediaLoader.closeSeekPreview()
+            progressPolicy.reset()
+
+            val normalizedArgs = mediaLoader.normalizeArgs(args)
+            if (!canOpenMedia(normalizedArgs.siteId, normalizedArgs.mediaId)) {
+                queue.switchInFlightKey = null
+                session.postNotice("请先解锁私密空间")
+                return@launch
+            }
+            val siteDisplay = mediaLoader.siteDisplayName(normalizedArgs.siteId)
+            if (previousTarget?.siteId != normalizedArgs.siteId) {
+                session.effectivePlaybackPrefs.value = PlaybackPreferences(siteId = normalizedArgs.siteId)
+            }
+            activeTarget.value = normalizedArgs
+            localState.update { state ->
+                state.copy(
+                    isLoadingDetail = true,
+                    detail = null,
+                    loadError = null,
+                    requiresAuth = false,
+                    siteDisplayName = siteDisplay,
+                    isTemporarySpeedActive = false,
+                    isTemporarySpeedLocked = false,
+                    resumedFromMs = null,
+                    hasSeekPreview = false,
+                    localNotice = null,
+                    isRefreshingExpiredStream = false,
+                    autoFullscreenTriggeredForKey = null,
+                    activeCastDevice = null,
+                    activeSkipRule = if (switchingMedia) null else state.activeSkipRule,
+                    activeSkipSeriesKey = if (switchingMedia) "" else state.activeSkipSeriesKey,
+                    activeSkipPrompt = null,
+                    dismissedIntroForKey = if (switchingMedia) null else state.dismissedIntroForKey,
+                    dismissedOutroForKey = if (switchingMedia) null else state.dismissedOutroForKey,
+                    autoSkippedIntroForKey = if (switchingMedia) null else state.autoSkippedIntroForKey,
+                )
+            }
+            if (previousTarget != null && previousTarget.compositeKey != normalizedArgs.compositeKey) {
+                session.sideEffects.tryEmit(PlayerSideEffect.ActiveMediaChanged(normalizedArgs))
+            }
+            try {
+                mediaLoader.load(normalizedArgs)
+                if (!session.latestAppSettings.value.isIncognitoForSite(normalizedArgs.siteId) && localState.value.loadError == null) {
+                    activeTarget.value?.let { subtitles.loadExternalSubtitle(it, null) }
+                }
+            } finally {
+                if (queue.switchInFlightKey == pendingQueueSwitch) queue.switchInFlightKey = null
+            }
+        }
+    }
+
+    fun retryLoad() {
+        val target = activeTarget.value ?: return
+        playback.clearPlaybackError()
+        open(target.copy(startPositionMs = null), forceReload = true, flushSameTargetFirst = true)
+    }
+
+    fun selectRelatedVideo(item: MediaItem) {
+        if (!item.kind.isVideo) return
+        val nextArgs = PlayerLaunchArgs.fromMediaItem(
+            item = item,
+            autoplay = true,
+            offlineOnly = false,
+            queueToken = null,
+        )
+        open(nextArgs, forceReload = true)
+    }
+
+    fun cancel() {
+        loadJob?.cancel()
+    }
+}

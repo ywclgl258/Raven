@@ -132,6 +132,24 @@ class PrivacyAndWebDavStoreTest {
     }
 
     @Test
+    fun `webdav normalization preserves raw query and fragment suffixes`() {
+        val store = WebDavCredentialStore(SoftwareAesGcmVaultCipher(), InMemoryVaultStorage())
+        val config = WebDavConfig(
+            endpointUrl = " https://dav.example.com:8443/a%2fb///?path=folder%2F/&view=raw/ ",
+            username = "alice",
+            password = "test-password",
+            backupPassphrase = "test-backup-passphrase",
+        )
+        val expectedUrl = "https://dav.example.com:8443/a%2fb?path=folder%2F/&view=raw/"
+        val saved = store.save(config)
+        assertEquals(expectedUrl, saved.endpointUrl)
+        assertEquals(saved, store.load())
+
+        val withFragment = config.copy(endpointUrl = "${config.endpointUrl.trim()}#hint/?")
+        assertEquals("$expectedUrl#hint/?", WebDavCredentialStore.validateAndNormalize(withFragment).endpointUrl)
+    }
+
+    @Test
     fun `webdav credential store enforces https, password policy, safe filenames, and encryption`() {
         val storage = InMemoryVaultStorage()
         val cipher = SoftwareAesGcmVaultCipher()

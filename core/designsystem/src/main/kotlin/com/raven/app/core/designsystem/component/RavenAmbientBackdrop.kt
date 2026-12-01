@@ -175,7 +175,7 @@ private fun Modifier.ravenAmbientBackdrop(
 
     onDrawBehind {
         val t = time.value
-        if (useAgsl && fluidShader != null) {
+        if (useAgsl) {
             val uniforms = resolveFluidGlowUniforms(
                 width = size.width,
                 height = size.height,

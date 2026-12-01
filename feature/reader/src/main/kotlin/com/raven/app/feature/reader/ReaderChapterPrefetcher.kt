@@ -16,7 +16,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.coroutineContext
 
 /** Direction of a serial-chapter step; `null` means an explicit chapter was requested. */
 internal enum class SerialChapterDirection {
@@ -24,12 +23,7 @@ internal enum class SerialChapterDirection {
     NEXT,
 }
 
-/**
- * Serial chapter list + next-chapter prefetch for the continuous STRIP reader.
- *
- * Owns the chapter-list job, the "adjacent chapters are prepared" flag and the append job that
- * loads the next chapter detail into [ReaderAppendedChapterCache].
- */
+/** Owns the chapter list, warmed next chapter, and append job for continuous STRIP reading. */
 internal class ReaderChapterPrefetcher(
     private val scope: CoroutineScope,
     private val dispatchers: AppDispatchers,
@@ -209,10 +203,7 @@ internal class ReaderChapterPrefetcher(
         }.also { warmJob = it }
     }
 
-    /**
-     * Seamlessly loads the next serial chapter and appends it to the continuous STRIP stream
-     * without reloading or interrupting the active reader viewport.
-     */
+    /** Appends the next chapter without reloading the active viewport. */
     fun preloadNextSerialChapterIfNeeded(forceRetry: Boolean = false) {
         val state = uiState()
         if (offlineOnly || !state.isSerialComic || state.preferences.mode != ReaderMode.STRIP || isInvalidSiteId) return
@@ -229,28 +220,12 @@ internal class ReaderChapterPrefetcher(
                 val tail = uiState()
                 val target = tail.nextStripChapter ?: return@launch
                 if (target.id == mediaId || tail.appendedChapters.any { it.mediaId == target.id }) return@launch
-                val preparedChapter = warmChapter(target, forceRetry).await() ?: return@launch
-                if (uiState().isChapterTransitionLoading || uiState().preferences.mode != ReaderMode.STRIP) return@launch
-                val (item, snapshot, links, preferOriginal) = preparedChapter
-                val nextDetail = snapshot.detail
-                val nextPages = (1..maxOf(nextDetail.pageCount, nextDetail.pages.size)).toList()
-                val ratioMap = chapters.ratiosFor(item.id)
-                for (page in nextDetail.pages) {
-                    val width = page.width ?: continue
-                    val height = page.height ?: continue
-                    if (width > 0 && height > 0) ratioMap.putIfAbsent(page.index, width.toFloat() / height)
+                val preparedChapter = checkNotNull(warmChapter(target, forceRetry).await()) {
+                    uiState().appendNextChapterError ?: "下一话加载失败"
                 }
-                val newChapter = SerialStripChapter(
-                    mediaId = item.id,
-                    title = item.title.ifBlank { nextDetail.item.title },
-                    url = item.url,
-                    detail = nextDetail,
-                    sourceRoot = snapshot.sourceRoot,
-                    pageNumbers = nextPages,
-                    pageAspectRatios = ratioMap.toMap(),
-                    preparedPageLinks = links,
-                    preparedPreferOriginal = preferOriginal,
-                )
+                val latest = uiState()
+                if (latest.nextStripChapter != target || latest.isChapterTransitionLoading || latest.preferences.mode != ReaderMode.STRIP) return@launch
+                val newChapter = chapters.fromPrepared(preparedChapter)
                 update {
                     val hasAnotherAfter = it.chapters.getOrNull(tail.stripTailChapterIndex + 2)?.url?.isNotBlank() == true
                     it.copy(appendedChapters = it.appendedChapters + newChapter, hasReachedFinalSerialChapter = !hasAnotherAfter)
@@ -263,6 +238,7 @@ internal class ReaderChapterPrefetcher(
                     it.copy(
                         appendNextChapterError = error.message?.takeIf(String::isNotBlank) ?: "下一话加载失败",
                         smoothStripScroll = false,
+                        snackbarMessage = if (it.smoothStripScroll) "下一话加载失败，连续滚动已暂停" else it.snackbarMessage,
                     )
                 }
             } finally {
@@ -270,6 +246,4 @@ internal class ReaderChapterPrefetcher(
             }
         }
     }
-
-
 }

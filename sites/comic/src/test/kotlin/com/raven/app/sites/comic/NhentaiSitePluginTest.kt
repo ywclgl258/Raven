@@ -80,7 +80,7 @@ class NhentaiSitePluginTest {
         )
 
         val plugin = NhentaiSitePlugin(http, clockMs = { now })
-        val feed1 = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.NHENTAI, page = 1))
+        val feed1 = plugin.feedSource.loadFeed(FeedRequest(SiteId.NHENTAI, page = 1))
         assertEquals(1, feed1.items.size)
         assertEquals("https://t1.nhentai.net/galleries/8001/thumb.webp", feed1.items.single().coverUrl)
         assertEquals(5, feed1.totalPages)
@@ -88,13 +88,13 @@ class NhentaiSitePluginTest {
 
         // Second call within 30 minutes reuses cached /api/v2/cdn
         now += 10 * 60 * 1000L
-        plugin.feedSource!!.loadFeed(FeedRequest(SiteId.NHENTAI, page = 1))
+        plugin.feedSource.loadFeed(FeedRequest(SiteId.NHENTAI, page = 1))
         val cdnCallsBeforeExpiry = http.recordedRequests.count { it.url.endsWith("/api/v2/cdn") }
         assertEquals(1, cdnCallsBeforeExpiry)
 
         // After 30 minutes CDN is re-fetched
         now += 25 * 60 * 1000L
-        plugin.feedSource!!.loadFeed(FeedRequest(SiteId.NHENTAI, page = 1))
+        plugin.feedSource.loadFeed(FeedRequest(SiteId.NHENTAI, page = 1))
         val cdnCallsAfterExpiry = http.recordedRequests.count { it.url.endsWith("/api/v2/cdn") }
         assertEquals(2, cdnCallsAfterExpiry)
     }
@@ -118,13 +118,13 @@ class NhentaiSitePluginTest {
         val plugin = NhentaiSitePlugin(http)
 
         // Popular today array response
-        val popular = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.NHENTAI, section = "popular"))
+        val popular = plugin.feedSource.loadFeed(FeedRequest(SiteId.NHENTAI, section = "popular"))
         assertEquals(1, popular.items.size)
         assertEquals("7001", popular.items.single().id)
         assertFalse(popular.hasMore)
 
         // Search with artist scope + advanced filters
-        plugin.searchSource!!.search(
+        plugin.searchSource.search(
             FeedRequest(
                 siteId = SiteId.NHENTAI,
                 query = "artist_a",
@@ -180,7 +180,7 @@ class NhentaiSitePluginTest {
         assertEquals("pages:>0 -tag:guro", pureExcludeUrl.queryParameter("query"))
 
         // Gallery detail deduplicates cover/page extensions and rotates image_servers
-        val detail = plugin.gallerySource!!.loadGalleryDetail("https://nhentai.net/g/550001/")
+        val detail = plugin.gallerySource.loadGalleryDetail("https://nhentai.net/g/550001/")
         val shared = plugin.linkResolver.resolve("https://nhentai.net/g/550001/2/") as ResolvedLink.Gallery
         val sharedDetail = plugin.gallerySource.loadGalleryDetail(shared.canonicalUrl)
         assertEquals(detail.item.id, sharedDetail.item.id)
@@ -218,7 +218,7 @@ class NhentaiSitePluginTest {
         val plugin = NhentaiSitePlugin(http)
 
         // Page 1 returns 24 items sorted strictly descending by ID
-        val page1 = plugin.feedSource!!.loadFeed(
+        val page1 = plugin.feedSource.loadFeed(
             FeedRequest(SiteId.NHENTAI, language = ComicLanguage.CHINESE_AND_JAPANESE, page = 1),
         )
         assertEquals(24, page1.items.size)
@@ -234,7 +234,7 @@ class NhentaiSitePluginTest {
         assertTrue(ComicUrl.requireParse(streamBReq.url).queryParameter("query")!!.contains("language:japanese -language:chinese"))
 
         // Page 2 resumes from cursor and delivers remaining 6 items
-        val page2 = plugin.feedSource!!.loadFeed(
+        val page2 = plugin.feedSource.loadFeed(
             FeedRequest(SiteId.NHENTAI, language = ComicLanguage.CHINESE_AND_JAPANESE, page = 2, cursor = page1.nextCursor),
         )
         assertEquals(6, page2.items.size)
@@ -253,13 +253,13 @@ class NhentaiSitePluginTest {
         )
         val plugin = NhentaiSitePlugin(http)
         try {
-            plugin.feedSource!!.loadFeed(FeedRequest(SiteId.NHENTAI))
+            plugin.feedSource.loadFeed(FeedRequest(SiteId.NHENTAI))
             fail("Expected SiteException.RateLimited")
         } catch (e: SiteException.RateLimited) {
             assertEquals(45L, e.retryAfterSeconds)
         }
 
-        val resolver = plugin.linkResolver!!
+        val resolver = plugin.linkResolver
         assertEquals(
             ResolvedLink.Gallery(SiteId.NHENTAI, "177013", "https://nhentai.net/g/177013/"),
             resolver.resolve("https://nhentai.net/g/177013/"),
@@ -315,7 +315,7 @@ class NhentaiSitePluginTest {
             """.trimIndent(),
         )
         val plugin = NhentaiSitePlugin(http)
-        val page = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.NHENTAI, page = 1))
+        val page = plugin.feedSource.loadFeed(FeedRequest(SiteId.NHENTAI, page = 1))
         assertEquals(listOf("123"), page.items.map { it.id })
     }
 
@@ -327,7 +327,7 @@ class NhentaiSitePluginTest {
             FakeHttpClientAdapter.htmlResponse(req.url, """{"num_pages": 1, "result": []}""")
         }
         val plugin = NhentaiSitePlugin(http)
-        plugin.searchSource!!.search(FeedRequest(SiteId.NHENTAI, query = "artist:shindo l", scope = SearchScope.AUTHOR))
+        plugin.searchSource.search(FeedRequest(SiteId.NHENTAI, query = "artist:shindo l", scope = SearchScope.AUTHOR))
         val searchReq = http.recordedRequests.first { it.url.contains("/api/v2/search") }
         val qParam = ComicUrl.requireParse(searchReq.url).queryParameter("query")
         assertEquals("""artist:"shindo l"""", qParam)
@@ -337,18 +337,18 @@ class NhentaiSitePluginTest {
             """{"id":500,"media_id":"999","title":{"english":"Bad Media"},"num_pages":1,"pages":[{"path":"galleries/888/1.jpg"}],"tags":[]}""",
         )
         assertTrue(
-            runCatching { plugin.gallerySource!!.loadGalleryDetail("https://nhentai.net/g/500/") }
+            runCatching { plugin.gallerySource.loadGalleryDetail("https://nhentai.net/g/500/") }
                 .exceptionOrNull() is SiteException.ParseError,
         )
 
         http.onUrlText("https://nhentai.net/api/v2/galleries/401", "unauthorized", code = 401)
         assertTrue(
-            runCatching { plugin.gallerySource!!.loadGalleryDetail("https://nhentai.net/g/401/") }
+            runCatching { plugin.gallerySource.loadGalleryDetail("https://nhentai.net/g/401/") }
                 .exceptionOrNull() is SiteException.AuthRequired,
         )
 
         http.onUrlText("https://nhentai.net/api/v2/galleries/403", "<html>Just a moment...</html>", code = 403)
-        val err403 = runCatching { plugin.gallerySource!!.loadGalleryDetail("https://nhentai.net/g/403/") }.exceptionOrNull()
+        val err403 = runCatching { plugin.gallerySource.loadGalleryDetail("https://nhentai.net/g/403/") }.exceptionOrNull()
         assertTrue(err403 is SiteException.Forbidden && err403.isChallenge)
     }
 
@@ -363,7 +363,7 @@ class NhentaiSitePluginTest {
         assertTrue(plugin.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.SERVER_EXCLUDE_TAGS))
         assertFalse(plugin.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.LISTING_TAGS))
 
-        plugin.feedSource!!.loadHome(ComicLanguage.ALL, listOf("big breasts", "guro"))
+        plugin.feedSource.loadHome(ComicLanguage.ALL, listOf("big breasts", "guro"))
         val searchReq = http.recordedRequests.first { it.url.contains("/api/v2/search") }
         val qParam = ComicUrl.requireParse(searchReq.url).queryParameter("query")
         assertEquals("""pages:>0 -tag:"big breasts" -tag:guro""", qParam)

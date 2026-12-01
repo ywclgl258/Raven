@@ -162,7 +162,7 @@ class HitomiSitePluginTest {
         val plugin = HitomiSitePlugin(http)
 
         // Page 1 requests Range: bytes=0-47, skips deleted gallery 990 gracefully
-        val page1 = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.HITOMI, page = 1))
+        val page1 = plugin.feedSource.loadFeed(FeedRequest(SiteId.HITOMI, page = 1))
         val firstRangeReq = http.recordedRequests.first { it.url.endsWith("index-all.nozomi") }
         assertEquals("bytes=0-47", firstRangeReq.rangeHeader)
         assertEquals(2, page1.totalPages)
@@ -170,20 +170,20 @@ class HitomiSitePluginTest {
         assertEquals(11, page1.items.size) // 12 minus 404 gallery 990
 
         // Page 2 requests Range: bytes=48-95
-        val page2 = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.HITOMI, page = 2))
+        val page2 = plugin.feedSource.loadFeed(FeedRequest(SiteId.HITOMI, page = 2))
         val secondRangeReq = http.recordedRequests.last { it.url.endsWith("index-all.nozomi") }
         assertEquals("bytes=48-95", secondRangeReq.rangeHeader)
         assertEquals(8, page2.items.size)
         assertFalse(page2.hasMore)
 
         // Popular, category, and dual-language merge
-        val pop = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.HITOMI, section = "popular", sort = FeedSort.POPULAR))
+        val pop = plugin.feedSource.loadFeed(FeedRequest(SiteId.HITOMI, section = "popular", sort = FeedSort.POPULAR))
         assertEquals(listOf("999", "998"), pop.items.map { it.id })
 
-        val cat = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.HITOMI, category = "doujinshi"))
+        val cat = plugin.feedSource.loadFeed(FeedRequest(SiteId.HITOMI, category = "doujinshi"))
         assertEquals(listOf("995", "994"), cat.items.map { it.id })
 
-        val dual = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.HITOMI, language = ComicLanguage.CHINESE_AND_JAPANESE))
+        val dual = plugin.feedSource.loadFeed(FeedRequest(SiteId.HITOMI, language = ComicLanguage.CHINESE_AND_JAPANESE))
         // Deduplicated union of [997, 996] and [998, 996, 993] sorted descending
         assertEquals(listOf("998", "997", "996", "993"), dual.items.map { it.id })
 
@@ -194,7 +194,7 @@ class HitomiSitePluginTest {
             SiteHttpResponse(code = 200, finalUrl = "${HitomiSitePlugin.CDN_BASE}/index-all.nozomi", body = packBigEndianInts(listOf(1, 2))),
         )
         try {
-            HitomiSitePlugin(badHttp).feedSource!!.loadFeed(FeedRequest(SiteId.HITOMI, page = 1))
+            HitomiSitePlugin(badHttp).feedSource.loadFeed(FeedRequest(SiteId.HITOMI, page = 1))
             fail("Expected SiteException.ParseError when server ignores Range 206")
         } catch (_: SiteException.ParseError) {
             // expected
@@ -260,13 +260,13 @@ class HitomiSitePluginTest {
         val plugin = HitomiSitePlugin(http)
 
         // cat AND dog -> {400, 300}, minus fox ({300}) -> {400}
-        val res = plugin.searchSource!!.search(
+        val res = plugin.searchSource.search(
             FeedRequest(SiteId.HITOMI, query = "cat dog -fox", scope = SearchScope.ALL),
         )
         assertEquals(listOf("400"), res.items.map { it.id })
 
         // AdvancedSearchFilters.excludeTags wires directly into Hitomi B-Tree negative term lookup
-        val filterExcludeRes = plugin.searchSource!!.search(
+        val filterExcludeRes = plugin.searchSource.search(
             FeedRequest(
                 siteId = SiteId.HITOMI,
                 query = "cat dog",
@@ -300,26 +300,26 @@ class HitomiSitePluginTest {
         )
 
         // cat AND dog with popular sort -> preserves year-all.nozomi order [300, 400]
-        val popRes = plugin.searchSource!!.search(
+        val popRes = plugin.searchSource.search(
             FeedRequest(SiteId.HITOMI, query = "cat dog", sort = FeedSort.POPULAR),
         )
         assertEquals(listOf("300", "400"), popRes.items.map { it.id })
 
         // cat AND dog with oldest sort -> ascending numeric gallery IDs [300, 400]
-        val oldestRes = plugin.searchSource!!.search(
+        val oldestRes = plugin.searchSource.search(
             FeedRequest(SiteId.HITOMI, query = "cat dog", sort = FeedSort.OLDEST),
         )
         assertEquals(listOf("300", "400"), oldestRes.items.map { it.id })
 
         // cat AND dog with newest sort -> descending numeric gallery IDs [400, 300]
-        val newestRes = plugin.searchSource!!.search(
+        val newestRes = plugin.searchSource.search(
             FeedRequest(SiteId.HITOMI, query = "cat dog", sort = FeedSort.NEWEST),
         )
         assertEquals(listOf("400", "300"), newestRes.items.map { it.id })
 
         assertEquals(
             listOf(FeedSort.NEWEST, FeedSort.OLDEST, FeedSort.POPULAR),
-            plugin.searchSource!!.supportedSearchSorts(SearchScope.ALL),
+            plugin.searchSource.supportedSearchSorts(SearchScope.ALL),
         )
     }
 
@@ -354,7 +354,7 @@ class HitomiSitePluginTest {
 
         val plugin = HitomiSitePlugin(http)
 
-        val detail = plugin.gallerySource!!.loadGalleryDetail("https://hitomi.la/doujinshi/some-book-123456.html")
+        val detail = plugin.gallerySource.loadGalleryDetail("https://hitomi.la/doujinshi/some-book-123456.html")
         assertEquals("123456", detail.item.id)
         assertEquals("中文", detail.item.language)
         assertEquals(2, detail.pageCount)
@@ -363,7 +363,7 @@ class HitomiSitePluginTest {
         assertTrue(detail.authors.any { it.name == "alpha artist" && it.role == "artist" })
         assertTrue(detail.characters.any { it.label == "heroine" })
 
-        val page2 = plugin.gallerySource!!.resolvePageImage("https://hitomi.la/reader/123456.html#2")
+        val page2 = plugin.gallerySource.resolvePageImage("https://hitomi.la/reader/123456.html#2")
         assertEquals(2, page2.index)
         assertEquals(
             "https://w1.gold-usergeneratedcontent.net/1740000000/4/$sampleHashB.webp",
@@ -372,13 +372,13 @@ class HitomiSitePluginTest {
 
         // Blocked gallery throws Forbidden
         try {
-            plugin.gallerySource!!.loadGalleryDetail("https://hitomi.la/galleries/666666.html")
+            plugin.gallerySource.loadGalleryDetail("https://hitomi.la/galleries/666666.html")
             fail("Expected SiteException.Forbidden")
         } catch (_: SiteException.Forbidden) {
             // expected
         }
 
-        val resolver = plugin.linkResolver!!
+        val resolver = plugin.linkResolver
         val shared = resolver.resolve("https://hitomi.la/reader/123456.html#2") as ResolvedLink.Gallery
         val sharedDetail = plugin.gallerySource.loadGalleryDetail(shared.canonicalUrl)
         assertEquals(detail.item.id, sharedDetail.item.id)
@@ -410,7 +410,7 @@ class HitomiSitePluginTest {
         val plugin = HitomiSitePlugin(http)
         assertTrue(plugin.descriptor.hasCapability(SiteCapability.ADVANCED_SEARCH))
 
-        val feed = plugin.feedSource!!.loadFeed(FeedRequest(SiteId.HITOMI, sort = FeedSort.NEWEST, page = 1))
+        val feed = plugin.feedSource.loadFeed(FeedRequest(SiteId.HITOMI, sort = FeedSort.NEWEST, page = 1))
         assertEquals(listOf("701"), feed.items.map { it.id })
     }
 
@@ -424,7 +424,7 @@ class HitomiSitePluginTest {
             headers = mapOf("Retry-After" to listOf("25")),
         )
         val plugin = HitomiSitePlugin(http)
-        val rateErr = runCatching { plugin.feedSource!!.loadFeed(FeedRequest(SiteId.HITOMI)) }.exceptionOrNull()
+        val rateErr = runCatching { plugin.feedSource.loadFeed(FeedRequest(SiteId.HITOMI)) }.exceptionOrNull()
         assertTrue(rateErr is SiteException.RateLimited)
         assertEquals(25L, (rateErr as SiteException.RateLimited).retryAfterSeconds)
 
@@ -441,10 +441,10 @@ class HitomiSitePluginTest {
             pages = emptyList(),
         )
         assertTrue(
-            runCatching { plugin.gallerySource!!.loadGalleryPage(dummyDetail, pageIndex = 3) }
+            runCatching { plugin.gallerySource.loadGalleryPage(dummyDetail, pageIndex = 3) }
                 .exceptionOrNull() is SiteException.NotFound,
         )
-        assertFalse(plugin.linkResolver!!.canHandle("https://not-hitomi.invalid/doujinshi/x-1.html"))
+        assertFalse(plugin.linkResolver.canHandle("https://not-hitomi.invalid/doujinshi/x-1.html"))
     }
 
     @Test

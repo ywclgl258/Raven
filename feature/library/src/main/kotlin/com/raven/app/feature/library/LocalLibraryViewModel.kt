@@ -1,7 +1,6 @@
 package com.raven.app.feature.library
 
 import android.net.Uri
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
@@ -38,7 +37,14 @@ class LocalLibraryViewModel(
 
     private val controls = MutableStateFlow(LocalLibraryControls())
 
-    private val imports = LocalLibraryImports(viewModelScope, dispatchers, localLibraryImporter, controls, ::refreshStorageInfo)
+    private val imports = LocalLibraryImports(
+        scope = viewModelScope,
+        dispatchers = dispatchers,
+        localLibraryImporter = localLibraryImporter,
+        state = { controls.value.importState },
+        updateState = { transform -> controls.update { it.copy(importState = transform(it.importState)) } },
+        refreshStorageInfo = ::refreshStorageInfo,
+    )
 
     init {
         refreshStorageInfo()
@@ -228,9 +234,7 @@ class LocalLibraryViewModel(
         }
     }
 
-    fun clearMessage() {
-        controls.update { it.copy(message = null) }
-    }
+    fun clearMessage() = controls.update { it.copy(message = null) }
 
     fun clearImportStatus() {
         controls.update { it.copy(importState = it.importState.copy(lastMessage = null, isError = false)) }
@@ -242,5 +246,4 @@ class LocalLibraryViewModel(
             controls.update { it.copy(availableBytes = usableBytes) }
         }
     }
-
 }

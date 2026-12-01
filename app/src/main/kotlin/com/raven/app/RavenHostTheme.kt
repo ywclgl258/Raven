@@ -3,7 +3,6 @@ package com.raven.app
 import android.app.Activity
 import android.view.WindowManager
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -40,19 +39,9 @@ internal fun Activity.SecureHostWindow(secureSetting: Boolean?, privateUnlocked:
 
 @Composable
 internal fun rememberHostSnackbar(notices: MutableSharedFlow<HostNotice>): SnackbarHostState {
-    val hostSnackbarState = remember { SnackbarHostState() }
+    val hostSnackbarState = remember(notices) { SnackbarHostState() }
     LaunchedEffect(notices) {
-        notices.collect { notice ->
-            hostSnackbarState.currentSnackbarData?.dismiss()
-            val result = hostSnackbarState.showSnackbar(
-                message = notice.message,
-                actionLabel = notice.actionLabel,
-                duration = notice.duration,
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                notice.onAction?.invoke()
-            }
-        }
+        hostSnackbarState.collectHostNotices(notices)
     }
     return hostSnackbarState
 }

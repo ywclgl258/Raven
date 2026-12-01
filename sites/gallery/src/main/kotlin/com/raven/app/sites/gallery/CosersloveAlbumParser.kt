@@ -124,15 +124,16 @@ internal object CosersloveAlbumParser {
             recordCandidate(anchor.attr("data-original"))
         }
         for (source in mainScope.select("picture source[srcset], picture source[data-srcset]")) {
-            collectSrcsetUrls(source.attr("srcset")).forEach(::recordCandidate)
-            collectSrcsetUrls(source.attr("data-srcset")).forEach(::recordCandidate)
+            for (attr in listOf("srcset", "data-srcset")) {
+                GallerySrcset.candidates(source.attr(attr)).forEach { recordCandidate(it.url) }
+            }
         }
         for (img in mainScope.select("img")) {
             for (attr in listOf("data-orig-file", "data-full-url", "data-full", "data-original", "data-large-file", "data-lazy-src", "data-src", "src")) {
                 recordCandidate(img.attr(attr))
             }
             for (attr in listOf("data-lazy-srcset", "data-srcset", "srcset")) {
-                collectSrcsetUrls(img.attr(attr)).forEach(::recordCandidate)
+                GallerySrcset.candidates(img.attr(attr)).forEach { recordCandidate(it.url) }
             }
         }
 
@@ -217,13 +218,6 @@ internal object CosersloveAlbumParser {
             }
         }
         return matches
-    }
-
-    private fun collectSrcsetUrls(srcset: String): List<String> {
-        if (srcset.isBlank()) return emptyList()
-        return srcset.split(',').mapNotNull { part ->
-            part.trim().substringBefore(' ').trim().takeIf { it.isNotEmpty() }
-        }
     }
 
     private fun extractAlbumTitle(document: Document, mainScope: Element): String {

@@ -4,13 +4,17 @@ import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.WatchProgress
 
 /**
- * Deterministic completion & resume threshold semantics for video playback and gallery/comic reading.
+ * Deterministic completion and resume thresholds for playback and gallery/comic reading.
  *
  * Video rules (aligned with proven R34V behavior):
  * - Short clips (`1ms..40_000ms`): completing requires reaching `durationMs` (or explicit `completed = true`),
  *   so a 20-second end-credits grace window never marks half of a short clip finished; resumable from `>= 1s`.
  * - Long videos (`> 40_000ms`): marked completed once `positionMs >= durationMs - 20_000ms` (or explicit
  *   `completed = true`); resumable when not completed and `positionMs >= 15s`.
+ *
+ * Audio records carry a `track:<index>` quality marker and store a track-relative position.
+ * The recorder decides work completion. An unfinished track can resume after any progress,
+ * including at the start of a later track.
  *
  * Reading rules:
  * - Started when `currentPage > 0` or `completed = true`.
@@ -27,8 +31,10 @@ object CompletionPolicy {
     fun isWatchStarted(progress: WatchProgress): Boolean =
         progress.positionMs > 0L || progress.completed
 
-    fun isWatchCompleted(progress: WatchProgress): Boolean {
-        if (progress.completed) return true
+    fun isWatchCompleted(progress: WatchProgress): Boolean =
+        progress.completed || (progress.audioTrackMarker() == null && reachesVideoCompletionThreshold(progress))
+
+    private fun reachesVideoCompletionThreshold(progress: WatchProgress): Boolean {
         val duration = progress.durationMs
         val position = progress.positionMs
         if (duration <= 0L || position <= 0L) return false
@@ -40,7 +46,10 @@ object CompletionPolicy {
     }
 
     fun isWatchResumable(progress: WatchProgress): Boolean {
-        if (isWatchCompleted(progress)) return false
+        if (progress.completed) return false
+        val audioTrack = progress.audioTrackMarker()
+        if (audioTrack != null) return progress.positionMs > 0L || audioTrack.any { it != '0' }
+        if (reachesVideoCompletionThreshold(progress)) return false
         val threshold = if (isShortClip(progress.durationMs)) {
             SHORT_CLIP_RESUME_MIN_MS
         } else {
@@ -48,6 +57,10 @@ object CompletionPolicy {
         }
         return progress.positionMs >= threshold
     }
+
+    private fun WatchProgress.audioTrackMarker(): String? = quality?.takeIf { it.startsWith("track:") }
+        ?.substringAfter(':')
+        ?.takeIf { index -> index.isNotEmpty() && index.all { it in '0'..'9' } }
 
     fun resolveWatchProgress(progress: WatchProgress): WatchProgress {
         val safePosition = progress.positionMs.coerceAtLeast(0L)
