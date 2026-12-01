@@ -118,7 +118,6 @@ fun RavenHeroBanner(
 
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
-    val reduceTransparency = LocalReduceTransparency.current
     val feedback = LocalRavenFeedback.current
     val fontScale = LocalDensity.current.fontScale
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -274,99 +273,15 @@ fun RavenHeroBanner(
                         overflow = TextOverflow.Ellipsis,
                     )
 
-                    Row(
-                        modifier = Modifier
-                            .widthIn(max = RavenLayout.ButtonMaxWidth)
-                            .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val playInteraction = remember { MutableInteractionSource() }
-                        Button(
-                            onClick = {
-                                feedback.perform(RavenFeedbackEffect.TAP)
-                                onPlayClick(item)
-                            },
-                            interactionSource = playInteraction,
-                            shape = RavenShapes.PillShape,
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.primaryCtaContainer,
-                                contentColor = colors.primaryCtaInk,
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .ravenSpringPress(interactionSource = playInteraction)
-                                .testTag("hero_play_cta"),
-                        ) {
-                            Icon(
-                                imageVector = RavenIcons.Filled.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = primaryActionLabel,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        val watchLaterInteraction = remember { MutableInteractionSource() }
-                        RavenFrostedBox(
-                            shape = RavenShapes.PillShape,
-                            reduceTransparency = reduceTransparency,
-                            borderColor = colors.rimHighlight,
-                            borderWidth = 0.75.dp,
-                            tier = RavenMaterialTier.REGULAR,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .ravenSpringPress(interactionSource = watchLaterInteraction)
-                                .ravenBurstFeedback(trigger = saved, burstColor = colors.crimson)
-                                .clickable(
-                                    interactionSource = watchLaterInteraction,
-                                    indication = null,
-                                    role = Role.Button,
-                                    onClick = {
-                                        feedback.perform(
-                                            if (saved) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
-                                        )
-                                        onWatchLaterClick(item)
-                                    },
-                                )
-                                .testTag("hero_watch_later_cta"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RavenMorphToggleIcon(
-                                    active = saved,
-                                    activeGlyph = RavenMorphIcons.Check,
-                                    inactiveGlyph = RavenMorphIcons.Plus,
-                                    activeTint = colors.crimson,
-                                    inactiveTint = colors.secondaryCtaInk,
-                                    size = 18.dp,
-                                    strokeWidth = 2.dp,
-                                    springPreset = MorphSpringPreset.BOUNCY,
-                                    scaleKick = true,
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                RavenSlidingText(
-                                    text = if (saved) inWatchLaterLabel else watchLaterLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.secondaryCtaInk,
-                                )
-                            }
-                        }
-                    }
+                    HeroActionRow(
+                        item = item,
+                        saved = saved,
+                        primaryActionLabel = primaryActionLabel,
+                        watchLaterLabel = watchLaterLabel,
+                        inWatchLaterLabel = inWatchLaterLabel,
+                        onPlayClick = onPlayClick,
+                        onWatchLaterClick = onWatchLaterClick,
+                    )
                 }
             }
         }
@@ -450,39 +365,162 @@ fun RavenHeroBanner(
                     }
                 }
 
-                val pauseInteraction = remember { MutableInteractionSource() }
-                IconButton(
-                    onClick = {
-                        feedback.perform(RavenFeedbackEffect.TAP)
-                        paused = !paused
-                    },
-                    interactionSource = pauseInteraction,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .ravenSpringPress(interactionSource = pauseInteraction)
-                        .semantics {
-                            contentDescription = if (paused) "恢复轮播" else "暂停轮播"
-                        }
-                        .testTag("hero_pause_toggle"),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(colors.badgeBackdrop)
-                            .border(0.5.dp, colors.rimHighlight, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        RavenMorphIcon(
-                            glyph = if (paused) RavenMorphIcons.Play else RavenMorphIcons.Pause,
-                            tint = colors.inkPrimary,
-                            size = 16.dp,
-                            strokeWidth = 1.8.dp,
-                            springPreset = MorphSpringPreset.SNAPPY,
-                        )
-                    }
-                }
+                HeroPauseToggle(
+                    paused = paused,
+                    onTogglePause = { paused = !paused },
+                )
             }
+        }
+    }
+}
+
+/** Hero foreground CTA row: solid primary **Play** button plus frosted **+ 稍后看** toggle. */
+@Composable
+private fun HeroActionRow(
+    item: MediaItem,
+    saved: Boolean,
+    primaryActionLabel: String,
+    watchLaterLabel: String,
+    inWatchLaterLabel: String,
+    onPlayClick: (MediaItem) -> Unit,
+    onWatchLaterClick: (MediaItem) -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val feedback = LocalRavenFeedback.current
+    Row(
+        modifier = Modifier
+            .widthIn(max = RavenLayout.ButtonMaxWidth)
+            .fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val playInteraction = remember { MutableInteractionSource() }
+        Button(
+            onClick = {
+                feedback.perform(RavenFeedbackEffect.TAP)
+                onPlayClick(item)
+            },
+            interactionSource = playInteraction,
+            shape = RavenShapes.PillShape,
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.primaryCtaContainer,
+                contentColor = colors.primaryCtaInk,
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .ravenSpringPress(interactionSource = playInteraction)
+                .testTag("hero_play_cta"),
+        ) {
+            Icon(
+                imageVector = RavenIcons.Filled.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = primaryActionLabel,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        val watchLaterInteraction = remember { MutableInteractionSource() }
+        RavenFrostedBox(
+            shape = RavenShapes.PillShape,
+            reduceTransparency = reduceTransparency,
+            borderColor = colors.rimHighlight,
+            borderWidth = 0.75.dp,
+            tier = RavenMaterialTier.REGULAR,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .ravenSpringPress(interactionSource = watchLaterInteraction)
+                .ravenBurstFeedback(trigger = saved, burstColor = colors.crimson)
+                .clickable(
+                    interactionSource = watchLaterInteraction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = {
+                        feedback.perform(
+                            if (saved) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
+                        )
+                        onWatchLaterClick(item)
+                    },
+                )
+                .testTag("hero_watch_later_cta"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RavenMorphToggleIcon(
+                    active = saved,
+                    activeGlyph = RavenMorphIcons.Check,
+                    inactiveGlyph = RavenMorphIcons.Plus,
+                    activeTint = colors.crimson,
+                    inactiveTint = colors.secondaryCtaInk,
+                    size = 18.dp,
+                    strokeWidth = 2.dp,
+                    springPreset = MorphSpringPreset.BOUNCY,
+                    scaleKick = true,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                RavenSlidingText(
+                    text = if (saved) inWatchLaterLabel else watchLaterLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.secondaryCtaInk,
+                )
+            }
+        }
+    }
+}
+
+/** Auto-advance pause/resume toggle shown beside the hero page indicators. */
+@Composable
+private fun HeroPauseToggle(
+    paused: Boolean,
+    onTogglePause: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
+    val pauseInteraction = remember { MutableInteractionSource() }
+    IconButton(
+        onClick = {
+            feedback.perform(RavenFeedbackEffect.TAP)
+            onTogglePause()
+        },
+        interactionSource = pauseInteraction,
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .ravenSpringPress(interactionSource = pauseInteraction)
+            .semantics {
+                contentDescription = if (paused) "恢复轮播" else "暂停轮播"
+            }
+            .testTag("hero_pause_toggle"),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(colors.badgeBackdrop)
+                .border(0.5.dp, colors.rimHighlight, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            RavenMorphIcon(
+                glyph = if (paused) RavenMorphIcons.Play else RavenMorphIcons.Pause,
+                tint = colors.inkPrimary,
+                size = 16.dp,
+                strokeWidth = 1.8.dp,
+                springPreset = MorphSpringPreset.SNAPPY,
+            )
         }
     }
 }

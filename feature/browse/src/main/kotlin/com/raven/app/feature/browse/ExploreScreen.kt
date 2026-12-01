@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,8 +26,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -865,129 +862,22 @@ fun ExploreScreenContent(
     }
 
     when (activeSheet) {
-        ExploreSheetKind.CATEGORY -> {
-            RavenBottomSheet(
-                onDismissRequest = { activeSheet = ExploreSheetKind.NONE },
-                title = "选择分类 / 分区",
-                subtitle = activeSite?.displayName,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 460.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    RavenGroupedSection {
-                        val isDefault = uiState.selectedSectionSpec == null
-                        RavenGroupedRow(
-                            title = uiState.requestedSectionSpec?.let { "默认（${it.title}）" } ?: "默认全部",
-                            trailingContent = if (isDefault) {
-                                {
-                                    Icon(
-                                        imageVector = RavenIcons.Outlined.Check,
-                                        contentDescription = "已选中",
-                                        tint = colors.crimson,
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                onSelectSection(null)
-                                activeSheet = ExploreSheetKind.NONE
-                            },
-                        )
-                        uiState.availableSections.forEach { spec ->
-                            RavenGroupedDivider()
-                            val selected = uiState.selectedSectionSpec?.id == spec.id
-                            RavenGroupedRow(
-                                title = spec.title,
-                                subtitle = spec.subtitle.ifBlank { null },
-                                trailingContent = if (selected) {
-                                    {
-                                        Icon(
-                                            imageVector = RavenIcons.Outlined.Check,
-                                            contentDescription = "已选中",
-                                            tint = colors.crimson,
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                                onClick = {
-                                    onSelectSection(spec)
-                                    activeSheet = ExploreSheetKind.NONE
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        ExploreSheetKind.SORT -> {
-            RavenBottomSheet(
-                onDismissRequest = { activeSheet = ExploreSheetKind.NONE },
-                title = "排序方式",
-            ) {
-                RavenGroupedSection {
-                    uiState.availableSorts.forEachIndexed { idx, sort ->
-                        if (idx > 0) RavenGroupedDivider()
-                        val selected = uiState.filter.sort == sort ||
-                            (uiState.filter.sort == FeedSort.DEFAULT && idx == 0)
-                        RavenGroupedRow(
-                            title = sort.displayLabel(),
-                            trailingContent = if (selected) {
-                                {
-                                    Icon(
-                                        imageVector = RavenIcons.Outlined.Check,
-                                        contentDescription = "已选中",
-                                        tint = colors.crimson,
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                onSelectSort(sort)
-                                activeSheet = ExploreSheetKind.NONE
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        ExploreSheetKind.LANGUAGE -> {
-            RavenBottomSheet(
-                onDismissRequest = { activeSheet = ExploreSheetKind.NONE },
-                title = "语言筛选",
-                subtitle = "同时会同步为该站点默认语言偏好",
-            ) {
-                RavenGroupedSection {
-                    ComicLanguage.entries.forEachIndexed { idx, lang ->
-                        if (idx > 0) RavenGroupedDivider()
-                        val selected = uiState.filter.language == lang
-                        RavenGroupedRow(
-                            title = lang.displayLabel(),
-                            trailingContent = if (selected) {
-                                {
-                                    Icon(
-                                        imageVector = RavenIcons.Outlined.Check,
-                                        contentDescription = "已选中",
-                                        tint = colors.crimson,
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                onSelectLanguage(lang)
-                                activeSheet = ExploreSheetKind.NONE
-                            },
-                        )
-                    }
-                }
-            }
-        }
+        ExploreSheetKind.CATEGORY -> ExploreCategorySheet(
+            uiState = uiState,
+            siteDisplayName = activeSite?.displayName,
+            onSelectSection = onSelectSection,
+            onDismiss = { activeSheet = ExploreSheetKind.NONE },
+        )
+        ExploreSheetKind.SORT -> ExploreSortSheet(
+            uiState = uiState,
+            onSelectSort = onSelectSort,
+            onDismiss = { activeSheet = ExploreSheetKind.NONE },
+        )
+        ExploreSheetKind.LANGUAGE -> ExploreLanguageSheet(
+            uiState = uiState,
+            onSelectLanguage = onSelectLanguage,
+            onDismiss = { activeSheet = ExploreSheetKind.NONE },
+        )
         ExploreSheetKind.ADVANCED -> {
             if (activeSite != null) {
                 AdvancedSearchFilterSheet(

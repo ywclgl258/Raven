@@ -436,29 +436,7 @@ fun GalleryDetailScreen(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
                 if (!exportText.isNullOrBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .ravenFrostedSurface(
-                                reduceTransparency = LocalReduceTransparency.current,
-                                shape = RavenShapes.PillShape,
-                            )
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        RavenCircularProgress(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.crimson,
-                        )
-                        Text(
-                            text = exportText,
-                            style = MaterialTheme.typography.labelMedium.tabular(),
-                            color = colors.inkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    GalleryExportProgressPill(exportText = exportText)
                 }
             }
 
@@ -881,62 +859,11 @@ private fun GalleryDetailContent(
             // Comments (expandable when > 15 comments)
             if (detail.comments.isNotEmpty()) {
                 item(key = "comments") {
-                    val displayedComments = if (showAllComments) detail.comments else detail.comments.take(15)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        RavenGroupedSection(
-                            title = "评论 (${detail.comments.size})",
-                        ) {
-                            displayedComments.forEachIndexed { index, comment ->
-                                if (index > 0) RavenGroupedDivider()
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = comment.author.ifBlank { "匿名" },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = colors.inkPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        if (comment.timestampLabel.isNotBlank()) {
-                                            Text(
-                                                text = comment.timestampLabel,
-                                                style = MaterialTheme.typography.labelSmall.tabular(),
-                                                color = colors.inkTertiary,
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = comment.body,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.inkSecondary,
-                                    )
-                                }
-                            }
-                        }
-                        if (!showAllComments && detail.comments.size > 15) {
-                            RavenSecondaryButton(
-                                text = "展开全部 ${detail.comments.size} 条评论",
-                                onClick = { showAllComments = true },
-                                modifier = Modifier.fillMaxWidth(),
-                                variant = RavenSecondaryButtonVariant.Surface1,
-                            )
-                        }
-                    }
+                    GalleryCommentsSection(
+                        comments = detail.comments,
+                        showAllComments = showAllComments,
+                        onExpandAllComments = { showAllComments = true },
+                    )
                 }
             }
 
