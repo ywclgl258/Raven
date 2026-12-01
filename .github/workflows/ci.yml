@@ -265,6 +265,12 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Build instrumentation APKs before starting the emulator
+        run: >-
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+          :core:database:assembleDebugAndroidTest :core:media:assembleDebugAndroidTest
+          --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
+
       - name: Enable KVM access for the emulator
         run: |
           test -c /dev/kvm
@@ -281,7 +287,19 @@ jobs:
           # F3-F12 之后应用内存占用更高，guest 2GB 在 CI 上出现过 system 崩溃掉线
           # （device offline），提到 3GB 并保留 -noaudio、显式禁用快照与遥测提示。
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 3072
-          script: adb shell input keyevent KEYCODE_WAKEUP && adb shell wm dismiss-keyguard && adb shell settings put global anr_show_background 0 && adb shell settings put secure show_first_crash_dialog 0 && ./gradlew :app:connectedDebugAndroidTest :core:database:connectedDebugAndroidTest :core:media:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=180000 --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
+          script: |
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            adb shell settings put global anr_show_background 0
+            adb shell settings put secure show_first_crash_dialog 0
+            ./gradlew :app:connectedDebugAndroidTest :core:database:connectedDebugAndroidTest :core:media:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=180000 --no-daemon --no-parallel --max-workers=1 -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
+
+      - name: Check runner resources after a device failure
+        if: failure()
+        run: |
+          free -h
+          df -h "$RUNNER_TEMP"
+          sudo dmesg --ctime | grep -Ei 'out of memory|oom.kill|killed process|qemu.*segfault' | tail -n 30 || true
 
       - name: Upload instrumented test reports
         if: failure()
