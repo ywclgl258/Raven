@@ -1116,4 +1116,128 @@ class R34vAndHanimeSitePluginTest {
         val hanime = HanimeSitePlugin(FakeHttpClientAdapter(), InMemorySiteSessionStore(), rateLimitBackoffMs = 0L)
         assertTrue(runCatching { hanime.videoSource.loadVideoDetail("https://evil.example/watch?v=1") }.isFailure)
     }
+
+    @Test
+    fun `r34v distinguishes rate limits and 403 blocks from genuine login walls`() = runTest {
+        val fakeHttp = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        val plugin = R34vSitePlugin(fakeHttp, store, rateLimitBackoffMs = 0L)
+
+        // 1. HTTP 429 must throw RateLimited with route-switch guidance (never AuthRequired).
+        fakeHttp.onGetDynamic("https://rule34video.com/latest-updates/") { req ->
+            SiteHttpResponse(
+                code = 429,
+                finalUrl = req.url,
+                headers = mapOf("Retry-After" to listOf("25")),
+                body = "Too Many Requests".toByteArray(),
+            )
+        }
+        val err429 = runCatching { plugin.feedSource.loadFeed(FeedRequest(SiteId.R34V)) }.exceptionOrNull()
+        assertTrue("Expected RateLimited on 429, got $err429", err429 is SiteException.RateLimited)
+        assertEquals(25L, (err429 as SiteException.RateLimited).retryAfterSeconds)
+        assertTrue(err429.message.contains("限流"))
+        assertTrue(err429.message.contains("路线") || err429.message.contains("节点"))
+
+        // 2. HTTP 200 soft rate-limit page WITH global header login modal (`id="login_username"`)
+        // must throw RateLimited rather than AuthRequired — both before and after login.
+        val softRateLimitWithHeaderModal = """
+            <html>
+            <head><title>Error 1015 - You are being rate limited</title></head>
+            <body>
+                <header><div class="popup"><form><input id="login_username" name="username" /></form></div></header>
+                <main><h1>You are being rate limited</h1><p>Too many requests from your IP.</p></main>
+            </body>
+            </html>
+        """.trimIndent()
+        fakeHttp.onGetDynamic("https://rule34video.com/latest-updates/") { req ->
+            SiteHttpResponse(code = 200, finalUrl = req.url, body = softRateLimitWithHeaderModal.toByteArray())
+        }
+        val softGuestErr = runCatching { plugin.feedSource.loadFeed(FeedRequest(SiteId.R34V)) }.exceptionOrNull()
+        assertTrue("Guest soft rate limit must be RateLimited, got $softGuestErr", softGuestErr is SiteException.RateLimited)
+        val softGuestMsg = (softGuestErr as SiteException.RateLimited).message
+        assertTrue(softGuestMsg.contains("限流"))
+        assertTrue(softGuestMsg.contains("路线") || softGuestMsg.contains("节点"))
+
+        // Signed-in session hitting the same rate-limit page still reports RateLimited cleanly.
+        store.storeSessionSnapshot(
+            siteId = SiteId.R34V,
+            cookies = mapOf("PHPSESSID" to "authed_sess"),
+            secrets = mapOf("r34v_logged_in" to "1"),
+        )
+        val softAuthedErr = runCatching { plugin.feedSource.loadFeed(FeedRequest(SiteId.R34V)) }.exceptionOrNull()
+        assertTrue("Authed soft rate limit must be RateLimited, got $softAuthedErr", softAuthedErr is SiteException.RateLimited)
+
+        // 3. HTTP 403 rate-limit page maps to RateLimited; plain 403 maps to Forbidden (not AuthRequired).
+        fakeHttp.onGetDynamic("https://rule34video.com/video/4031/demo/") { req ->
+            SiteHttpResponse(
+                code = 403,
+                finalUrl = req.url,
+                body = "<html><body><h1>Error 1015</h1><p>You are being rate limited</p></body></html>".toByteArray(),
+            )
+        }
+        val detail403Rate = runCatching { plugin.videoSource.loadVideoDetail("https://rule34video.com/video/4031/demo/") }.exceptionOrNull()
+        assertTrue("403 rate-limit body must map to RateLimited, got $detail403Rate", detail403Rate is SiteException.RateLimited)
+
+        fakeHttp.onGetDynamic("https://rule34video.com/video/4032/demo/") { req ->
+            SiteHttpResponse(code = 403, finalUrl = req.url, body = "<html><body>Forbidden</body></html>".toByteArray())
+        }
+        val detail403Plain = runCatching { plugin.videoSource.loadVideoDetail("https://rule34video.com/video/4032/demo/") }.exceptionOrNull()
+        assertTrue("Plain 403 must map to Forbidden, got $detail403Plain", detail403Plain is SiteException.Forbidden)
+        assertFalse((detail403Plain as SiteException.Forbidden).isChallenge)
+
+        // 4. Blank 200 response (dropped by rate limiter) must map to RateLimited, not AuthRequired.
+        fakeHttp.onGetDynamic("https://rule34video.com/video/4033/demo/") { req ->
+            SiteHttpResponse(code = 200, finalUrl = req.url, body = ByteArray(0))
+        }
+        val blankErr = runCatching { plugin.videoSource.loadVideoDetail("https://rule34video.com/video/4033/demo/") }.exceptionOrNull()
+        assertTrue("Blank 200 must map to RateLimited, got $blankErr", blankErr is SiteException.RateLimited)
+
+        // 5. Genuine login redirect or explicit members-only login wall still maps to AuthRequired.
+        fakeHttp.onGetDynamic("https://rule34video.com/for-you/") {
+            SiteHttpResponse(
+                code = 200,
+                finalUrl = "https://rule34video.com/login/",
+                body = """<html><head><title>Log in</title></head><body><form><input id="login_username" /></form></body></html>""".toByteArray(),
+            )
+        }
+        val loginRedirectErr = runCatching {
+            plugin.feedSource.loadFeed(FeedRequest(SiteId.R34V, section = "foryou"))
+        }.exceptionOrNull()
+        assertTrue("Login redirect must map to AuthRequired, got $loginRedirectErr", loginRedirectErr is SiteException.AuthRequired)
+
+        fakeHttp.onGetDynamic("https://rule34video.com/video/4034/private/") { req ->
+            SiteHttpResponse(
+                code = 200,
+                finalUrl = req.url,
+                body = """
+                    <html><body>
+                    <header><div class="popup"><form><input id="login_username" /></form></div></header>
+                    <main><p>This is a private video. Please log in to watch.</p></main>
+                    </body></html>
+                """.trimIndent().toByteArray(),
+            )
+        }
+        val privateDetailErr = runCatching {
+            plugin.videoSource.loadVideoDetail("https://rule34video.com/video/4034/private/")
+        }.exceptionOrNull()
+        assertTrue("Private video login prompt must map to AuthRequired, got $privateDetailErr", privateDetailErr is SiteException.AuthRequired)
+
+        // 6. Rate-limit error returned during login POST maps to RateLimited rather than AuthRequired.
+        fakeHttp.onGetDynamic("https://rule34video.com/login/") { req ->
+            SiteHttpResponse(
+                code = 200,
+                finalUrl = req.url,
+                body = """<form><input name="remember_me_csrf_token" value="tok_rl" /></form>""".toByteArray(),
+            )
+        }
+        fakeHttp.onPost("https://rule34video.com/login/") { req ->
+            SiteHttpResponse(
+                code = 200,
+                finalUrl = req.url,
+                body = """<html><body><div class="generic-error">Too many requests, please slow down.</div></body></html>""".toByteArray(),
+            )
+        }
+        val loginRateErr = runCatching { plugin.authProvider.loginWithCredentials("alice", "pw") }.exceptionOrNull()
+        assertTrue("Login POST rate limit must map to RateLimited, got $loginRateErr", loginRateErr is SiteException.RateLimited)
+    }
 }

@@ -5,6 +5,7 @@ import androidx.media3.common.PlaybackException
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.playback.VideoLoopRange
 import com.raven.app.core.model.PlaybackPreferences
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
@@ -1295,5 +1296,33 @@ class PlayerViewModelTest {
 
         assertEquals(0, refreshCalls)
         assertFalse(harness.playbackPort.state.value.hasRefreshedExpiredStream)
+    }
+
+    @Test
+    fun `rate limited detail fetch keeps requiresAuth false and suggests switching route`() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry(
+            r34vDetailHandler = {
+                throw SiteException.RateLimited(
+                    retryAfterSeconds = 15L,
+                    message = "Rule34Video 已触发限流",
+                    siteId = SiteId.R34V,
+                )
+            },
+        )
+        val vm = harness.createViewModel(
+            registry,
+            initialArgs = PlayerLaunchArgs(SiteId.R34V, "v-rl", "https://rule34video.com/video/v-rl/"),
+        )
+        vm.uiState.test {
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertFalse(state.requiresAuth)
+            val loadError = state.loadError
+            assertNotNull(loadError)
+            assertTrue(loadError!!.contains("限流"))
+            assertTrue(loadError.contains("路线") || loadError.contains("节点"))
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 }

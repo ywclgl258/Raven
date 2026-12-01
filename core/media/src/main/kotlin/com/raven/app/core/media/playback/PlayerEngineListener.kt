@@ -8,6 +8,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MergingMediaSource
 import com.raven.app.core.common.log.RavenLog
@@ -115,12 +116,31 @@ internal class PlayerEngineListener(
         stallTracker.onBufferingChanged(exo.playbackState == Player.STATE_BUFFERING && exo.playWhenReady, clockMs())
     }
 
-    private fun errorMessage(error: PlaybackException): String = when (error.errorCode) {
+    private fun errorMessage(error: PlaybackException): String = formatPlaybackErrorMessage(error)
+}
+
+internal fun formatPlaybackHttpStatusMessage(responseCode: Int): String = when (responseCode) {
+    429 -> "视频请求触发站点限流 (HTTP 429)，建议切换代理路线/节点或稍后重试"
+    401 -> "视频需要登录验证，请登录后重试"
+    403 -> "视频访问被拒绝或触发限流风控 (HTTP 403)，建议切换代理路线/节点或刷新后重试"
+    404, 410 -> "视频地址已失效或不存在，请刷新后重试"
+    else -> "视频加载失败（HTTP $responseCode），建议切换代理路线/节点或刷新后重试"
+}
+
+internal fun formatPlaybackErrorMessage(error: PlaybackException): String {
+    val httpError = generateSequence<Throwable>(error.cause) { it.cause }
+        .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+        .firstOrNull()
+    if (httpError != null) {
+        return formatPlaybackHttpStatusMessage(httpError.responseCode)
+    }
+    return when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
         PlaybackException.ERROR_CODE_TIMEOUT -> "网络连接中断，请检查网络后重试"
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
-        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "视频地址已失效或需要登录，请刷新后重试"
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
+            "视频请求异常，可能触发限流或地址失效，建议切换代理路线/节点或刷新后重试"
+        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "视频地址已失效或不存在，请刷新后重试"
         PlaybackException.ERROR_CODE_DECODING_FAILED,
         PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
         PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,

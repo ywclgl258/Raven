@@ -31,6 +31,7 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
@@ -103,12 +104,12 @@ class R34vSitePlugin(
                 url = url,
                 rateLimitBackoffMs = rateLimitBackoffMs,
             )
-            if (html.contains("id=\"login_username\"") &&
-                !html.contains("class=\"thumb") &&
-                !html.contains("list-videos")
-            ) {
-                throw SiteException.AuthRequired("此页面需要登录，请在设置中登录", siteId = SiteId.R34V)
-            }
+            inspectPageRestriction(
+                response = response,
+                html = html,
+                hasExpectedContent = html.contains("class=\"thumb") || html.contains("list-videos"),
+                authRequiredMessage = "此页面需要登录，请在设置中登录",
+            )?.let { throw it }
             val parsed = parseFeed(html, request, baseUrl = BASE_URL, fromCache = response.fromCache)
             val filtered = VideoSiteSupport.applyLocalFilters(
                 items = parsed.items,
@@ -149,15 +150,18 @@ class R34vSitePlugin(
                     parsed != null && UrlSanitizer.isHttpsUrl(resolved) && descriptor.matchesHost(parsed.host.orEmpty())
                 }
                 ?: throw SiteException.ParseError("无法识别 Rule34Video 视频地址", siteId = SiteId.R34V)
-            val (_, html) = VideoSiteSupport.fetchHtml(
+            val (response, html) = VideoSiteSupport.fetchHtml(
                 http = http,
                 siteId = SiteId.R34V,
                 url = target,
                 rateLimitBackoffMs = rateLimitBackoffMs,
             )
-            if (html.contains("id=\"login_username\"") && !html.contains("flashvars")) {
-                throw SiteException.AuthRequired("此视频需要登录后观看", siteId = SiteId.R34V)
-            }
+            inspectPageRestriction(
+                response = response,
+                html = html,
+                hasExpectedContent = html.contains("flashvars"),
+                authRequiredMessage = "此视频需要登录后观看",
+            )?.let { throw it }
             return parseDetail(html, target, BASE_URL)
         }
     }
@@ -169,7 +173,7 @@ class R34vSitePlugin(
             query: String?,
         ): List<DirectoryEntry> {
             val url = directoryUrl(section, page) ?: return emptyList()
-            val (_, html) = VideoSiteSupport.fetchHtml(
+            val (response, html) = VideoSiteSupport.fetchHtml(
                 http = http,
                 siteId = SiteId.R34V,
                 url = url,
@@ -179,6 +183,14 @@ class R34vSitePlugin(
                 section == "works" -> parseWorksDirectory(html, BASE_URL)
                 section == "artists" || section.startsWith("work:") -> parseRankingDirectory(html, BASE_URL)
                 else -> parseStandardDirectory(html, section, BASE_URL)
+            }
+            if (entries.isEmpty()) {
+                inspectPageRestriction(
+                    response = response,
+                    html = html,
+                    hasExpectedContent = false,
+                    authRequiredMessage = "此目录需要登录，请在设置中登录",
+                )?.let { throw it }
             }
             val q = query?.trim().orEmpty()
             return if (q.isEmpty()) {
@@ -226,6 +238,13 @@ class R34vSitePlugin(
                 ),
             )
             val loginHtml = VideoSiteSupport.ensureSuccess(getResp, SiteId.R34V, checkChallenge = true)
+            if (isRateLimitedHtml(loginHtml)) {
+                throw SiteException.RateLimited(
+                    retryAfterSeconds = getResp.retryAfterSeconds,
+                    message = "Rule34Video 登录请求触发限流，建议切换代理路线/节点或稍后重试",
+                    siteId = SiteId.R34V,
+                )
+            }
             val csrfToken = Jsoup.parse(loginHtml)
                 .selectFirst("input[name=remember_me_csrf_token]")
                 ?.attr("value")
@@ -266,10 +285,24 @@ class R34vSitePlugin(
                 val errorText = HtmlUrlCleaner.cleanText(
                     doc.selectFirst(".generic-error, .alert-error")?.text().orEmpty(),
                 )
+                if (errorText.isNotBlank() && isRateLimitNotice(errorText)) {
+                    throw SiteException.RateLimited(
+                        retryAfterSeconds = postResp.retryAfterSeconds,
+                        message = "Rule34Video 登录请求触发限流，建议切换代理路线/节点或稍后重试",
+                        siteId = SiteId.R34V,
+                    )
+                }
                 if (errorText.isNotBlank()) {
                     throw SiteException.AuthRequired(errorText, siteId = SiteId.R34V)
                 }
                 val provesNewLogin = body.contains("action=logout") || body.contains("/logout/")
+                if (!provesNewLogin && isRateLimitedHtml(body)) {
+                    throw SiteException.RateLimited(
+                        retryAfterSeconds = postResp.retryAfterSeconds,
+                        message = "Rule34Video 登录请求触发限流，建议切换代理路线/节点或稍后重试",
+                        siteId = SiteId.R34V,
+                    )
+                }
                 if (body.contains("id=\"login_username\"") && !provesNewLogin) {
                     throw SiteException.AuthRequired("登录未成功，请检查用户名、密码和邮箱验证", siteId = SiteId.R34V)
                 }
@@ -477,7 +510,127 @@ class R34vSitePlugin(
         private const val SESSION_MARKER_KEY: String = "r34v_logged_in"
         private val videoIdRegex = Regex("/video/(\\d+)/?")
         private val tagSeparatorRegex = Regex("[_\\-\\s]+")
+        private val titleTagRegex = Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE)
         private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS: Long = 30_000L
+
+        private val rateLimitSignals = listOf(
+            "error 1015",
+            "you are being rate limited",
+            "too many requests",
+            "429 too many",
+            "rate limit exceeded",
+            "rate-limit exceeded",
+            "rate limited",
+            "request limit",
+            "daily limit",
+            "exceeded the limit",
+            "too many connections",
+            "temporarily blocked",
+            "ip has been temporarily",
+            "access temporarily restricted",
+            "please slow down",
+            "slow down",
+            "请求过于频繁",
+            "已被限流",
+            "触发限流",
+        )
+
+        private val accessDeniedSignals = listOf(
+            "error 1020",
+            "access denied",
+            "attention required",
+            "your ip has been banned",
+            "ip address has been banned",
+            "you have been blocked",
+        )
+
+        private val loginPromptSignals = listOf(
+            "members only",
+            "only registered",
+            "only for registered",
+            "registered users",
+            "must be logged in",
+            "please log in",
+            "please sign in",
+            "login required",
+            "log in to watch",
+            "sign in to watch",
+            "log in to view",
+            "login to view",
+            "private video",
+            "friends only",
+            "account required",
+            "need to log in",
+            "need to sign in",
+        )
+
+        private val globalPageChromeSignals = listOf(
+            "<header",
+            "class=\"header",
+            "id=\"header",
+            "class=\"popup",
+            "class=\"modal",
+            "login-modal",
+            "login_popup",
+        )
+
+        internal fun isRateLimitNotice(text: String): Boolean =
+            text.isNotBlank() && rateLimitSignals.any { text.contains(it, ignoreCase = true) }
+
+        internal fun isRateLimitedHtml(html: String): Boolean {
+            if (html.isBlank()) return false
+            return VideoSiteSupport.isRateLimitHtml(html) ||
+                rateLimitSignals.any { html.contains(it, ignoreCase = true) }
+        }
+
+        internal fun inspectPageRestriction(
+            response: SiteHttpResponse,
+            html: String,
+            hasExpectedContent: Boolean,
+            authRequiredMessage: String,
+        ): SiteException? {
+            if (hasExpectedContent) return null
+            if (isRateLimitedHtml(html)) {
+                return SiteException.RateLimited(
+                    retryAfterSeconds = response.retryAfterSeconds,
+                    message = "Rule34Video 已触发限流，建议切换代理路线/节点或稍后重试",
+                    siteId = SiteId.R34V,
+                )
+            }
+            if (html.isBlank()) {
+                return SiteException.RateLimited(
+                    retryAfterSeconds = response.retryAfterSeconds,
+                    message = "Rule34Video 返回空响应，可能已触发限流，建议切换代理路线/节点或稍后重试",
+                    siteId = SiteId.R34V,
+                )
+            }
+            if (accessDeniedSignals.any { html.contains(it, ignoreCase = true) }) {
+                return SiteException.Forbidden(
+                    isChallenge = false,
+                    message = "Rule34Video 当前节点访问受限或触发风控，建议切换代理路线/节点或稍后重试",
+                    siteId = SiteId.R34V,
+                )
+            }
+            if (isExplicitLoginGate(response.finalUrl, html)) {
+                return SiteException.AuthRequired(authRequiredMessage, siteId = SiteId.R34V)
+            }
+            return null
+        }
+
+        private fun isExplicitLoginGate(finalUrl: String, html: String): Boolean {
+            val path = UrlSanitizer.parseUriOrNull(finalUrl)?.rawPath.orEmpty().lowercase()
+            if (path == "/login" || path.startsWith("/login/")) return true
+            if (!html.contains("id=\"login_username\"", ignoreCase = true)) return false
+            val title = titleTagRegex.find(html)?.groupValues?.getOrNull(1).orEmpty()
+            if (title.contains("login", ignoreCase = true) ||
+                title.contains("log in", ignoreCase = true) ||
+                title.contains("sign in", ignoreCase = true)
+            ) {
+                return true
+            }
+            if (loginPromptSignals.any { html.contains(it, ignoreCase = true) }) return true
+            return globalPageChromeSignals.none { html.contains(it, ignoreCase = true) }
+        }
 
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             id = SiteId.R34V,

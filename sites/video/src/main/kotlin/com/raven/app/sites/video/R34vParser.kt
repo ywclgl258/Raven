@@ -106,7 +106,7 @@ internal object R34vParser {
         val doc = Jsoup.parse(html, baseUrl)
         val videos = parseCards(doc, baseUrl)
         if (videos.isEmpty() && doc.selectFirst(".thumbs") == null) {
-            throw SiteException.ParseError("列表页结构无法识别，请检查登录状态或站点是否改版", siteId = SiteId.R34V)
+            throw SiteException.ParseError("列表页结构无法识别，可能触发站点限流或站点已改版，建议切换代理路线/节点后重试", siteId = SiteId.R34V)
         }
         if (videos.isEmpty() && feedScope(doc).select("div.item").isNotEmpty()) {
             throw SiteException.ParseError("列表结构已变化：没有可识别的视频链接", siteId = SiteId.R34V)
@@ -166,7 +166,7 @@ internal object R34vParser {
         }
         val streams = parseDetailStreams(fv, baseUrl)
         if (streams.isEmpty()) {
-            throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.R34V)
+            throw SiteException.ParseError("详情页没有播放地址，可能触发站点限流、需要登录或站点已改版，建议切换代理路线/节点后重试", siteId = SiteId.R34V)
         }
 
         val taxonomy = parseDetailTaxonomy(doc, baseUrl)

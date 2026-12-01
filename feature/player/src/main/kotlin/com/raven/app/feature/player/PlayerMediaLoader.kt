@@ -169,11 +169,28 @@ internal class PlayerMediaLoader(
                 )
             }
             return
+        } catch (limited: SiteException.RateLimited) {
+            val retry = limited.retryAfterSeconds
+            val msg = if (retry != null && retry > 0L) {
+                "当前路线已触发站点限流，建议切换代理路线/节点，或 ${retry} 秒后重试"
+            } else {
+                limited.message.takeIf { it.contains("路线") || it.contains("节点") }
+                    ?: "当前路线已触发站点限流，建议切换代理路线/节点或稍后重试"
+            }
+            session.localState.update {
+                it.copy(
+                    isLoadingDetail = false,
+                    requiresAuth = false,
+                    loadError = msg,
+                )
+            }
+            return
         } catch (error: Throwable) {
             session.localState.update {
                 it.copy(
                     isLoadingDetail = false,
-                    loadError = error.message?.takeIf { it.isNotBlank() } ?: "加载视频详情失败",
+                    requiresAuth = false,
+                    loadError = error.message?.takeIf { msg -> msg.isNotBlank() } ?: "加载视频详情失败",
                 )
             }
             return

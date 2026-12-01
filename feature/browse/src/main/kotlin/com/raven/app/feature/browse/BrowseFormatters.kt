@@ -54,11 +54,7 @@ fun ReaderMode.displayLabel(): String = when (this) {
     ReaderMode.SPREAD -> "双页跨页"
 }
 
-fun Throwable.isAuthError(): Boolean = when (this) {
-    is SiteException.AuthRequired -> true
-    is SiteException.Forbidden -> !isChallenge
-    else -> false
-}
+fun Throwable.isAuthError(): Boolean = this is SiteException.AuthRequired
 
 private val RAW_HTTP_URL_ERROR_REGEX = Regex("^HTTP\\s+(\\d{3})\\s+for\\s+https?://.*$", RegexOption.IGNORE_CASE)
 
@@ -75,16 +71,21 @@ private fun sanitizeBrowseMessage(raw: String?, fallback: String): String {
 fun Throwable.toBrowseErrorMessage(): String = when (this) {
     is SiteException.AuthRequired -> sanitizeBrowseMessage(message, "此站点需要登录后才能访问")
     is SiteException.Forbidden -> if (isChallenge) {
-        sanitizeBrowseMessage(message, "触发站点访问验证，请稍后重试或检查网络代理")
+        sanitizeBrowseMessage(message, "触发站点访问验证，请完成验证或切换代理路线/节点后重试")
     } else {
-        sanitizeBrowseMessage(message, "暂无访问权限，请检查站点登录状态")
+        sanitizeBrowseMessage(message, "访问被站点拒绝或触发限流风控，建议切换代理路线/节点或稍后重试")
     }
     is SiteException.RateLimited -> {
         val retry = retryAfterSeconds
         if (retry != null && retry > 0L) {
-            "请求过于频繁，请 ${retry} 秒后再试"
+            "当前路线已触发站点限流，建议切换代理路线/节点，或 ${retry} 秒后重试"
         } else {
-            sanitizeBrowseMessage(message, "请求过于频繁，请稍后重试")
+            val sanitized = sanitizeBrowseMessage(message, "")
+            if (sanitized.isNotEmpty() && (sanitized.contains("路线") || sanitized.contains("节点"))) {
+                sanitized
+            } else {
+                "当前路线已触发站点限流，建议切换代理路线/节点或稍后重试"
+            }
         }
     }
     is SiteException.NotFound -> sanitizeBrowseMessage(message, "未找到对应内容")

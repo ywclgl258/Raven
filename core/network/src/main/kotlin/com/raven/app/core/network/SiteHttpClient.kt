@@ -135,7 +135,7 @@ object SiteHttpErrorMapper {
             )
             429 -> SiteException.RateLimited(
                 retryAfterSeconds = response.retryAfterSeconds,
-                message = "请求过于频繁，已被限流 (HTTP 429)",
+                message = "当前路线已触发站点限流 (HTTP 429)，建议切换代理路线/节点或稍后重试",
                 siteId = siteId,
             )
             503 -> {

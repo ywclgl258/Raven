@@ -56,6 +56,22 @@ internal object VideoSiteSupport {
     private val ratingRegex = Regex("(?:评分\\s*)?(?:Average:\\s*)?(\\d+(?:\\.\\d+)?)\\s*(%|/\\s*5|★|星)?", RegexOption.IGNORE_CASE)
     private val heightRegex = Regex("(\\d{3,4})p?", RegexOption.IGNORE_CASE)
 
+    private val rateLimitMarkers = listOf(
+        "error 1015",
+        "you are being rate limited",
+        "too many requests",
+        "429 too many",
+        "rate limit exceeded",
+        "rate-limit exceeded",
+        "rate limited",
+        "request limit exceeded",
+        "too many connections",
+        "temporarily blocked",
+        "ip has been temporarily",
+        "access temporarily restricted",
+        "please slow down",
+    )
+
     fun isChallengeHtml(body: String): Boolean {
         if (body.contains("Checking your browser", ignoreCase = true)) return true
         if (body.contains("Just a moment", ignoreCase = true)) return true
@@ -70,9 +86,17 @@ internal object VideoSiteSupport {
         return isChallengeHtml(bodyText)
     }
 
+    fun isRateLimitHtml(body: String): Boolean {
+        if (body.isBlank() || hasPageContent(body)) return false
+        return rateLimitMarkers.any { body.contains(it, ignoreCase = true) }
+    }
+
     private fun hasPageContent(body: String): Boolean =
         body.contains("</video", ignoreCase = true) ||
             body.contains("class=\"thumbs", ignoreCase = true) ||
+            body.contains("class=\"thumb", ignoreCase = true) ||
+            body.contains("list-videos", ignoreCase = true) ||
+            body.contains("flashvars", ignoreCase = true) ||
             contentMarkers.any { body.contains(it, ignoreCase = true) }
 
     fun ensureSuccess(
@@ -82,10 +106,17 @@ internal object VideoSiteSupport {
     ): String {
         val text = response.bodyText()
         if (response.isSuccessful) {
+            if (checkChallenge && isRateLimitHtml(text)) {
+                throw SiteException.RateLimited(
+                    retryAfterSeconds = response.retryAfterSeconds,
+                    message = "站点请求触发限流，建议切换代理路线/节点或稍后重试",
+                    siteId = siteId,
+                )
+            }
             if (checkChallenge && isChallengeResponse(response, text)) {
                 throw SiteException.Forbidden(
                     isChallenge = true,
-                    message = "站点要求浏览器验证，请稍后重试或调整网络",
+                    message = "站点要求浏览器验证，请稍后重试或切换代理路线/节点",
                     siteId = siteId,
                 )
             }
@@ -100,17 +131,42 @@ internal object VideoSiteSupport {
         bodyText: String = response.bodyText(),
     ): SiteException = when (response.code) {
         401 -> SiteException.AuthRequired("访问需要登录认证 (HTTP 401)", siteId = siteId)
-        403 -> SiteException.Forbidden(
-            isChallenge = isChallengeResponse(response, bodyText),
-            message = "访问被拒绝 (HTTP 403)",
-            siteId = siteId,
-        )
+        403 -> when {
+            isRateLimitHtml(bodyText) -> SiteException.RateLimited(
+                retryAfterSeconds = response.retryAfterSeconds,
+                message = "站点触发限流或风控 (HTTP 403)，建议切换代理路线/节点或稍后重试",
+                siteId = siteId,
+            )
+            isChallengeResponse(response, bodyText) -> SiteException.Forbidden(
+                isChallenge = true,
+                message = "站点触发浏览器验证挑战 (HTTP 403)",
+                siteId = siteId,
+            )
+            else -> SiteException.Forbidden(
+                isChallenge = false,
+                message = "访问被站点拒绝或触发风控 (HTTP 403)，建议切换代理路线/节点或稍后重试",
+                siteId = siteId,
+            )
+        }
         404 -> SiteException.NotFound("目标内容不存在 (HTTP 404)", siteId = siteId)
         429 -> SiteException.RateLimited(
             retryAfterSeconds = response.retryAfterSeconds,
-            message = "请求过于频繁，已被限流 (HTTP 429)",
+            message = "站点请求触发限流 (HTTP 429)，建议切换代理路线/节点或稍后重试",
             siteId = siteId,
         )
+        503 -> when {
+            isRateLimitHtml(bodyText) -> SiteException.RateLimited(
+                retryAfterSeconds = response.retryAfterSeconds,
+                message = "站点触发限流或过载 (HTTP 503)，建议切换代理路线/节点或稍后重试",
+                siteId = siteId,
+            )
+            isChallengeResponse(response, bodyText) -> SiteException.Forbidden(
+                isChallenge = true,
+                message = "站点触发浏览器验证挑战 (HTTP 503)",
+                siteId = siteId,
+            )
+            else -> SiteException.Network("请求失败：HTTP ${response.code}", siteId = siteId)
+        }
         else -> SiteException.Network("请求失败：HTTP ${response.code}", siteId = siteId)
     }
 
@@ -150,7 +206,10 @@ internal object VideoSiteSupport {
             val text = ensureSuccess(response, siteId, checkChallenge = true)
             return response to text
         }
-        throw SiteException.RateLimited(message = "请求过于频繁，重试后仍被限流", siteId = siteId)
+        throw SiteException.RateLimited(
+            message = "站点请求触发限流，建议切换代理路线/节点或稍后重试",
+            siteId = siteId,
+        )
     }
 
     suspend fun fetchHtmlWithMirror(
@@ -260,7 +319,10 @@ internal object VideoSiteSupport {
             val text = ensureSuccess(response, siteId, checkChallenge = false)
             return response to text
         }
-        throw SiteException.RateLimited(message = "API 请求被限流", siteId = siteId)
+        throw SiteException.RateLimited(
+            message = "API 请求触发限流，建议切换代理路线/节点或稍后重试",
+            siteId = siteId,
+        )
     }
 
     private fun computeRetryWaitMs(retryAfterSeconds: Long?, defaultBackoffMs: Long): Long {
