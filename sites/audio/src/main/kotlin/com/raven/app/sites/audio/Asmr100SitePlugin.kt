@@ -20,9 +20,11 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
+import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
@@ -32,6 +34,7 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.CancellationException
@@ -45,6 +48,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import java.io.IOException
 import java.util.Locale
+import java.util.UUID
 import kotlin.random.Random
 
 /**
@@ -52,7 +56,8 @@ import kotlin.random.Random
  *
  * 全部数据来自 Kikoeru 公开 REST API（`api.asmr-200.com`，故障自动切 `api.asmr-300.com` / `api.asmr.one`）：
  * - 目录列表：`GET /api/works?order=...&sort=...&page=N&pageSize=24[&subtitle=1][&seed=...]`
- * - 热门推荐：`POST /api/recommender/popular`
+ * - 热门作品：`POST /api/recommender/popular`（免登录，支持 `keyword` DSL 与 `subtitle=1`）
+ * - 推荐作品：`POST /api/recommender/recommend-for-user`（免登录匿名 `recommenderUuid` 可用，登录 `/api/auth/me` 后同步账号偏好）
  * - 检索与高级筛选：`POST /api/search/`（支持 `$tag:`、`$-tag:`、`$va:`、`$circle:`、`$lang:`、`$age:`、`$rate:`、`$duration:`、`$-duration:` 与 `subtitle=1`）
  * - 索引目录：`GET /api/tags/`、`GET /api/vas/`、`GET /api/circles/`
  * - 作品详情与音轨树：`GET /api/work/{numericId}`、`GET /api/tracks/{numericId}?v=2`
@@ -61,11 +66,22 @@ import kotlin.random.Random
  */
 class Asmr100SitePlugin(
     private val http: HttpClientAdapter,
+    private val sessionStore: SiteSessionStore = InMemorySiteSessionStore(),
     private val rateLimitBackoffMs: Long = 1_000L,
     private val randomSeedProvider: () -> Int = { Random.nextInt(1, 999_999) },
+    private val recommenderUuidProvider: () -> String = { UUID.randomUUID().toString() },
 ) : SitePlugin {
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
+
+    private val asmrAuthProvider = Asmr100AuthProvider(
+        http = http,
+        sessionStore = sessionStore,
+        rateLimitBackoffMs = rateLimitBackoffMs,
+        recommenderUuidProvider = recommenderUuidProvider,
+    )
+
+    override val authProvider: AuthProvider = asmrAuthProvider
 
     /** `workId (RJ/BJ/VJ...) -> numeric API id` cache populated from feeds/search to avoid extra round-trips. */
     private val workNumericIdCache = LruCache<String, Int>(
@@ -121,6 +137,13 @@ class Asmr100SitePlugin(
                 language = language,
                 advancedFilters = filters,
             )
+            val recommendRequest = FeedRequest(
+                siteId = SITE_ID,
+                section = Asmr100QueryBuilder.SECTION_RECOMMEND,
+                sort = FeedSort.TRENDING,
+                language = language,
+                advancedFilters = filters,
+            )
             val subtitledRequest = FeedRequest(
                 siteId = SITE_ID,
                 section = Asmr100QueryBuilder.SECTION_SUBTITLED,
@@ -139,19 +162,16 @@ class Asmr100SitePlugin(
 
             val latestDeferred = async { loadFeed(latestRequest) }
             val popularDeferred = async {
-                if (language == ComicLanguage.ALL && excludeTags.isEmpty()) {
-                    suspendRunCatching { loadFeed(recommenderRequest) }
-                        .getOrNull()
-                        ?.takeIf { it.items.isNotEmpty() }
-                        ?.let { it to recommenderRequest }
-                        ?: suspendRunCatching { loadFeed(popularRequest) }
-                            .getOrNull()
-                            ?.let { it to popularRequest }
-                } else {
-                    suspendRunCatching { loadFeed(popularRequest) }
+                suspendRunCatching { loadFeed(recommenderRequest) }
+                    .getOrNull()
+                    ?.takeIf { it.items.isNotEmpty() }
+                    ?.let { it to recommenderRequest }
+                    ?: suspendRunCatching { loadFeed(popularRequest) }
                         .getOrNull()
                         ?.let { it to popularRequest }
-                }
+            }
+            val recommendDeferred = async {
+                suspendRunCatching { loadFeed(recommendRequest) }.getOrNull()
             }
             val subtitledDeferred = async { suspendRunCatching { loadFeed(subtitledRequest) }.getOrNull() }
             val topRatedDeferred = async { suspendRunCatching { loadFeed(topRatedRequest) }.getOrNull() }
@@ -160,8 +180,18 @@ class Asmr100SitePlugin(
             val popularPair = popularDeferred.await()
             val popularPage = popularPair?.first
             val popularSeeAll = popularPair?.second ?: popularRequest
+            val recommendPage = recommendDeferred.await()
             val subtitledPage = subtitledDeferred.await()
             val topRatedPage = topRatedDeferred.await()
+
+            val distinctRecommendPage = recommendPage?.takeIf { rec ->
+                rec.items.isNotEmpty() &&
+                    (
+                        popularPage == null ||
+                            popularPage.items.isEmpty() ||
+                            rec.items.take(3).map { it.id } != popularPage.items.take(3).map { it.id }
+                        )
+            }
 
             val sections = buildList {
                 if (popularPage != null && popularPage.items.isNotEmpty()) {
@@ -169,13 +199,24 @@ class Asmr100SitePlugin(
                         FeedSection(
                             id = "top-popular",
                             title = if (popularSeeAll.section == Asmr100QueryBuilder.SECTION_RECOMMENDER) {
-                                "热门推荐"
+                                "热门作品"
                             } else {
                                 "人气音声"
                             },
                             items = popularPage.items.take(10),
                             seeAllRequest = popularSeeAll,
                             isRanked = true,
+                        ),
+                    )
+                }
+                if (distinctRecommendPage != null) {
+                    add(
+                        FeedSection(
+                            id = "recommended",
+                            title = "推荐作品",
+                            subtitle = "个性化推荐音声",
+                            items = distinctRecommendPage.items.take(10),
+                            seeAllRequest = recommendRequest,
                         ),
                     )
                 }
@@ -215,6 +256,7 @@ class Asmr100SitePlugin(
 
             val heroCandidates = buildList {
                 popularPage?.items?.let(::addAll)
+                recommendPage?.items?.let(::addAll)
                 subtitledPage?.items?.let(::addAll)
                 addAll(latestPage.items)
             }.distinctBy { it.id }.take(6)
@@ -235,14 +277,20 @@ class Asmr100SitePlugin(
                 request = request,
                 apiBase = API_BASE,
                 randomSeed = seed,
+                recommenderUuidProvider = asmrAuthProvider::resolveRecommenderUuid,
             )
             val rawQuery = request.query?.trim().orEmpty()
             val responseText = when (plan) {
                 is Asmr100FeedPlan.WorksGet -> getApiJson(plan.url)
-                is Asmr100FeedPlan.RecommenderPost -> postApiJson(
+                is Asmr100FeedPlan.PopularPost -> postApiJson(
                     path = "/api/recommender/popular",
                     body = plan.body.toString(),
                     allowCache = true,
+                )
+                is Asmr100FeedPlan.RecommendForUserPost -> postApiJson(
+                    path = "/api/recommender/recommend-for-user",
+                    body = plan.body.toString(),
+                    allowCache = false,
                 )
                 is Asmr100FeedPlan.SearchPost -> executeSearchPlan(request, rawQuery, page, plan)
             }
@@ -255,7 +303,10 @@ class Asmr100SitePlugin(
         }
 
         override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
-            request.section == Asmr100QueryBuilder.SECTION_RECOMMENDER && request.query.isNullOrBlank() ->
+            (
+                request.section == Asmr100QueryBuilder.SECTION_RECOMMENDER ||
+                    request.section == Asmr100QueryBuilder.SECTION_RECOMMEND
+                ) && request.query.isNullOrBlank() ->
                 listOf(FeedSort.TRENDING)
             !request.query.isNullOrBlank() -> Asmr100QueryBuilder.SUPPORTED_SEARCH_SORTS
             else -> descriptor.feedSorts
@@ -659,14 +710,14 @@ class Asmr100SitePlugin(
                     continue
                 }
                 lastError = toSiteException(response)
-                if (response.code == 404) throw lastError
+                if (response.code == 401 || response.code == 404) throw lastError
                 if (response.code == 429 && rateLimitBackoffMs > 0L) {
                     delay(computeRetryDelayMs(response.retryAfterSeconds))
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (se: SiteException) {
-                if (se is SiteException.NotFound) throw se
+                if (se is SiteException.NotFound || se is SiteException.AuthRequired) throw se
                 lastError = se
             } catch (io: IOException) {
                 lastError = SiteException.Network(
@@ -712,14 +763,14 @@ class Asmr100SitePlugin(
                     continue
                 }
                 lastError = toSiteException(response)
-                if (response.code == 404) throw lastError
+                if (response.code == 401 || response.code == 404) throw lastError
                 if (response.code == 429 && rateLimitBackoffMs > 0L) {
                     delay(computeRetryDelayMs(response.retryAfterSeconds))
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (se: SiteException) {
-                if (se is SiteException.NotFound) throw se
+                if (se is SiteException.NotFound || se is SiteException.AuthRequired) throw se
                 lastError = se
             } catch (io: IOException) {
                 lastError = SiteException.Network(
@@ -739,6 +790,14 @@ class Asmr100SitePlugin(
     }
 
     private fun toSiteException(response: SiteHttpResponse): SiteException = when (response.code) {
+        401 -> SiteException.AuthRequired(
+            message = if (asmrAuthProvider.hasBearerToken()) {
+                "ASMR Online 登录状态已失效，请重新登录 (HTTP 401)"
+            } else {
+                "该接口需要登录 ASMR Online 账号后访问 (HTTP 401)"
+            },
+            siteId = SITE_ID,
+        )
         429 -> SiteException.RateLimited(
             retryAfterSeconds = response.retryAfterSeconds,
             message = "音声 API 限流，请稍后重试 (HTTP 429)",

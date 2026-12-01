@@ -23,8 +23,11 @@ internal sealed interface Asmr100FeedPlan {
     /** Cacheable `GET /api/works?...` for plain catalog listings without DSL tokens. */
     data class WorksGet(val url: String) : Asmr100FeedPlan
 
-    /** Curated `POST /api/recommender/popular` popular recommendations list. */
-    data class RecommenderPost(val body: JsonObject) : Asmr100FeedPlan
+    /** Official `POST /api/recommender/popular` (热门作品) endpoint supporting Kikoeru DSL keyword & subtitle filters. */
+    data class PopularPost(val body: JsonObject) : Asmr100FeedPlan
+
+    /** Official `POST /api/recommender/recommend-for-user` (推荐作品) endpoint supporting `recommenderUuid`, DSL keyword & subtitle filters. */
+    data class RecommendForUserPost(val body: JsonObject) : Asmr100FeedPlan
 
     /** Full-featured `POST /api/search/` supporting Kikoeru `$tag:`/`$-tag:`/`$va:`/`$circle:`/`$lang:`/`$age:`/`$rate:`/`$duration:` DSL. */
     data class SearchPost(
@@ -69,6 +72,7 @@ internal object Asmr100QueryBuilder {
     const val SECTION_RECENT: String = "recent"
     const val SECTION_POPULAR: String = "popular"
     const val SECTION_RECOMMENDER: String = "recommender"
+    const val SECTION_RECOMMEND: String = "recommend"
     const val SECTION_SUBTITLED: String = "subtitled"
     const val SECTION_CHINESE: String = "chinese"
     const val SECTION_TOP_RATED: String = "top-rated"
@@ -121,7 +125,8 @@ internal object Asmr100QueryBuilder {
     val SECTIONS: List<SiteSectionSpec> = listOf(
         SiteSectionSpec(SECTION_LATEST, "最新发售", subtitle = "按发售日期倒序", defaultSort = FeedSort.NEWEST),
         SiteSectionSpec(SECTION_RECENT, "最近收录", subtitle = "按站内收录时间", defaultSort = FeedSort.NEWEST),
-        SiteSectionSpec(SECTION_RECOMMENDER, "热门推荐", subtitle = "官方精选热门音声", defaultSort = FeedSort.TRENDING),
+        SiteSectionSpec(SECTION_RECOMMENDER, "热门作品", subtitle = "全站近期热门音声", defaultSort = FeedSort.TRENDING),
+        SiteSectionSpec(SECTION_RECOMMEND, "推荐作品", subtitle = "个性化推荐音声", defaultSort = FeedSort.TRENDING),
         SiteSectionSpec(SECTION_POPULAR, "销量排行", subtitle = "按 DLsite 销量排序", defaultSort = FeedSort.POPULAR),
         SiteSectionSpec(SECTION_SUBTITLED, "带字幕音声", subtitle = "含 LRC / VTT 字幕", category = SECTION_SUBTITLED, defaultSort = FeedSort.NEWEST),
         SiteSectionSpec(SECTION_CHINESE, "中文音声", subtitle = "简/繁中文作品", category = SECTION_CHINESE, defaultSort = FeedSort.NEWEST),
@@ -155,12 +160,13 @@ internal object Asmr100QueryBuilder {
             SiteCapability.TAGS,
             SiteCapability.AUTHORS,
             SiteCapability.RELATED,
+            SiteCapability.AUTH,
             SiteCapability.MIRRORS,
             SiteCapability.LANGUAGE_FILTER,
             SiteCapability.LISTING_TAGS,
             SiteCapability.SERVER_EXCLUDE_TAGS,
         ),
-        accessNote = "数据来自 ASMR Online 公开 API，支持带字幕/语言/声优/社团/标签检索与直连播放",
+        accessNote = "数据来自 ASMR Online 公开 API，支持热门作品、推荐作品、带字幕/语言/声优/社团/标签检索与直连播放；可选登录同步个性化推荐",
         feedSorts = SUPPORTED_FEED_SORTS,
         sections = SECTIONS,
         searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
@@ -210,7 +216,7 @@ internal object Asmr100QueryBuilder {
             SECTION_POPULAR -> FeedSort.POPULAR
             SECTION_TOP_RATED -> FeedSort.RATING
             SECTION_RANDOM -> FeedSort.RANDOM
-            SECTION_RECOMMENDER -> FeedSort.TRENDING
+            SECTION_RECOMMENDER, SECTION_RECOMMEND -> FeedSort.TRENDING
             SECTION_ALL_AGES, SECTION_R15, SECTION_BINAURAL, SECTION_EAR_CLEANING, SECTION_WHISPER -> FeedSort.POPULAR
             else -> FeedSort.DEFAULT
         }
@@ -272,12 +278,29 @@ internal object Asmr100QueryBuilder {
         }
     }
 
-    fun recommenderRequestBody(
+    fun popularRequestBody(
         page: Int,
+        keyword: String = " ",
         subtitleOnly: Boolean = false,
         pageSize: Int = PAGE_SIZE,
     ): JsonObject = buildJsonObject {
-        put("keyword", " ")
+        put("keyword", keyword.ifBlank { " " })
+        put("page", page.coerceAtLeast(1))
+        put("pageSize", pageSize.coerceIn(1, 100))
+        put("subtitle", if (subtitleOnly) 1 else 0)
+        put("localSubtitledWorks", JsonArray(emptyList()))
+        put("withPlaylistStatus", JsonArray(emptyList()))
+    }
+
+    fun recommendForUserRequestBody(
+        recommenderUuid: String,
+        page: Int,
+        keyword: String = " ",
+        subtitleOnly: Boolean = false,
+        pageSize: Int = PAGE_SIZE,
+    ): JsonObject = buildJsonObject {
+        put("keyword", keyword.ifBlank { " " })
+        put("recommenderUuid", recommenderUuid)
         put("page", page.coerceAtLeast(1))
         put("pageSize", pageSize.coerceIn(1, 100))
         put("subtitle", if (subtitleOnly) 1 else 0)
@@ -289,18 +312,40 @@ internal object Asmr100QueryBuilder {
         request: FeedRequest,
         apiBase: String = API_BASE,
         randomSeed: Int = 42,
+        recommenderUuidProvider: () -> String = { "" },
     ): Asmr100FeedPlan {
         val page = request.page.coerceAtLeast(1)
-        val filters = request.advancedFilters
         val subtitleOnly = isSubtitleRequested(request)
         val rawQuery = request.query?.trim().orEmpty()
         val extraTokens = buildFilterTokens(request)
 
-        // Curated recommender endpoint when browsing the recommender section without custom query/tokens.
-        if (request.section == SECTION_RECOMMENDER && rawQuery.isEmpty() && extraTokens.isEmpty()) {
-            return Asmr100FeedPlan.RecommenderPost(
-                body = recommenderRequestBody(page = page, subtitleOnly = subtitleOnly),
-            )
+        // Official `/api/recommender/popular` (热门作品) and `/api/recommender/recommend-for-user` (推荐作品)
+        // both natively accept Kikoeru DSL tokens in `keyword` and `subtitle=1`.
+        if (request.section == SECTION_RECOMMENDER || request.section == SECTION_RECOMMEND) {
+            val (primaryQueryToken, _) = buildScopeTokens(rawQuery, request.scope)
+            val combinedTokens = buildList {
+                if (!primaryQueryToken.isNullOrBlank()) add(primaryQueryToken)
+                addAll(extraTokens)
+            }
+            val combinedKeyword = combinedTokens.joinToString(" ").ifBlank { " " }
+            return if (request.section == SECTION_RECOMMENDER) {
+                Asmr100FeedPlan.PopularPost(
+                    body = popularRequestBody(
+                        page = page,
+                        keyword = combinedKeyword,
+                        subtitleOnly = subtitleOnly,
+                    ),
+                )
+            } else {
+                Asmr100FeedPlan.RecommendForUserPost(
+                    body = recommendForUserRequestBody(
+                        recommenderUuid = recommenderUuidProvider(),
+                        page = page,
+                        keyword = combinedKeyword,
+                        subtitleOnly = subtitleOnly,
+                    ),
+                )
+            }
         }
 
         // Plain catalog listing with no search query and no DSL filter tokens uses cacheable GET /api/works.
@@ -464,7 +509,11 @@ internal object Asmr100QueryBuilder {
                 else -> rawQuery
             }
         }
-        val sectionId = effectiveCategory(request) ?: request.section
+        val sectionId = if (request.section == SECTION_RECOMMENDER || request.section == SECTION_RECOMMEND) {
+            request.section
+        } else {
+            effectiveCategory(request) ?: request.section
+        }
         SECTIONS.firstOrNull { !it.isDirectory && (it.id == sectionId || it.category == sectionId) }?.let {
             return it.title
         }

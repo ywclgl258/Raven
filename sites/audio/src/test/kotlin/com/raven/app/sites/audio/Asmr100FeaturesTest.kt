@@ -9,14 +9,21 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.AuthMode
+import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpMethod
+import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
@@ -117,8 +124,18 @@ class Asmr100FeaturesTest {
             }
         }.toString()
 
-    private fun pluginFor(http: FakeHttpClientAdapter, seed: Int = 777): Asmr100SitePlugin =
-        Asmr100SitePlugin(http = http, rateLimitBackoffMs = 0L, randomSeedProvider = { seed })
+    private fun pluginFor(
+        http: FakeHttpClientAdapter,
+        seed: Int = 777,
+        sessionStore: SiteSessionStore = InMemorySiteSessionStore(),
+        recommenderUuidProvider: () -> String = { "11111111-2222-4333-8444-555555555555" },
+    ): Asmr100SitePlugin = Asmr100SitePlugin(
+        http = http,
+        sessionStore = sessionStore,
+        rateLimitBackoffMs = 0L,
+        randomSeedProvider = { seed },
+        recommenderUuidProvider = recommenderUuidProvider,
+    )
 
     // ---- descriptor & capabilities ----
 
@@ -128,9 +145,11 @@ class Asmr100FeaturesTest {
         assertTrue(desc.hasCapability(SiteCapability.DIRECTORY))
         assertTrue(desc.hasCapability(SiteCapability.ADVANCED_SEARCH))
         assertTrue(desc.hasCapability(SiteCapability.RELATED))
+        assertTrue(desc.hasCapability(SiteCapability.AUTH))
         assertTrue(desc.hasCapability(SiteCapability.MIRRORS))
         assertTrue(desc.hasCapability(SiteCapability.LANGUAGE_FILTER))
         assertTrue(desc.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
+        assertFalse(desc.networkProfile.requiresAuthGate)
         assertEquals(
             setOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
             desc.searchScopes.toSet(),
@@ -146,20 +165,24 @@ class Asmr100FeaturesTest {
         assertTrue(desc.sections.any { it.isDirectory && it.id == "vas" })
         assertTrue(desc.sections.any { it.isDirectory && it.id == "circles" })
         assertTrue(desc.sections.any { !it.isDirectory && it.id == "subtitled" })
-        assertTrue(desc.sections.any { !it.isDirectory && it.id == "recommender" })
+        assertTrue(desc.sections.any { !it.isDirectory && it.id == "recommender" && it.title == "热门作品" })
+        assertTrue(desc.sections.any { !it.isDirectory && it.id == "recommend" && it.title == "推荐作品" })
     }
 
     // ---- rich home & explore sections ----
 
     @Test
-    fun `loadHome populates recommender, subtitled, top-rated, and latest sections`() = runBlocking {
+    fun `loadHome populates popular, distinct recommend, subtitled, top-rated, and latest sections`() = runBlocking {
         val http = FakeHttpClientAdapter()
         http.onGet(
             url = "${Asmr100SitePlugin.API_BASE}/api/works?order=release&sort=desc&page=1&pageSize=24",
             body = worksPayload(richWorkNode(1001, title = "最新1")),
         )
         http.onPost("${Asmr100SitePlugin.API_BASE}/api/recommender/popular") { req ->
-            SiteHttpResponse(200, req.url, body = worksPayload(richWorkNode(2001, title = "推荐1")).toByteArray())
+            SiteHttpResponse(200, req.url, body = worksPayload(richWorkNode(2001, title = "热门1")).toByteArray())
+        }
+        http.onPost("${Asmr100SitePlugin.API_BASE}/api/recommender/recommend-for-user") { req ->
+            SiteHttpResponse(200, req.url, body = worksPayload(richWorkNode(2501, title = "推荐1")).toByteArray())
         }
         http.onGet(
             url = "${Asmr100SitePlugin.API_BASE}/api/works?order=dl_count&sort=desc&page=1&pageSize=24&subtitle=1",
@@ -171,12 +194,259 @@ class Asmr100FeaturesTest {
         )
 
         val home = pluginFor(http).feedSource.loadHome()
-        assertEquals(listOf("top-popular", "subtitled", "top-rated", "latest"), home.sections.map { it.id })
-        assertEquals("热门推荐", home.sections[0].title)
+        assertEquals(
+            listOf("top-popular", "recommended", "subtitled", "top-rated", "latest"),
+            home.sections.map { it.id },
+        )
+        assertEquals("热门作品", home.sections[0].title)
         assertTrue(home.sections[0].isRanked)
-        assertEquals("带字幕精选", home.sections[1].title)
-        assertEquals("高分精选", home.sections[2].title)
-        assertTrue(home.heroItems.map { it.id }.containsAll(listOf("RJ02001", "RJ03001", "RJ01001")))
+        assertEquals("推荐作品", home.sections[1].title)
+        assertEquals("recommend", home.sections[1].seeAllRequest?.section)
+        assertEquals("带字幕精选", home.sections[2].title)
+        assertEquals("高分精选", home.sections[3].title)
+        assertTrue(home.heroItems.map { it.id }.containsAll(listOf("RJ02001", "RJ02501", "RJ03001", "RJ01001")))
+    }
+
+    @Test
+    fun `loadHome suppresses duplicate recommended shelf on cold start while direct recommend feed works`() = runBlocking {
+        val http = FakeHttpClientAdapter()
+        val sharedTop3 = arrayOf(
+            richWorkNode(2001, title = "热门1"),
+            richWorkNode(2002, title = "热门2"),
+            richWorkNode(2003, title = "热门3"),
+        )
+        http.onGet(
+            url = "${Asmr100SitePlugin.API_BASE}/api/works?order=release&sort=desc&page=1&pageSize=24",
+            body = worksPayload(richWorkNode(1001, title = "最新1")),
+        )
+        http.onPost("${Asmr100SitePlugin.API_BASE}/api/recommender/popular") { req ->
+            SiteHttpResponse(200, req.url, body = worksPayload(*sharedTop3, totalCount = 100).toByteArray())
+        }
+        http.onPost("${Asmr100SitePlugin.API_BASE}/api/recommender/recommend-for-user") { req ->
+            SiteHttpResponse(200, req.url, body = worksPayload(*sharedTop3, totalCount = 100).toByteArray())
+        }
+
+        val sessionStore = InMemorySiteSessionStore()
+        val plugin = pluginFor(http, sessionStore = sessionStore)
+        val home = plugin.feedSource.loadHome()
+        assertEquals(listOf("top-popular", "latest"), home.sections.map { it.id })
+
+        // Dedicated recommend feed still returns all items and reuses the same anonymous UUID without creating a vault session.
+        val page1 = plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "recommend", page = 1))
+        val page2 = plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "recommend", page = 2))
+        assertEquals("推荐作品", page1.title)
+        assertEquals(3, page1.items.size)
+        assertTrue(page1.hasMore)
+        assertEquals(2, page1.nextPage)
+        assertEquals(3, page2.items.size)
+        assertFalse(sessionStore.hasSession(SiteId.ASMR100))
+
+        val recommendPayloads = http.requests
+            .filter { it.url.endsWith("/api/recommender/recommend-for-user") }
+            .map { Json.parseToJsonElement(it.body!!.toString(Charsets.UTF_8)).jsonObject }
+        assertTrue(recommendPayloads.size >= 3)
+        assertTrue(
+            recommendPayloads.all {
+                it["recommenderUuid"]?.jsonPrimitive?.content == "11111111-2222-4333-8444-555555555555"
+            },
+        )
+    }
+
+    @Test
+    fun `popular and recommend endpoints forward DSL language, excludeTags, subtitle filters, handle empty and 401`() = runBlocking {
+        val http = FakeHttpClientAdapter()
+        http.onPost("${Asmr100SitePlugin.API_BASE}/api/recommender/popular") { req ->
+            SiteHttpResponse(200, req.url, body = worksPayload(richWorkNode(7001, title = "中文热门"), totalCount = 39).toByteArray())
+        }
+        http.onPost("${Asmr100SitePlugin.API_BASE}/api/recommender/recommend-for-user") { req ->
+            val bodyStr = req.body?.toString(Charsets.UTF_8).orEmpty()
+            if (bodyStr.contains("\"page\":2")) {
+                SiteHttpResponse(200, req.url, body = worksPayload(totalCount = 0).toByteArray())
+            } else {
+                SiteHttpResponse(200, req.url, body = worksPayload(richWorkNode(7002, title = "中文推荐"), totalCount = 39).toByteArray())
+            }
+        }
+
+        val plugin = pluginFor(http)
+        val filteredPopular = plugin.feedSource.loadFeed(
+            FeedRequest(
+                siteId = SiteId.ASMR100,
+                section = "recommender",
+                language = ComicLanguage.CHINESE,
+                advancedFilters = AdvancedSearchFilters(
+                    category = "subtitled",
+                    excludeTags = listOf("BL"),
+                ),
+            ),
+        )
+        assertEquals("热门作品", filteredPopular.title)
+        assertEquals(listOf("RJ07001"), filteredPopular.items.map { it.id })
+        val popularReqBody = Json.parseToJsonElement(
+            http.requests.last { it.url.endsWith("/api/recommender/popular") }.body!!.toString(Charsets.UTF_8),
+        ).jsonObject
+        assertTrue(popularReqBody["keyword"]!!.jsonPrimitive.content.contains("\$lang:CHI\$"))
+        assertTrue(popularReqBody["keyword"]!!.jsonPrimitive.content.contains("\$-tag:BL\$"))
+        assertEquals("1", popularReqBody["subtitle"]!!.jsonPrimitive.content)
+
+        val filteredRecommend = plugin.feedSource.loadFeed(
+            FeedRequest(
+                siteId = SiteId.ASMR100,
+                section = "recommend",
+                language = ComicLanguage.CHINESE,
+                advancedFilters = AdvancedSearchFilters(
+                    category = "subtitled",
+                    excludeTags = listOf("NTR"),
+                ),
+            ),
+        )
+        assertEquals("推荐作品", filteredRecommend.title)
+        assertEquals(listOf("RJ07002"), filteredRecommend.items.map { it.id })
+        val recReqBody = Json.parseToJsonElement(
+            http.requests.last { it.url.endsWith("/api/recommender/recommend-for-user") }.body!!.toString(Charsets.UTF_8),
+        ).jsonObject
+        assertTrue(recReqBody["keyword"]!!.jsonPrimitive.content.contains("\$lang:CHI\$"))
+        assertTrue(recReqBody["keyword"]!!.jsonPrimitive.content.contains("\$-tag:NTR\$"))
+        assertEquals("1", recReqBody["subtitle"]!!.jsonPrimitive.content)
+        assertEquals("11111111-2222-4333-8444-555555555555", recReqBody["recommenderUuid"]!!.jsonPrimitive.content)
+
+        // Empty works response returns empty FeedPage cleanly without ParseError.
+        val emptyRecommend = plugin.feedSource.loadFeed(
+            FeedRequest(siteId = SiteId.ASMR100, section = "recommend", page = 2),
+        )
+        assertTrue(emptyRecommend.items.isEmpty())
+        assertFalse(emptyRecommend.hasMore)
+
+        // Supported sorts lock to TRENDING on both popular and recommend sections.
+        assertEquals(
+            listOf(FeedSort.TRENDING),
+            plugin.feedSource.supportedSorts(FeedRequest(SiteId.ASMR100, section = "recommender")),
+        )
+        assertEquals(
+            listOf(FeedSort.TRENDING),
+            plugin.feedSource.supportedSorts(FeedRequest(SiteId.ASMR100, section = "recommend")),
+        )
+
+        // HTTP 401 on recommend-for-user maps to SiteException.AuthRequired immediately without backup retries.
+        val unauthorizedHttp = FakeHttpClientAdapter()
+        unauthorizedHttp.onPost("${Asmr100SitePlugin.API_BASE}/api/recommender/recommend-for-user") { req ->
+            SiteHttpResponse(401, req.url, body = """{"error":"Unauthorized"}""".toByteArray())
+        }
+        try {
+            pluginFor(unauthorizedHttp).feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "recommend"))
+            fail("Expected SiteException.AuthRequired")
+        } catch (expected: SiteException.AuthRequired) {
+            assertEquals(SiteId.ASMR100, expected.siteId)
+            assertEquals(1, unauthorizedHttp.requests.size)
+        }
+    }
+
+    @Test
+    fun `authProvider logs in via api auth me, syncs recommenderUuid, isolates Bearer to apiHosts, and resets on logout`() = runBlocking {
+        val http = FakeHttpClientAdapter()
+        http.onPost("${Asmr100SitePlugin.API_BASE}/api/auth/me") { req ->
+            val payload = Json.parseToJsonElement(req.body!!.toString(Charsets.UTF_8)).jsonObject
+            when (payload["name"]?.jsonPrimitive?.content) {
+                "alice" -> SiteHttpResponse(
+                    200,
+                    req.url,
+                    body = buildJsonObject {
+                        put("token", "jwt-alice-token")
+                        putJsonObject("user") {
+                            put("name", "alice")
+                            put("recommenderUuid", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
+                        }
+                    }.toString().toByteArray(),
+                )
+                "guest" -> SiteHttpResponse(
+                    200,
+                    req.url,
+                    body = buildJsonObject {
+                        put("token", "jwt-guest-token")
+                        putJsonObject("user") {
+                            put("name", "guest")
+                            put("recommenderUuid", "99999999-9999-4999-8999-999999999999")
+                        }
+                    }.toString().toByteArray(),
+                )
+                else -> SiteHttpResponse(401, req.url, body = """{"error":"用户名或密码错误."}""".toByteArray())
+            }
+        }
+        http.onPost("${Asmr100SitePlugin.API_BASE}/api/recommender/recommend-for-user") { req ->
+            SiteHttpResponse(200, req.url, body = worksPayload(richWorkNode(8001, title = "专属推荐")).toByteArray())
+        }
+
+        val sessionStore = InMemorySiteSessionStore()
+        var anonCounter = 0
+        val plugin = pluginFor(
+            http = http,
+            sessionStore = sessionStore,
+            recommenderUuidProvider = { "anon-uuid-${++anonCounter}" },
+        )
+        assertEquals(AuthMode.JwtBearer, plugin.authProvider.mode)
+        assertFalse(plugin.authProvider.requiresAuthGate)
+        assertFalse(plugin.authProvider.currentAuthState().isAuthenticated)
+
+        // Wrong credentials -> AuthRequired.
+        try {
+            plugin.authProvider.loginWithCredentials("bob", "wrong")
+            fail("Expected SiteException.AuthRequired")
+        } catch (expected: SiteException.AuthRequired) {
+            assertEquals(SiteId.ASMR100, expected.siteId)
+        }
+
+        // Valid login persists JWT and syncs account recommenderUuid.
+        val authState = plugin.authProvider.loginWithCredentials("alice", "secret")
+        assertTrue(authState.isAuthenticated)
+        assertEquals("alice", authState.username)
+        assertEquals("jwt-alice-token", sessionStore.getBearerToken(SiteId.ASMR100))
+
+        // Bearer token is strictly isolated to apiHosts and omitted on login POST, web host, and media CDN.
+        val apiHeaders = plugin.authProvider.decorateRequestHeaders(
+            SiteHttpRequest(url = "https://api.asmr-200.com/api/recommender/recommend-for-user", siteId = SiteId.ASMR100),
+            host = "api.asmr-200.com",
+        )
+        assertEquals("Bearer jwt-alice-token", apiHeaders["Authorization"])
+        assertTrue(
+            plugin.authProvider.decorateRequestHeaders(
+                SiteHttpRequest(
+                    url = "https://api.asmr-200.com/api/auth/me",
+                    siteId = SiteId.ASMR100,
+                    method = SiteHttpMethod.POST,
+                ),
+                host = "api.asmr-200.com",
+            ).isEmpty(),
+        )
+        assertTrue(
+            plugin.authProvider.decorateRequestHeaders(
+                SiteHttpRequest(url = "https://raw.kiko-play-niptan.one/stream/1.mp3", siteId = SiteId.ASMR100),
+                host = "raw.kiko-play-niptan.one",
+            ).isEmpty(),
+        )
+
+        // Subsequent recommend-for-user call uses alice's account recommenderUuid.
+        plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "recommend"))
+        val signedRecBody = Json.parseToJsonElement(
+            http.requests.last { it.url.endsWith("/api/recommender/recommend-for-user") }.body!!.toString(Charsets.UTF_8),
+        ).jsonObject
+        assertEquals("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", signedRecBody["recommenderUuid"]!!.jsonPrimitive.content)
+
+        // Logout clears token & recommenderUuid, rotating to a fresh anonymous UUID.
+        plugin.authProvider.logout()
+        assertFalse(plugin.authProvider.currentAuthState().isAuthenticated)
+        plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "recommend"))
+        val afterLogoutRecBody = Json.parseToJsonElement(
+            http.requests.last { it.url.endsWith("/api/recommender/recommend-for-user") }.body!!.toString(Charsets.UTF_8),
+        ).jsonObject
+        assertEquals("anon-uuid-1", afterLogoutRecBody["recommenderUuid"]!!.jsonPrimitive.content)
+
+        // Guest login does not adopt the shared guest recommenderUuid.
+        val guestState = plugin.authProvider.loginWithCredentials("guest", "guest")
+        assertTrue(guestState.isAuthenticated)
+        plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "recommend"))
+        val guestRecBody = Json.parseToJsonElement(
+            http.requests.last { it.url.endsWith("/api/recommender/recommend-for-user") }.body!!.toString(Charsets.UTF_8),
+        ).jsonObject
+        assertEquals("anon-uuid-1", guestRecBody["recommenderUuid"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -487,6 +757,23 @@ class Asmr100FeaturesTest {
         val dirLink = plugin.linkResolver.resolve("https://www.asmr-100.com/vas")
         assertTrue(dirLink is ResolvedLink.Directory)
         assertEquals("vas", (dirLink as ResolvedLink.Directory).section)
+
+        val popularLink = plugin.linkResolver.resolve("https://www.asmr-100.com/popular?page=2&subtitle=1")
+        assertTrue(popularLink is ResolvedLink.Feed)
+        val popularReq = (popularLink as ResolvedLink.Feed).request
+        assertEquals("recommender", popularReq.section)
+        assertEquals("subtitled", popularReq.category)
+        assertEquals(FeedSort.TRENDING, popularReq.sort)
+        assertEquals(2, popularReq.page)
+
+        val recommendLink = plugin.linkResolver.resolve("https://asmr.one/recommend?page=3&keyword=%24tag%3AASMR%24")
+        assertTrue(recommendLink is ResolvedLink.Feed)
+        val recommendReq = (recommendLink as ResolvedLink.Feed).request
+        assertEquals("recommend", recommendReq.section)
+        assertEquals(FeedSort.TRENDING, recommendReq.sort)
+        assertEquals(3, recommendReq.page)
+        assertEquals(SearchScope.TAG, recommendReq.scope)
+        assertEquals("ASMR", recommendReq.query)
     }
 
     @Test

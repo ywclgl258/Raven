@@ -484,6 +484,30 @@ internal object Asmr100Parsers {
                 section = Asmr100QueryBuilder.DIR_CIRCLES,
                 canonicalUrl = "${Asmr100QueryBuilder.BASE_URL}/circles",
             )
+            path == "/popular" || path.endsWith("/popular") ||
+                path == "/recommend" || path.endsWith("/recommend") -> {
+                val targetSection = if (path == "/recommend" || path.endsWith("/recommend")) {
+                    Asmr100QueryBuilder.SECTION_RECOMMEND
+                } else {
+                    Asmr100QueryBuilder.SECTION_RECOMMENDER
+                }
+                val params = parseQuery(uri.rawQuery.orEmpty())
+                val keyword = params["keyword"]?.trim()?.takeIf { it.isNotEmpty() }
+                val subtitle = params["subtitle"] == "1" || params["subtitle"].equals("true", ignoreCase = true)
+                val page = params["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                val (resolvedQuery, resolvedScope) = parseKeywordScope(keyword)
+                return ResolvedLink.Feed(
+                    FeedRequest(
+                        siteId = Asmr100QueryBuilder.SITE_ID,
+                        section = targetSection,
+                        category = if (subtitle) Asmr100QueryBuilder.SECTION_SUBTITLED else null,
+                        sort = FeedSort.TRENDING,
+                        page = page,
+                        query = resolvedQuery,
+                        scope = resolvedScope,
+                    ),
+                )
+            }
             path == "/works" || path.endsWith("/works") || path.isEmpty() -> {
                 val params = parseQuery(uri.rawQuery.orEmpty())
                 val keyword = params["keyword"]?.trim()?.takeIf { it.isNotEmpty() }
@@ -622,6 +646,20 @@ internal object Asmr100Parsers {
         "ENG" -> "English"
         "KO_KR", "KOR" -> "한국어"
         else -> null
+    }
+
+    private fun parseKeywordScope(keyword: String?): Pair<String?, SearchScope> {
+        if (keyword == null) return null to SearchScope.ALL
+        dslTagRegex.matchEntire(keyword)?.let { match ->
+            return match.groupValues[1] to SearchScope.TAG
+        }
+        dslVaRegex.matchEntire(keyword)?.let { match ->
+            return "${Asmr100QueryBuilder.VA_PREFIX}${match.groupValues[1]}" to SearchScope.AUTHOR
+        }
+        dslCircleRegex.matchEntire(keyword)?.let { match ->
+            return "${Asmr100QueryBuilder.CIRCLE_PREFIX}${match.groupValues[1]}" to SearchScope.AUTHOR
+        }
+        return keyword to SearchScope.ALL
     }
 
     private fun mapOrderParamToSort(order: String?, sort: String?): FeedSort = when (order?.lowercase(Locale.ROOT)) {
