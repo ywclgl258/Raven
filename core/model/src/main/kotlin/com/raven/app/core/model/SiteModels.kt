@@ -28,10 +28,16 @@ value class SiteId(val value: String) {
      * [EHENTAI]. Every other site is its own account holder.
      */
     val accountId: SiteId
-        get() = when (this) {
-            EXHENTAI -> EHENTAI
-            else -> this
+        get() = ACCOUNT_OWNERS[this] ?: this
+
+    /** Canonical owner first, followed by aliases that may have older per-site session records. */
+    fun accountStorageOwners(): List<SiteId> {
+        val owner = accountId
+        return buildList {
+            add(owner)
+            for ((alias, canonical) in ACCOUNT_OWNERS) if (canonical == owner) add(alias)
         }
+    }
 
     override fun toString(): String = value
 
@@ -71,6 +77,8 @@ value class SiteId(val value: String) {
 
         // Audio (音声/ASMR) sites (1)
         val ASMR100 = SiteId("asmr100")
+
+        private val ACCOUNT_OWNERS = mapOf(EXHENTAI to EHENTAI)
 
         // Local non-network library source
         val LOCAL = SiteId("local")

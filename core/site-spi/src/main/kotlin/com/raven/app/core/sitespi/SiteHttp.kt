@@ -1,7 +1,6 @@
 package com.raven.app.core.sitespi
 
 import com.raven.app.core.model.SiteId
-import java.net.URLEncoder
 import java.nio.charset.Charset
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -242,7 +241,7 @@ interface HttpClientAdapter {
         sessionScope: RequestSessionScope = RequestSessionScope.SITE,
     ): SiteHttpResponse {
         val encoded = fields.entries.joinToString("&") { (k, v) ->
-            "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+            "${HtmlUrlCleaner.encodeQueryParam(k)}=${HtmlUrlCleaner.encodeQueryParam(v)}"
         }
         return execute(
             SiteHttpRequest(
@@ -300,7 +299,8 @@ interface HttpClientAdapter {
             siteId = siteId,
             method = SiteHttpMethod.GET,
             kind = kind,
-            headers = headers + mapOf("Cookie" to formatCookieHeader(cookies)),
+            headers = headers.filterKeys { !it.equals("Cookie", ignoreCase = true) } +
+                ("Cookie" to formatCookieHeader(cookies)),
             allowCookies = false,
             allowCache = false,
             allowRetry = false,
@@ -309,7 +309,7 @@ interface HttpClientAdapter {
     )
 }
 
-/** Formats [cookies] as a `Cookie` header value (`a=1; b=2`), skipping blank names/values. */
+/** Formats [cookies] as a `Cookie` header value (`a=1; b=2`), skipping blank names and retaining empty values. */
 fun formatCookieHeader(cookies: Map<String, String>): String = buildString {
     for ((name, value) in cookies) {
         val trimmedName = name.trim()

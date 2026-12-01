@@ -4,6 +4,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.sitespi.DEFAULT_ACCEPT_LANGUAGE
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteAuthCancelledException
 import com.raven.app.core.sitespi.SiteHttpMethod
@@ -60,7 +61,7 @@ internal object BrowserHeaders {
         RegexOption.IGNORE_CASE,
     )
 
-    const val ACCEPT_LANGUAGE: String = "zh-CN,zh;q=0.9,en;q=0.8"
+    const val ACCEPT_LANGUAGE: String = DEFAULT_ACCEPT_LANGUAGE
     const val ACCEPT_DOCUMENT: String =
         "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
     const val ACCEPT_API: String = "application/json, text/plain, */*"

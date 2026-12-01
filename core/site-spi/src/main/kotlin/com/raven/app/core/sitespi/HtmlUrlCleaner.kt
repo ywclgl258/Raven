@@ -51,7 +51,7 @@ object HtmlUrlCleaner {
      * Percent-encodes a URL path segment (using `%20` for spaces, matching browser URL path encoding).
      */
     fun encodePathSegment(raw: String): String =
-        URLEncoder.encode(raw, "UTF-8").replace("+", "%20")
+        encodeQueryParam(raw).replace("+", "%20")
 
     /**
      * Encodes a form/query parameter using standard UTF-8 `application/x-www-form-urlencoded`.
@@ -59,8 +59,26 @@ object HtmlUrlCleaner {
     fun encodeQueryParam(raw: String): String =
         URLEncoder.encode(raw, "UTF-8")
 
-    fun decodeUrlComponent(raw: String): String =
-        runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+    fun decodeUrlComponent(raw: String): String = decodePercentEncoded(raw, fallback = raw)
+
+    private fun decodePercentEncoded(encoded: String, fallback: String): String =
+        try {
+            URLDecoder.decode(encoded, "UTF-8")
+        } catch (_: IllegalArgumentException) {
+            fallback
+        }
+
+    /** Query pairs retain wire order, duplicate names and empty values for the site's lookup policy. */
+    fun parseQueryPairs(rawQuery: String?): List<Pair<String, String>> =
+        rawQuery.orEmpty().splitToSequence('&').filter { it.isNotEmpty() }.map { part ->
+            decodeUrlComponent(part.substringBefore('=')) to decodeUrlComponent(part.substringAfter('=', ""))
+        }.toList()
+
+    /** Split the raw path before decoding so %2F stays within its segment and literal '+' survives. */
+    fun decodePathSegments(rawPath: String?): List<String> =
+        rawPath.orEmpty().splitToSequence('/').filter { it.isNotEmpty() }.map { segment ->
+            decodePercentEncoded(segment.replace("+", "%2B"), fallback = segment)
+        }.toList()
 
     /**
      * Fixes duplicate image extensions occasionally emitted by APIs (e.g., `1.webp.webp` -> `1.webp`).

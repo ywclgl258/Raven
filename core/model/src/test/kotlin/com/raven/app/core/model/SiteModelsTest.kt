@@ -9,6 +9,19 @@ import org.junit.Test
 
 class SiteModelsTest {
 
+    @Test
+    fun sharedAccountsListCanonicalOwnerFirstAndPreserveIndependentIdentities() {
+        val shared = listOf(SiteId.EHENTAI, SiteId.EXHENTAI)
+        for (id in shared) {
+            assertEquals(SiteId.EHENTAI, id.accountId)
+            assertEquals(shared, id.accountStorageOwners())
+        }
+        for (id in SiteId.ALL_LIVE - shared.toSet() + SiteId.RETIRED_KBJ + SiteId.of("custom")) {
+            assertEquals(id, id.accountId)
+            assertEquals(listOf(id), id.accountStorageOwners())
+        }
+    }
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test

@@ -1590,3 +1590,21 @@ P0 采用仓库的硬红线口径，下面分别记录触发条件和可见影�
 - 16 个主源码文件新增 69 行、删除 55 行；8 个测试文件新增 132 行、删除 2 行。本次没有新文件跨越 250 行阈值。
 - 10 个模块的 `compileDebugKotlin`、`testDebugUnitTest` 均通过，共 744 项、零失败、零跳过。用例覆盖取消传播、部分失败与继续处理、投屏失败反馈、旧备份兼容和切换时进度写入失败。仓库静态红线检查通过；编译警告均位于本批未修改的源文件。
 - 本批验证为本地 Debug 编译与单元回归。凭据旧记录迁移和网络诊断无目标时的占位地址留待第二批范围确认。
+
+## 第 2 批执行记录
+
+本批以 `ce87c2b` 为基准。公共能力和兼容修复涉及以下四个核心模块。
+
+| 模块 | 变更文件 | 新增 / 删除行（含测试） | 回归通过数 |
+|---|---|---:|---:|
+| `:core:model` | [SiteModels.kt](../core/model/src/main/kotlin/com/raven/app/core/model/SiteModels.kt)、[SiteModelsTest.kt](../core/model/src/test/kotlin/com/raven/app/core/model/SiteModelsTest.kt) | +24 / −3 | 13 |
+| `:core:site-spi` | [HtmlPageRequest.kt](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/HtmlPageRequest.kt)、[HtmlUrlCleaner.kt](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/HtmlUrlCleaner.kt)、[NumberedFeedPagination.kt](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/NumberedFeedPagination.kt)、[SiteHttp.kt](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteHttp.kt)、[SiteAdapterUtilitiesTest.kt](../core/site-spi/src/test/kotlin/com/raven/app/core/sitespi/SiteAdapterUtilitiesTest.kt) | +200 / −7 | 39 |
+| `:core:security` | [SessionVault.kt](../core/security/src/main/kotlin/com/raven/app/core/security/SessionVault.kt)、[SessionVaultMigrationTest.kt](../core/security/src/test/kotlin/com/raven/app/core/security/SessionVaultMigrationTest.kt) | +53 / −10 | 36 |
+| `:core:network` | [BrowserHeaders.kt](../core/network/src/main/kotlin/com/raven/app/core/network/BrowserHeaders.kt)、[NetworkDiagnostics.kt](../core/network/src/main/kotlin/com/raven/app/core/network/NetworkDiagnostics.kt)、[NetworkDiagnosticsTargetTest.kt](../core/network/src/test/kotlin/com/raven/app/core/network/NetworkDiagnosticsTargetTest.kt) | +117 / −27 | 56 |
+
+- 站点公共接口复用现有 HTTP 适配器、表单编码与 Cookie 格式化。查询参数保留顺序、重复键与空值，路径分段保留字面加号。数字分页支持保留已有查询和片段、使用长整型计算偏移，并在当前页被本地过滤为空时继续按服务端页数翻页。
+- 页面请求支持站点自己的语言、User-Agent 和缓存设置。显式 Cookie 探针会清除调用方提供的各种大小写 Cookie 头，再使用指定凭据。各站点调用处的替换属于第 3 批。
+- 凭据库从账户模型取得主键及历史别名。读取优先使用主记录，历史记录使用原所有者的关联数据解密，下次写入时归并到主键。回归覆盖双记录、所有者校验失败、登出清除、重登后拒绝旧代际写入，以及其他账户的隔离。
+- 网络诊断快照和实时探测共用目标选择逻辑。无目标时主机和 HTTP 状态为空，保留真实网络状态，HTTP 请求和代理查询次数均为零。已指定的站点缺失时也遵守这一行为。快照只展示已有信息，HTTP 状态由实测产生。
+
+通过 Gradle Wrapper 编译并运行 10 个模块的本地 JVM / Android Debug 单元回归。核心模块共 144 项，设置模块 71 项，站点模块 195 项（漫画 81、画廊 40、视频 51、音声 23），应用模块 65 项，合计 **475 项通过，零失败、零跳过**。仓库静态红线检查通过，另提示 15 个既有超长文件。

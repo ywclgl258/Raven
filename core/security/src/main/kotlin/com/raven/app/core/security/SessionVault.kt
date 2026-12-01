@@ -406,8 +406,7 @@ class SessionVault(
         // Legacy migration: older builds keyed ExHentai under its own id (and sealed it with that
         // id's AAD) while EH/EX share one login. Probe every hostname id of the account, decrypting
         // with the AAD each record was written under.
-        val candidates = legacyStorageKeys(accountId)
-        for (keyOwner in candidates) {
+        for (keyOwner in accountId.accountStorageOwners()) {
             val encoded = storage.getString(storageKey(keyOwner)) ?: continue
             val plaintext = open(encoded, associatedData = aadFor(keyOwner))
             val decoded = try {
@@ -419,12 +418,6 @@ class SessionVault(
             return decoded
         }
         return SiteVaultRecord()
-    }
-
-    /** Storage-key owners that may hold a legacy record for [accountId], account key first. */
-    private fun legacyStorageKeys(accountId: SiteId): List<SiteId> = when (accountId) {
-        SiteId.EHENTAI -> listOf(SiteId.EHENTAI, SiteId.EXHENTAI)
-        else -> listOf(accountId)
     }
 
     private fun writeRecordLocked(siteId: SiteId, record: SiteVaultRecord) {
@@ -440,13 +433,13 @@ class SessionVault(
         recordCache[accountId] = record
         // Drop legacy per-host duplicates (sealed under their own AAD) so a later clearance cannot
         // leave a stale record behind that a future read would resurrect.
-        for (owner in legacyStorageKeys(accountId)) {
+        for (owner in accountId.accountStorageOwners()) {
             if (owner != accountId) storage.remove(storageKey(owner))
         }
     }
 
     private fun removeAllStorageKeysLocked(accountId: SiteId) {
-        for (owner in legacyStorageKeys(accountId)) {
+        for (owner in accountId.accountStorageOwners()) {
             storage.remove(storageKey(owner))
         }
     }
