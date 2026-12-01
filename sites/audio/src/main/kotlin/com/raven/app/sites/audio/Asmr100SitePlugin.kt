@@ -116,49 +116,23 @@ class Asmr100SitePlugin(
             } else {
                 AdvancedSearchFilters(excludeTags = excludeTags)
             }
-            val latestRequest = FeedRequest(
-                siteId = SITE_ID,
-                section = Asmr100QueryBuilder.SECTION_LATEST,
-                sort = FeedSort.NEWEST,
-                language = language,
-                advancedFilters = filters,
-            )
-            val popularRequest = FeedRequest(
-                siteId = SITE_ID,
-                section = Asmr100QueryBuilder.SECTION_POPULAR,
-                sort = FeedSort.POPULAR,
-                language = language,
-                advancedFilters = filters,
-            )
-            val recommenderRequest = FeedRequest(
-                siteId = SITE_ID,
-                section = Asmr100QueryBuilder.SECTION_RECOMMENDER,
-                sort = FeedSort.TRENDING,
-                language = language,
-                advancedFilters = filters,
-            )
-            val recommendRequest = FeedRequest(
-                siteId = SITE_ID,
-                section = Asmr100QueryBuilder.SECTION_RECOMMEND,
-                sort = FeedSort.TRENDING,
-                language = language,
-                advancedFilters = filters,
-            )
-            val subtitledRequest = FeedRequest(
-                siteId = SITE_ID,
+            val latestRequest =
+                asmrHomeRequest(Asmr100QueryBuilder.SECTION_LATEST, FeedSort.NEWEST, language, filters)
+            val popularRequest =
+                asmrHomeRequest(Asmr100QueryBuilder.SECTION_POPULAR, FeedSort.POPULAR, language, filters)
+            val recommenderRequest =
+                asmrHomeRequest(Asmr100QueryBuilder.SECTION_RECOMMENDER, FeedSort.TRENDING, language, filters)
+            val recommendRequest =
+                asmrHomeRequest(Asmr100QueryBuilder.SECTION_RECOMMEND, FeedSort.TRENDING, language, filters)
+            val subtitledRequest = asmrHomeRequest(
                 section = Asmr100QueryBuilder.SECTION_SUBTITLED,
-                category = Asmr100QueryBuilder.SECTION_SUBTITLED,
                 sort = FeedSort.POPULAR,
                 language = language,
-                advancedFilters = filters,
+                filters = filters,
+                category = Asmr100QueryBuilder.SECTION_SUBTITLED,
             )
-            val topRatedRequest = FeedRequest(
-                siteId = SITE_ID,
-                section = Asmr100QueryBuilder.SECTION_TOP_RATED,
-                sort = FeedSort.RATING,
-                language = language,
-                advancedFilters = filters,
-            )
+            val topRatedRequest =
+                asmrHomeRequest(Asmr100QueryBuilder.SECTION_TOP_RATED, FeedSort.RATING, language, filters)
 
             val latestDeferred = async { loadFeed(latestRequest) }
             val popularDeferred = async {
@@ -880,3 +854,19 @@ class Asmr100SitePlugin(
             if (value <= 0 || divisor <= 0) 1 else (value + divisor - 1) / divisor
     }
 }
+
+/** Home-feed section request shared by every ASMR100 home shelf (keeps `loadHome` compact). */
+private fun asmrHomeRequest(
+    section: String,
+    sort: FeedSort,
+    language: ComicLanguage,
+    filters: AdvancedSearchFilters,
+    category: String? = null,
+): FeedRequest = FeedRequest(
+    siteId = Asmr100QueryBuilder.SITE_ID,
+    section = section,
+    category = category,
+    sort = sort,
+    language = language,
+    advancedFilters = filters,
+)

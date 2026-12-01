@@ -455,7 +455,7 @@ class JableSitePlugin(
             streams: List<VideoStream>,
         ): VideoDetail {
             val id = extractVideoId(url, baseUrl) ?: url.trimEnd('/').substringAfterLast('/')
-            val jsonLd = VideoSiteSupport.extractJsonLdVideoMetadata(doc)
+            val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
             val posterRaw = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty()
                 .ifBlank { doc.selectFirst("img.lazyload")?.attr("data-src").orEmpty() }
                 .ifBlank { jsonLd?.thumbnailUrl.orEmpty() }

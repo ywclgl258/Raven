@@ -23,6 +23,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.VideoSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -106,40 +107,8 @@ internal class PlayerMediaLoader(
         playback.setPlaybackSpeed(launch.speed)
         playback.setVolumeBoostPercent(appSettings.volumeBoostPercent)
 
-        // Branch 1: Locally imported video (`SiteId.LOCAL` or `ravenlocal://` / `r34local://`)
-        val parsedLocalId = LocalLibraryImporter.parseLocalBookId(args.url)
-        if (args.siteId.isLocal || parsedLocalId != null) {
-            val bookId = parsedLocalId ?: args.mediaId
-            loadLocalVideo(effectiveArgs, bookId, resumePositionMs)
-            return
-        }
-
-        // Branch 2: Check offline downloaded video handle first
-        val offlineHandle = runCatchingCancellable {
-            offline.findOfflineHandle(args.siteId, args.mediaId, MediaKind.VIDEO)
-        }.getOrNull()
-
-        when (offlineHandle) {
-            is OfflineMediaHandle.LocalVideo -> {
-                loadLocalVideo(effectiveArgs, offlineHandle.bookId, resumePositionMs, explicitPath = offlineHandle.filePath)
-                return
-            }
-            is OfflineMediaHandle.OfflineVideo -> {
-                loadOfflineVideo(effectiveArgs, offlineHandle, resumePositionMs)
-                return
-            }
-            else -> {
-                if (args.offlineOnly) {
-                    session.localState.update {
-                        it.copy(
-                            isLoadingDetail = false,
-                            loadError = "该视频尚未完成离线下载，无法在纯离线模式下播放",
-                        )
-                    }
-                    return
-                }
-            }
-        }
+        // Branches 1 + 2: locally imported video, then offline downloaded video handle.
+        if (tryLoadLocalOrOffline(args, effectiveArgs, resumePositionMs)) return
 
         // Branch 3: Online video detail + stream playback
         val plugin = siteRegistry.get(args.siteId)
@@ -154,47 +123,7 @@ internal class PlayerMediaLoader(
             return
         }
 
-        val detail = try {
-            withContext(session.dispatchers.io) {
-                videoSource.loadVideoDetail(args.url)
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (auth: SiteException.AuthRequired) {
-            session.localState.update {
-                it.copy(
-                    isLoadingDetail = false,
-                    requiresAuth = true,
-                    loadError = auth.message.ifBlank { "该视频需要登录后观看" },
-                )
-            }
-            return
-        } catch (limited: SiteException.RateLimited) {
-            val retry = limited.retryAfterSeconds
-            val msg = if (retry != null && retry > 0L) {
-                "当前路线已触发站点限流，建议切换代理路线/节点，或 ${retry} 秒后重试"
-            } else {
-                limited.message.takeIf { it.contains("路线") || it.contains("节点") }
-                    ?: "当前路线已触发站点限流，建议切换代理路线/节点或稍后重试"
-            }
-            session.localState.update {
-                it.copy(
-                    isLoadingDetail = false,
-                    requiresAuth = false,
-                    loadError = msg,
-                )
-            }
-            return
-        } catch (error: Throwable) {
-            session.localState.update {
-                it.copy(
-                    isLoadingDetail = false,
-                    requiresAuth = false,
-                    loadError = error.message?.takeIf { msg -> msg.isNotBlank() } ?: "加载视频详情失败",
-                )
-            }
-            return
-        }
+        val detail = fetchOnlineDetail(videoSource, args.url) ?: return
 
         currentCoroutineContext().ensureActive()
         val resolvedMediaId = detail.item.id.ifBlank { args.mediaId }
@@ -241,22 +170,128 @@ internal class PlayerMediaLoader(
             return
         }
 
-        val preferredQuality = effectivePrefs.preferredQuality.ifBlank { appSettings.preferredQuality }
+        startOnlinePlayback(
+            sourceSiteId = args.siteId,
+            target = normalizedTarget,
+            detail = detail,
+            preferredQuality = effectivePrefs.preferredQuality.ifBlank { appSettings.preferredQuality },
+            startPositionMs = effectiveResumeMs,
+            settings = appSettings,
+        )
+    }
+
+    /**
+     * Branch 1: locally imported video (`SiteId.LOCAL` or `ravenlocal://` / `r34local://`);
+     * Branch 2: offline downloaded video handle. Returns `true` when the load was fully handled
+     * here (including the offline-only "not downloaded" error) and online resolution must stop.
+     */
+    private suspend fun tryLoadLocalOrOffline(
+        args: PlayerLaunchArgs,
+        effectiveArgs: PlayerLaunchArgs,
+        resumePositionMs: Long,
+    ): Boolean {
+        val parsedLocalId = LocalLibraryImporter.parseLocalBookId(args.url)
+        if (args.siteId.isLocal || parsedLocalId != null) {
+            val bookId = parsedLocalId ?: args.mediaId
+            loadLocalVideo(effectiveArgs, bookId, resumePositionMs)
+            return true
+        }
+
+        val offlineHandle = runCatchingCancellable {
+            offline.findOfflineHandle(args.siteId, args.mediaId, MediaKind.VIDEO)
+        }.getOrNull()
+
+        when (offlineHandle) {
+            is OfflineMediaHandle.LocalVideo -> {
+                loadLocalVideo(effectiveArgs, offlineHandle.bookId, resumePositionMs, explicitPath = offlineHandle.filePath)
+                return true
+            }
+            is OfflineMediaHandle.OfflineVideo -> {
+                loadOfflineVideo(effectiveArgs, offlineHandle, resumePositionMs)
+                return true
+            }
+            else -> {
+                if (args.offlineOnly) {
+                    session.localState.update {
+                        it.copy(
+                            isLoadingDetail = false,
+                            loadError = "该视频尚未完成离线下载，无法在纯离线模式下播放",
+                        )
+                    }
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /** Loads the online detail; on failure publishes the mapped error state and returns `null`. */
+    private suspend fun fetchOnlineDetail(videoSource: VideoSource, url: String): VideoDetail? =
+        try {
+            withContext(session.dispatchers.io) {
+                videoSource.loadVideoDetail(url)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (auth: SiteException.AuthRequired) {
+            session.localState.update {
+                it.copy(
+                    isLoadingDetail = false,
+                    requiresAuth = true,
+                    loadError = auth.message.ifBlank { "该视频需要登录后观看" },
+                )
+            }
+            null
+        } catch (limited: SiteException.RateLimited) {
+            val retry = limited.retryAfterSeconds
+            val msg = if (retry != null && retry > 0L) {
+                "当前路线已触发站点限流，建议切换代理路线/节点，或 ${retry} 秒后重试"
+            } else {
+                limited.message.takeIf { it.contains("路线") || it.contains("节点") }
+                    ?: "当前路线已触发站点限流，建议切换代理路线/节点或稍后重试"
+            }
+            session.localState.update {
+                it.copy(
+                    isLoadingDetail = false,
+                    requiresAuth = false,
+                    loadError = msg,
+                )
+            }
+            null
+        } catch (error: Throwable) {
+            session.localState.update {
+                it.copy(
+                    isLoadingDetail = false,
+                    requiresAuth = false,
+                    loadError = error.message?.takeIf { msg -> msg.isNotBlank() } ?: "加载视频详情失败",
+                )
+            }
+            null
+        }
+
+    private suspend fun startOnlinePlayback(
+        sourceSiteId: SiteId,
+        target: PlayerLaunchArgs,
+        detail: VideoDetail,
+        preferredQuality: String,
+        startPositionMs: Long,
+        settings: AppSettings,
+    ) {
         try {
             currentCoroutineContext().ensureActive()
             playback.loadOnline(
-                siteId = normalizedTarget.siteId,
-                mediaId = resolvedMediaId,
-                sourceUrl = resolvedUrl,
+                siteId = target.siteId,
+                mediaId = target.mediaId,
+                sourceUrl = target.url,
                 streams = detail.streams,
                 preferredQuality = preferredQuality,
-                startPositionMs = effectiveResumeMs,
-                autoPlay = normalizedTarget.autoplay,
-                streamCacheEnabled = appSettings.streamCacheEnabled,
-                seekCacheEnabled = appSettings.seekCacheEnabled,
+                startPositionMs = startPositionMs,
+                autoPlay = target.autoplay,
+                streamCacheEnabled = settings.streamCacheEnabled,
+                seekCacheEnabled = settings.seekCacheEnabled,
             )
             val vttUrl = detail.seekPreviewVttUrl
-            if (!vttUrl.isNullOrBlank()) attachSeekPreview(args.siteId, vttUrl)
+            if (!vttUrl.isNullOrBlank()) attachSeekPreview(sourceSiteId, vttUrl)
         } catch (ce: CancellationException) {
             throw ce
         } catch (error: Throwable) {

@@ -574,7 +574,7 @@ class RouvideoSitePlugin(
             evInfo: EvPlaybackInfo?,
         ): VideoDetail {
             val id = canonicalUrl.substringAfterLast('/')
-            val jsonLd = VideoSiteSupport.extractJsonLdVideoMetadata(doc)
+            val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
             val heading = HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
                 .ifBlank { HtmlUrlCleaner.cleanText(doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty()) }
                 .ifBlank { jsonLd?.title.orEmpty() }

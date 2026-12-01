@@ -319,7 +319,7 @@ internal object PornhubParser {
         seekPreviewVttUrl: String? = extractSeekPreviewVttUrl(doc, baseUrl),
     ): VideoDetail {
         val key = PornhubSitePlugin.extractViewKey(canonicalUrl) ?: canonicalUrl.substringAfter("viewkey=")
-        val jsonLd = VideoSiteSupport.extractJsonLdVideoMetadata(doc)
+        val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
         val heading = HtmlUrlCleaner.cleanText(
             doc.selectFirst("h1.title span, h1.title")?.text().orEmpty(),
         ).ifBlank {

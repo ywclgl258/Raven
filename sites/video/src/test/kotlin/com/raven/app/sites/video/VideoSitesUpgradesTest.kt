@@ -54,7 +54,7 @@ class VideoSitesUpgradesTest {
             </head><body></body></html>
             """.trimIndent(),
         )
-        val meta = VideoSiteSupport.extractJsonLdVideoMetadata(doc)
+        val meta = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
         assertNotNull(meta)
         assertEquals("JSON-LD Video", meta!!.title)
         assertEquals("Structured synopsis", meta.description)

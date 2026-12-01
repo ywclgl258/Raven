@@ -126,8 +126,6 @@ fun AudioWorkScreen(
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val density = LocalDensity.current
-    val platformContext = LocalPlatformContext.current
-    val imageDecorator = LocalRavenImageRequestDecorator.current
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     var activeSheet by remember { mutableStateOf<AudioWorkSheet?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -144,36 +142,11 @@ fun AudioWorkScreen(
     }
 
     val coverUrl = ui.detail?.item?.coverUrl?.takeIf { it.isNotBlank() } ?: ui.route.coverUrl
-    var extractedAmbientColor by remember(coverUrl, ui.siteId) { mutableStateOf<Color?>(null) }
-    LaunchedEffect(coverUrl, ui.siteId, platformContext, imageDecorator) {
-        if (coverUrl.isBlank()) {
-            extractedAmbientColor = null
-            return@LaunchedEffect
-        }
-        val sampled = try {
-            withContext(Dispatchers.IO) {
-                val builder = ImageRequest.Builder(platformContext)
-                    .data(coverUrl)
-                    .size(64, 64)
-                    .allowHardware(false)
-                val request = imageDecorator(builder, ui.siteId).build()
-                val result = SingletonImageLoader.get(platformContext).execute(request)
-                if (result is SuccessResult) {
-                    val bmp = runCatching { result.image.toBitmap() }.getOrNull()
-                    withContext(Dispatchers.Default) {
-                        extractAmbientCoverColor(bmp, fallback = colors.crimson)
-                    }
-                } else {
-                    null
-                }
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Throwable) {
-            null
-        }
-        extractedAmbientColor = sampled
-    }
+    val extractedAmbientColor = rememberAudioCoverAmbientColor(
+        coverUrl = coverUrl,
+        siteId = ui.siteId,
+        fallback = colors.crimson,
+    )
     val animatedAmbientTint by animateColorAsState(
         targetValue = extractedAmbientColor ?: colors.crimson,
         animationSpec = if (motionReduced) snap() else tween(durationMillis = 320),
@@ -302,44 +275,13 @@ fun AudioWorkScreen(
                 }
             },
             actions = {
-                IconButton(onClick = viewModel::toggleFavorite) {
-                    RavenMorphIcon(
-                        glyph = if (ui.isFavorite) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,
-                        contentDescription = if (ui.isFavorite) "取消收藏" else "收藏",
-                        tint = if (ui.isFavorite) colors.crimson else colors.inkPrimary,
-                        size = 20.dp,
-                        springPreset = MorphSpringPreset.BOUNCY,
-                    )
-                }
-                IconButton(onClick = { activeSheet = AudioWorkSheet.ShelfPicker }) {
-                    Icon(
-                        imageVector = if (ui.containingShelfIds.isNotEmpty()) {
-                            RavenIcons.Filled.CollectionsBookmark
-                        } else {
-                            RavenIcons.Outlined.CollectionsBookmark
-                        },
-                        contentDescription = "加入片单",
-                        tint = if (ui.containingShelfIds.isNotEmpty()) colors.crimson else colors.inkPrimary,
-                    )
-                }
-                if (ui.isLoadedWorkActive) {
-                    IconButton(onClick = viewModel::stopPlayback) {
-                        Icon(
-                            imageVector = RavenIcons.Filled.StopCircle,
-                            contentDescription = "停止音声播放",
-                            tint = colors.inkSecondary,
-                        )
-                    }
-                }
-                if (ui.tracks.isNotEmpty()) {
-                    IconButton(onClick = { activeSheet = AudioWorkSheet.Playlist }) {
-                        Icon(
-                            imageVector = RavenIcons.AutoMirrored.QueueMusic,
-                            contentDescription = "打开播放列表",
-                            tint = colors.inkPrimary,
-                        )
-                    }
-                }
+                AudioWorkTopBarActions(
+                    ui = ui,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onOpenShelfPicker = { activeSheet = AudioWorkSheet.ShelfPicker },
+                    onStopPlayback = viewModel::stopPlayback,
+                    onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
+                )
             },
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -367,6 +309,116 @@ fun AudioWorkScreen(
         }
     }
 
+    AudioWorkSheetHost(
+        activeSheet = activeSheet,
+        ui = ui,
+        viewModel = viewModel,
+        onDismiss = { activeSheet = null },
+    )
+}
+
+/**
+ * Samples a small cover bitmap off the main thread and extracts the ambient hero tint.
+ * Returns `null` until a colour is available (blank cover, load failure, or still sampling).
+ */
+@Composable
+private fun rememberAudioCoverAmbientColor(
+    coverUrl: String,
+    siteId: SiteId,
+    fallback: Color,
+): Color? {
+    val platformContext = LocalPlatformContext.current
+    val imageDecorator = LocalRavenImageRequestDecorator.current
+    var extractedAmbientColor by remember(coverUrl, siteId) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(coverUrl, siteId, platformContext, imageDecorator) {
+        if (coverUrl.isBlank()) {
+            extractedAmbientColor = null
+            return@LaunchedEffect
+        }
+        val sampled = try {
+            withContext(Dispatchers.IO) {
+                val builder = ImageRequest.Builder(platformContext)
+                    .data(coverUrl)
+                    .size(64, 64)
+                    .allowHardware(false)
+                val request = imageDecorator(builder, siteId).build()
+                val result = SingletonImageLoader.get(platformContext).execute(request)
+                if (result is SuccessResult) {
+                    val bmp = runCatching { result.image.toBitmap() }.getOrNull()
+                    withContext(Dispatchers.Default) {
+                        extractAmbientCoverColor(bmp, fallback = fallback)
+                    }
+                } else {
+                    null
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
+        extractedAmbientColor = sampled
+    }
+    return extractedAmbientColor
+}
+
+@Composable
+private fun AudioWorkTopBarActions(
+    ui: AudioWorkUiState,
+    onToggleFavorite: () -> Unit,
+    onOpenShelfPicker: () -> Unit,
+    onStopPlayback: () -> Unit,
+    onOpenPlaylist: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    IconButton(onClick = onToggleFavorite) {
+        RavenMorphIcon(
+            glyph = if (ui.isFavorite) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,
+            contentDescription = if (ui.isFavorite) "取消收藏" else "收藏",
+            tint = if (ui.isFavorite) colors.crimson else colors.inkPrimary,
+            size = 20.dp,
+            springPreset = MorphSpringPreset.BOUNCY,
+        )
+    }
+    IconButton(onClick = onOpenShelfPicker) {
+        Icon(
+            imageVector = if (ui.containingShelfIds.isNotEmpty()) {
+                RavenIcons.Filled.CollectionsBookmark
+            } else {
+                RavenIcons.Outlined.CollectionsBookmark
+            },
+            contentDescription = "加入片单",
+            tint = if (ui.containingShelfIds.isNotEmpty()) colors.crimson else colors.inkPrimary,
+        )
+    }
+    if (ui.isLoadedWorkActive) {
+        IconButton(onClick = onStopPlayback) {
+            Icon(
+                imageVector = RavenIcons.Filled.StopCircle,
+                contentDescription = "停止音声播放",
+                tint = colors.inkSecondary,
+            )
+        }
+    }
+    if (ui.tracks.isNotEmpty()) {
+        IconButton(onClick = onOpenPlaylist) {
+            Icon(
+                imageVector = RavenIcons.AutoMirrored.QueueMusic,
+                contentDescription = "打开播放列表",
+                tint = colors.inkPrimary,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AudioWorkSheetHost(
+    activeSheet: AudioWorkSheet?,
+    ui: AudioWorkUiState,
+    viewModel: AudioWorkViewModel,
+    onDismiss: () -> Unit,
+) {
     when (activeSheet) {
         null -> Unit
 
@@ -379,15 +431,15 @@ fun AudioWorkScreen(
                 isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true),
                 onSelect = { index ->
                     viewModel.selectTrack(index)
-                    activeSheet = null
+                    onDismiss()
                 },
-                onDismiss = { activeSheet = null },
+                onDismiss = onDismiss,
             )
         }
 
         AudioWorkSheet.SleepTimer -> AudioSleepTimerSheet(
             sleepTimer = ui.sleepTimer,
-            onDismiss = { activeSheet = null },
+            onDismiss = onDismiss,
             onSetMinutes = viewModel::setSleepTimerMinutes,
             onSetAfterCurrentTrack = viewModel::setSleepAfterCurrentTrack,
             onCancelTimer = viewModel::cancelSleepTimer,
@@ -395,7 +447,7 @@ fun AudioWorkScreen(
 
         AudioWorkSheet.Speed -> AudioSpeedSheet(
             currentSpeed = ui.effectiveSpeed,
-            onDismiss = { activeSheet = null },
+            onDismiss = onDismiss,
             onSelectSpeed = viewModel::setSpeed,
         )
 
@@ -412,7 +464,7 @@ fun AudioWorkScreen(
             },
             onToggleShelf = viewModel::setShelfMembership,
             onCreateShelf = viewModel::createShelfAndAdd,
-            onDismiss = { activeSheet = null },
+            onDismiss = onDismiss,
         )
     }
 }

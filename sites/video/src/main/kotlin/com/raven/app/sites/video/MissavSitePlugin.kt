@@ -655,7 +655,7 @@ class MissavSitePlugin(
             seekPreviewVttUrl: String? = null,
         ): VideoDetail {
             val id = canonicalUrl.trimEnd('/').substringAfterLast('/')
-            val jsonLd = VideoSiteSupport.extractJsonLdVideoMetadata(doc)
+            val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
             val heading = HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
                 .ifBlank { jsonLd?.title.orEmpty() }
             val posterRaw = doc.selectFirst("video.player")?.attr("data-poster").orEmpty()

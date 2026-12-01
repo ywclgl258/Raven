@@ -170,7 +170,7 @@ internal object R34vParser {
         }
 
         val taxonomy = parseDetailTaxonomy(doc, baseUrl)
-        val jsonLd = VideoSiteSupport.extractJsonLdVideoMetadata(doc)
+        val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
         val canonical = doc.selectFirst("link[rel=canonical]")?.attr("href").orEmpty()
             .ifBlank { doc.selectFirst("meta[property=og:url]")?.attr("content").orEmpty() }
             .ifBlank { fallbackUrl }

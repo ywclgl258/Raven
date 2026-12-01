@@ -468,104 +468,113 @@ internal object Asmr100Parsers {
         }
         val uri = UrlSanitizer.parseUriOrNull(url) ?: return null
         val path = uri.rawPath.orEmpty().trimEnd('/').lowercase(Locale.ROOT)
-        when {
-            path == "/tags" || path.endsWith("/tags") -> return ResolvedLink.Directory(
+        return when {
+            path == "/tags" || path.endsWith("/tags") -> ResolvedLink.Directory(
                 siteId = Asmr100QueryBuilder.SITE_ID,
                 section = Asmr100QueryBuilder.DIR_TAGS,
                 canonicalUrl = "${Asmr100QueryBuilder.BASE_URL}/tags",
             )
-            path == "/vas" || path.endsWith("/vas") -> return ResolvedLink.Directory(
+            path == "/vas" || path.endsWith("/vas") -> ResolvedLink.Directory(
                 siteId = Asmr100QueryBuilder.SITE_ID,
                 section = Asmr100QueryBuilder.DIR_VAS,
                 canonicalUrl = "${Asmr100QueryBuilder.BASE_URL}/vas",
             )
-            path == "/circles" || path.endsWith("/circles") -> return ResolvedLink.Directory(
+            path == "/circles" || path.endsWith("/circles") -> ResolvedLink.Directory(
                 siteId = Asmr100QueryBuilder.SITE_ID,
                 section = Asmr100QueryBuilder.DIR_CIRCLES,
                 canonicalUrl = "${Asmr100QueryBuilder.BASE_URL}/circles",
             )
             path == "/popular" || path.endsWith("/popular") ||
-                path == "/recommend" || path.endsWith("/recommend") -> {
-                val targetSection = if (path == "/recommend" || path.endsWith("/recommend")) {
-                    Asmr100QueryBuilder.SECTION_RECOMMEND
-                } else {
-                    Asmr100QueryBuilder.SECTION_RECOMMENDER
-                }
-                val params = parseQuery(uri.rawQuery.orEmpty())
-                val keyword = params["keyword"]?.trim()?.takeIf { it.isNotEmpty() }
-                val subtitle = params["subtitle"] == "1" || params["subtitle"].equals("true", ignoreCase = true)
-                val page = params["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                val (resolvedQuery, resolvedScope) = parseKeywordScope(keyword)
+                path == "/recommend" || path.endsWith("/recommend") ->
+                resolveRecommenderShareLink(path, uri.rawQuery.orEmpty())
+            path == "/works" || path.endsWith("/works") || path.isEmpty() ->
+                resolveWorksShareLink(path, uri.rawQuery.orEmpty())
+            else -> null
+        }
+    }
+
+    /** `/popular` and `/recommend` share links -> recommender feed request. */
+    private fun resolveRecommenderShareLink(path: String, rawQuery: String): ResolvedLink {
+        val targetSection = if (path == "/recommend" || path.endsWith("/recommend")) {
+            Asmr100QueryBuilder.SECTION_RECOMMEND
+        } else {
+            Asmr100QueryBuilder.SECTION_RECOMMENDER
+        }
+        val params = parseQuery(rawQuery)
+        val keyword = params["keyword"]?.trim()?.takeIf { it.isNotEmpty() }
+        val subtitle = params["subtitle"] == "1" || params["subtitle"].equals("true", ignoreCase = true)
+        val page = params["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val (resolvedQuery, resolvedScope) = parseKeywordScope(keyword)
+        return ResolvedLink.Feed(
+            FeedRequest(
+                siteId = Asmr100QueryBuilder.SITE_ID,
+                section = targetSection,
+                category = if (subtitle) Asmr100QueryBuilder.SECTION_SUBTITLED else null,
+                sort = FeedSort.TRENDING,
+                page = page,
+                query = resolvedQuery,
+                scope = resolvedScope,
+            ),
+        )
+    }
+
+    /** `/works` (or site root) share links -> works feed, honoring `$tag:` / `$va:` / `$circle:` keyword DSL. */
+    private fun resolveWorksShareLink(path: String, rawQuery: String): ResolvedLink? {
+        val params = parseQuery(rawQuery)
+        val keyword = params["keyword"]?.trim()?.takeIf { it.isNotEmpty() }
+        val subtitle = params["subtitle"] == "1" || params["subtitle"].equals("true", ignoreCase = true)
+        val sort = mapOrderParamToSort(params["order"], params["sort"])
+        val page = params["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+
+        if (keyword != null) {
+            dslTagRegex.matchEntire(keyword)?.let { match ->
                 return ResolvedLink.Feed(
                     FeedRequest(
                         siteId = Asmr100QueryBuilder.SITE_ID,
-                        section = targetSection,
+                        query = match.groupValues[1],
+                        scope = SearchScope.TAG,
                         category = if (subtitle) Asmr100QueryBuilder.SECTION_SUBTITLED else null,
-                        sort = FeedSort.TRENDING,
+                        sort = sort,
                         page = page,
-                        query = resolvedQuery,
-                        scope = resolvedScope,
                     ),
                 )
             }
-            path == "/works" || path.endsWith("/works") || path.isEmpty() -> {
-                val params = parseQuery(uri.rawQuery.orEmpty())
-                val keyword = params["keyword"]?.trim()?.takeIf { it.isNotEmpty() }
-                val subtitle = params["subtitle"] == "1" || params["subtitle"].equals("true", ignoreCase = true)
-                val sort = mapOrderParamToSort(params["order"], params["sort"])
-                val page = params["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-
-                if (keyword != null) {
-                    dslTagRegex.matchEntire(keyword)?.let { match ->
-                        return ResolvedLink.Feed(
-                            FeedRequest(
-                                siteId = Asmr100QueryBuilder.SITE_ID,
-                                query = match.groupValues[1],
-                                scope = SearchScope.TAG,
-                                category = if (subtitle) Asmr100QueryBuilder.SECTION_SUBTITLED else null,
-                                sort = sort,
-                                page = page,
-                            ),
-                        )
-                    }
-                    dslVaRegex.matchEntire(keyword)?.let { match ->
-                        return ResolvedLink.Feed(
-                            FeedRequest(
-                                siteId = Asmr100QueryBuilder.SITE_ID,
-                                query = "${Asmr100QueryBuilder.VA_PREFIX}${match.groupValues[1]}",
-                                scope = SearchScope.AUTHOR,
-                                category = if (subtitle) Asmr100QueryBuilder.SECTION_SUBTITLED else null,
-                                sort = sort,
-                                page = page,
-                            ),
-                        )
-                    }
-                    dslCircleRegex.matchEntire(keyword)?.let { match ->
-                        return ResolvedLink.Feed(
-                            FeedRequest(
-                                siteId = Asmr100QueryBuilder.SITE_ID,
-                                query = "${Asmr100QueryBuilder.CIRCLE_PREFIX}${match.groupValues[1]}",
-                                scope = SearchScope.AUTHOR,
-                                category = if (subtitle) Asmr100QueryBuilder.SECTION_SUBTITLED else null,
-                                sort = sort,
-                                page = page,
-                            ),
-                        )
-                    }
-                }
-                if (path == "/works" || path.endsWith("/works") || keyword != null || subtitle) {
-                    return ResolvedLink.Feed(
-                        FeedRequest(
-                            siteId = Asmr100QueryBuilder.SITE_ID,
-                            query = keyword,
-                            section = if (subtitle) Asmr100QueryBuilder.SECTION_SUBTITLED else Asmr100QueryBuilder.SECTION_LATEST,
-                            category = if (subtitle) Asmr100QueryBuilder.SECTION_SUBTITLED else null,
-                            sort = sort,
-                            page = page,
-                        ),
-                    )
-                }
+            dslVaRegex.matchEntire(keyword)?.let { match ->
+                return ResolvedLink.Feed(
+                    FeedRequest(
+                        siteId = Asmr100QueryBuilder.SITE_ID,
+                        query = "${Asmr100QueryBuilder.VA_PREFIX}${match.groupValues[1]}",
+                        scope = SearchScope.AUTHOR,
+                        category = if (subtitle) Asmr100QueryBuilder.SECTION_SUBTITLED else null,
+                        sort = sort,
+                        page = page,
+                    ),
+                )
             }
+            dslCircleRegex.matchEntire(keyword)?.let { match ->
+                return ResolvedLink.Feed(
+                    FeedRequest(
+                        siteId = Asmr100QueryBuilder.SITE_ID,
+                        query = "${Asmr100QueryBuilder.CIRCLE_PREFIX}${match.groupValues[1]}",
+                        scope = SearchScope.AUTHOR,
+                        category = if (subtitle) Asmr100QueryBuilder.SECTION_SUBTITLED else null,
+                        sort = sort,
+                        page = page,
+                    ),
+                )
+            }
+        }
+        if (path == "/works" || path.endsWith("/works") || keyword != null || subtitle) {
+            return ResolvedLink.Feed(
+                FeedRequest(
+                    siteId = Asmr100QueryBuilder.SITE_ID,
+                    query = keyword,
+                    section = if (subtitle) Asmr100QueryBuilder.SECTION_SUBTITLED else Asmr100QueryBuilder.SECTION_LATEST,
+                    category = if (subtitle) Asmr100QueryBuilder.SECTION_SUBTITLED else null,
+                    sort = sort,
+                    page = page,
+                ),
+            )
         }
         return null
     }

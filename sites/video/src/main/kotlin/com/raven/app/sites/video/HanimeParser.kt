@@ -100,7 +100,7 @@ internal object HanimeParser {
             throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.HANIME1)
         }
 
-        val jsonLd = VideoSiteSupport.extractJsonLdVideoMetadata(doc)
+        val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
         val heading = HtmlUrlCleaner.cleanText(
             doc.getElementById("shareBtn-title")?.text().orEmpty()
                 .ifBlank { doc.selectFirst("h1")?.text().orEmpty() }
