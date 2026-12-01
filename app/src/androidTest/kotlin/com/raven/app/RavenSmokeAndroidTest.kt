@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -49,12 +50,16 @@ class RavenSmokeAndroidTest {
         }
     }
 
+    private fun siteSwitcherPill() = composeRule.onNodeWithTag("raven_site_switcher_pill").also { pill ->
+        composeRule.waitUntil(timeoutMillis = 15_000L) { pill.isDisplayed() }
+    }
+
     @Test
     fun launchRendersHomeAndSwitchesAllFiveTopDestinations() {
         waitForTag("raven_adaptive_scaffold")
         waitForTag("browse_home_screen")
         composeRule.onNodeWithTag("browse_home_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("raven_site_switcher_pill").assertIsDisplayed()
+        siteSwitcherPill().assertIsDisplayed()
 
         // Switch through Explore -> Search -> Library -> Profile -> Home
         composeRule.onNodeWithTag("nav_explore").performClick()
@@ -81,7 +86,7 @@ class RavenSmokeAndroidTest {
     @Test
     fun siteSwitcherDisplaysGroupedSitesAndSwitchesCleanly() {
         waitForTag("browse_home_screen")
-        composeRule.onNodeWithTag("raven_site_switcher_pill").performClick()
+        siteSwitcherPill().performClick()
 
         waitForTag("site_switcher_sheet")
         composeRule.onNodeWithTag("site_switcher_content").assertIsDisplayed()
@@ -104,7 +109,7 @@ class RavenSmokeAndroidTest {
         composeRule.onNodeWithTag("browse_home_screen").assertIsDisplayed()
 
         // Switch back to default video site (r34v) to keep state clean
-        composeRule.onNodeWithTag("raven_site_switcher_pill").performClick()
+        siteSwitcherPill().performClick()
         waitForTag("site_switcher_sheet")
         composeRule.onNodeWithTag("site_tile_r34v").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000L) {
