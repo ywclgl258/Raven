@@ -5,6 +5,7 @@ import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
@@ -89,7 +90,9 @@ internal class Asmr100AuthProvider(
                         headers = mapOf("Content-Type" to "application/json"),
                         body = payload.encodeToByteArray(),
                         allowCache = false,
+                        allowRetry = false,
                         followRedirects = false,
+                        sessionScope = RequestSessionScope.ISOLATED,
                     ),
                 )
                 if (response.code == 401) {
@@ -143,9 +146,11 @@ internal class Asmr100AuthProvider(
                     throw SiteException.Cancelled("ASMR Online 会话已切换", siteId = Asmr100QueryBuilder.SITE_ID)
                 }
                 sessionStore.saveBearerToken(Asmr100QueryBuilder.SITE_ID, token, resolvedName)
-                if (accountRecommenderUuid != null) {
-                    sessionStore.saveSecret(Asmr100QueryBuilder.SITE_ID, SECRET_RECOMMENDER_UUID, accountRecommenderUuid)
-                }
+                sessionStore.saveSecret(
+                    Asmr100QueryBuilder.SITE_ID,
+                    SECRET_RECOMMENDER_UUID,
+                    accountRecommenderUuid,
+                )
                 return AuthState(
                     isAuthenticated = true,
                     username = resolvedName,
@@ -184,6 +189,7 @@ internal class Asmr100AuthProvider(
     }
 
     override fun decorateRequestHeaders(request: SiteHttpRequest, host: String): Map<String, String> {
+        if (request.sessionScope == RequestSessionScope.ISOLATED) return emptyMap()
         val normalizedHost = host.trim().lowercase(Locale.ROOT)
         if (request.authEpoch != null && request.authEpoch != sessionStore.authEpoch(Asmr100QueryBuilder.SITE_ID)) {
             throw SiteException.Cancelled("ASMR Online 会话已切换", siteId = Asmr100QueryBuilder.SITE_ID)

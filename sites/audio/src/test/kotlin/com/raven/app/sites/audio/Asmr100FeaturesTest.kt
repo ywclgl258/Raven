@@ -11,6 +11,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -394,11 +395,14 @@ class Asmr100FeaturesTest {
             assertEquals(SiteId.ASMR100, expected.siteId)
         }
 
-        // Valid login persists JWT and syncs account recommenderUuid.
+        // Valid login persists JWT and syncs account recommenderUuid, using isolated non-retryable POST.
         val authState = plugin.authProvider.loginWithCredentials("alice", "secret")
         assertTrue(authState.isAuthenticated)
         assertEquals("alice", authState.username)
         assertEquals("jwt-alice-token", sessionStore.getBearerToken(SiteId.ASMR100))
+        val loginReq = http.requests.last { it.url.endsWith("/api/auth/me") }
+        assertFalse(loginReq.allowRetry)
+        assertEquals(RequestSessionScope.ISOLATED, loginReq.sessionScope)
 
         // Bearer token is strictly isolated to apiHosts and omitted on login POST, web host, and media CDN.
         val apiHeaders = plugin.authProvider.decorateRequestHeaders(
@@ -412,6 +416,7 @@ class Asmr100FeaturesTest {
                     url = "https://api.asmr-200.com/api/auth/me",
                     siteId = SiteId.ASMR100,
                     method = SiteHttpMethod.POST,
+                    sessionScope = RequestSessionScope.ISOLATED,
                 ),
                 host = "api.asmr-200.com",
             ).isEmpty(),
@@ -430,6 +435,17 @@ class Asmr100FeaturesTest {
         ).jsonObject
         assertEquals("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", signedRecBody["recommenderUuid"]!!.jsonPrimitive.content)
 
+        // Switching directly from alice to guest without logout clears alice's stale recommenderUuid.
+        val directGuestState = plugin.authProvider.loginWithCredentials("guest", "guest")
+        assertTrue(directGuestState.isAuthenticated)
+        assertEquals("guest", directGuestState.username)
+        assertEquals(null, sessionStore.getSecret(SiteId.ASMR100, Asmr100AuthProvider.SECRET_RECOMMENDER_UUID))
+        plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "recommend"))
+        val directGuestRecBody = Json.parseToJsonElement(
+            http.requests.last { it.url.endsWith("/api/recommender/recommend-for-user") }.body!!.toString(Charsets.UTF_8),
+        ).jsonObject
+        assertEquals("anon-uuid-1", directGuestRecBody["recommenderUuid"]!!.jsonPrimitive.content)
+
         // Logout clears token & recommenderUuid, rotating to a fresh anonymous UUID.
         plugin.authProvider.logout()
         assertFalse(plugin.authProvider.currentAuthState().isAuthenticated)
@@ -437,16 +453,7 @@ class Asmr100FeaturesTest {
         val afterLogoutRecBody = Json.parseToJsonElement(
             http.requests.last { it.url.endsWith("/api/recommender/recommend-for-user") }.body!!.toString(Charsets.UTF_8),
         ).jsonObject
-        assertEquals("anon-uuid-1", afterLogoutRecBody["recommenderUuid"]!!.jsonPrimitive.content)
-
-        // Guest login does not adopt the shared guest recommenderUuid.
-        val guestState = plugin.authProvider.loginWithCredentials("guest", "guest")
-        assertTrue(guestState.isAuthenticated)
-        plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "recommend"))
-        val guestRecBody = Json.parseToJsonElement(
-            http.requests.last { it.url.endsWith("/api/recommender/recommend-for-user") }.body!!.toString(Charsets.UTF_8),
-        ).jsonObject
-        assertEquals("anon-uuid-1", guestRecBody["recommenderUuid"]!!.jsonPrimitive.content)
+        assertEquals("anon-uuid-2", afterLogoutRecBody["recommenderUuid"]!!.jsonPrimitive.content)
     }
 
     @Test
