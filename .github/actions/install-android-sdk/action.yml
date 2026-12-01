@@ -1,0 +1,36 @@
+name: Install Android SDK packages
+description: >-
+  Installs the API 37.1 platform and Build Tools 36.0.0 required by the app's
+  compileSdk. Resolves sdkmanager from the preinstalled runner SDK because it is
+  not on PATH by default.
+
+runs:
+  using: composite
+  steps:
+    - name: Install platform and build tools
+      shell: bash
+      run: |
+        set -euo pipefail
+        sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+        sdkmanager=''
+        if [ -n "$sdk_root" ]; then
+          for candidate in \
+            "$sdk_root/cmdline-tools/latest/bin/sdkmanager" \
+            "$sdk_root/cmdline-tools/bin/sdkmanager" \
+            "$sdk_root/tools/bin/sdkmanager"; do
+            if [ -x "$candidate" ]; then
+              sdkmanager="$candidate"
+              break
+            fi
+          done
+        fi
+        if [ -z "$sdkmanager" ] && command -v sdkmanager > /dev/null 2>&1; then
+          sdkmanager="$(command -v sdkmanager)"
+        fi
+        if [ -z "$sdkmanager" ]; then
+          echo "sdkmanager was not found (ANDROID_HOME=${sdk_root:-<unset>})" >&2
+          exit 1
+        fi
+        echo "Using $sdkmanager"
+        yes | "$sdkmanager" --licenses > /dev/null 2>&1 || true
+        "$sdkmanager" "platforms;android-37.1" "build-tools;36.0.0"

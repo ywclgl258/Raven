@@ -144,7 +144,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
+        uses: ./.github/actions/install-android-sdk
 
       - name: Run 19-module unit tests
         run: ./gradlew :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :tools:site-canary:test testDebugUnitTest --no-daemon
@@ -178,7 +178,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
+        uses: ./.github/actions/install-android-sdk
 
       - name: Verify Compose screenshots
         run: ./gradlew verifyRoborazziDebug --no-daemon --max-workers=2
@@ -244,7 +244,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
+        uses: ./.github/actions/install-android-sdk
 
       - name: Run R8 release shrink without signing
         run: |
@@ -285,7 +285,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
+        uses: ./.github/actions/install-android-sdk
 
       - name: Build instrumentation APKs before starting the emulator
         run: >-
