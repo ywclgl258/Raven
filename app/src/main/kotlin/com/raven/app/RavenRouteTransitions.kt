@@ -15,14 +15,11 @@ import com.raven.app.core.model.RavenRoute
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.ravenEnterTransition(
     motionReduced: Boolean,
 ): EnterTransition {
-    val fromIdx = initialState.topLevelTabIndex()
-    val toIdx = targetState.topLevelTabIndex()
+    if (motionReduced) return EnterTransition.None
+    val targetIsTab = targetState.resolveTopLevelDestination() != null
     return when {
-        motionReduced -> EnterTransition.None
-        fromIdx != null && toIdx != null -> {
-            ravenTabEnterTransition(RavenMotion.computeTabSlideDirection(fromIdx, toIdx))
-        }
-        targetState.isTopLevelTabDestination() -> ravenTabEnterTransition(direction = 0)
+        targetIsTab && initialState.resolveTopLevelDestination() != null -> EnterTransition.None
+        targetIsTab -> ravenTabEnterTransition()
         initialState.destination.hasRoute<RavenRoute.GalleryDetail>() &&
             targetState.destination.hasRoute<RavenRoute.Reader>() -> ravenGalleryToReaderEnterTransition()
         targetState.destination.isImmersiveModalDestination() -> ravenModalEnterTransition()
@@ -33,14 +30,11 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.ravenEnterTransit
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.ravenExitTransition(
     motionReduced: Boolean,
 ): ExitTransition {
-    val fromIdx = initialState.topLevelTabIndex()
-    val toIdx = targetState.topLevelTabIndex()
+    if (motionReduced) return ExitTransition.None
+    val targetIsTab = targetState.resolveTopLevelDestination() != null
     return when {
-        motionReduced -> ExitTransition.None
-        fromIdx != null && toIdx != null -> {
-            ravenTabExitTransition(RavenMotion.computeTabSlideDirection(fromIdx, toIdx))
-        }
-        targetState.isTopLevelTabDestination() -> ravenTabExitTransition(direction = 0)
+        targetIsTab && initialState.resolveTopLevelDestination() != null -> ExitTransition.None
+        targetIsTab -> ravenTabExitTransition()
         initialState.destination.hasRoute<RavenRoute.GalleryDetail>() &&
             targetState.destination.hasRoute<RavenRoute.Reader>() -> ravenModalParentExitTransition()
         targetState.destination.isImmersiveModalDestination() -> ravenModalParentExitTransition()
@@ -51,13 +45,10 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.ravenExitTransiti
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.ravenPopEnterTransition(
     motionReduced: Boolean,
 ): EnterTransition {
-    val fromIdx = initialState.topLevelTabIndex()
-    val toIdx = targetState.topLevelTabIndex()
+    if (motionReduced) return EnterTransition.None
+    val targetIsTab = targetState.resolveTopLevelDestination() != null
     return when {
-        motionReduced -> EnterTransition.None
-        fromIdx != null && toIdx != null -> {
-            ravenTabEnterTransition(RavenMotion.computeTabSlideDirection(fromIdx, toIdx))
-        }
+        targetIsTab && initialState.resolveTopLevelDestination() != null -> EnterTransition.None
         initialState.destination.hasRoute<RavenRoute.Reader>() &&
             targetState.destination.hasRoute<RavenRoute.GalleryDetail>() -> ravenModalParentEnterTransition()
         initialState.destination.isImmersiveModalDestination() -> ravenModalParentEnterTransition()
@@ -69,13 +60,10 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.ravenPopExitTrans
     motionReduced: Boolean,
     predictiveBackSpec: PredictiveBackTransitionSpec,
 ): ExitTransition {
-    val fromIdx = initialState.topLevelTabIndex()
-    val toIdx = targetState.topLevelTabIndex()
+    if (motionReduced) return ExitTransition.None
+    val targetIsTab = targetState.resolveTopLevelDestination() != null
     return when {
-        motionReduced -> ExitTransition.None
-        fromIdx != null && toIdx != null -> {
-            ravenTabExitTransition(RavenMotion.computeTabSlideDirection(fromIdx, toIdx))
-        }
+        targetIsTab && initialState.resolveTopLevelDestination() != null -> ExitTransition.None
         initialState.destination.hasRoute<RavenRoute.Reader>() &&
             targetState.destination.hasRoute<RavenRoute.GalleryDetail>() -> ravenReaderToGalleryExitTransition()
         initialState.destination.isImmersiveModalDestination() -> ravenModalExitTransition()

@@ -121,6 +121,7 @@ internal fun AudioPlaybackPanel(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        AudioTrackSubtitles(ui)
         AudioProgressBar(
             active = panel.active,
             positionMs = panel.positionMs,

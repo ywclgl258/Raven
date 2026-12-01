@@ -1,7 +1,5 @@
 package com.raven.app
 
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -20,7 +18,6 @@ import com.raven.app.feature.library.LibraryHubScreen
 import com.raven.app.feature.library.LibraryNavigator
 import com.raven.app.feature.library.ProfileScreen
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 internal fun NavGraphBuilder.browseDestinations(
     navController: NavHostController,
     visibilityState: State<PrivateLibraryVisibility?>,
@@ -30,41 +27,33 @@ internal fun NavGraphBuilder.browseDestinations(
     libraryNavigator: LibraryNavigator,
 ) {
     composable<RavenRoute.Home> {
-        CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
-            HomeScreen(
-                navigator = browseNavigator,
-                safeCoverMode = safeCoverMode,
-                onToggleSafeCoverMode = onToggleSafeCoverMode,
-            )
-        }
+        HomeScreen(
+            navigator = browseNavigator,
+            safeCoverMode = safeCoverMode,
+            onToggleSafeCoverMode = onToggleSafeCoverMode,
+        )
     }
     composable<RavenRoute.Explore> {
-        CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
-            ExploreScreen(
-                navigator = browseNavigator,
-                safeCoverMode = safeCoverMode,
-                onToggleSafeCoverMode = onToggleSafeCoverMode,
-            )
-        }
+        ExploreScreen(
+            navigator = browseNavigator,
+            safeCoverMode = safeCoverMode,
+            onToggleSafeCoverMode = onToggleSafeCoverMode,
+        )
     }
     privateDestination<RavenRoute.Search>(navController, visibilityState) { route ->
-        CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
-            SearchScreen(
-                navigator = browseNavigator,
-                route = route,
-                safeCoverMode = safeCoverMode,
-                onToggleSafeCoverMode = onToggleSafeCoverMode,
-            )
-        }
+        SearchScreen(
+            navigator = browseNavigator,
+            route = route,
+            safeCoverMode = safeCoverMode,
+            onToggleSafeCoverMode = onToggleSafeCoverMode,
+        )
     }
     privateDestination<RavenRoute.Library>(navController, visibilityState) { route ->
-        CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
-            LibraryHubScreen(
-                navigator = libraryNavigator,
-                initialTab = route.initialTab,
-                siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
-            )
-        }
+        LibraryHubScreen(
+            navigator = libraryNavigator,
+            initialTab = route.initialTab,
+            siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
+        )
     }
     composable<RavenRoute.Profile> {
         ProfileScreen(navigator = libraryNavigator)
@@ -72,18 +61,12 @@ internal fun NavGraphBuilder.browseDestinations(
 
     // ---- Browse Sub-Routes ----
     privateDestination<RavenRoute.SiteFeed>(navController, visibilityState) { route ->
-        WithRavenAnimatedVisibilityScope {
-            SiteFeedScreen(route = route, navigator = browseNavigator)
-        }
+        SiteFeedScreen(route = route, navigator = browseNavigator)
     }
     privateDestination<RavenRoute.SiteDirectory>(navController, visibilityState) { route ->
-        WithRavenAnimatedVisibilityScope {
-            SiteDirectoryScreen(route = route, navigator = browseNavigator)
-        }
+        SiteDirectoryScreen(route = route, navigator = browseNavigator)
     }
     privateDestination<RavenRoute.SiteFunctions>(navController, visibilityState) { route ->
-        WithRavenAnimatedVisibilityScope {
-            SiteFunctionsScreen(route = route, navigator = browseNavigator)
-        }
+        SiteFunctionsScreen(route = route, navigator = browseNavigator)
     }
 }

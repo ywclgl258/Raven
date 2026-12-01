@@ -2,6 +2,7 @@ package com.raven.app.feature.player
 
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.media.playback.AudioSubtitleLoader
 import com.raven.app.core.network.NetworkQualifiers
 import kotlinx.coroutines.CoroutineScope
 import org.koin.core.module.Module
@@ -17,6 +18,7 @@ import org.koin.dsl.module
  * player instance owns isolated mutable state.
  */
 val playerFeatureModule: Module = module {
+    single { AudioSubtitleLoader(get(), get()) }
     factory<PlayerPlaybackPort> { Media3PlayerPlaybackPort(controller = get()) }
     factory<PlayerOfflinePort> {
         CoordinatorPlayerOfflinePort(

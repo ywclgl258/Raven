@@ -3,6 +3,7 @@ package com.raven.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -12,12 +13,54 @@ import com.raven.app.core.designsystem.component.RavenTopDestination
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 
+internal fun isPureTopLevelSearch(route: RavenRoute.Search): Boolean =
+    route.initialQuery.isNullOrBlank() &&
+        !route.crossSite &&
+        route.sourceSiteId.isNullOrBlank() &&
+        route.initialMediaKind.isNullOrBlank()
+
+internal fun isPureTopLevelLibrary(route: RavenRoute.Library): Boolean =
+    route.siteId.isNullOrBlank() && route.initialTab.isNullOrBlank()
+
+/**
+ * Pure route-level classification shared between bottom-bar visibility and transition selection:
+ * only plain top-level entries return a [RavenTopDestination]; parameterized Search/Library pushes
+ * and dedicated library sub-routes (`Downloads`, `Favorites`, `LocalLibrary`, `ImageFavorites`)
+ * return `null` so deep navigation stacks never surface the bottom bar or play tab transitions.
+ */
+internal fun resolveTopLevelDestination(route: RavenRoute): RavenTopDestination? = when (route) {
+    RavenRoute.Home -> RavenTopDestination.HOME
+    RavenRoute.Explore -> RavenTopDestination.EXPLORE
+    is RavenRoute.Search -> if (isPureTopLevelSearch(route)) RavenTopDestination.SEARCH else null
+    is RavenRoute.Library -> if (isPureTopLevelLibrary(route)) RavenTopDestination.LIBRARY else null
+    RavenRoute.Profile -> RavenTopDestination.PROFILE
+    else -> null
+}
+
+internal fun topLevelTabIndexForRoute(route: RavenRoute): Int? = resolveTopLevelDestination(route)?.ordinal
+
+internal fun NavBackStackEntry.resolveTopLevelDestination(): RavenTopDestination? = when {
+    destination.hasRoute<RavenRoute.Home>() -> RavenTopDestination.HOME
+    destination.hasRoute<RavenRoute.Explore>() -> RavenTopDestination.EXPLORE
+    destination.hasRoute<RavenRoute.Search>() -> {
+        val route = runCatching { toRoute<RavenRoute.Search>() }.getOrElse { RavenRoute.Search() }
+        resolveTopLevelDestination(route)
+    }
+    destination.hasRoute<RavenRoute.Library>() -> {
+        val route = runCatching { toRoute<RavenRoute.Library>() }.getOrElse { RavenRoute.Library() }
+        resolveTopLevelDestination(route)
+    }
+    destination.hasRoute<RavenRoute.Profile>() -> RavenTopDestination.PROFILE
+    else -> null
+}
+
 @Composable
 internal fun rememberSelectTopDestination(
     navController: NavHostController,
 ): (RavenTopDestination) -> Unit {
     return remember(navController) {
-        { destination ->
+        select@{ destination ->
+            if (navController.currentBackStackEntry?.resolveTopLevelDestination() == destination) return@select
             navController.navigate(destination.route) {
                 popUpTo(navController.graph.findStartDestination().id) {
                     saveState = true

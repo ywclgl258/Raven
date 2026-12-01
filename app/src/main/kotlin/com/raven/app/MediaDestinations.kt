@@ -1,7 +1,5 @@
 package com.raven.app
 
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -21,7 +19,6 @@ import kotlin.reflect.typeOf
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 internal fun NavGraphBuilder.mediaDestinations(
     navController: NavHostController,
     visibilityState: State<PrivateLibraryVisibility?>,
@@ -36,13 +33,11 @@ internal fun NavGraphBuilder.mediaDestinations(
             key = "gallery_detail_${route.siteId}_${route.mediaId}",
             parameters = { parametersOf(route) },
         )
-        CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
-            GalleryDetailScreen(
-                viewModel = viewModel,
-                navigator = readerNavigator,
-                parent = route.parent,
-            )
-        }
+        GalleryDetailScreen(
+            viewModel = viewModel,
+            navigator = readerNavigator,
+            parent = route.parent,
+        )
     }
     privateDestination<RavenRoute.Reader>(navController, visibilityState, typeMap = mapOf(typeOf<RavenRoute.ReaderParent?>() to ReaderParentNavType)) { route ->
         val viewModel: ReaderViewModel = koinViewModel(
@@ -64,14 +59,12 @@ internal fun NavGraphBuilder.mediaDestinations(
             key = "audio_work_${route.siteId}_${route.mediaId}_${route.queueToken.orEmpty()}",
             parameters = { parametersOf(route) },
         )
-        CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this) {
-            AudioWorkScreen(
-                viewModel = viewModel,
-                onOpenQueueItem = { item, token -> libraryNavigator.openMedia(item, queueToken = token) },
-                onBack = { navController.popBackStack() },
-                onOpenSearch = { query -> openSearchRoute(query, false, SiteId.of(route.siteId)) },
-                onOpenMedia = { media -> browseNavigator.openMedia(media) },
-            )
-        }
+        AudioWorkScreen(
+            viewModel = viewModel,
+            onOpenQueueItem = { item, token -> libraryNavigator.openMedia(item, queueToken = token) },
+            onBack = { navController.popBackStack() },
+            onOpenSearch = { query -> openSearchRoute(query, false, SiteId.of(route.siteId)) },
+            onOpenMedia = { media -> browseNavigator.openMedia(media) },
+        )
     }
 }

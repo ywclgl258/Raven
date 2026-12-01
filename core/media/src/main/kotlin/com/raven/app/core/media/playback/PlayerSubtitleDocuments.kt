@@ -6,18 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
-import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.text.Cue
 import androidx.media3.extractor.text.CuesWithTiming
-import androidx.media3.extractor.text.DefaultSubtitleParserFactory
-import androidx.media3.extractor.text.SubtitleParser
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
 
 /** One document's cues on the video's position clock, independent of the video seek buffer. */
 class PlayerExternalSubtitle internal constructor(
@@ -110,17 +106,13 @@ internal class PlayerSubtitleDocuments(context: Context) {
     fun read(uri: Uri): PlayerSubtitleDocument {
         require(uri.scheme == "content") { "Expected a document URI" }
         val label = queryDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "本地字幕"
-        val mime = when (label.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
-            "srt" -> MimeTypes.APPLICATION_SUBRIP
-            "vtt" -> MimeTypes.TEXT_VTT
-            "ass", "ssa" -> MimeTypes.TEXT_SSA
-            else -> when (resolver.getType(uri)?.lowercase(Locale.ROOT)) {
+        val mime = subtitleMimeTypes[label.substringAfterLast('.', "").lowercase(Locale.ROOT)]
+            ?: when (resolver.getType(uri)?.lowercase(Locale.ROOT)) {
                 MimeTypes.APPLICATION_SUBRIP, "text/srt", "application/srt" -> MimeTypes.APPLICATION_SUBRIP
                 MimeTypes.TEXT_VTT -> MimeTypes.TEXT_VTT
                 MimeTypes.TEXT_SSA, "text/ass", "text/ssa", "application/x-ass", "application/x-ssa" -> MimeTypes.TEXT_SSA
                 else -> throw UnsupportedSubtitleException()
             }
-        }
         val bytes = resolver.openInputStream(uri)?.use { input ->
             val output = ByteArrayOutputStream()
             val buffer = ByteArray(8 * 1024)
@@ -132,22 +124,7 @@ internal class PlayerSubtitleDocuments(context: Context) {
             }
             output.toByteArray()
         } ?: throw IOException("Subtitle document is unavailable")
-        val parser = DefaultSubtitleParserFactory().create(Format.Builder().setSampleMimeType(mime).build())
-        val cueGroups = ArrayList<CuesWithTiming>()
-        try {
-            parser.parse(bytes, SubtitleParser.OutputOptions.allCues()) { group ->
-                if (group.startTimeUs != C.TIME_UNSET && group.endTimeUs > group.startTimeUs && group.cues.isNotEmpty()) {
-                    if (cueGroups.size >= MAX_CUE_GROUPS) throw UnsupportedSubtitleException()
-                    cueGroups.add(group)
-                }
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: RuntimeException) {
-            throw UnsupportedSubtitleException()
-        }
-        if (cueGroups.isEmpty()) throw UnsupportedSubtitleException()
-        return PlayerSubtitleDocument(uri, mime, bytes, PlayerExternalSubtitle(label.take(160), cueGroups))
+        return PlayerSubtitleDocument(uri, mime, bytes, parseSubtitleDocument(label, mime, bytes))
     }
 
     fun remember(mediaKey: String, uri: Uri): Boolean = synchronized(grantLock) {
@@ -187,8 +164,6 @@ internal class PlayerSubtitleDocuments(context: Context) {
     }.getOrNull()
 
     private companion object {
-        const val MAX_SUBTITLE_BYTES = 2 * 1024 * 1024
-        const val MAX_CUE_GROUPS = 25_000
         const val OWNED_GRANTS = "owned_uri_grants"
         val grantLock = Any()
     }

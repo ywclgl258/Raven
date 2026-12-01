@@ -72,6 +72,14 @@ data class MediaItem(
 }
 
 @Serializable
+data class StreamSubtitle(
+    val url: String,
+    val title: String,
+    /** Lowercase file extension. The media endpoint need not expose it in its URL or MIME type. */
+    val format: String,
+)
+
+@Serializable
 data class VideoStream(
     val quality: String,
     val label: String,
@@ -81,6 +89,7 @@ data class VideoStream(
     val headers: Map<String, String> = emptyMap(),
     val bandwidthBps: Long? = null,
     val isPreviewOnly: Boolean = false,
+    val subtitles: List<StreamSubtitle> = emptyList(),
 )
 
 @Serializable

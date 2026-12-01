@@ -1,14 +1,10 @@
 package com.raven.app
 
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,7 +78,6 @@ internal fun RavenShellScaffold(
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun RavenRouteHost(
     navController: NavHostController,
@@ -96,7 +91,7 @@ internal fun RavenRouteHost(
             motionReduced = motionReduced,
         )
     }
-    val navHostBlock: @Composable () -> Unit = {
+    RouteTransitionFrameRateHost(routeKey = routeKey) {
         NavHost(
             navController = navController,
             startDestination = RavenRoute.Home,
@@ -107,19 +102,6 @@ internal fun RavenRouteHost(
             modifier = Modifier.fillMaxSize().background(LocalRavenColors.current.canvas),
             builder = graph,
         )
-    }
-    RouteTransitionFrameRateHost(routeKey = routeKey) {
-        if (motionReduced) {
-            CompositionLocalProvider(LocalRavenSharedTransitionScope provides null) {
-                navHostBlock()
-            }
-        } else {
-            SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalRavenSharedTransitionScope provides this) {
-                    navHostBlock()
-                }
-            }
-        }
     }
 }
 
@@ -135,11 +117,4 @@ private fun RouteTransitionFrameRateHost(routeKey: Any?, content: @Composable ()
     Box(modifier = Modifier.fillMaxSize().ravenMotionFrameRate(active = boosting)) {
         content()
     }
-}
-
-@Composable
-internal fun AnimatedVisibilityScope.WithRavenAnimatedVisibilityScope(
-    content: @Composable () -> Unit,
-) {
-    CompositionLocalProvider(LocalRavenAnimatedVisibilityScope provides this, content = content)
 }

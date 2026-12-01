@@ -1,6 +1,5 @@
 package com.raven.app
 
-import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,7 +17,6 @@ import com.raven.app.core.sitespi.SiteRegistry
  * Root Compose shell hosting [RavenAdaptiveScaffold], the complete 31-destination Type-Safe [NavHost],
  * and incoming shared-URL confirmation bottom sheet.
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun RavenAppShell(
     siteRegistry: SiteRegistry,

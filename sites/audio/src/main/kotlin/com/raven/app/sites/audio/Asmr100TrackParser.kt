@@ -13,7 +13,6 @@ internal data class Asmr100TrackSummary(
     val scriptCount: Int = 0,
     val imageCount: Int = 0,
     val totalDurationSeconds: Int = 0,
-    val subtitleUrls: List<String> = emptyList(),
 )
 
 /**
@@ -24,7 +23,6 @@ internal object Asmr100TrackParser {
     private val formatFolderNames = setOf(
         "mp3", "wav", "flac", "m4a", "ogg", "opus", "aac", "audio", "lossless", "mp3版", "wav版",
     )
-    private val subtitleExtensions = setOf("vtt", "lrc", "srt", "ass")
     private val scriptExtensions = setOf("txt", "pdf", "md", "rtf")
     private val streamExtensionPriority = listOf("mp3", "m4a", "ogg", "opus", "flac", "wav", "aac")
     private val downloadExtensionPriority = listOf("flac", "wav", "mp3", "m4a", "ogg", "opus", "aac")
@@ -42,15 +40,9 @@ internal object Asmr100TrackParser {
         val order: Int,
     )
 
-    private data class RawSubtitle(
-        val folderGroup: String,
-        val stem: String,
-        val url: String,
-    )
-
     private class TrackTreeCollector {
         val audio = ArrayList<RawAudioTrack>()
-        val subtitles = ArrayList<RawSubtitle>()
+        val subtitles = Asmr100TrackSubtitles()
         var scriptCount = 0
         var imageCount = 0
         private var order = 0
@@ -62,17 +54,18 @@ internal object Asmr100TrackParser {
         val collector = TrackTreeCollector()
         rootNodes.forEach { walkTrackNode(it, "", collector) }
 
-        val subtitleKeysByFolder = collector.subtitles
-            .map { it.folderGroup.lowercase(Locale.ROOT) to it.stem }
-            .toSet()
-        val subtitleStemsGlobal = collector.subtitles.map { it.stem }.toSet()
-
         val grouped = collector.audio.groupBy { it.folderGroup to it.stem }
         val streamBest = selectBestByPriority(grouped, streamExtensionPriority)
         val downloadBest = selectBestByPriority(grouped, downloadExtensionPriority)
 
+        val groupCounts = grouped.keys.groupingBy { it.second.lowercase(Locale.ROOT) }.eachCount()
+        fun subtitlesFor(track: RawAudioTrack) = collector.subtitles.forTrack(
+            track.stem, track.folderPath, track.folderGroup, track.extension,
+            uniqueGroup = groupCounts[track.stem.lowercase(Locale.ROOT)] == 1,
+        )
+
         val streams = streamBest.map { track ->
-            val hasSub = hasMatchingSubtitle(track, subtitleKeysByFolder, subtitleStemsGlobal)
+            val subtitles = subtitlesFor(track)
             val bandwidth = if (track.sizeBytes != null && track.durationSeconds > 0) {
                 (track.sizeBytes * 8L) / track.durationSeconds
             } else {
@@ -80,22 +73,24 @@ internal object Asmr100TrackParser {
             }
             VideoStream(
                 quality = track.extension.uppercase(Locale.ROOT).ifBlank { "AUDIO" },
-                label = formatTrackLabel(track, hasSub),
+                label = formatTrackLabel(track, subtitles.isNotEmpty()),
                 url = track.streamUrl,
                 isHls = false,
                 mimeTypeHint = audioMimeHint(track.extension),
+                subtitles = subtitles,
                 bandwidthBps = bandwidth,
             )
         }
 
         val downloadStreams = downloadBest.map { track ->
-            val hasSub = hasMatchingSubtitle(track, subtitleKeysByFolder, subtitleStemsGlobal)
+            val subtitles = subtitlesFor(track)
             VideoStream(
                 quality = track.extension.uppercase(Locale.ROOT).ifBlank { "AUDIO" },
-                label = formatTrackLabel(track, hasSub),
+                label = formatTrackLabel(track, subtitles.isNotEmpty()),
                 url = track.downloadUrl,
                 isHls = false,
                 mimeTypeHint = audioMimeHint(track.extension),
+                subtitles = subtitles,
             )
         }
 
@@ -103,11 +98,10 @@ internal object Asmr100TrackParser {
         return Asmr100TrackSummary(
             streams = streams,
             downloadStreams = downloadStreams,
-            subtitleCount = collector.subtitles.size,
+            subtitleCount = collector.subtitles.count,
             scriptCount = collector.scriptCount,
             imageCount = collector.imageCount,
             totalDurationSeconds = totalDuration,
-            subtitleUrls = collector.subtitles.map { it.url }.distinct(),
         )
     }
 
@@ -125,7 +119,7 @@ internal object Asmr100TrackParser {
                 children.forEach { child -> (child as? JsonObject)?.let { walkTrackNode(it, nextPath, collector) } }
             }
             "audio" -> collectAudioNode(node, title, folderPath, collector)
-            "text", "other" -> collectTextOrSubtitleNode(node, type, title, folderPath, collector)
+            "text", "other", "subtitle" -> collectTextOrSubtitleNode(node, type, title, folderPath, collector)
             "image" -> collector.imageCount++
         }
     }
@@ -174,17 +168,8 @@ internal object Asmr100TrackParser {
         collector: TrackTreeCollector,
     ) {
         val ext = extractExtension(title)
-        val url = node.stringField("mediaStreamUrl")
-            ?.takeIf { it.startsWith("http", ignoreCase = true) }
-            ?: node.stringField("mediaDownloadUrl")
-                ?.takeIf { it.startsWith("http", ignoreCase = true) }
-        if (ext in subtitleExtensions && url != null) {
-            collector.subtitles += RawSubtitle(
-                folderGroup = normalizeFolderGroup(folderPath),
-                stem = stripAudioAndSubExtensions(title).lowercase(Locale.ROOT),
-                url = url,
-            )
-        } else if (ext in scriptExtensions || type == "text") {
+        if (collector.subtitles.add(node, title, folderPath, normalizeFolderGroup(folderPath))) return
+        if (ext in scriptExtensions || type == "text") {
             collector.scriptCount++
         }
     }
@@ -208,32 +193,6 @@ internal object Asmr100TrackParser {
             segments
         }
         return trimmed.joinToString("/")
-    }
-
-    private fun stripAudioAndSubExtensions(name: String): String {
-        var current = name.trim()
-        while (true) {
-            val dot = current.lastIndexOf('.')
-            if (dot <= 0 || dot >= current.lastIndex) break
-            val ext = current.substring(dot + 1).lowercase(Locale.ROOT)
-            if (ext in subtitleExtensions || ext in formatFolderNames || ext in scriptExtensions) {
-                current = current.substring(0, dot).trim()
-            } else {
-                break
-            }
-        }
-        return current
-    }
-
-    private fun hasMatchingSubtitle(
-        track: RawAudioTrack,
-        subtitleKeysByFolder: Set<Pair<String, String>>,
-        subtitleStemsGlobal: Set<String>,
-    ): Boolean {
-        val normStem = stripAudioAndSubExtensions(track.title).lowercase(Locale.ROOT)
-        val normFolder = track.folderGroup.lowercase(Locale.ROOT)
-        return (normFolder to normStem) in subtitleKeysByFolder ||
-            (normStem.isNotEmpty() && normStem in subtitleStemsGlobal)
     }
 
     private fun formatTrackLabel(track: RawAudioTrack, matchedSubtitle: Boolean): String {
