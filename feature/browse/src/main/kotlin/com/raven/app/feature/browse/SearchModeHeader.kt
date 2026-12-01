@@ -1,0 +1,193 @@
+package com.raven.app.feature.browse
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.RavenSearchField
+import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
+import com.raven.app.core.designsystem.component.ravenSquashPress
+import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.motion.MorphSpringPreset
+import com.raven.app.core.designsystem.motion.RavenMorphIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.model.SiteDescriptor
+
+@Composable
+internal fun SearchModeHeader(
+    queryActions: SearchQueryActions,
+    uiState: SearchUiState,
+    safeCoverMode: Boolean,
+    onToggleSafeCoverMode: (() -> Unit)?,
+    overlays: SearchOverlays,
+    activeSite: SiteDescriptor?,
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SearchModeTogglePill(
+            mode = uiState.mode,
+            onSelectMode = queryActions.onSetMode,
+            modifier = Modifier.weight(1f),
+        )
+
+        if (uiState.mode == SearchMode.SINGLE_SITE && activeSite != null) {
+            Box(modifier = Modifier.testTag("site_switcher_pill")) {
+                RavenSiteSwitcherPill(
+                    site = activeSite,
+                    onClick = { overlays.open(SearchOverlay.Sites) },
+                )
+            }
+        }
+
+        if (onToggleSafeCoverMode != null) {
+            BossKeyTopBarButton(
+                safeCoverMode = safeCoverMode,
+                onToggle = onToggleSafeCoverMode,
+            )
+        }
+
+        IconButton(
+            onClick = { overlays.open(SearchOverlay.OpenLink) },
+            modifier = Modifier.testTag("search_open_link_button"),
+        ) {
+            Icon(
+                imageVector = RavenIcons.Outlined.Link,
+                contentDescription = "从链接打开",
+                tint = colors.inkPrimary,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SearchAdvancedFilterButton(
+    uiState: SearchUiState,
+    overlays: SearchOverlays,
+) {
+    val feedback = LocalRavenFeedback.current
+    val colors = LocalRavenColors.current
+    if (uiState.mode == SearchMode.SINGLE_SITE && uiState.hasAdvancedFilterSupport) {
+        val filterCount = uiState.activeAdvancedFilterCount
+        val filterInteractionSource = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(if (filterCount > 0) colors.primaryCtaContainer else colors.surface2)
+                .border(0.5.dp, colors.hairline, CircleShape)
+                .ravenSquashPress(interactionSource = filterInteractionSource)
+                .clickable(
+                    interactionSource = filterInteractionSource,
+                    indication = null,
+                    role = Role.Button,
+                ) {
+                    feedback.perform(RavenFeedbackEffect.TAP)
+                    overlays.open(SearchOverlay.Advanced)
+                }
+                .testTag("search_advanced_filter_button"),
+            contentAlignment = Alignment.Center,
+        ) {
+            RavenMorphIcon(
+                glyph = if (filterCount > 0) RavenMorphIcons.FilterActive else RavenMorphIcons.FilterOutline,
+                tint = if (filterCount > 0) colors.primaryCtaInk else colors.inkPrimary,
+                size = 20.dp,
+                springPreset = MorphSpringPreset.SNAPPY,
+                contentDescription = "高级筛选",
+            )
+            if (filterCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(colors.crimson),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SearchQueryField(
+    queryActions: SearchQueryActions,
+    uiState: SearchUiState,
+    overlays: SearchOverlays,
+    activeSite: SiteDescriptor?,
+    controlsVisible: MutableState<Boolean>,
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RavenSearchField(
+            query = uiState.query,
+            onQueryChange = {
+                controlsVisible.value = true
+                queryActions.onQueryChange(it)
+            },
+            onSearch = { queryActions.onSubmitSearch() },
+            onClear = {
+                controlsVisible.value = true
+                queryActions.onClearQuery()
+            },
+            placeholder = if (uiState.mode == SearchMode.CROSS_SITE) {
+                "跨站搜索 ${uiState.selectedCrossSiteIds.size} 个站点…"
+            } else {
+                "在 ${activeSite?.shortName ?: "当前站点"} 中搜索作品、标签、作者…"
+            },
+            trailingContent = {
+                if (uiState.canSaveCurrentSearch) {
+                    IconButton(
+                        onClick = { overlays.open(SearchOverlay.SaveSearch) },
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("search_save_button"),
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.Outlined.BookmarkBorder,
+                            contentDescription = "保存当前搜索",
+                            tint = colors.inkPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            },
+            modifier = Modifier.weight(1f),
+        )
+
+        SearchAdvancedFilterButton(uiState, overlays)
+    }
+}

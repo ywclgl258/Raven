@@ -1,12 +1,13 @@
 package com.raven.app.feature.browse
 
-import com.raven.app.core.model.toSiteFeedRoute
 import com.raven.app.core.model.DirectoryEntry
+import com.raven.app.core.model.MediaDestination
 import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.isSerialChapter
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.destination
+import com.raven.app.core.model.toSiteFeedRoute
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
 
@@ -90,37 +91,11 @@ interface BrowseNavigator {
      * with zero site-ID branching.
      */
     fun openMedia(item: MediaItem) {
-        if (item.kind.isVideo) {
-            openVideo(
-                siteId = item.siteId,
-                mediaId = item.id,
-                url = item.url,
-                title = item.title,
-                coverUrl = item.coverUrl,
-            )
-        } else if (item.kind.isAudio) {
-            // 音声自动分流：进入主 Activity 内的音声播放页，而非视频播放器。
-            openAudioWork(
-                siteId = item.siteId,
-                mediaId = item.id,
-                url = item.url,
-                title = item.title,
-                coverUrl = item.coverUrl,
-            )
-        } else if (item.isSerialChapter()) {
-            // 连载的一话本身就是可读内容，列表点击直接开读，不再多一层单话详情。
-            openReader(
-                siteId = item.siteId,
-                mediaId = item.id,
-                url = item.url,
-                startPage = 1,
-            )
-        } else {
-            openGallery(
-                siteId = item.siteId,
-                mediaId = item.id,
-                url = item.url,
-            )
+        when (item.destination()) {
+            MediaDestination.VIDEO -> openVideo(item.siteId, item.id, item.url, item.title, item.coverUrl)
+            MediaDestination.AUDIO -> openAudioWork(item.siteId, item.id, item.url, item.title, item.coverUrl)
+            MediaDestination.READER -> openReader(item.siteId, item.id, item.url, startPage = 1)
+            MediaDestination.GALLERY -> openGallery(item.siteId, item.id, item.url)
         }
     }
 }
@@ -225,4 +200,3 @@ fun BrowseNavigator.openSearchResultItem(
 
 fun MediaItem.isDirectoryEntryItem(): Boolean =
     extra["isDirectoryEntry"].equals("true", ignoreCase = true)
-

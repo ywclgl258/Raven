@@ -1,0 +1,173 @@
+package com.raven.app.feature.browse
+
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenGroupedDivider
+import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.SiteDescriptor
+
+internal enum class ExploreSheetKind {
+    NONE,
+    CATEGORY,
+    SORT,
+    LANGUAGE,
+    ADVANCED,
+    DATE,
+    DIRECTORY,
+}
+
+internal class ExploreOverlays(switcher: MutableState<Boolean>, sheet: MutableState<ExploreSheetKind>) {
+    var showSiteSwitcher by switcher
+    var activeSheet by sheet
+    var actionTargetItem by mutableStateOf<MediaItem?>(null)
+}
+
+@Composable
+internal fun rememberExploreOverlays(): ExploreOverlays {
+    val switcher = rememberSaveable { mutableStateOf(false) }
+    val sheet = rememberSaveable { mutableStateOf(ExploreSheetKind.NONE) }
+    return remember { ExploreOverlays(switcher, sheet) }
+}
+
+@Composable
+internal fun ExploreSiteSwitcher(
+    sites: BrowseSiteActions,
+    uiState: ExploreUiState,
+    safeCoverMode: Boolean,
+    onToggleSafeCoverMode: (() -> Unit)?,
+    overlays: ExploreOverlays,
+    activeSite: SiteDescriptor?,
+) {
+    if (overlays.showSiteSwitcher && activeSite != null) {
+        SiteSwitcherSheet(
+            sites = uiState.allSites,
+            activeSiteId = activeSite.id,
+            pinnedSiteIds = uiState.pinnedSiteIds,
+            siteOpenCounts = uiState.siteOpenCounts,
+            startupDefaultSiteId = uiState.startupDefaultSiteId,
+            dynamicSiteSorting = uiState.dynamicSiteSorting,
+            onDynamicSiteSortingChange = sites.onSetDynamicSiteSorting,
+            onReorderPinnedSites = sites.onReorderPinnedSites,
+            onSelectStartupDefaultSite = sites.onSelectStartupDefaultSite,
+            onSelectSite = sites.onSelectSite,
+            onTogglePinSite = sites.onTogglePinSite,
+            onDismissRequest = { overlays.showSiteSwitcher = false },
+            safeCoverMode = safeCoverMode,
+            onToggleSafeCoverMode = onToggleSafeCoverMode,
+        )
+    }
+}
+
+@Composable
+internal fun ExploreMediaSheet(
+    media: BrowseCardActions,
+    uiState: ExploreUiState,
+    navigator: BrowseNavigator,
+    overlays: ExploreOverlays,
+) {
+    BrowseMediaSheet(
+        media = media,
+        target = overlays.actionTargetItem,
+        watchLaterKeys = uiState.watchLaterKeys,
+        onDismiss = { overlays.actionTargetItem = null },
+        onOpen = { navigator.openMedia(it) },
+        onSearchSimilar = { slug -> navigator.openSearch(initialQuery = slug, crossSite = false) },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ExploreDirectoryPicker(
+    uiState: ExploreUiState,
+    navigator: BrowseNavigator,
+    overlays: ExploreOverlays,
+    activeSite: SiteDescriptor?,
+) {
+    if (activeSite != null) {
+        RavenBottomSheet(
+            onDismissRequest = { overlays.activeSheet = ExploreSheetKind.NONE },
+            title = "目录索引",
+            subtitle = "浏览 ${activeSite.displayName} 的分类、标签、作者与角色目录",
+        ) {
+            RavenGroupedSection {
+                uiState.directorySections.forEachIndexed { idx, spec ->
+                    if (idx > 0) RavenGroupedDivider()
+                    RavenGroupedRow(
+                        title = spec.title,
+                        subtitle = spec.subtitle.ifBlank { null },
+                        showChevron = true,
+                        onClick = {
+                            overlays.activeSheet = ExploreSheetKind.NONE
+                            navigator.openSiteDirectory(activeSite.id, spec.id)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ExploreFilterSheetHost(
+    filters: ExploreFilterActions,
+    uiState: ExploreUiState,
+    navigator: BrowseNavigator,
+    overlays: ExploreOverlays,
+    activeSite: SiteDescriptor?,
+) {
+    when (overlays.activeSheet) {
+        ExploreSheetKind.CATEGORY -> ExploreCategorySheet(
+            uiState = uiState,
+            siteDisplayName = activeSite?.displayName,
+            onSelectSection = filters.onSelectSection,
+            onDismiss = { overlays.activeSheet = ExploreSheetKind.NONE },
+        )
+        ExploreSheetKind.SORT -> ExploreSortSheet(
+            uiState = uiState,
+            onSelectSort = filters.onSelectSort,
+            onDismiss = { overlays.activeSheet = ExploreSheetKind.NONE },
+        )
+        ExploreSheetKind.LANGUAGE -> ExploreLanguageSheet(
+            uiState = uiState,
+            onSelectLanguage = filters.onSelectLanguage,
+            onDismiss = { overlays.activeSheet = ExploreSheetKind.NONE },
+        )
+        ExploreSheetKind.ADVANCED -> {
+            if (activeSite != null) {
+                AdvancedSearchFilterSheet(
+                    site = activeSite,
+                    supportedFilters = uiState.supportedFilters,
+                    supportsExcludeTags = AdvancedFilterField.EXCLUDE_TAGS in uiState.supportedFilters,
+                    supportsLanguageFilter = uiState.supportsLanguageFilter,
+                    initialFilters = uiState.filter.advancedFilters,
+                    initialLanguage = uiState.filter.language,
+                    onApply = filters.onApplyAdvancedFilters,
+                    onReset = filters.onResetAdvancedFilters,
+                    onDismiss = { overlays.activeSheet = ExploreSheetKind.NONE },
+                )
+            }
+        }
+        ExploreSheetKind.DATE -> {
+            SearchDateRangeSheet(
+                initialFrom = uiState.filter.advancedFilters.publishedFrom,
+                initialTo = uiState.filter.advancedFilters.publishedTo,
+                onApply = filters.onApplyDateRange,
+                onDismiss = { overlays.activeSheet = ExploreSheetKind.NONE },
+            )
+        }
+        ExploreSheetKind.DIRECTORY -> {
+            ExploreDirectoryPicker(uiState, navigator, overlays, activeSite)
+        }
+        ExploreSheetKind.NONE -> Unit
+    }
+}

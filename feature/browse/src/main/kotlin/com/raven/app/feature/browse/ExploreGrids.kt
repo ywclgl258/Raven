@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -22,14 +21,8 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -43,8 +36,6 @@ import com.raven.app.core.designsystem.component.RavenVideoCardSkeleton
 import com.raven.app.core.designsystem.component.rememberRavenShimmerProgress
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 
 @Composable
 internal fun ExploreVideoGrid(
@@ -64,71 +55,21 @@ internal fun ExploreVideoGrid(
     gridState: LazyGridState = rememberLazyGridState(),
     topContentPadding: Dp = 12.dp,
 ) {
-    var lastResetKey by remember { mutableStateOf(scrollResetKey) }
-    LaunchedEffect(scrollResetKey) {
-        if (lastResetKey != scrollResetKey) {
-            lastResetKey = scrollResetKey
-            gridState.scrollToItem(0)
-        }
-    }
-
-    // Reports whether the grid is pinned to its absolute top so callers can gate the
-    // auto-collapsing search header instead of reacting to raw gesture direction.
-    if (onAtTopChange != null) {
-        val currentCallback by rememberUpdatedState(onAtTopChange)
-        LaunchedEffect(gridState) {
-            snapshotFlow {
-                SearchControlsVisibility.isAtAbsoluteTop(
-                    firstVisibleItemIndex = gridState.firstVisibleItemIndex,
-                    firstVisibleItemScrollOffset = gridState.firstVisibleItemScrollOffset,
-                )
-            }
-                .distinctUntilChanged()
-                .collect { atTop -> currentCallback(atTop) }
-        }
-    }
-
-    LaunchedEffect(gridState, hasMore, isLoadingMore, paginationError, items.size) {
-        snapshotFlow {
-            val total = gridState.layoutInfo.totalItemsCount
-            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 4
-        }
-            .distinctUntilChanged()
-            .filter { it }
-            .collect {
-                // Skip automatic retries while a pagination error is visible; the footer owns retry.
-                if (hasMore && !isLoadingMore && paginationError == null) onLoadNextPage()
-            }
-    }
-
-    if (onSaveBrowsePosition != null) {
-        val currentItems by rememberUpdatedState(items)
-        val currentPageNum by rememberUpdatedState(currentPage)
-        LaunchedEffect(gridState) {
-            // Resolve the anchor via the visible item key: the grid prepends a footer and the
-            // saved index would otherwise drift whenever chrome rows appear.
-            snapshotFlow {
-                gridState.layoutInfo.visibleItemsInfo
-                    .firstNotNullOfOrNull { info -> (info.key as? String)?.takeIf { it.isNotEmpty() } }
-            }
-                .distinctUntilChanged()
-                .collect { itemKey ->
-                    if (itemKey == null) return@collect
-                    val anchor = currentItems.firstOrNull { it.compositeKey == itemKey } ?: return@collect
-                    onSaveBrowsePosition(anchor.id, currentPageNum)
-                }
-        }
-    }
-
+    BrowseGridEffects(
+        gridState, scrollResetKey, items, currentPage, hasMore, isLoadingMore, paginationError,
+        onLoadNextPage, onAtTopChange, onSaveBrowsePosition,
+        scrollToTop = { gridState.scrollToItem(0) },
+        isAtTop = { SearchControlsVisibility.isAtAbsoluteTop(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) },
+        nearEnd = { with(gridState.layoutInfo) { nearGridEnd(totalItemsCount, visibleItemsInfo.lastOrNull()?.index) } },
+        firstVisibleKey = { gridState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { mediaKey(it.key) } },
+    )
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val columns = computeVideoGridColumns(maxWidth.value.toInt())
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(columns),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
+                start = 16.dp, end = 16.dp,
                 top = topContentPadding,
                 bottom = 12.dp,
             ),
@@ -138,10 +79,7 @@ internal fun ExploreVideoGrid(
                 .fillMaxSize()
                 .testTag("browse_video_grid"),
         ) {
-            items(
-                items = items,
-                key = { it.compositeKey },
-            ) { item ->
+            items(items, key = { it.compositeKey }) { item ->
                 RavenVideoCard(
                     item = item,
                     onClick = { onItemClick(item) },
@@ -194,66 +132,21 @@ internal fun ExploreGalleryGrid(
     topContentPadding: Dp = 12.dp,
 ) {
     val aspectRatioCache = remember(siteId) { mutableStateMapOf<String, Float>() }
-    var lastResetKey by remember { mutableStateOf(scrollResetKey) }
-    LaunchedEffect(scrollResetKey) {
-        if (lastResetKey != scrollResetKey) {
-            lastResetKey = scrollResetKey
-            gridState.scrollToItem(0)
-        }
-    }
-
-    if (onAtTopChange != null) {
-        val currentCallback by rememberUpdatedState(onAtTopChange)
-        LaunchedEffect(gridState) {
-            snapshotFlow {
-                SearchControlsVisibility.isAtAbsoluteTop(
-                    firstVisibleItemIndex = gridState.firstVisibleItemIndex,
-                    firstVisibleItemScrollOffset = gridState.firstVisibleItemScrollOffset,
-                )
-            }
-                .distinctUntilChanged()
-                .collect { atTop -> currentCallback(atTop) }
-        }
-    }
-
-    LaunchedEffect(gridState, hasMore, isLoadingMore, paginationError, items.size) {
-        snapshotFlow {
-            val total = gridState.layoutInfo.totalItemsCount
-            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 4
-        }
-            .distinctUntilChanged()
-            .filter { it }
-            .collect {
-                if (hasMore && !isLoadingMore && paginationError == null) onLoadNextPage()
-            }
-    }
-
-    if (onSaveBrowsePosition != null) {
-        val currentItems by rememberUpdatedState(items)
-        val currentPageNum by rememberUpdatedState(currentPage)
-        LaunchedEffect(gridState) {
-            snapshotFlow {
-                gridState.layoutInfo.visibleItemsInfo
-                    .firstNotNullOfOrNull { info -> (info.key as? String)?.takeIf { it.isNotEmpty() } }
-            }
-                .distinctUntilChanged()
-                .collect { itemKey ->
-                    if (itemKey == null) return@collect
-                    val anchor = currentItems.firstOrNull { it.compositeKey == itemKey } ?: return@collect
-                    onSaveBrowsePosition(anchor.id, currentPageNum)
-                }
-        }
-    }
-
+    BrowseGridEffects(
+        gridState, scrollResetKey, items, currentPage, hasMore, isLoadingMore, paginationError,
+        onLoadNextPage, onAtTopChange, onSaveBrowsePosition,
+        scrollToTop = { gridState.scrollToItem(0) },
+        isAtTop = { SearchControlsVisibility.isAtAbsoluteTop(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) },
+        nearEnd = { with(gridState.layoutInfo) { nearGridEnd(totalItemsCount, visibleItemsInfo.lastOrNull()?.index) } },
+        firstVisibleKey = { gridState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { mediaKey(it.key) } },
+    )
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val columns = computeGalleryGridColumns(maxWidth.value.toInt())
         LazyVerticalStaggeredGrid(
             state = gridState,
             columns = StaggeredGridCells.Fixed(columns),
             contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
+                start = 12.dp, end = 12.dp,
                 top = topContentPadding,
                 bottom = 12.dp,
             ),
@@ -263,10 +156,7 @@ internal fun ExploreGalleryGrid(
                 .fillMaxSize()
                 .testTag("browse_gallery_grid"),
         ) {
-            items(
-                items = items,
-                key = { it.compositeKey },
-            ) { item ->
+            items(items, key = { it.compositeKey }) { item ->
                 RavenGalleryCard(
                     item = item,
                     onClick = { onItemClick(item) },

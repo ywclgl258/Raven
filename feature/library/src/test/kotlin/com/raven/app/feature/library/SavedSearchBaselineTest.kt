@@ -6,6 +6,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.UpdateInboxItem
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -50,5 +51,25 @@ class SavedSearchBaselineTest {
         val rows = h.subscriptionRepository.observeInboxBySource(InboxSourceKind.SAVED_SEARCH, "search").first()
         assertEquals(mapOf("existing" to true, "new" to false), rows.associate { it.item.id to it.isRead })
         assertEquals(0, runner().syncAll(forceRefresh = true).newlyDiscoveredCount)
+    }
+
+    @Test
+    fun restoredMultiSiteSearchUsesEvidenceFromPreviousResults() = runTest {
+        val a = SiteId.R34V
+        val b = SiteId.IWARA
+        val h = LibraryTestHarness(mainRule.dispatcher, temp.newFolder())
+        val repository = h.subscriptionRepository
+        val search = repository.saveSavedSearch(SavedSearch("old", "legacy", siteIds = listOf(a, b), lastCheckedAt = 50))
+        val existing = sampleMedia(a, "known")
+        repository.upsertInboxItems(listOf(UpdateInboxItem(
+            id = "old-result", sourceKind = InboxSourceKind.SAVED_SEARCH, sourceId = search.id,
+            sourceLabel = search.name, item = existing, discoveredAt = 49, isRead = true,
+        )))
+        val newA = sampleMedia(a, "new")
+        val oldB = sampleMedia(b, "old")
+        val outcome = repository.recordSavedSearchResults(search, setOf(a, b), listOf(existing, newA, oldB), 100)
+        assertEquals(1 to true, outcome)
+        val inbox = repository.observeInboxBySource(InboxSourceKind.SAVED_SEARCH, search.id).first()
+        assertEquals(setOf(newA.compositeKey), inbox.filterNot { it.isRead }.mapTo(mutableSetOf()) { it.item.compositeKey })
     }
 }

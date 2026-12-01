@@ -1,0 +1,137 @@
+package com.raven.app.feature.library
+
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
+import com.raven.app.core.designsystem.component.RavenFloatingToolbar
+import com.raven.app.core.designsystem.component.RavenToolbarAction
+import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.model.FavoriteItem
+
+@Composable
+internal fun BoxScope.FavoritesTopBar(
+    uiState: FavoritesUiState,
+    viewModel: FavoritesViewModel,
+    effectiveSearchExpanded: Boolean,
+    scrollFraction: Float,
+    activeLayout: LibraryCollectionLayout,
+    onSearchExpandedChange: (Boolean) -> Unit,
+    onBack: () -> Unit,
+    onToggleLayout: () -> Unit,
+    onClearSite: () -> Unit,
+    onSizeChanged: (IntSize) -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
+    RavenExpandableSearchTopBar(
+        title = "我的收藏",
+        subtitle = "共 ${uiState.items.size} / ${uiState.totalCount} 项",
+        searchQuery = uiState.searchQuery,
+        onSearchQueryChange = viewModel::updateSearchQuery,
+        searchExpanded = effectiveSearchExpanded,
+        onSearchExpandedChange = onSearchExpandedChange,
+        searchPlaceholder = "搜索收藏的作品或站点…",
+        frostedFraction = topBarFrostedFraction,
+        showBottomHairline = topBarFrostedFraction > 0.05f,
+        collapseFraction = scrollFraction,
+        ambientTint = colors.crimson,
+        ambientGlowAlpha = 0.08f,
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                    contentDescription = "返回",
+                    tint = colors.inkPrimary,
+                )
+            }
+        },
+        actions = {
+            LibraryCollectionLayoutButton(
+                layout = activeLayout,
+                onToggle = onToggleLayout,
+            )
+            IconButton(
+                onClick = { viewModel.toggleSelectionMode() },
+                modifier = Modifier.testTag("favorites_multiselect_button"),
+            ) {
+                Icon(
+                    imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
+                    contentDescription = "批量管理",
+                    tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
+                )
+            }
+            if (uiState.siteFilter != null && uiState.items.isNotEmpty()) {
+                IconButton(
+                    onClick = onClearSite,
+                    modifier = Modifier.testTag("favorites_clear_site_button"),
+                ) {
+                    Icon(
+                        imageVector = RavenIcons.Outlined.DeleteOutline,
+                        contentDescription = "清空当前站点收藏",
+                        tint = colors.inkSecondary,
+                    )
+                }
+            }
+        },
+        searchButtonTestTag = "favorites_search_button",
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .onSizeChanged(onSizeChanged),
+    )
+}
+
+@Composable
+internal fun BoxScope.FavoritesSelectionToolbar(
+    uiState: FavoritesUiState,
+    viewModel: FavoritesViewModel,
+    onAddToShelf: (List<FavoriteItem>) -> Unit,
+    onRemove: () -> Unit,
+) {
+    val selectedItems = uiState.items.filter { it.compositeKey in uiState.selectedKeys }
+    RavenFloatingToolbar(
+        selectedCount = selectedItems.size,
+        onClearSelection = viewModel::clearSelection,
+        actions = listOf(
+            RavenToolbarAction(
+                id = "select_all",
+                label = "全选",
+                icon = RavenIcons.Outlined.SelectAll,
+                enabled = uiState.items.isNotEmpty(),
+                onClick = viewModel::selectAllVisible,
+            ),
+            RavenToolbarAction(
+                id = "add_shelf",
+                label = "加入片单",
+                icon = RavenIcons.Outlined.BookmarkBorder,
+                enabled = selectedItems.isNotEmpty(),
+                onClick = {
+                    if (selectedItems.isNotEmpty()) onAddToShelf(selectedItems)
+                },
+            ),
+            RavenToolbarAction(
+                id = "remove",
+                label = "移除",
+                icon = RavenIcons.Outlined.DeleteOutline,
+                destructive = true,
+                enabled = selectedItems.isNotEmpty(),
+                onClick = {
+                    if (selectedItems.isNotEmpty()) onRemove()
+                },
+            ),
+        ),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .testTag("favorites_floating_toolbar"),
+    )
+}

@@ -1,0 +1,170 @@
+package com.raven.app
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.navigation.NavHostController
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteId
+import com.raven.app.feature.browse.BrowseNavigator
+import com.raven.app.feature.player.PlayerLaunchArgs
+
+@Composable
+internal fun rememberRavenBrowseNavigator(
+    navController: NavHostController,
+    hostActions: MainActivityHostActions,
+    openSearchRoute: (String?, Boolean, SiteId?) -> Unit,
+    navigateReaderRoute: (RavenRoute.Reader) -> Unit,
+    onToggleSafeCoverMode: (() -> Unit)? = null,
+): BrowseNavigator = remember(navController, hostActions, openSearchRoute, navigateReaderRoute, onToggleSafeCoverMode) {
+    RavenBrowseNavigator(navController, hostActions, openSearchRoute, navigateReaderRoute, onToggleSafeCoverMode)
+}
+
+private class RavenBrowseNavigator(
+    private val navController: NavHostController,
+    private val hostActions: MainActivityHostActions,
+    private val openSearchRoute: (String?, Boolean, SiteId?) -> Unit,
+    private val navigateReaderRoute: (RavenRoute.Reader) -> Unit,
+    private val onToggleSafeCoverMode: (() -> Unit)?,
+) : BrowseNavigator {
+    override fun openVideo(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        title: String,
+        coverUrl: String,
+    ) {
+        hostActions.launchPlayer(
+            PlayerLaunchArgs(
+                siteId = siteId,
+                mediaId = mediaId,
+                url = url,
+                title = title,
+                coverUrl = coverUrl,
+            ),
+        )
+    }
+
+    override fun openAudioWork(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        title: String,
+        coverUrl: String,
+    ) {
+        navController.navigate(
+            RavenRoute.AudioWork(
+                siteId = siteId.value,
+                mediaId = mediaId,
+                url = url,
+                title = title,
+                coverUrl = coverUrl,
+            ),
+        ) {
+            launchSingleTop = true
+        }
+    }
+
+    override fun openGallery(siteId: SiteId, mediaId: String, url: String) {
+        navController.navigate(
+            RavenRoute.GalleryDetail(siteId = siteId.value, mediaId = mediaId, url = url),
+        ) {
+            launchSingleTop = true
+        }
+    }
+
+    override fun openReader(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        startPage: Int,
+        offlineOnly: Boolean,
+    ) {
+        navigateReaderRoute(
+            RavenRoute.Reader(
+                siteId = siteId.value,
+                mediaId = mediaId,
+                url = url,
+                startPage = startPage.coerceAtLeast(1),
+                offlineOnly = offlineOnly,
+            ),
+        )
+    }
+
+    override fun openSiteFeed(route: RavenRoute.SiteFeed) {
+        navController.navigate(route) { launchSingleTop = true }
+    }
+
+    override fun openSiteDirectory(siteId: SiteId, section: String) {
+        navController.navigate(
+            RavenRoute.SiteDirectory(siteId = siteId.value, section = section),
+        ) {
+            launchSingleTop = true
+        }
+    }
+
+    override fun openSiteFunctions(siteId: SiteId) {
+        navController.navigate(RavenRoute.SiteFunctions(siteId = siteId.value)) {
+            launchSingleTop = true
+        }
+    }
+
+    override fun openSearch(initialQuery: String?, crossSite: Boolean, sourceSiteId: SiteId?) {
+        openSearchRoute(initialQuery, crossSite, sourceSiteId)
+    }
+
+    override fun openSiteAccount(siteId: SiteId) {
+        navController.navigate(RavenRoute.SiteAccount(siteId = siteId.value)) {
+            launchSingleTop = true
+        }
+    }
+
+    override fun openSiteChallenge(siteId: SiteId, targetUrl: String?) {
+        hostActions.launchChallengeVerification(siteId, targetUrl)
+    }
+
+    override fun openBlockedTerms(siteId: SiteId) {
+        navController.navigate(RavenRoute.BlockedTerms(siteId = siteId.value)) {
+            launchSingleTop = true
+        }
+    }
+
+    override fun openFavorites(siteId: SiteId?) {
+        navController.navigate(
+            RavenRoute.Favorites(siteId = siteId?.value),
+        ) {
+            launchSingleTop = true
+        }
+    }
+
+    override fun openHistory() {
+        navController.navigate(RavenRoute.History) { launchSingleTop = true }
+    }
+
+    override fun openDownloads(siteId: SiteId?) {
+        navController.navigate(RavenRoute.Downloads(siteId = siteId?.value)) {
+            launchSingleTop = true
+        }
+    }
+
+    override fun openSubscriptions(siteId: SiteId?) {
+        navController.navigate(RavenRoute.Subscriptions(siteId = siteId?.value)) {
+            launchSingleTop = true
+        }
+    }
+
+    override fun openSettings() {
+        navController.navigate(RavenRoute.Settings()) { launchSingleTop = true }
+    }
+
+    override fun openNetworkDiagnostics(siteId: SiteId) {
+        navController.navigate(RavenRoute.Settings(diagnosticsSiteId = siteId.value)) { launchSingleTop = true }
+    }
+
+    override fun toggleSafeCoverMode() {
+        onToggleSafeCoverMode?.invoke()
+    }
+
+    override fun navigateBack() {
+        navController.popBackStack()
+    }
+}

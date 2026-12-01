@@ -1,0 +1,90 @@
+package com.raven.app.feature.settings
+
+import androidx.compose.runtime.Composable
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
+
+@Composable
+internal fun SettingsDialogHost(
+    uiState: SettingsUiState,
+    actions: SettingsPageActions,
+    colors: RavenExtendedColors,
+    onOpenSheet: (SettingsSheetKind) -> Unit,
+    activeSiteId: SiteId,
+    activeSheet: SettingsSheetKind,
+) {
+    when (activeSheet) {
+        SettingsSheetKind.STARTUP_DEFAULT_SITE -> {
+            StartupSiteSheet(uiState, actions, colors, onOpenSheet)
+        }
+
+        SettingsSheetKind.QUALITY -> {
+            QualitySelectionSheet(uiState, actions, colors, onOpenSheet)
+        }
+
+        SettingsSheetKind.DIAGNOSTICS -> {
+            NetworkDiagnosticsSheet(
+                state = uiState.diagnostics,
+                sites = uiState.allSites,
+                fallbackSiteId = activeSiteId,
+                onSelectSite = { siteId -> actions.onOpenDiagnostics(siteId) },
+                onRunProbe = { siteId -> actions.onRunLiveDiagnostics(siteId) },
+                onResetMirrorLease = actions.onResetMirrorLease,
+                onDismiss = { onOpenSheet(SettingsSheetKind.NONE) },
+            )
+        }
+
+        SettingsSheetKind.LICENSES -> {
+            LicensesAndDisclaimerSheet(
+                appInfo = uiState.appInfo,
+                onDismiss = { onOpenSheet(SettingsSheetKind.NONE) },
+            )
+        }
+
+        SettingsSheetKind.PIN_SETUP -> {
+            SettingsMainPinSheet(uiState, actions, onOpenSheet)
+        }
+
+        SettingsSheetKind.VERIFY_DISABLE_LOCK -> {
+            VerifyDisableAppLockSheet(
+                onConfirmDisable = { currentPin, bioOk, onResult ->
+                    actions.onDisableAppLockVerified(currentPin, bioOk) { ok ->
+                        if (ok) onOpenSheet(SettingsSheetKind.NONE)
+                        onResult(ok)
+                    }
+                },
+                onDismiss = { onOpenSheet(SettingsSheetKind.NONE) },
+            )
+        }
+
+        SettingsSheetKind.DECOY_PIN_SETUP -> {
+            SettingsDecoyPinSheet(uiState, actions, onOpenSheet)
+        }
+
+        SettingsSheetKind.SITE_INCOGNITO -> {
+            SiteIncognitoSheet(
+                sites = uiState.allSites,
+                incognitoSiteIds = uiState.settings.incognitoSiteIds,
+                globalIncognitoEnabled = uiState.settings.incognitoMode,
+                onToggleSiteIncognito = actions.onToggleSiteIncognito,
+                onDismiss = { onOpenSheet(SettingsSheetKind.NONE) },
+            )
+        }
+
+        SettingsSheetKind.NONE -> Unit
+    }
+}
+
+@Composable
+internal fun SettingsUpdatePrompt(uiState: SettingsUiState, actions: SettingsPageActions) {
+    // Update Available Bottom Sheet
+    val availableUpdate = uiState.updateState as? UpdateUiState.Available
+    if (availableUpdate != null) {
+        UpdateAvailableSheet(
+            state = availableUpdate,
+            onDownload = actions.onDownloadUpdate,
+            onInstall = actions.onInstallUpdate,
+            onDismiss = actions.onDismissUpdateSheet,
+        )
+    }
+}

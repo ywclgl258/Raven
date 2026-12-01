@@ -65,8 +65,8 @@ $dynamicKeyFamilies = ([regex]::Matches($dataStoreSource, 'const val SITE_[A-Z0-
 # 5. 路由
 $routeSource = Get-Content -Raw -LiteralPath "core/model/src/main/kotlin/com/raven/app/core/model/RavenRoute.kt"
 $routeTypes = ([regex]::Matches($routeSource, '(?m)^\s*data (object|class) \w+')).Count
-$navHostSource = Get-Content -Raw -LiteralPath "app/src/main/kotlin/com/raven/app/RavenNavHost.kt"
-$navDestinations = ([regex]::Matches($navHostSource, 'composable<RavenRoute\.')).Count
+$appMainSources = $allKt | Where-Object { $_.FullName.StartsWith((Join-Path $root "app/src/main"), [System.StringComparison]::OrdinalIgnoreCase) }
+$navDestinations = Get-MatchCount $appMainSources '(?:composable|privateDestination)<RavenRoute\.'
 
 # 6. 装配与站点
 $mainFiles = $allKt | Where-Object { $_.FullName -match '[\\/]src[\\/]main[\\/]' }

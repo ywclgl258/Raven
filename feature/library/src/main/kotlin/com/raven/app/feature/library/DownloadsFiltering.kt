@@ -198,18 +198,21 @@ private fun downloadProgress(item: DownloadItem): Float = when {
     else -> item.progressFraction.coerceIn(0f, 1f)
 }
 
-internal fun downloadTagNamespaceLabel(namespace: String): String = when (namespace.trim().lowercase(Locale.ROOT)) {
-    "artist" -> "作者"
-    "parody", "series" -> "原作"
-    "character" -> "角色"
-    "group" -> "社团"
-    "language" -> "语言"
-    "category" -> "分类"
-    "female" -> "女性标签"
-    "male" -> "男性标签"
-    "mixed" -> "混合标签"
-    "reclass" -> "重分类"
-    "other" -> "其他"
-    "" -> "通用"
-    else -> namespace
-}
+private val downloadNamespaceLabels = mapOf(
+    "artist" to "作者",
+    "parody" to "原作",
+    "series" to "原作",
+    "character" to "角色",
+    "group" to "社团",
+    "language" to "语言",
+    "category" to "分类",
+    "female" to "女性标签",
+    "male" to "男性标签",
+    "mixed" to "混合标签",
+    "reclass" to "重分类",
+    "other" to "其他",
+    "" to "通用",
+)
+
+internal fun downloadTagNamespaceLabel(namespace: String): String =
+    downloadNamespaceLabels[namespace.trim().lowercase(Locale.ROOT)] ?: namespace

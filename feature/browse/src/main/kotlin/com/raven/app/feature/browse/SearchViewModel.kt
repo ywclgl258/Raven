@@ -957,25 +957,7 @@ class SearchViewModel(
         internal fun resolveCompatibleServerSort(
             nativeSorts: List<FeedSort>,
             requested: FeedSort,
-        ): FeedSort {
-            if (nativeSorts.isEmpty()) return requested.takeUnless { it == FeedSort.DEFAULT } ?: FeedSort.RELEVANCE
-            if (requested == FeedSort.DEFAULT) return nativeSorts.first()
-            if (requested in nativeSorts) return requested
-            val fallbacks: List<FeedSort> = when (requested) {
-                FeedSort.OLDEST -> listOf(FeedSort.NEWEST, FeedSort.RELEVANCE)
-                FeedSort.LIKES -> listOf(FeedSort.RATING, FeedSort.POPULAR, FeedSort.VIEWS)
-                FeedSort.RATING -> listOf(FeedSort.LIKES, FeedSort.POPULAR, FeedSort.VIEWS)
-                FeedSort.VIEWS -> listOf(FeedSort.POPULAR, FeedSort.TRENDING, FeedSort.LIKES)
-                FeedSort.POPULAR -> listOf(FeedSort.VIEWS, FeedSort.TRENDING, FeedSort.LIKES, FeedSort.RATING)
-                FeedSort.TRENDING -> listOf(FeedSort.POPULAR, FeedSort.VIEWS, FeedSort.NEWEST)
-                FeedSort.DURATION -> listOf(FeedSort.RELEVANCE, FeedSort.NEWEST)
-                FeedSort.NEWEST -> listOf(FeedSort.RELEVANCE)
-                FeedSort.RELEVANCE -> listOf(FeedSort.NEWEST)
-                FeedSort.RANDOM -> listOf(FeedSort.RELEVANCE, FeedSort.NEWEST)
-                FeedSort.DEFAULT -> emptyList()
-            }
-            return fallbacks.firstOrNull { it in nativeSorts } ?: nativeSorts.first()
-        }
+        ): FeedSort = resolveSearchServerSort(nativeSorts, requested)
     }
 
     /** 「从链接打开」：公开解析站点链接，绝不附带任何账号凭据；私密空间锁定时隐藏私密站点识别结果。 */

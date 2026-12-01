@@ -1,0 +1,156 @@
+package com.raven.app.feature.reader
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenCircularProgress
+import com.raven.app.core.designsystem.component.RavenContentCrossfade
+import com.raven.app.core.designsystem.component.RavenErrorState
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.model.ReaderMode
+import kotlinx.coroutines.flow.MutableSharedFlow
+
+@Composable
+internal fun ReaderReadingSurface(
+    uiState: ReaderUiState,
+    viewModel: ReaderViewModel,
+    scrollTouch: StripScrollTouch?,
+    keyboardZoomSteps: MutableSharedFlow<Float>,
+) {
+    when (uiState.preferences.mode) {
+        ReaderMode.STRIP -> {
+            StripReaderViewport(
+                uiState = uiState,
+                events = viewModel.events,
+                scrollTouch = scrollTouch,
+                onStripProgressChanged = viewModel::onStripViewportProgress,
+                onConsumePendingOffset = viewModel::consumePendingStripRestoreOffset,
+                onSingleTap = viewModel::toggleChrome,
+                onRetryPage = viewModel::retryAppendedChapterPage,
+                onRetryAppendChapter = { viewModel.warmNextChapter(forceRetry = true) },
+                onInteractionChanged = viewModel::onInteractionStateChanged,
+                onEndReached = viewModel::onStripEndReached,
+                onChapterPullReleased = viewModel::onStripChapterPullReleased,
+                keyboardZoomSteps = keyboardZoomSteps,
+            )
+        }
+        ReaderMode.LTR, ReaderMode.RTL -> {
+            PagedHorizontalViewport(
+                reverseLayout = uiState.preferences.mode == ReaderMode.RTL,
+                uiState = uiState,
+                events = viewModel.events,
+                onLogicalPageChanged = viewModel::onLogicalPageChanged,
+                onSingleTap = viewModel::toggleChrome,
+                onRetryPage = viewModel::retryPage,
+                onZoomedChanged = viewModel::onInteractionStateChanged,
+                onPreviousPage = { viewModel.navigateAdjacentPage(forward = false) },
+                onNextPage = { viewModel.navigateAdjacentPage(forward = true) },
+                keyboardZoomSteps = keyboardZoomSteps,
+            )
+        }
+        ReaderMode.SPREAD -> {
+            val nav = remember(
+                uiState.pageNumbers, uiState.effectiveSpread, uiState.pageAspectRatios,
+                uiState.preferences.combineCover, uiState.preferences.spreadPageOffset,
+                uiState.preferences.spreadPageShift, uiState.preferences.spreadSoloWidePages,
+            ) { uiState.spreadNavigator }
+            if (nav != null) {
+                SpreadReaderViewport(
+                    navigator = nav,
+                    uiState = uiState,
+                    events = viewModel.events,
+                    onSheetChanged = viewModel::onSpreadSheetChanged,
+                    onSingleTap = viewModel::toggleChrome,
+                    onRetryPage = viewModel::retryPage,
+                    onZoomedChanged = viewModel::onInteractionStateChanged,
+                    onPreviousPage = { viewModel.navigateAdjacentPage(forward = false) },
+                    onNextPage = { viewModel.navigateAdjacentPage(forward = true) },
+                    keyboardZoomSteps = keyboardZoomSteps,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ReaderContentStage(
+    uiState: ReaderUiState,
+    viewModel: ReaderViewModel,
+    navigator: ReaderNavigator,
+    scrollTouch: StripScrollTouch?,
+    keyboardZoomSteps: MutableSharedFlow<Float>,
+) {
+    val colors = LocalRavenColors.current
+    val readerStageKey = when {
+        uiState.isLoading && uiState.detail == null -> "loading"
+        uiState.authRequired -> "auth"
+        uiState.detail == null || uiState.pageNumbers.isEmpty() -> "error"
+        // Keep a single viewport publishing progress during a mode switch.
+        else -> "reading"
+    }
+    RavenContentCrossfade(targetState = readerStageKey) { stage ->
+        when (stage) {
+            "loading" -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RavenCircularProgress(color = colors.crimson, trackColor = colors.surface3)
+                        Text(
+                            text = "正在加载图集…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.inkSecondary,
+                        )
+                    }
+                }
+            }
+            "auth" -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ReaderAuthGateCard(
+                        siteName = uiState.siteDisplayName,
+                        message = uiState.authMessage ?: "阅读该站点图集需要先完成账号登录或导入 Cookie。",
+                        onOpenAccount = { navigator.openSiteAccount(uiState.siteId) },
+                        onRetry = { viewModel.loadGallery(forceRefresh = true) },
+                    )
+                }
+            }
+            "error" -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val canVerifyChallenge = uiState.challengeRequired || uiState.supportsChallengeVerification
+                    RavenErrorState(
+                        title = "无法打开阅读器",
+                        message = uiState.errorMessage ?: "图集暂无可阅读页面，请检查网络或下载完整性。",
+                        onRetry = { viewModel.loadGallery(forceRefresh = true) },
+                        secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else "返回",
+                        onSecondaryActionClick = if (canVerifyChallenge) {
+                            { navigator.openSiteChallenge(uiState.siteId, uiState.url) }
+                        } else {
+                            navigator::navigateBack
+                        },
+                    )
+                }
+            }
+            else -> {
+                ReaderReadingSurface(uiState, viewModel, scrollTouch, keyboardZoomSteps)
+            }
+        }
+    }
+}

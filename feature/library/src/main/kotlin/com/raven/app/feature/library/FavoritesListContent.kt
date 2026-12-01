@@ -1,0 +1,131 @@
+package com.raven.app.feature.library
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenCompactMediaRow
+import com.raven.app.core.designsystem.component.RavenScrollToTopButton
+import com.raven.app.core.model.FavoriteItem
+
+@Composable
+internal fun FavoritesListContent(
+    uiState: FavoritesUiState,
+    viewModel: FavoritesViewModel,
+    onFavoriteClick: (FavoriteItem) -> Unit,
+    listState: LazyListState,
+    contentTopPadding: Dp,
+    showInlineSearch: Boolean,
+    searchExpanded: Boolean,
+    onSearchExpandedChange: (Boolean) -> Unit,
+    onAddToShelf: (FavoriteItem) -> Unit,
+) {
+    val orderedKeys = remember(uiState.items) { uiState.items.map { it.compositeKey } }
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .libraryListDragSelect(
+                    listState = listState,
+                    orderedKeys = orderedKeys,
+                    onSelectKeys = viewModel::selectRange,
+                ),
+            contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (!uiState.message.isNullOrBlank()) {
+                item(key = "fav_msg") {
+                    FavoritesMessage(uiState, viewModel::clearMessage, Modifier.padding(horizontal = 16.dp))
+                }
+            }
+
+            item(key = "fav_kind_chips") {
+                FavoriteCollectionFilters(uiState, viewModel, showInlineSearch, searchExpanded, onSearchExpandedChange, 16.dp)
+            }
+
+            if (uiState.siteOptions.isNotEmpty()) {
+                item(key = "fav_site_chips") {
+                    LibrarySiteFilterChips(
+                        options = uiState.siteOptions,
+                        selectedSiteId = uiState.siteFilter,
+                        onSelectSite = viewModel::selectSiteFilter,
+                    )
+                }
+            }
+
+            if (uiState.items.isEmpty()) {
+                item(key = "fav_empty") {
+                    FavoritesEmptyState(uiState)
+                }
+            } else {
+                items(
+                    items = uiState.items,
+                    key = { it.compositeKey },
+                ) { fav ->
+                    FavoriteListItem(fav, uiState, onFavoriteClick, viewModel::toggleSelectItem, onAddToShelf, viewModel::removeFavorite)
+                }
+            }
+        }
+        RavenScrollToTopButton(
+            listState = listState,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 22.dp),
+        )
+    }
+}
+
+@Composable
+private fun LazyItemScope.FavoriteListItem(
+    fav: FavoriteItem,
+    uiState: FavoritesUiState,
+    onClick: (FavoriteItem) -> Unit,
+    onLongClick: (FavoriteItem) -> Unit,
+    onAddToShelf: (FavoriteItem) -> Unit,
+    onRemove: (FavoriteItem) -> Unit,
+) {
+    val selected = fav.compositeKey in uiState.selectedKeys
+    val siteLabel = uiState.siteLabels[fav.siteId] ?: fav.siteId.value
+    val mediaItem = fav.toMediaItemOrNull()
+
+    if (mediaItem != null) {
+        RavenCompactMediaRow(
+            item = mediaItem,
+            onClick = { onClick(fav) },
+            onLongClick = { onLongClick(fav) },
+            subtitle = "$siteLabel · ${fav.kind.displayLabel()} · ${formatRelativeTime(fav.addedAt)}",
+            trailingContent = {
+                FavoriteMediaRowTrailing(
+                    selectionMode = uiState.selectionMode,
+                    selected = selected,
+                    onAddToShelf = { onAddToShelf(fav) },
+                    onRemove = { onRemove(fav) },
+                )
+            },
+            modifier = Modifier
+                .animateItem()
+                .padding(horizontal = 16.dp),
+        )
+    } else {
+        FavoriteTagRow(
+            fav = fav,
+            siteLabel = siteLabel,
+            selectionMode = uiState.selectionMode,
+            selected = selected,
+            onClick = { onClick(fav) },
+            onRemove = { onRemove(fav) },
+        )
+    }
+}

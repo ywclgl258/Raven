@@ -1,0 +1,138 @@
+package com.raven.app.feature.browse
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenListDetailItem
+import com.raven.app.core.designsystem.component.RavenListDetailLayout
+import com.raven.app.core.designsystem.component.RavenSectionHeader
+import com.raven.app.core.designsystem.component.RavenSegmentedTabs
+import com.raven.app.core.model.SiteDescriptor
+
+/** 发现页顶部双分栏：站点发现（筛选浏览）与猜你喜欢（端侧口味画像推荐）。 */
+private enum class ExplorePane(val label: String) {
+    DISCOVERY("站点发现"),
+    FOR_YOU("猜你喜欢"),
+}
+
+@Composable
+internal fun ExploreDestination(
+    filters: ExploreFilterActions,
+    sites: BrowseSiteActions,
+    feed: ExploreFeedActions,
+    media: BrowseCardActions,
+    forYou: ExploreRecommendationActions,
+    uiState: ExploreUiState,
+    navigator: BrowseNavigator,
+    recommendations: ExploreRecommendationsUiState,
+    modifier: Modifier,
+    actionMessage: String?,
+    onDismissActionMessage: () -> Unit,
+    safeCoverMode: Boolean,
+    onToggleSafeCoverMode: (() -> Unit)?,
+) {
+    val overlays = rememberExploreOverlays()
+    var explorePane by rememberSaveable { mutableStateOf(ExplorePane.DISCOVERY) }
+
+    androidx.compose.runtime.DisposableEffect(explorePane) {
+        forYou.onRecommendationPaneVisibility(explorePane == ExplorePane.FOR_YOU)
+        onDispose { forYou.onRecommendationPaneVisibility(false) }
+    }
+
+    val filterLabels = uiState.exploreFilterLabels()
+    val activeSite = uiState.activeSite
+    var dismissedLimitedNotice by rememberSaveable(activeSite?.id?.value.orEmpty()) { mutableStateOf(false) }
+
+    val feedContent: @Composable () -> Unit = {
+        val onDismissLimited = { dismissedLimitedNotice = true }
+        ExploreDiscoveryFeed(
+            filters, feed, uiState, navigator, actionMessage, onDismissActionMessage,
+            safeCoverMode, onToggleSafeCoverMode, dismissedLimitedNotice, overlays, activeSite,
+            onDismissLimited, filterLabels,
+        )
+    }
+
+    RavenListDetailLayout(
+        modifier = modifier,
+        listPane = {
+            ExploreSiteList(sites, uiState, activeSite)
+        },
+    ) {
+        Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+            RavenSegmentedTabs(
+                items = ExplorePane.entries,
+                selectedItem = explorePane,
+                labelProvider = ExplorePane::label,
+                onItemSelected = { explorePane = it },
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("explore_pane_tabs"),
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                when (explorePane) {
+                    ExplorePane.DISCOVERY -> feedContent()
+                    ExplorePane.FOR_YOU -> ExploreRecommendationSection(
+                        uiState = recommendations,
+                        onOpenMedia = forYou.onOpenRecommendation,
+                        onRefresh = forYou.onRefreshRecommendations,
+                        onAdjustTag = forYou.onAdjustRecommendationTag,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+    }
+
+    ExploreSiteSwitcher(
+        sites, uiState, safeCoverMode, onToggleSafeCoverMode, overlays, activeSite,
+    )
+
+    ExploreFilterSheetHost(filters, uiState, navigator, overlays, activeSite)
+
+    ExploreMediaSheet(media, uiState, navigator, overlays)
+}
+
+@Composable
+internal fun ExploreSiteList(
+    sites: BrowseSiteActions,
+    uiState: ExploreUiState,
+    activeSite: SiteDescriptor?,
+) {
+    val orderedSites = remember(uiState.allSites, uiState.pinnedSiteIds) {
+        val sitesById = uiState.allSites.associateBy { it.id }
+        val pinnedSites = uiState.pinnedSiteIds.mapNotNull(sitesById::get)
+        (pinnedSites + uiState.allSites).distinctBy { it.id }
+    }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .testTag("explore_site_list"),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        item(key = "sites_title") { RavenSectionHeader(title = "探索站点") }
+        items(orderedSites, key = { it.id.value }) { site ->
+            RavenListDetailItem(
+                label = site.displayName,
+                selected = site.id == activeSite?.id,
+                onClick = { sites.onSelectSite(site.id) },
+            )
+        }
+    }
+}
