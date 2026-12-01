@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -25,18 +24,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
@@ -61,16 +62,23 @@ internal fun AudioTrackListPane(
     val visibleTracks = remember(tracks, selectedFolder) {
         if (selectedFolder == null) tracks else tracks.filter { it.folder == selectedFolder }
     }
-    val listState = rememberLazyListState()
-    LaunchedEffect(activeIndex, visibleTracks.size) {
-        val visiblePos = visibleTracks.indexOfFirst { it.index == activeIndex }
-        if (visiblePos >= 0) {
-            listState.animateScrollToItem((visiblePos - 1).coerceAtLeast(0))
+    val motionReduced = LocalMotionReduced.current
+    val visiblePos = visibleTracks.indexOfFirst { it.index == activeIndex }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (visiblePos - 1).coerceAtLeast(0))
+    var lastFollowedPos by rememberSaveable { mutableIntStateOf(visiblePos) }
+    LaunchedEffect(visiblePos, motionReduced) {
+        if (visiblePos < 0 || visiblePos == lastFollowedPos) return@LaunchedEffect
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == visiblePos }) {
+            val scrollIndex = (visiblePos - 1).coerceAtLeast(0)
+            if (motionReduced || lastFollowedPos < 0) {
+                listState.scrollToItem(scrollIndex)
+            } else {
+                listState.animateScrollToItem(scrollIndex)
+            }
         }
+        lastFollowedPos = visiblePos
     }
-    Column(
-        modifier = modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-    ) {
+    Column(modifier = modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
         AudioPlaylistHeader(
             trackCount = tracks.size,
             activeIndex = activeIndex,

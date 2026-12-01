@@ -153,7 +153,8 @@
             android:launchMode="singleTop"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
-            android:theme="@style/Theme.Raven.Player" />
+            android:theme="@style/Theme.Raven.Player"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name="com.raven.app.core.media.playback.RavenPlaybackService"

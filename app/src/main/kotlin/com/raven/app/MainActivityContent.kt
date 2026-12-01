@@ -1,17 +1,14 @@
 package com.raven.app
 
 import android.os.Build
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
@@ -56,11 +53,8 @@ internal fun MainActivity.MainContent() {
             } else null,
         ) {
             HandlePrivateLaunchRequests(lockState)
-            Box(modifier = Modifier.fillMaxSize()) {
-                key(privateSession.revision) {
-                    MainNavigation(appSettings, unreadCount, safeCoverMode, lockState.isDecoySession)
-                }
-                RavenHostSnackbarHost(hostState = hostSnackbarState, modifier = Modifier.align(Alignment.BottomCenter))
+            key(privateSession.revision) {
+                MainNavigation(appSettings, unreadCount, safeCoverMode, lockState.isDecoySession, hostSnackbarState)
             }
         }
     }
@@ -84,7 +78,13 @@ private fun MainActivity.HandlePrivateLaunchRequests(lockState: AppLockSessionSt
 }
 
 @Composable
-private fun MainActivity.MainNavigation(appSettings: AppSettings, unreadCount: Int, safeCoverMode: Boolean, decoy: Boolean) {
+private fun MainActivity.MainNavigation(
+    appSettings: AppSettings,
+    unreadCount: Int,
+    safeCoverMode: Boolean,
+    decoy: Boolean,
+    hostSnackbarState: SnackbarHostState,
+) {
     val toggleSafeCoverMode: () -> Unit = remember(appLockCoordinator, safeCoverMode) {
         { appLockCoordinator.setSafeCoverMode(!safeCoverMode) }
     }
@@ -111,5 +111,6 @@ private fun MainActivity.MainNavigation(appSettings: AppSettings, unreadCount: I
         pendingSharedLink = requests.pendingSharedLink.takeUnless { decoy },
         onDismissSharedLink = { requests.pendingSharedLink = null },
         privateLibrary = privateLibrary,
+        hostSnackbarState = hostSnackbarState,
     )
 }

@@ -6,7 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -29,6 +29,7 @@ internal fun PlayerMiniControlPill(
     text: String,
     highlighted: Boolean,
     onClick: () -> Unit,
+    actionLabel: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
@@ -38,18 +39,15 @@ internal fun PlayerMiniControlPill(
     val border = if (highlighted) colors.crimson.copy(alpha = 0.55f) else colors.rimHighlight
     val ink = if (highlighted) colors.crimson else colors.inkPrimary
 
-    // P1-V7: Expand outer touch box to 36dp min height while keeping the visual pill sleek.
     Box(
         modifier = modifier
-            .heightIn(min = 36.dp)
-            .then(
-                if (enabled) {
-                    Modifier
-                        .ravenSpringPress()
-                        .clickable(role = Role.Button, onClick = onClick)
-                } else {
-                    Modifier
-                },
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .then(if (enabled) Modifier.ravenSpringPress() else Modifier)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = actionLabel,
+                onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
     ) {

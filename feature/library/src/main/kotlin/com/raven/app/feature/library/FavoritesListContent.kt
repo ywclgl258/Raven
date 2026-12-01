@@ -114,9 +114,7 @@ private fun LazyItemScope.FavoriteListItem(
                     onRemove = { onRemove(fav) },
                 )
             },
-            modifier = Modifier
-                .animateItem()
-                .padding(horizontal = 16.dp),
+            modifier = libraryItemMotion().padding(horizontal = 16.dp),
         )
     } else {
         FavoriteTagRow(

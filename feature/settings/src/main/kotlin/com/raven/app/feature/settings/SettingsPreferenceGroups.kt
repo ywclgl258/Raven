@@ -27,7 +27,7 @@ internal fun SettingsGeneralGroup(
 
     RavenGroupedSection(
         title = title,
-        footer = "减少透明效果会将 API 31+ 毛玻璃顶栏切换为高对比度暗色遮罩，适合高对比或低功耗需求。",
+        footer = "减少透明效果可提高文字对比度，也适用于低功耗需求。",
     ) {
         RavenGroupedRow(
             title = "启动默认站点",
@@ -40,7 +40,7 @@ internal fun SettingsGeneralGroup(
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedSwitchRow(
             title = "减少透明效果",
-            subtitle = "关闭顶栏与悬浮条模糊效果，使用实色深曜石遮罩",
+            subtitle = "降低顶栏与悬浮条的透明度",
             icon = RavenIcons.Outlined.Contrast,
             checked = uiState.settings.reduceTransparency,
             onCheckedChange = onToggleReduceTransparency,

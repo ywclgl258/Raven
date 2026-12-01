@@ -129,9 +129,7 @@ internal fun LazyListScope.subscriptionManagementItems(
                     onCheck = { viewModel.checkSubscriptionGroup(group) },
                     onEdit = { onEdit(group) },
                     onDelete = { onDelete(group) },
-                    modifier = Modifier
-                        .animateItem()
-                        .padding(horizontal = 16.dp),
+                    modifier = libraryItemMotion().padding(horizontal = 16.dp),
                 )
             }
         }

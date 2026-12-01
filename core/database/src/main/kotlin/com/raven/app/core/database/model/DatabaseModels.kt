@@ -10,6 +10,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.ThemeMode
 import kotlinx.serialization.Serializable
 
 /**
@@ -129,6 +130,8 @@ data class AppSettings(
     val volumeBoostPercent: Int = DEFAULT_VOLUME_BOOST_PERCENT,
     val seriesRetentionMaxChapters: Int = 0,
     val autoDeleteReadChapters: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val dynamicColorEnabled: Boolean = false,
 ) {
     fun isIncognitoForSite(siteId: String?): Boolean =
         incognitoMode || (siteId != null && siteId in incognitoSiteIds)

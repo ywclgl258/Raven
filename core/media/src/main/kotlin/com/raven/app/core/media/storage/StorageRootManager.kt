@@ -258,10 +258,7 @@ class StorageRootManager(
         // Reinstall adoption: if configured is PRIVATE, private has no downloads, and SHARED has real sidecars.
         var adopted = false
         var effective = storedLocation
-        if (storedLocation == StorageLocation.PRIVATE &&
-            !hasPrivateLibraryContent() &&
-            hasSharedLibraryContent()
-        ) {
+        if (storedLocation == StorageLocation.PRIVATE && canAdoptSharedLibrary()) {
             effective = StorageLocation.SHARED
             adopted = true
             settingsDataStore?.setStorageLocation(StorageLocation.SHARED)
@@ -762,21 +759,21 @@ class StorageRootManager(
         )
     }
 
+    private fun canAdoptSharedLibrary(): Boolean =
+        runCatching(::isSharedPermissionGranted).getOrDefault(false) &&
+            !hasPrivateLibraryContent() && hasSharedLibraryContent()
+
     private fun hasSharedLibraryContent(): Boolean = runCatching {
-        if (!isSharedPermissionGranted()) return false
-        val root = sharedRoot ?: return false
         val layout = layoutOf(StorageLocation.SHARED)
-        val hasBooks = layout.comicsDir.walkTopDown().any { it.isFile && it.name == "book.json" }
-        val hasVideos = layout.videoMetaDir.listFiles().orEmpty().any { it.isFile && it.name.endsWith(".json") }
-        hasBooks || hasVideos
+        layout.comicsDir.walkTopDown().any { it.isFile && it.name == "book.json" } ||
+            layout.videoMetaDir.listFiles().orEmpty().any { it.isFile && it.name.endsWith(".json") }
     }.getOrDefault(false)
 
     private fun hasPrivateLibraryContent(): Boolean = runCatching {
         val layout = layoutOf(StorageLocation.PRIVATE)
-        val hasBooks = layout.comicsDir.walkTopDown().any { it.isFile && it.name == "book.json" }
-        val hasVideoMeta = layout.videoMetaDir.listFiles().orEmpty().any { it.isFile && it.name.endsWith(".json") }
-        val hasExoSpans = layout.videoCacheDir.walkTopDown().any { it.isFile && it.extension == "exo" }
-        hasBooks || hasVideoMeta || hasExoSpans
+        layout.comicsDir.walkTopDown().any { it.isFile && it.name == "book.json" } ||
+            layout.videoMetaDir.listFiles().orEmpty().any { it.isFile && it.name.endsWith(".json") } ||
+            layout.videoCacheDir.walkTopDown().any { it.isFile && it.extension == "exo" }
     }.getOrDefault(false)
 
     @Suppress("DEPRECATION")

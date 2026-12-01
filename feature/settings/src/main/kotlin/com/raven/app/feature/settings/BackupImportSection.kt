@@ -92,7 +92,6 @@ internal fun LazyListScope.importFilePicker(
         RavenGroupedSection(
             title = "第一步：选择备份文件",
             footer = "自动识别渡鸦原生 RVNBK01 与旧版 R34V 的 R34VBK01 加密备份文件。",
-            modifier = Modifier.animateItem(),
         ) {
             RavenGroupedRow(
                 title = if (uiState.hasSelectedImportFile) "重新选择备份文件" else "从设备存储选择备份文件",
@@ -132,6 +131,7 @@ internal fun LazyListScope.importResult(uiState: BackupRestoreUiState) {
                 title = "导入未完成",
                 message = importErr,
                 tone = RavenStatusTone.ERROR,
+                announceChanges = true,
             )
         }
     }
@@ -147,6 +147,7 @@ internal fun LazyListScope.importResult(uiState: BackupRestoreUiState) {
                     "书签 ${summary.totalBookmarksCount} 个 · 订阅 ${summary.tagSubscriptionsCount} 项。已自动释放临时文件读取授权。",
                 tone = RavenStatusTone.SUCCESS,
                 modifier = Modifier.testTag("backup_import_success_banner"),
+                announceChanges = true,
             )
         }
     }

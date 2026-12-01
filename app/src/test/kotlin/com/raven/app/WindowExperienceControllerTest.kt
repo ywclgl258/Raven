@@ -267,28 +267,4 @@ class WindowExperienceControllerTest {
         )
         assertEquals(PipRectBounds(10, 20, 400, 240), unmeasured)
     }
-
-    @Test
-    fun `predictive back pop-exit spec activates on API 34+ only when motion is not reduced`() {
-        val api34 = WindowExperienceController.resolvePredictiveBackTransitionSpec(
-            sdkInt = 34,
-            motionReduced = false,
-        )
-        assertTrue(api34.usePredictiveScale)
-        assertTrue(api34.exitTargetScale in 0.85f..0.98f)
-        assertTrue(api34.exitSlideDivisor >= 2)
-
-        val api33 = WindowExperienceController.resolvePredictiveBackTransitionSpec(
-            sdkInt = 33,
-            motionReduced = false,
-        )
-        assertFalse(api33.usePredictiveScale)
-
-        val reduced = WindowExperienceController.resolvePredictiveBackTransitionSpec(
-            sdkInt = 36,
-            motionReduced = true,
-        )
-        assertFalse(reduced.usePredictiveScale)
-        assertEquals(1f, reduced.exitTargetScale, 0.0001f)
-    }
 }

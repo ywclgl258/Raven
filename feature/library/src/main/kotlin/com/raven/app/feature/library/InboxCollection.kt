@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.UpdateInboxItem
 
@@ -91,7 +92,7 @@ internal fun SubscriptionUpdatesWaterfall(
                         onClick = { actions.onItemClick(entry) },
                         onLongClick = { actions.onItemMenuClick(entry) },
                         onMenuClick = { actions.onItemMenuClick(entry) },
-                        modifier = Modifier.animateItem(),
+                        modifier = if (LocalMotionReduced.current) Modifier else Modifier.animateItem(fadeInSpec = null),
                     )
                 }
             }
@@ -155,9 +156,7 @@ internal fun SubscriptionUpdatesList(
                     onClick = { actions.onItemClick(entry) },
                     onLongClick = { actions.onItemMenuClick(entry) },
                     onMenuClick = { actions.onItemMenuClick(entry) },
-                    modifier = Modifier
-                        .animateItem()
-                        .testTag("inbox_list_item_${entry.id}"),
+                    modifier = libraryItemMotion().testTag("inbox_list_item_${entry.id}"),
                 )
             }
         }

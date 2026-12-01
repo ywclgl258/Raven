@@ -106,6 +106,7 @@ internal fun PlayerOverlayEffects(
     }
 
     LaunchedEffect(uiState.siteId, uiState.mediaId, isInPipMode) {
+        zoom.zoomSnapJob?.cancel()
         zoom.zoomScale = 1f
         zoom.panOffset = Offset.Zero
     }

@@ -6,21 +6,32 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
+import com.raven.app.core.designsystem.theme.LocalRavenDarkTheme
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.network.ravenImageRequestDecorator
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 @Composable
-internal fun RavenHostTheme(settings: AppSettings, safeCoverMode: Boolean, content: @Composable () -> Unit) {
+internal fun Activity.RavenHostTheme(
+    settings: AppSettings,
+    safeCoverMode: Boolean,
+    darkMediaChrome: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     RavenTheme(
         reduceTransparency = settings.reduceTransparency,
         uiSoundEffectsEnabled = settings.uiSoundEffectsEnabled,
         safeCoverMode = safeCoverMode,
+        themeMode = settings.themeMode,
+        dynamicColor = settings.dynamicColorEnabled,
     ) {
+        val darkIcons = !darkMediaChrome && !LocalRavenDarkTheme.current
+        SideEffect { window.applySystemBarAppearance(darkStatusIcons = darkIcons, darkNavigationIcons = darkIcons) }
         CompositionLocalProvider(
             LocalRavenImageRequestDecorator provides ::ravenImageRequestDecorator,
             LocalSafeCoverMode provides safeCoverMode,

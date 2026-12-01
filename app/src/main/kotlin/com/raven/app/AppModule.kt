@@ -56,15 +56,7 @@ fun createOrderedSiteRegistry(plugins: Collection<SitePlugin>): SiteRegistry {
 val appModule: Module = module {
     single<TagDictionary> { TagDictionary.default }
 
-    single<RavenAppInfo> {
-        RavenAppInfo(
-            versionName = BuildConfig.VERSION_NAME,
-            versionCode = BuildConfig.VERSION_CODE.toLong(),
-            isDebug = BuildConfig.DEBUG,
-            packageName = BuildConfig.APPLICATION_ID,
-            releaseCertSha256 = BuildConfig.RELEASE_CERT_SHA256.ifBlank { null },
-        )
-    }
+    single<RavenAppInfo> { ravenBuildInfo() }
 
     single<FeedbackDiagnosticSource> { RavenDiagnostics }
     single<SiteErrorReporter> { RavenDiagnostics }
@@ -81,6 +73,14 @@ val appModule: Module = module {
 
     workerOf(::RavenBackgroundMaintenanceWorker)
 }
+
+internal fun ravenBuildInfo(): RavenAppInfo = RavenAppInfo(
+    versionName = BuildConfig.VERSION_NAME,
+    versionCode = BuildConfig.VERSION_CODE.toLong(),
+    isDebug = BuildConfig.DEBUG,
+    packageName = BuildConfig.APPLICATION_ID,
+    releaseCertSha256 = BuildConfig.RELEASE_CERT_SHA256.ifBlank { null },
+)
 
 /**
  * Canonical 13-module Koin graph loaded by [RavenApplication] and verified in `AppDiGraphTest`.

@@ -24,6 +24,7 @@ import com.raven.app.core.database.model.WebDavAutoSyncState
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
+import com.raven.app.core.model.ThemeMode
 import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -351,6 +352,14 @@ class SettingsDataStore(
             }
         }
         return applied
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        dataStore.edit { prefs -> prefs[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setDynamicColorEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.DYNAMIC_COLOR_ENABLED] = enabled }
     }
 
     suspend fun setReduceTransparency(enabled: Boolean) {
@@ -711,6 +720,8 @@ class SettingsDataStore(
         val DOWNLOAD_VIEW = stringPreferencesKey(KEY_DOWNLOAD_VIEW)
         val STORAGE_LOCATION = stringPreferencesKey(KEY_STORAGE_LOCATION)
         val PENDING_STORAGE_LOCATION = stringPreferencesKey(KEY_PENDING_STORAGE_LOCATION)
+        val THEME_MODE = stringPreferencesKey(KEY_THEME_MODE)
+        val DYNAMIC_COLOR_ENABLED = booleanPreferencesKey(KEY_DYNAMIC_COLOR_ENABLED)
         val REDUCE_TRANSPARENCY = booleanPreferencesKey(KEY_REDUCE_TRANSPARENCY)
         val UI_SOUND_EFFECTS_ENABLED = booleanPreferencesKey(KEY_UI_SOUND_EFFECTS_ENABLED)
         val AUTO_UPDATE_CHECK = booleanPreferencesKey(KEY_AUTO_UPDATE_CHECK)
@@ -782,6 +793,8 @@ class SettingsDataStore(
         const val KEY_DOWNLOAD_VIEW: String = "download_view"
         const val KEY_STORAGE_LOCATION: String = "storage_location"
         const val KEY_PENDING_STORAGE_LOCATION: String = "pending_storage_location"
+        const val KEY_THEME_MODE: String = "theme_mode"
+        const val KEY_DYNAMIC_COLOR_ENABLED: String = "dynamic_color_enabled"
         const val KEY_REDUCE_TRANSPARENCY: String = "reduce_transparency"
         const val KEY_UI_SOUND_EFFECTS_ENABLED: String = "ui_sound_effects_enabled"
         const val KEY_AUTO_UPDATE_CHECK: String = "auto_update_check"
@@ -840,6 +853,8 @@ class SettingsDataStore(
             KEY_OFFLINE_CLEANUP_DAYS,
             KEY_SERIES_AUTO_CACHE_COUNT,
             KEY_DOWNLOAD_VIEW,
+            KEY_THEME_MODE,
+            KEY_DYNAMIC_COLOR_ENABLED,
             KEY_REDUCE_TRANSPARENCY,
             KEY_UI_SOUND_EFFECTS_ENABLED,
             KEY_AUTO_UPDATE_CHECK,

@@ -8,9 +8,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -95,33 +96,19 @@ internal fun BoxScope.ReaderBottomChrome(uiState: ReaderUiState, viewModel: Read
     val activeQueueSession = uiState.queueSession
     AnimatedVisibility(
         visible = uiState.chromeVisible && uiState.detail != null && uiState.pageNumbers.isNotEmpty(),
-        enter = if (motionReduced) {
-            EnterTransition.None
-        } else {
-            fadeIn(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                slideInVertically(tween(180, easing = RavenMotion.HarmonyDecelerationEasing)) { it }
-        },
-        exit = if (motionReduced) {
-            ExitTransition.None
-        } else {
-            fadeOut(tween(140, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                slideOutVertically(tween(160, easing = RavenMotion.HarmonyDecelerationEasing)) { it }
-        },
+        enter = readerChromeEnter(motionReduced),
+        exit = readerChromeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
             .testTag(ReaderTestTags.READER_BOTTOM_BAR),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // Queue next card also accessible above bottom bar when chrome is shown
+        Column(modifier = Modifier.fillMaxWidth()) {
             if (uiState.showQueueNextCard && activeQueueSession?.hasNext == true) {
                 ReaderQueueConfirmation(viewModel, activeQueueSession)
+                Spacer(Modifier.height(8.dp))
             }
 
-            // Inline Quick Panels (Mode / Brightness + Auto-Page)
             ReaderInlineQuickPanels(uiState, viewModel, motionReduced)
 
             ReaderBoundControls(uiState, viewModel)

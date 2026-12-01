@@ -21,7 +21,6 @@ import com.raven.app.feature.settings.AppLockSessionCoordinator
 import com.raven.app.core.network.SessionCacheInvalidationBinding
 import com.raven.app.feature.settings.EhTagTranslationSyncer
 import com.raven.app.feature.settings.PrivateSpaceCoordinator
-import com.raven.app.feature.settings.RavenAppInfo
 import com.raven.app.feature.settings.RavenUpdater
 import com.raven.app.feature.settings.RemoteMirrorConfigSyncer
 import kotlinx.coroutines.CompletableDeferred
@@ -35,7 +34,7 @@ import org.koin.core.context.startKoin
 /**
  * Application entry point for Raven (`渡鸦`).
  *
- * Startup responsibilities (zero blocking I/O on the main thread):
+ * Startup responsibilities:
  * 1. Installs [RavenDiagnostics] first so a crash during startup is still recorded.
  * 2. Initializes Koin across all 13 core, site, feature, and app modules + WorkManager factory.
  * 3. Installs Coil 3's [SingletonImageLoader] backed by Koin's single site-partitioned [ImageLoader].
@@ -60,8 +59,8 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
         runCatching {
             RavenDiagnostics.install(
                 context = this,
-                info = RavenAppInfo.fromContext(this),
-                debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0,
+                info = ravenBuildInfo(),
+                debuggable = BuildConfig.DEBUG,
             )
         }
         RavenLog.breadcrumb(TAG, "onCreate begin")

@@ -2,7 +2,6 @@ package com.raven.app.feature.reader
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,9 +45,9 @@ internal fun Modifier.readerCanvasGestures(
     val currentGeometry by rememberUpdatedState(geometry)
     val currentTap by rememberUpdatedState(onTap)
     val scope = rememberCoroutineScope()
-    val motionReduced = LocalMotionReduced.current
+    val motionReduced by rememberUpdatedState(LocalMotionReduced.current)
     return onSizeChanged { transform.viewportSize = it }
-        .pointerInput(key) {
+        .pointerInput(key, transform) {
             detectTapGestures(
                 onTap = { currentTap(it) },
                 onDoubleTap = { tap ->
@@ -73,7 +72,7 @@ internal fun Modifier.readerCanvasGestures(
                 },
             )
         }
-        .pointerInput(key) {
+        .pointerInput(key, transform) {
             awaitEachGesture { trackReaderTransform(transform) { currentGeometry } }
         }
 }

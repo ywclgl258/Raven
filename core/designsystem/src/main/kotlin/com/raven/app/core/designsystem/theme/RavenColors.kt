@@ -22,12 +22,13 @@ object RavenColors {
     // Translucent Apple HIG hairlines and opaque fallback outlines
     val Hairline: Color = Color(0x14FFFFFF) // #FFFFFF @ 8%
     val RimHighlight: Color = Color(0x1FFFFFFF) // #FFFFFF @ 12%
+    internal val OpticalRim: Color = Color.White
     val OutlineSubtle: Color = Color(0xFF2A2A33)
 
     // Off-white ink ramp (reduces OLED halation compared to #FFFFFF)
     val InkPrimary: Color = Color(0xFFF5F5F7)
     val InkSecondary: Color = Color(0xFF9E9EA8)
-    val InkTertiary: Color = Color(0xFF868692) // >= 4.66:1 WCAG AA across Canvas / Surface1 / Surface2
+    val InkTertiary: Color = Color(0xFF8C8C98) // WCAG AA across the Obsidian surface ramp
 
     // Raven Crimson — strictly reserved for active nav, progress bars, unread badges, and brand eye.
     // Never flood full-screen backgrounds with Crimson.
@@ -119,7 +120,7 @@ val LocalRavenColors = staticCompositionLocalOf { RavenExtendedColors() }
  */
 val RavenDarkColorScheme: ColorScheme = darkColorScheme(
     primary = RavenColors.Crimson,
-    onPrimary = RavenColors.InkPrimary,
+    onPrimary = RavenColors.Canvas,
     primaryContainer = RavenColors.Surface3,
     onPrimaryContainer = RavenColors.InkPrimary,
     secondary = RavenColors.PrimaryCtaContainer,
@@ -139,8 +140,8 @@ val RavenDarkColorScheme: ColorScheme = darkColorScheme(
     surfaceTint = Color.Transparent,
     inverseSurface = RavenColors.InkPrimary,
     inverseOnSurface = RavenColors.Canvas,
-    inversePrimary = RavenColors.Crimson,
-    outline = RavenColors.OutlineSubtle,
+    inversePrimary = RavenLightColors.Crimson,
+    outline = RavenColors.InkTertiary,
     outlineVariant = RavenColors.Hairline,
     scrim = RavenColors.Canvas,
     error = RavenColors.Error,
@@ -154,4 +155,16 @@ val RavenDarkColorScheme: ColorScheme = darkColorScheme(
     surfaceContainer = RavenColors.Surface1,
     surfaceContainerHigh = RavenColors.Surface2,
     surfaceContainerHighest = RavenColors.Surface3,
+    primaryFixed = RavenLightColors.CrimsonContainer,
+    primaryFixedDim = RavenLightColors.CrimsonFixedDim,
+    onPrimaryFixed = RavenLightColors.OnCrimsonContainer,
+    onPrimaryFixedVariant = RavenLightColors.OnCrimsonContainer,
+    secondaryFixed = RavenLightColors.SurfaceRaised,
+    secondaryFixedDim = RavenLightColors.SurfaceHighest,
+    onSecondaryFixed = RavenLightColors.InkPrimary,
+    onSecondaryFixedVariant = RavenLightColors.InkSecondary,
+    tertiaryFixed = RavenLightColors.SurfaceRaised,
+    tertiaryFixedDim = RavenLightColors.SurfaceHighest,
+    onTertiaryFixed = RavenLightColors.InkPrimary,
+    onTertiaryFixedVariant = RavenLightColors.InkSecondary,
 )

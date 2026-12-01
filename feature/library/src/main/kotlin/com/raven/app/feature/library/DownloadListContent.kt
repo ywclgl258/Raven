@@ -55,9 +55,7 @@ internal fun LazyListScope.downloadListSections(
                         onPrimaryClick = { openOrSelectDownload(item, uiState, viewModel, navigator) },
                         onLongClick = { viewModel.enterSelection(item.id) },
                         onMenuClick = { onMenuTarget(item) },
-                        modifier = Modifier
-                            .animateItem()
-                            .padding(horizontal = 16.dp),
+                        modifier = libraryItemMotion().padding(horizontal = 16.dp),
                     )
                 }
             }

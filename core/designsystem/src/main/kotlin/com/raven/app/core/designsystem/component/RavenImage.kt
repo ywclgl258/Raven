@@ -109,6 +109,8 @@ fun RavenImage(
     val request = remember(platformContext, url, siteId, effectiveCrossfade, decorator) {
         val builder = ImageRequest.Builder(platformContext)
             .data(url.ifBlank { null })
+            // Keep small analysis bitmaps from replacing covers while sharing the encoded disk entry.
+            .memoryCacheKeyExtra("raven-display", "true")
             .crossfade(effectiveCrossfade)
         decorator(builder, siteId).build()
     }

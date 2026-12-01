@@ -37,6 +37,7 @@ import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -66,7 +67,7 @@ internal fun SiteDirectoryList(
                 DirectoryEntryCard(
                     item = item,
                     onClick = { navigator.openDirectoryEntry(plugin, item.entry) },
-                    modifier = Modifier.animateItem(),
+                    modifier = if (LocalMotionReduced.current) Modifier else Modifier.animateItem(fadeInSpec = null),
                 )
             }
 

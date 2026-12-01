@@ -30,6 +30,13 @@ internal fun LazyListScope.preferenceGroups(
             onOpenTagDictionary = navigator::openTagDictionary,
             onResetFeatureTutorials = actions.onResetFeatureTutorials,
         )
+        Spacer(modifier = Modifier.height(12.dp))
+        ThemeAppearanceSettings(
+            mode = uiState.settings.themeMode,
+            dynamicColorEnabled = uiState.settings.dynamicColorEnabled,
+            onSelectMode = actions.onSelectThemeMode,
+            onToggleDynamicColor = actions.onToggleDynamicColor,
+        )
     }
 
     // 2. 视频播放

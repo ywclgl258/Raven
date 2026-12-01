@@ -35,6 +35,7 @@ import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.component.RavenVideoCardSkeleton
 import com.raven.app.core.designsystem.component.rememberRavenShimmerProgress
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 
@@ -90,7 +91,7 @@ internal fun ExploreVideoGrid(
                     onLongClick = { onItemLongClick(item) },
                     progressFraction = watchProgressMap[item.id],
                     badgeText = badgeProvider?.invoke(item) ?: item.extra["badge"],
-                    modifier = Modifier.animateItem(),
+                    modifier = if (LocalMotionReduced.current) Modifier else Modifier.animateItem(fadeInSpec = null),
                 )
             }
 

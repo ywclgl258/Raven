@@ -1,6 +1,7 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -53,7 +54,13 @@ fun RavenAnimatedLabel(
         targetState = text,
         modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
         contentAlignment = contentAlignment,
-        transitionSpec = { enter togetherWith exit },
+        transitionSpec = {
+            (enter togetherWith exit).using(
+                SizeTransform { _, _ ->
+                    tween(RavenMotion.LABEL_SWAP_MS, easing = RavenMotion.HarmonyDecelerationEasing)
+                },
+            )
+        },
         label = "ravenAnimatedLabel",
     ) { value ->
         content(value)
@@ -71,25 +78,32 @@ fun rememberStaggeredRevealModifier(
     index: Int,
     animate: Boolean = true,
 ): Modifier {
-    if (!animate || LocalMotionReduced.current || index !in 0 until RavenMotion.STAGGER_MAX_ITEMS) {
-        return Modifier
-    }
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(index) {
+    if (!animate || index !in (0 until RavenMotion.STAGGER_MAX_ITEMS)) return Modifier
+    // Keep the stagger brief even when the viewport fits all eight items.
+    val delayMillis = RavenMotion.listStaggerDelayMs(index, stepMs = 12)
+    val motionReduced = LocalMotionReduced.current
+    val progress = remember { Animatable(if (motionReduced) 1f else 0f) }
+    LaunchedEffect(index, motionReduced) {
+        if (motionReduced) {
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (progress.value >= 1f) return@LaunchedEffect
         progress.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = RavenMotion.CONTENT_REVEAL_MS,
-                delayMillis = RavenMotion.listStaggerDelayMs(index),
+                durationMillis = RavenMotion.LABEL_SWAP_MS,
+                delayMillis = delayMillis,
                 easing = RavenMotion.HarmonyDecelerationEasing,
             ),
         )
     }
 
+    if (motionReduced) return Modifier
     return Modifier.graphicsLayer {
         val eased = progress.value.coerceIn(0f, 1f)
         alpha = eased
-        translationY = (1f - eased) * 10.dp.toPx()
+        translationY = (1f - eased) * 6.dp.toPx()
     }
 }
 

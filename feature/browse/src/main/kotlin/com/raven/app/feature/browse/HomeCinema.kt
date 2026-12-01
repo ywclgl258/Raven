@@ -17,6 +17,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +29,7 @@ import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
@@ -69,9 +71,10 @@ internal fun CinemaVideoHome(
     // Suppressed while a pagination error is showing so a failed page cannot be re-requested on
     // every effect restart; only the footer's explicit retry may try again.
     ObserveCinemaFeed(actions, uiState, activeSite, listState, restoring)
+    val motionReduced by rememberUpdatedState(LocalMotionReduced.current)
     val onRestore = rememberHomePositionRestore(
         uiState, restoring, snackbarHostState, actions.onLoadNextPage,
-        scrollTo = { listState.animateScrollToItem(it) },
+        scrollTo = { if (motionReduced) listState.scrollToItem(it) else listState.animateScrollToItem(it) },
     ) { index, columns ->
         val headers = listOf(showSiteSwitchCard, showLimitedNotice, uiState.restoredPosition != null,
             uiState.continueWatching.isNotEmpty()).count { it }

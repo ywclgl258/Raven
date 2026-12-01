@@ -6,8 +6,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -93,8 +91,8 @@ internal fun BoxScope.ReaderAutoWebtoonNotice(uiState: ReaderUiState, viewModel:
     val reduceTransparency = LocalReduceTransparency.current
     AnimatedVisibility(
         visible = uiState.autoWebtoonUndoFromMode != null,
-        enter = if (motionReduced) EnterTransition.None else fadeIn(tween(150)) + slideInVertically { -it },
-        exit = if (motionReduced) ExitTransition.None else fadeOut(tween(120)) + slideOutVertically { -it },
+        enter = readerChromeEnter(motionReduced),
+        exit = readerChromeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.TopCenter)
             .padding(top = if (uiState.chromeVisible) 92.dp else 44.dp, start = 16.dp, end = 16.dp),

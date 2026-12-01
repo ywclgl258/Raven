@@ -1,5 +1,6 @@
 package com.raven.app
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,6 +34,7 @@ fun RavenAppShell(
     onToggleSafeCoverMode: (() -> Unit)? = null,
     navController: NavHostController = rememberNavController(),
     privateLibrary: PrivateLibraryAccess,
+    hostSnackbarState: SnackbarHostState? = null,
 ) {
     val visibilityState = remember(privateLibrary) { privateLibrary.observe() }
         .collectAsState(initial = privateLibrary.snapshot())
@@ -58,7 +60,9 @@ fun RavenAppShell(
     }
     val settingsNavigator = rememberSettingsNavigator(navController, hostActions)
 
-    RavenShellScaffold(navController, selectTopDestination, unreadInboxCount, isIncognito, onExitIncognito, modifier) { routeKey ->
+    RavenShellScaffold(
+        navController, selectTopDestination, unreadInboxCount, isIncognito, onExitIncognito, modifier, hostSnackbarState,
+    ) { routeKey ->
         RavenRouteHost(navController, routeKey) {
             browseDestinations(navController, visibilityState, safeCoverMode, onToggleSafeCoverMode, browseNavigator, libraryNavigator)
             mediaDestinations(navController, visibilityState, hostActions, openSearchRoute, browseNavigator, libraryNavigator, readerNavigator)

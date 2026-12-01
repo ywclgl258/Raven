@@ -1,6 +1,5 @@
 package com.raven.app
 
-import android.graphics.Color as AndroidColor
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.Configuration
@@ -10,9 +9,7 @@ import android.util.Rational
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,11 +78,8 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-        )
         super.onCreate(savedInstanceState)
+        window.enableRavenEdgeToEdge()
         WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.VIDEO_PLAYER)
         (application as RavenApplication).observeFirstFrame(window.decorView)
         DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
@@ -127,16 +121,17 @@ class PlayerActivity : ComponentActivity() {
         if (playerDelegate.isInitialized()) deferredLaunchArgs = nextArgs else initialLaunchArgs = nextArgs
     }
 
+    @Suppress("DEPRECATION")
     override fun finish() {
+        // Refresh the API 34+ override before finishing in case the motion setting changed.
+        WindowExperienceController.installPlayerCloseTransition(this)
         super.finish()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            if (DisplayRefreshRateController.isSystemMotionReduced(this)) {
-                @Suppress("DEPRECATION")
-                overridePendingTransition(0, 0)
-            } else {
-                @Suppress("DEPRECATION")
-                overridePendingTransition(R.anim.raven_host_resume, R.anim.raven_player_exit)
-            }
+            val noMotion = DisplayRefreshRateController.isSystemMotionReduced(this)
+            overridePendingTransition(
+                if (noMotion) 0 else R.anim.raven_host_resume,
+                if (noMotion) 0 else R.anim.raven_player_exit,
+            )
         }
     }
 

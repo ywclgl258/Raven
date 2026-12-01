@@ -16,7 +16,6 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.security.BackupCodec
-import androidx.compose.foundation.lazy.LazyItemScope
 
 @Composable
 internal fun WebDavCredentials(
@@ -111,7 +110,7 @@ internal fun WebDavAutoSync(uiState: BackupRestoreUiState, webDavActions: WebDav
 }
 
 @Composable
-internal fun LazyItemScope.WebDavForm(
+internal fun WebDavForm(
     uiState: BackupRestoreUiState,
     webDavActions: WebDavBackupActions,
     form: BackupFormState,
@@ -123,7 +122,6 @@ internal fun LazyItemScope.WebDavForm(
         } else {
             "仅支持 HTTPS WebDAV 地址；上传前在本地先执行 RVNBK01 端到端加密，服务端无法窥探任何数据。"
         },
-        modifier = Modifier.animateItem(),
     ) {
         Column(
             modifier = Modifier

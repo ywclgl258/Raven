@@ -18,6 +18,7 @@ import coil3.gif.GifDecoder
 import coil3.intercept.Interceptor
 import coil3.key.Keyer
 import coil3.memory.MemoryCache
+import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -302,9 +303,9 @@ class RavenImageLoaderFactory(
     private val memoryCacheBytes: Long = DEFAULT_MEMORY_CACHE_BYTES,
     private val diskCacheBytes: Long = DEFAULT_DISK_CACHE_BYTES,
 ) {
+    @OptIn(coil3.annotation.ExperimentalCoilApi::class)
     fun create(): ImageLoader {
         val appContext = context.applicationContext
-        val diskDir = File(appContext.cacheDir, COVER_DISK_CACHE_DIR)
         return ImageLoader.Builder(appContext)
             .memoryCache {
                 MemoryCache.Builder()
@@ -313,7 +314,7 @@ class RavenImageLoaderFactory(
             }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(diskDir.toOkioPath())
+                    .directory(File(appContext.cacheDir, COVER_DISK_CACHE_DIR).toOkioPath())
                     .maxSizeBytes(diskCacheBytes)
                     .build()
             }
@@ -321,7 +322,12 @@ class RavenImageLoaderFactory(
                 add(SiteImageHeadersInterceptor(siteRegistryProvider, sessionStoreProvider))
                 add(SitePartitionedUriKeyer(siteRegistryProvider), Uri::class)
                 add(SitePartitionedStringKeyer(siteRegistryProvider), String::class)
-                add(OkHttpNetworkFetcherFactory(callFactory = { SiteTagBridgingCallFactory(imageOkHttpClient) }))
+                add(
+                    OkHttpNetworkFetcherFactory(
+                        callFactory = { SiteTagBridgingCallFactory(imageOkHttpClient) },
+                        concurrentRequestStrategy = ::DeDupeConcurrentRequestStrategy,
+                    ),
+                )
                 add(AvifCoilDecoderFactory())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     add(AnimatedImageDecoder.Factory())

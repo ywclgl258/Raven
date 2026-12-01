@@ -1,6 +1,5 @@
 package com.raven.app
 
-import android.graphics.Color as AndroidColor
 import android.Manifest
 import android.app.ActivityOptions
 import android.content.Intent
@@ -12,9 +11,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.runtime.getValue
@@ -67,14 +64,11 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-        )
         val restoredState = savedInstanceState?.takeUnless {
             it.getBoolean(STATE_PRIVATE_SESSION) && !privateLibrary.session.value.unlocked
         }
         super.onCreate(restoredState)
+        window.enableRavenEdgeToEdge()
         WindowExperienceController.installNativeSplashExitTransition(this)
         WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.STANDARD_UI)
         (application as RavenApplication).observeFirstFrame(window.decorView)
@@ -182,16 +176,13 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     }
 
     private fun startMediaActivity(intent: Intent) {
-        if (DisplayRefreshRateController.isSystemMotionReduced(this)) {
-            startActivity(intent)
-        } else {
-            val options = ActivityOptions.makeCustomAnimation(
-                this,
-                R.anim.raven_player_enter,
-                R.anim.raven_host_hold,
-            )
-            startActivity(intent, options.toBundle())
-        }
+        val noMotion = DisplayRefreshRateController.isSystemMotionReduced(this)
+        val options = ActivityOptions.makeCustomAnimation(
+            this,
+            if (noMotion) R.anim.raven_window_no_motion else R.anim.raven_player_enter,
+            if (noMotion) R.anim.raven_window_no_motion else R.anim.raven_host_hold,
+        )
+        startActivity(intent, options.toBundle())
     }
 
     override fun setSystemBarsVisible(visible: Boolean) = readerWindow.setSystemBarsVisible(visible)

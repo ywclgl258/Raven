@@ -12,6 +12,7 @@ import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
+import com.raven.app.core.model.ThemeMode
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -43,6 +44,8 @@ class SettingsDataStoreTest {
             assertFalse(initial.downloadUnmeteredOnly)
             assertEquals(StorageLocation.PRIVATE, initial.storageLocation)
             assertNull(initial.pendingStorageLocation)
+            assertEquals(ThemeMode.DARK, initial.themeMode)
+            assertFalse(initial.dynamicColorEnabled)
             assertFalse(initial.reduceTransparency)
             assertTrue(initial.uiSoundEffectsEnabled)
             assertTrue(initial.autoUpdateCheck)
@@ -339,6 +342,27 @@ class SettingsDataStoreTest {
             ),
             snap.sortMediaKindsByUsage(descriptors),
         )
+    }
+
+    @Test
+    fun `appearance preferences persist independently and survive portable backup`() = runTest {
+        val store = SettingsDataStore(InMemoryPreferencesDataStore())
+        store.setThemeMode(ThemeMode.LIGHT)
+        store.setDynamicColorEnabled(true)
+        store.setThemeMode(ThemeMode.SYSTEM)
+
+        val restored = SettingsDataStore(InMemoryPreferencesDataStore())
+        restored.applyBackupSettings(store.exportPortableSettings(), emptyMap())
+        restored.applyBackupSettings(
+            mapOf(
+                SettingsDataStore.KEY_THEME_MODE to "UNKNOWN",
+                SettingsDataStore.KEY_DYNAMIC_COLOR_ENABLED to "invalid",
+            ),
+            emptyMap(),
+        )
+        val settings = restored.readPersistedSettings()
+        assertEquals(ThemeMode.SYSTEM, settings.themeMode)
+        assertTrue(settings.dynamicColorEnabled)
     }
 
     @Test

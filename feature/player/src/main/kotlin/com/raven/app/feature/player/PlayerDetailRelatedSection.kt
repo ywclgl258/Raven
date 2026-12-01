@@ -35,9 +35,7 @@ internal fun LazyListScope.playerDetailRelated(
                 RavenCompactMediaRow(
                     item = item,
                     onClick = { onRelatedClick(item) },
-                    modifier = Modifier
-                        .animateItem()
-                        .padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
         } else {
@@ -53,9 +51,7 @@ internal fun LazyListScope.playerDetailRelated(
                         RavenVideoCard(
                             item = item,
                             onClick = { onRelatedClick(item) },
-                            modifier = Modifier
-                                .animateItem()
-                                .width(204.dp),
+                            modifier = Modifier.width(204.dp),
                         )
                     }
                 }

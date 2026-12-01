@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +34,7 @@ import com.raven.app.core.designsystem.component.RavenLanguageBar
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.model.SiteDescriptor
@@ -65,8 +67,9 @@ internal fun GalleryMasonryHome(
     // Infinite scroll trigger. Suppressed while a pagination error is showing so the failed page is
     // not re-requested on every recomposition arrow; only the footer retry button requests again.
     ObserveGalleryFeed(actions, uiState, activeSite, gridState, restoring)
+    val motionReduced by rememberUpdatedState(LocalMotionReduced.current)
     val onRestore = rememberHomePositionRestore(uiState, restoring, snackbarHostState, actions.onLoadNextPage,
-        scrollTo = { gridState.animateScrollToItem(it) },
+        scrollTo = { if (motionReduced) gridState.scrollToItem(it) else gridState.animateScrollToItem(it) },
     ) { index, _ ->
         index + listOf(showSiteSwitchCard, showLimitedNotice, uiState.resumeReading != null,
             uiState.continueReading.size > 1, uiState.restoredPosition != null).count { it }

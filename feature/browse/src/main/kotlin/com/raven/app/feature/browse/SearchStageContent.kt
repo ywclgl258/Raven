@@ -9,10 +9,10 @@ import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
@@ -80,12 +80,12 @@ internal fun ColumnScope.SearchStageContent(
             .nestedScroll(autoHideScrollConnection),
     ) {
         val searchStage = when (uiState.mode) {
-            SearchMode.SINGLE_SITE -> if (uiState.hasSearchedSingleSite) "single_results" else "single_discovery"
-            SearchMode.CROSS_SITE -> if (uiState.hasSearchedCrossSite) "cross_results" else "cross_discovery"
+            SearchMode.SINGLE_SITE -> if (uiState.hasSearchedSingleSite) "single_results" else "discovery"
+            SearchMode.CROSS_SITE -> if (uiState.hasSearchedCrossSite) "cross_results" else "discovery"
         }
-        RavenContentCrossfade(targetState = searchStage) { stage ->
-            when (stage) {
-                "single_discovery", "cross_discovery" -> {
+        key(searchStage) {
+            when (searchStage) {
+                "discovery" -> {
                     SearchDiscoveryStage(
                         queryActions, saved, uiState, pluginResolver, navigator, overlays, activeSite,
                         siteShortNames,

@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -41,6 +42,7 @@ internal fun BoxScope.PlayerSkipOverlay(
     onDismissSkipPrompt: () -> Unit,
     activeError: String?,
     showChrome: Boolean,
+    timelineHeight: Dp,
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
@@ -53,8 +55,8 @@ internal fun BoxScope.PlayerSkipOverlay(
         exit = if (motionReduced) ExitTransition.None else fadeOut(tween(140, easing = RavenMotion.HarmonyDecelerationEasing)),
         modifier = Modifier
             .align(Alignment.BottomEnd)
-            .then(if (uiState.isFullscreen) Modifier.displayCutoutPadding().navigationBarsPadding() else Modifier)
-            .padding(end = 14.dp, bottom = if (showChrome) 96.dp else 18.dp),
+            .then(if (uiState.isFullscreen && !showChrome) Modifier.displayCutoutPadding().navigationBarsPadding() else Modifier)
+            .padding(end = 14.dp, bottom = if (showChrome) timelineHeight + 8.dp else 18.dp),
     ) {
         if (skipPrompt != null) {
             RavenFrostedBox(
@@ -64,16 +66,14 @@ internal fun BoxScope.PlayerSkipOverlay(
                 modifier = Modifier.testTag(PlayerTestTags.PLAYER_SKIP_PROMPT_PILL),
             ) {
                 Row(
-                    modifier = Modifier
-                        .heightIn(min = 40.dp)
-                        .padding(start = 14.dp, end = 6.dp),
+                    modifier = Modifier.padding(start = 14.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
                         modifier = Modifier
-                            .clickable(role = Role.Button, onClick = onExecuteSkipPrompt)
-                            .padding(vertical = 8.dp),
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clickable(role = Role.Button, onClick = onExecuteSkipPrompt),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
@@ -91,7 +91,6 @@ internal fun BoxScope.PlayerSkipOverlay(
                     }
                     IconButton(
                         onClick = onDismissSkipPrompt,
-                        modifier = Modifier.size(32.dp),
                     ) {
                         Icon(
                             imageVector = RavenIcons.Outlined.Close,

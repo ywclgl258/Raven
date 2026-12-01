@@ -17,6 +17,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -34,6 +37,7 @@ internal fun SettingsNoticeBanner(
     title: String? = null,
     tone: RavenStatusTone = RavenStatusTone.NEUTRAL,
     icon: ImageVector? = null,
+    announceChanges: Boolean = false,
     action: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
@@ -81,7 +85,15 @@ internal fun SettingsNoticeBanner(
                     .size(18.dp),
             )
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (announceChanges) {
+                            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                        } else {
+                            Modifier
+                        },
+                    ),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 if (!title.isNullOrBlank()) {

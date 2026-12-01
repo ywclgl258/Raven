@@ -1,9 +1,10 @@
 package com.raven.app
 
-import android.os.Build
+import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
@@ -33,10 +35,12 @@ internal fun RavenShellScaffold(
     isIncognito: Boolean,
     onExitIncognito: (() -> Unit)?,
     modifier: Modifier,
+    hostSnackbarState: SnackbarHostState?,
     content: @Composable (String?) -> Unit,
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    val isReader = currentDestination?.hasRoute<RavenRoute.Reader>() == true
 
     val activeTopDestination: RavenTopDestination? =
         if (navBackStackEntry == null) {
@@ -59,6 +63,8 @@ internal fun RavenShellScaffold(
         currentDestination = activeTopDestination ?: lastTopDestination,
         onDestinationSelected = selectTopDestination,
         showNavigation = activeTopDestination != null,
+        keepSideNavigation = true,
+        immersive = isReader,
         badges = badges,
         isIncognito = isIncognito,
         onExitIncognito = onExitIncognito,
@@ -74,7 +80,12 @@ internal fun RavenShellScaffold(
         },
         modifier = modifier.fillMaxSize(),
     ) {
-        content(navBackStackEntry?.id)
+        Box(Modifier.fillMaxSize()) {
+            content(navBackStackEntry?.id)
+            if (hostSnackbarState != null) {
+                RavenHostSnackbarHost(hostSnackbarState, Modifier.align(Alignment.BottomCenter))
+            }
+        }
     }
 }
 
@@ -85,20 +96,18 @@ internal fun RavenRouteHost(
     graph: NavGraphBuilder.() -> Unit,
 ) {
     val motionReduced = LocalMotionReduced.current
-    val predictiveBackSpec = remember(motionReduced) {
-        WindowExperienceController.resolvePredictiveBackTransitionSpec(
-            sdkInt = Build.VERSION.SDK_INT,
-            motionReduced = motionReduced,
-        )
-    }
     RouteTransitionFrameRateHost(routeKey = routeKey) {
         NavHost(
             navController = navController,
             startDestination = RavenRoute.Home,
-            enterTransition = { ravenEnterTransition(motionReduced) },
-            exitTransition = { ravenExitTransition(motionReduced) },
-            popEnterTransition = { ravenPopEnterTransition(motionReduced) },
-            popExitTransition = { ravenPopExitTransition(motionReduced, predictiveBackSpec) },
+            enterTransition = { ravenPushEnterTransition(motionReduced) },
+            exitTransition = { ravenPushExitTransition(motionReduced) },
+            // NavHost puts the opaque parent below the fading page and handles gesture cancellation.
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ravenPopExitTransition(motionReduced) },
+            predictivePopEnterTransition = { EnterTransition.None },
+            predictivePopExitTransition = { ravenPopExitTransition(motionReduced) },
+            sizeTransform = null,
             modifier = Modifier.fillMaxSize().background(LocalRavenColors.current.canvas),
             builder = graph,
         )
@@ -108,7 +117,7 @@ internal fun RavenRouteHost(
 /**
  * Votes peak refresh over the nav host for one route-transition window. Touch boost already covers
  * taps inside the app window, but 3-button-nav back, hardware keys, deep links and programmatic
- * navigation start push/pop/shared-element transitions without it, and ARR panels would otherwise
+ * navigation start push/pop transitions without it, and ARR panels would otherwise
  * render those large animations at the default (often 60Hz) category.
  */
 @Composable

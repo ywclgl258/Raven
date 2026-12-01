@@ -83,9 +83,7 @@ internal fun LazyListScope.shelfDetailEntries(
                 onMoveUp = { onMoveUp(entry.siteId, entry.mediaId) },
                 onMoveDown = { onMoveDown(entry.siteId, entry.mediaId) },
                 onMenuClick = { controls.activeEntryMenu = entry },
-                modifier = Modifier
-                    .animateItem()
-                    .padding(horizontal = 16.dp),
+                modifier = libraryItemMotion().padding(horizontal = 16.dp),
             )
         }
     }

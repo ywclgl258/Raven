@@ -6,10 +6,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
@@ -29,6 +25,12 @@ import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenMotion
 
+internal fun playerChromeEnter(motionReduced: Boolean): EnterTransition =
+    if (motionReduced) EnterTransition.None else fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing))
+
+internal fun playerChromeExit(motionReduced: Boolean): ExitTransition =
+    if (motionReduced) ExitTransition.None else fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing))
+
 @Composable
 internal fun BoxScope.PlayerHeaderOverlay(
     uiState: PlayerUiState,
@@ -42,21 +44,10 @@ internal fun BoxScope.PlayerHeaderOverlay(
     supportsPip: Boolean,
 ) {
     val motionReduced = LocalMotionReduced.current
-    // 2a. Top frosted header bar (slides cleanly from top edge)
     AnimatedVisibility(
         visible = showChrome,
-        enter = if (motionReduced) {
-            EnterTransition.None
-        } else {
-            fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                slideInVertically(tween(200, easing = RavenMotion.HarmonyDecelerationEasing)) { -it }
-        },
-        exit = if (motionReduced) {
-            ExitTransition.None
-        } else {
-            fadeOut(tween(140, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                slideOutVertically(tween(170, easing = RavenMotion.HarmonyDecelerationEasing)) { -it }
-        },
+        enter = playerChromeEnter(motionReduced),
+        exit = playerChromeExit(motionReduced),
         modifier = Modifier.align(Alignment.TopCenter),
     ) {
         PlayerTopBar(
@@ -83,21 +74,10 @@ internal fun BoxScope.PlayerPlayButtonOverlay(
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
-    // 2b. Center Play / Pause / Replay medallion
     AnimatedVisibility(
         visible = showChrome && waitingLabel == null && activeError == null,
-        enter = if (motionReduced) {
-            EnterTransition.None
-        } else {
-            fadeIn(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                scaleIn(initialScale = 0.88f, animationSpec = tween(180, easing = RavenMotion.HarmonyDecelerationEasing))
-        },
-        exit = if (motionReduced) {
-            ExitTransition.None
-        } else {
-            fadeOut(tween(130, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                scaleOut(targetScale = 0.88f, animationSpec = tween(150, easing = RavenMotion.HarmonyDecelerationEasing))
-        },
+        enter = playerChromeEnter(motionReduced),
+        exit = playerChromeExit(motionReduced),
         modifier = Modifier.align(Alignment.Center),
     ) {
         RavenFrostedBox(

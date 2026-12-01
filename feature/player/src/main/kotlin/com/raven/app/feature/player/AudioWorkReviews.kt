@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +25,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.CommentItem
@@ -32,6 +35,7 @@ import com.raven.app.core.model.CommentItem
 @Composable
 internal fun AudioWorkDescription(description: String) {
     val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
     var expanded by remember { mutableStateOf(false) }
     Text(
         text = description,
@@ -41,7 +45,9 @@ internal fun AudioWorkDescription(description: String) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize()
+            .animateContentSize(
+                animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
+            )
             .clickable(role = Role.Button) { expanded = !expanded },
     )
 }

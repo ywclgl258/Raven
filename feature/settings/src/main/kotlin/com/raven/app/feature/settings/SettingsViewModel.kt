@@ -13,6 +13,7 @@ import com.raven.app.core.media.playback.DownloadCaches
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.ThemeMode
 import com.raven.app.core.network.NetworkDiagnostics
 import com.raven.app.core.network.NetworkMonitor
 import com.raven.app.core.security.PrivacyLockStore
@@ -84,10 +85,10 @@ class SettingsViewModel(
         refreshStorageStatus()
     }
 
+    fun setThemeMode(mode: ThemeMode) = writePreference { setThemeMode(mode) }
+    fun setDynamicColorEnabled(enabled: Boolean) = writePreference { setDynamicColorEnabled(enabled) }
     fun setReduceTransparency(enabled: Boolean) = writePreference { setReduceTransparency(enabled) }
-
     fun setUiSoundEffectsEnabled(enabled: Boolean) = writePreference { setUiSoundEffectsEnabled(enabled) }
-
     fun setTranslateTags(enabled: Boolean) = writePreference { setTranslateTags(enabled) }
 
     fun setAutoFullscreen(enabled: Boolean) = writePreference { setAutoFullscreen(enabled) }

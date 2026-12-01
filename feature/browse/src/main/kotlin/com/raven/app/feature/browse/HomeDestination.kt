@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
 import com.raven.app.core.designsystem.component.RavenTutorialStep
@@ -64,35 +63,26 @@ internal fun HomeDestination(
             .background(colors.canvas)
             .testTag("browse_home_screen"),
     ) {
-        val homeStageKey = when {
-            activeSite == null -> "none"
-            uiState.usesCinemaLayout -> "video"
-            else -> "gallery"
-        }
         HomeActionMessage(actionMessage, onDismissActionMessage)
-        RavenContentCrossfade(targetState = homeStageKey) { stage ->
-            when (stage) {
-                "none" -> {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        RavenEmptyState(
-                            title = "暂无可见站点",
-                            message = "可在设置中查看站点的可见性。",
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                    }
-                }
-                "video" -> {
-                    val site = activeSite ?: return@RavenContentCrossfade
-                    CinemaVideoHome(
-                        uiState, site, navigator, feed, snackbarHostState, safeCoverMode, onToggleSafeCoverMode,
+        when {
+            activeSite == null -> {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    RavenEmptyState(
+                        title = "暂无可见站点",
+                        message = "可在设置中查看站点的可见性。",
+                        modifier = Modifier.align(Alignment.Center),
                     )
                 }
-                else -> {
-                    val site = activeSite ?: return@RavenContentCrossfade
-                    GalleryMasonryHome(
-                        uiState, site, navigator, feed, snackbarHostState, safeCoverMode, onToggleSafeCoverMode,
-                    )
-                }
+            }
+            uiState.usesCinemaLayout -> {
+                CinemaVideoHome(
+                    uiState, activeSite, navigator, feed, snackbarHostState, safeCoverMode, onToggleSafeCoverMode,
+                )
+            }
+            else -> {
+                GalleryMasonryHome(
+                    uiState, activeSite, navigator, feed, snackbarHostState, safeCoverMode, onToggleSafeCoverMode,
+                )
             }
         }
         androidx.compose.material3.SnackbarHost(

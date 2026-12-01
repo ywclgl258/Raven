@@ -24,6 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,42 +52,48 @@ internal fun CompactSheetTextField(
     onDone: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
-    Box(
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.tabular().copy(color = colors.inkPrimary),
+        cursorBrush = SolidColor(colors.crimson),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = keyboardType,
+            imeAction = if (onDone != null) ImeAction.Done else ImeAction.Next,
+        ),
+        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
         modifier = modifier
-            .heightIn(min = 44.dp)
-            .clip(RavenShapes.ControlShape)
-            .background(colors.surface2)
-            .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (value.isEmpty()) {
-            Text(
-                text = placeholder,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.inkTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.tabular().copy(color = colors.inkPrimary),
-            cursorBrush = SolidColor(colors.crimson),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = keyboardType,
-                imeAction = if (onDone != null) ImeAction.Done else ImeAction.Next,
-            ),
-            keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+            .fillMaxWidth()
+            .semantics { contentDescription = placeholder },
+        decorationBox = { innerTextField ->
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RavenShapes.ControlShape)
+                    .background(colors.surface2)
+                    .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        modifier = Modifier.clearAndSetSemantics {},
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkTertiary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                innerTextField()
+            }
+        },
+    )
 }
 
 /**
- * Single-screen [RavenBottomSheet] to save the current query + filters as a named [SavedSearch].
+ * Single-screen [RavenBottomSheet] to save the current query and filters as a named search.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -15,6 +15,7 @@ import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.ReaderPreferences
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
+import com.raven.app.core.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -108,6 +109,10 @@ class PreferencesRepository(
 
     suspend fun applyPendingStorageLocation(): StorageLocation? =
         settingsDataStore.applyPendingStorageLocation()
+
+    suspend fun setThemeMode(mode: ThemeMode) = settingsDataStore.setThemeMode(mode)
+
+    suspend fun setDynamicColorEnabled(enabled: Boolean) = settingsDataStore.setDynamicColorEnabled(enabled)
 
     suspend fun setReduceTransparency(enabled: Boolean) =
         settingsDataStore.setReduceTransparency(enabled)

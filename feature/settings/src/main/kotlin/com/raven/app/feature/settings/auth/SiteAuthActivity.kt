@@ -43,7 +43,12 @@ class SiteAuthActivity : ComponentActivity() {
             finish()
             return
         }
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.enableEdgeToEdge(window)
+        // The auth content and privacy gate both draw RavenTheme's dark canvas under the bars.
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
 
         setContent {
             RavenTheme {

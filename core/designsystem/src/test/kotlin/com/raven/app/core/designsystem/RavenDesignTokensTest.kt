@@ -48,7 +48,7 @@ class RavenDesignTokensTest {
         assertEquals(Color(0xFF2A2A33), RavenColors.OutlineSubtle)
         assertEquals(Color(0xFFF5F5F7), RavenColors.InkPrimary)
         assertEquals(Color(0xFF9E9EA8), RavenColors.InkSecondary)
-        assertEquals(Color(0xFF868692), RavenColors.InkTertiary)
+        assertEquals(Color(0xFF8C8C98), RavenColors.InkTertiary)
         assertEquals(Color(0xFFFF4D58), RavenColors.Crimson)
         assertEquals(Color(0xFFD02835), RavenColors.CrimsonFill)
         assertEquals(Color(0xFFF5F5F7), RavenColors.PrimaryCtaContainer)
@@ -78,7 +78,7 @@ class RavenDesignTokensTest {
         assertEquals(Color(0xFFFFB4AB), RavenDarkColorScheme.onErrorContainer)
         assertEquals(Color.Transparent, RavenDarkColorScheme.surfaceTint)
         assertEquals(RavenColors.Hairline, RavenDarkColorScheme.outlineVariant)
-        assertEquals(RavenColors.OutlineSubtle, RavenDarkColorScheme.outline)
+        assertEquals(RavenColors.InkTertiary, RavenDarkColorScheme.outline)
 
         val extended = RavenExtendedColors()
         assertEquals(RavenColors.Canvas, extended.canvas)

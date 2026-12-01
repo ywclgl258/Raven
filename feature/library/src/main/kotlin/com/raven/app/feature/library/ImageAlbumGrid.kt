@@ -12,13 +12,10 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -29,7 +26,6 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.computeScrollChromeFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.ImageFavorite
-import kotlinx.coroutines.flow.first
 
 internal fun LazyGridScope.imageAlbumHeaders(
     uiState: ImageFavoritesUiState,
@@ -117,23 +113,21 @@ internal fun ImageFavoritesGrid(
     onPlay: () -> Unit,
     onFilterTags: () -> Unit,
     onClear: (() -> Unit)?,
-    onScrollFractionChange: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onScrollFractionChange: ((Float) -> Unit)? = null,
 ) {
     val selection = uiState.selection
     val gridState = rememberLazyGridState()
     val thresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
-    val scrollFraction by remember(gridState, thresholdPx) {
-        derivedStateOf {
+    LaunchedEffect(gridState, thresholdPx, onScrollFractionChange) {
+        if (onScrollFractionChange == null) return@LaunchedEffect
+        snapshotFlow {
             computeScrollChromeFraction(
                 firstVisibleItemIndex = gridState.firstVisibleItemIndex,
                 firstVisibleItemScrollOffset = gridState.firstVisibleItemScrollOffset,
                 thresholdPx = thresholdPx,
             )
-        }
-    }
-    LaunchedEffect(scrollFraction, onScrollFractionChange) {
-        onScrollFractionChange?.invoke(scrollFraction)
+        }.collect { onScrollFractionChange(it) }
     }
     val orderedIds = remember(sections) { sections.values.flatten().map(ImageFavorite::id) }
     BoxWithConstraints(modifier.fillMaxWidth()) {

@@ -2,11 +2,12 @@ package com.raven.app.feature.player
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -44,16 +45,20 @@ internal fun resetPlayerZoom(zoom: PlayerViewportState, motionReduced: Boolean, 
     }
 }
 
+@Composable
 internal fun Modifier.playerZoomGestures(uiState: PlayerUiState, zoom: PlayerViewportState, resetZoomAction: () -> Unit): Modifier {
+    val isLocked = uiState.isLocked
+    val currentResetZoom by rememberUpdatedState(resetZoomAction)
     return this
         .onSizeChanged { zoom.viewportSize = it }
-        .pointerInput(uiState.isLocked) {
-            if (uiState.isLocked) return@pointerInput
+        .pointerInput(isLocked, zoom) {
+            if (isLocked) return@pointerInput
             awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 zoom.zoomSnapJob?.cancel()
                 var zoomDetected = false
                 var singleFingerPanning = false
-                var downPos: Offset? = null
+                val downPos = down.position
                 val touchSlop = viewConfiguration.touchSlop
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -81,10 +86,9 @@ internal fun Modifier.playerZoomGestures(uiState: PlayerUiState, zoom: PlayerVie
                         // Phase 3: When zoomed in (> 1.01x), take over single-finger drag for panning
                         // so it never conflicts with seek/brightness/volume gestures below.
                         val single = pressedChanges.first()
-                        val anchor = downPos ?: single.position.also { downPos = it }
                         if (!singleFingerPanning) {
-                            val dx = single.position.x - anchor.x
-                            val dy = single.position.y - anchor.y
+                            val dx = single.position.x - downPos.x
+                            val dy = single.position.y - downPos.y
                             if (hypot(dx, dy) > touchSlop) {
                                 singleFingerPanning = true
                             }
@@ -101,7 +105,7 @@ internal fun Modifier.playerZoomGestures(uiState: PlayerUiState, zoom: PlayerVie
                         }
                     } else if (zoomDetected && pressedCount == 0) {
                         if (zoom.zoomScale < 1.05f) {
-                            resetZoomAction()
+                            currentResetZoom()
                         }
                         break
                     } else if (pressedCount == 0) {

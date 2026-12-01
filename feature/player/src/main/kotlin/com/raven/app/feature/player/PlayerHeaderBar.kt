@@ -46,6 +46,7 @@ internal fun RowScope.PlayerHeaderActions(
             highlighted = true,
             leadingIcon = RavenIcons.AutoMirrored.QueueMusic,
             onClick = onOpenQueue,
+            actionLabel = "打开播放队列",
             modifier = Modifier.testTag(PlayerTestTags.PLAYER_QUEUE_PILL),
         )
     }
@@ -56,6 +57,7 @@ internal fun RowScope.PlayerHeaderActions(
             highlighted = true,
             leadingIcon = RavenIcons.Filled.Bedtime,
             onClick = onOpenSleepTimerSheet,
+            actionLabel = "设置睡眠定时",
             modifier = Modifier.testTag(PlayerTestTags.PLAYER_SLEEP_INDICATOR),
         )
     }

@@ -1,84 +1,46 @@
 package com.raven.app.core.designsystem.component
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.captionBarPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationDrawerItemDefaults
-import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Surface
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
-import com.raven.app.core.designsystem.motion.MorphSpringPreset
-import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalRavenFeedback
-import com.raven.app.core.designsystem.theme.LocalReduceTransparency
-import com.raven.app.core.designsystem.theme.RavenColors
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.ravenSpringPress
-import com.raven.app.core.designsystem.theme.rememberRavenEmphasisTextStyle
-import com.raven.app.core.designsystem.theme.rememberRavenWindowWidthDp
 import com.raven.app.core.model.RavenRoute
 
-/**
- * The 5 primary top-level navigation destinations in Raven.
- */
+/** The 5 primary top-level navigation destinations in Raven. */
 enum class RavenTopDestination(
     val label: String,
     val route: RavenRoute,
@@ -131,19 +93,17 @@ enum class RavenTopDestination(
     }
 }
 
-/** Breakpoint threshold in dp at which Raven switches from bottom bar to persistent left NavigationRail. */
+/** Breakpoint threshold in dp for a persistent start-side navigation rail. */
 const val RAVEN_RAIL_BREAKPOINT_DP: Int = 600
 
-/** Breakpoint threshold in dp at which Raven expands into a permanent NavigationDrawer. */
+/** Breakpoint threshold in dp for a permanent navigation drawer. */
 const val RAVEN_DRAWER_BREAKPOINT_DP: Int = 1200
 
-/** Pure helper determining whether a window width should display the persistent left NavigationRail. */
 fun isRavenRailWidth(widthDp: Int): Boolean = widthDp in RAVEN_RAIL_BREAKPOINT_DP until RAVEN_DRAWER_BREAKPOINT_DP
 
-/** Pure helper determining whether a window width should display the expanded NavigationDrawer. */
 fun isRavenDrawerWidth(widthDp: Int): Boolean = widthDp >= RAVEN_DRAWER_BREAKPOINT_DP
 
-/** Pure helper resolving the adaptive [NavigationSuiteType] for a given window width in `dp`. */
+/** Resolves the type of visible primary navigation for a window width in dp. */
 fun resolveRavenNavigationSuiteType(
     showNavigation: Boolean,
     widthDp: Int,
@@ -154,29 +114,13 @@ fun resolveRavenNavigationSuiteType(
     else -> NavigationSuiteType.NavigationBar
 }
 
-/** Soft Edge-to-Edge feather height (`dp`) blending scrolling content into translucent system chrome. */
+/** Soft edge-to-edge feather size in dp. */
 const val RAVEN_EDGE_FEATHER_HEIGHT_DP: Int = 14
 
-/**
- * Pure helper determining whether translucent Edge-to-Edge soft edge feathers should be rendered.
- * Always disabled when [reduceTransparency] is active so opaque fallbacks stay razor-crisp.
- */
-fun shouldRenderEdgeToEdgeFeather(
-    reduceTransparency: Boolean,
-    enabled: Boolean = true,
-): Boolean = enabled && !reduceTransparency
+fun shouldRenderEdgeToEdgeFeather(reduceTransparency: Boolean, enabled: Boolean = true): Boolean =
+    enabled && !reduceTransparency
 
-/**
- * Adaptive primary navigation shell built on Material 3 `NavigationSuiteScaffold`.
- *
- * - `< 600dp`: Sleek OLED dark bottom bar (`Surface1`) with soft Edge-to-Edge bottom fade,
- *   crisp top [RavenColors.Hairline], and [RavenColors.Crimson] active indicator & icon tint.
- * - `600dp..1199dp`: Persistent left `NavigationRail` with vertical `Hairline`.
- * - `>= 1200dp`: Permanent `NavigationDrawer` with expanded labels.
- * - Uses [LookaheadScope] + [Modifier.animateBounds] with [LocalMotionReduced] instant fallback
- *   and LTPO high frame-rate voting for smooth foldable/freeform breakpoint transitions.
- * - Set [showNavigation] to `false` on full-screen sub-routes (e.g. Reader / GalleryDetail).
- */
+/** Adaptive primary navigation shell with a bottom bar, start rail, or permanent drawer. */
 @Composable
 fun RavenAdaptiveScaffold(
     currentDestination: RavenTopDestination,
@@ -185,428 +129,107 @@ fun RavenAdaptiveScaffold(
     showNavigation: Boolean = true,
     badges: Map<RavenTopDestination, Int> = emptyMap(),
     isIncognito: Boolean = false,
-    /** 常驻内容区底部的独立底槽（如音声迷你控制栏）；参数指示当前下方无系统底栏、需自行避让导航手势区。 */
+    /** 固定在内容区底部。使用可消费的系统栏内边距，避开导航组件尚未占据的系统栏区域。 */
     bottomOverlay: (@Composable (applyNavigationBarsPadding: Boolean) -> Unit)? = null,
     onExitIncognito: (() -> Unit)? = null,
+    keepSideNavigation: Boolean = false,
+    immersive: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
-    val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
-    val adaptiveInfo = currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true)
-    val windowWidthDp = rememberRavenWindowWidthDp()
-    val layoutType = resolveRavenNavigationSuiteType(
-        showNavigation = showNavigation,
-        widthDp = maxOf(adaptiveInfo.windowSizeClass.minWidthDp, windowWidthDp),
+    val adaptiveInfo = currentWindowAdaptiveInfoV2()
+    val defaultType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)
+    val useSideNavigation = defaultType == NavigationSuiteType.NavigationRail
+    val layoutType = if (useSideNavigation && isRavenDrawerWidth(adaptiveInfo.windowSizeClass.minWidthDp)) {
+        NavigationSuiteType.NavigationDrawer
+    } else {
+        defaultType
+    }
+    val keyboardCoversBottomBar = !useSideNavigation && WindowInsets.isImeVisible
+    val navigationVisible = !immersive && !keyboardCoversBottomBar &&
+        (showNavigation || (keepSideNavigation && useSideNavigation))
+    val layoutBoost = rememberRavenMotionBoost(trigger = layoutType to navigationVisible)
+    val target = if (navigationVisible) 1f else 0f
+    val progress = animateFloatAsState(
+        targetValue = target,
+        animationSpec = if (motionReduced) snap() else tween(
+            durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
+            easing = RavenMotion.HarmonyStandardEasing,
+        ),
+        label = "ravenNavigationVisibility",
     )
-    val layoutBoost = rememberRavenMotionBoost(trigger = layoutType)
+    val navigationFraction = remember(motionReduced, target, progress) {
+        { if (motionReduced) target else progress.value }
+    }
+    val navigationHasAlpha by remember(navigationFraction) {
+        derivedStateOf { navigationFraction() > 0f }
+    }
+    val renderNavigation = navigationVisible || navigationHasAlpha
 
-    val navSurfaceColor = if (reduceTransparency) colors.surface1 else colors.floatingBarScrim
-    val navItemColors = NavigationSuiteDefaults.itemColors(
-        navigationBarItemColors = NavigationBarItemDefaults.colors(
-            selectedIconColor = colors.crimson,
-            selectedTextColor = colors.crimson,
-            indicatorColor = Color.Transparent,
-            unselectedIconColor = colors.inkSecondary,
-            unselectedTextColor = colors.inkSecondary,
-            disabledIconColor = colors.inkTertiary,
-            disabledTextColor = colors.inkTertiary,
-        ),
-        navigationRailItemColors = NavigationRailItemDefaults.colors(
-            selectedIconColor = colors.crimson,
-            selectedTextColor = colors.crimson,
-            indicatorColor = Color.Transparent,
-            unselectedIconColor = colors.inkSecondary,
-            unselectedTextColor = colors.inkSecondary,
-            disabledIconColor = colors.inkTertiary,
-            disabledTextColor = colors.inkTertiary,
-        ),
-        navigationDrawerItemColors = NavigationDrawerItemDefaults.colors(
-            selectedContainerColor = colors.crimson.copy(alpha = 0.14f),
-            unselectedContainerColor = Color.Transparent,
-            selectedIconColor = colors.crimson,
-            unselectedIconColor = colors.inkSecondary,
-            selectedTextColor = colors.crimson,
-            unselectedTextColor = colors.inkSecondary,
-        ),
-    )
-
-    NavigationSuiteScaffold(
-        modifier = modifier
-            .ravenMotionFrameRate(active = layoutBoost)
-            .testTag("raven_adaptive_scaffold"),
-        layoutType = layoutType,
-        containerColor = colors.canvas,
+    Surface(
+        modifier = modifier.ravenMotionFrameRate(active = layoutBoost).testTag("raven_adaptive_scaffold"),
+        color = colors.canvas,
         contentColor = colors.inkPrimary,
-        navigationSuiteColors = NavigationSuiteDefaults.colors(
-            navigationBarContainerColor = navSurfaceColor,
-            navigationBarContentColor = colors.inkPrimary,
-            navigationRailContainerColor = navSurfaceColor,
-            navigationRailContentColor = colors.inkPrimary,
-            navigationDrawerContainerColor = navSurfaceColor,
-            navigationDrawerContentColor = colors.inkPrimary,
-        ),
-        navigationSuiteItems = {
-            RavenTopDestination.entries.forEach { destination ->
-                val selected = destination == currentDestination
-                val badgeCount = badges[destination] ?: 0
-                item(
-                    selected = selected,
-                    onClick = {
-                        if (!selected) {
-                            feedback.perform(RavenFeedbackEffect.TAB_SWITCH)
-                        }
-                        onDestinationSelected(destination)
-                    },
-                    modifier = Modifier.testTag(destination.testTag),
-                    icon = {
-                        RavenNavDestinationIcon(
-                            destination = destination,
-                            selected = selected,
-                        )
-                    },
-                    label = {
-                        RavenNavDestinationLabel(
-                            label = destination.label,
-                            selected = selected,
-                        )
-                    },
-                    badge = if (badgeCount > 0) {
-                        {
-                            RavenPopBadge(
-                                count = badgeCount,
-                                containerColor = colors.crimsonFill,
-                                contentColor = colors.inkPrimary,
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                    colors = navItemColors,
-                )
-            }
-        },
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                RavenIncognitoStrip(
-                    visible = isIncognito,
-                    motionReduced = motionReduced,
-                    onExitIncognito = onExitIncognito,
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .then(
-                            if (isIncognito) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier,
-                        ),
-                ) {
-                    content()
+        RavenNavigationLayout(
+            layoutType = layoutType,
+            reserveNavigationSpace = navigationVisible,
+            navigationFraction = navigationFraction,
+            navigation = {
+                if (renderNavigation) {
+                    RavenAdaptiveNavigation(
+                        layoutType = layoutType,
+                        interactive = navigationVisible,
+                        currentDestination = currentDestination,
+                        badges = badges,
+                        onDestinationSelected = onDestinationSelected,
+                    )
                 }
-                if (bottomOverlay != null) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        bottomOverlay(layoutType != NavigationSuiteType.NavigationBar)
+            },
+        ) { navigationSpace ->
+            val contentModifier = if (immersive) Modifier.captionBarPadding() else Modifier.ravenSafeWindowFrame().imePadding()
+            Box(Modifier.fillMaxSize().consumeWindowInsets(navigationSpace)) {
+                Box(Modifier.fillMaxSize().then(contentModifier)) {
+                    RavenScaffoldContent(isIncognito, motionReduced, onExitIncognito, bottomOverlay, content)
+                }
+                if (renderNavigation) {
+                    Box(Modifier.matchParentSize().graphicsLayer { alpha = navigationFraction() }) {
+                        RavenAdaptiveEdgeChrome(layoutType)
                     }
                 }
             }
-            RavenAdaptiveEdgeChrome(
-                layoutType = layoutType,
-                reduceTransparency = reduceTransparency,
-            )
         }
     }
 }
 
+/** Protects cutouts, side navigation bars, and desktop captions. Screens own the status and bottom navigation bars. */
 @Composable
-private fun RavenIncognitoStrip(
-    visible: Boolean,
+fun Modifier.ravenSafeWindowFrame(): Modifier = windowInsetsPadding(
+    WindowInsets.displayCutout.union(WindowInsets.captionBar)
+        .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
+)
+
+@Composable
+private fun RavenScaffoldContent(
+    isIncognito: Boolean,
     motionReduced: Boolean,
     onExitIncognito: (() -> Unit)?,
+    bottomOverlay: (@Composable (Boolean) -> Unit)?,
+    content: @Composable () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
-    AnimatedVisibility(
-        visible = visible,
-        enter = if (motionReduced) {
-            fadeIn(snap())
-        } else {
-            expandVertically(
-                animationSpec = tween(
-                    durationMillis = 200,
-                    easing = RavenMotion.HarmonyDecelerationEasing,
-                ),
-            ) + fadeIn(
-                animationSpec = tween(
-                    durationMillis = 180,
-                    easing = RavenMotion.HarmonyDecelerationEasing,
-                ),
-            )
-        },
-        exit = if (motionReduced) {
-            fadeOut(snap())
-        } else {
-            shrinkVertically(
-                animationSpec = tween(
-                    durationMillis = 180,
-                    easing = RavenMotion.HarmonyDecelerationEasing,
-                ),
-            ) + fadeOut(
-                animationSpec = tween(
-                    durationMillis = 140,
-                    easing = RavenMotion.HarmonyDecelerationEasing,
-                ),
-            )
-        },
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.surface2)
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 5.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .testTag("raven_incognito_strip"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(colors.crimson),
-                )
-                Text(
-                    text = "无痕模式已开启 · 暂停保存历史、搜索与浏览进度",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.inkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (onExitIncognito != null) {
-                    val exitInteraction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .ravenSpringPress(interactionSource = exitInteraction)
-                            .clip(RavenShapes.PillShape)
-                            .background(colors.surface3)
-                            .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
-                            .clickable(
-                                interactionSource = exitInteraction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = {
-                                    feedback.perform(RavenFeedbackEffect.TAP)
-                                    onExitIncognito()
-                                },
-                            )
-                            .semantics { contentDescription = "退出无痕模式" }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                            .testTag("raven_incognito_exit"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "退出",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.inkPrimary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.RavenAdaptiveEdgeChrome(
-    layoutType: NavigationSuiteType,
-    reduceTransparency: Boolean,
-) {
-    val colors = LocalRavenColors.current
-    val showFeather = shouldRenderEdgeToEdgeFeather(reduceTransparency = reduceTransparency)
-    val horizontalSpecularHairline = remember(colors.hairline, colors.lightRimTop) {
-        Brush.horizontalGradient(
-            colors = listOf(colors.hairline, colors.lightRimTop, colors.hairline),
-        )
-    }
-    val verticalSpecularHairline = remember(colors.hairline, colors.lightRimTop) {
-        Brush.verticalGradient(
-            colors = listOf(colors.hairline, colors.lightRimTop, colors.hairline),
-        )
-    }
-    val bottomEdgeFeather = remember(colors.canvas) {
-        Brush.verticalGradient(
-            colors = listOf(Color.Transparent, colors.canvas.copy(alpha = 0.52f)),
-        )
-    }
-    val startEdgeFeather = remember(colors.canvas) {
-        Brush.horizontalGradient(
-            colors = listOf(colors.canvas.copy(alpha = 0.36f), Color.Transparent),
-        )
-    }
-
-    when (layoutType) {
-        NavigationSuiteType.NavigationBar -> {
-            if (showFeather) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(RAVEN_EDGE_FEATHER_HEIGHT_DP.dp)
-                        .background(bottomEdgeFeather),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(0.5.dp)
-                    .background(horizontalSpecularHairline),
-            )
-        }
-        NavigationSuiteType.NavigationRail,
-        NavigationSuiteType.NavigationDrawer,
-        -> {
-            if (showFeather) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .fillMaxHeight()
-                        .width(10.dp)
-                        .background(startEdgeFeather),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight()
-                    .width(0.5.dp)
-                    .background(verticalSpecularHairline),
-            )
-        }
-        else -> Unit
-    }
-}
-
-@Composable
-private fun RavenNavDestinationLabel(
-    label: String,
-    selected: Boolean,
-) {
-    val motionReduced = LocalMotionReduced.current
-    val emphasisState = animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = if (motionReduced) {
-            snap()
-        } else {
-            tween(
-                durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-                easing = RavenMotion.HarmonyStandardEasing,
-            )
-        },
-        label = "ravenNavLabelEmphasis",
-    )
-    val labelStyle = rememberRavenEmphasisTextStyle(
-        baseStyle = MaterialTheme.typography.labelSmall,
-        emphasisProvider = { emphasisState.value },
-        restWeight = FontWeight.Medium,
-        emphasizedWeight = FontWeight.SemiBold,
-    )
-    Text(
-        text = label,
-        style = labelStyle,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-}
-
-@Composable
-private fun RavenNavDestinationIcon(
-    destination: RavenTopDestination,
-    selected: Boolean,
-) {
-    val colors = LocalRavenColors.current
-    val motionReduced = LocalMotionReduced.current
-    val reduceTransparency = LocalReduceTransparency.current
-    val scaleBoost = rememberRavenMotionBoost(trigger = selected, durationMillis = 360L)
-    val activeProgress by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
-        label = "ravenNavCradleAlpha",
-    )
-    val iconScaleState = animateFloatAsState(
-        targetValue = if (selected) 1.08f else 1.0f,
-        animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
-        label = "ravenNavIconScale",
-    )
-    val glyph = when (destination) {
-        RavenTopDestination.HOME -> if (selected) RavenMorphIcons.HomeActive else RavenMorphIcons.HomeOutline
-        RavenTopDestination.EXPLORE -> if (selected) RavenMorphIcons.ExploreActive else RavenMorphIcons.ExploreOutline
-        RavenTopDestination.SEARCH -> if (selected) RavenMorphIcons.SearchActive else RavenMorphIcons.SearchOutline
-        RavenTopDestination.LIBRARY -> if (selected) RavenMorphIcons.LibraryActive else RavenMorphIcons.LibraryOutline
-        RavenTopDestination.PROFILE -> if (selected) RavenMorphIcons.ProfileActive else RavenMorphIcons.ProfileOutline
-    }
-    Box(
-        modifier = Modifier
-            .size(width = 52.dp, height = 32.dp)
-            .ravenBurstFeedback(trigger = selected, burstColor = colors.crimson)
-            .ravenSquashPress(),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (activeProgress > 0.02f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer {
-                        val p = activeProgress.coerceIn(0f, 1f)
-                        alpha = p
-                        scaleX = 0.84f + 0.16f * p
-                        scaleY = 0.88f + 0.12f * p
-                    }
-                    .clip(RavenShapes.PillShape)
-                    .background(
-                        if (reduceTransparency) {
-                            Brush.verticalGradient(listOf(colors.surface3, colors.surface3))
-                        } else {
-                            Brush.verticalGradient(listOf(colors.crimson.copy(alpha = 0.20f), colors.surface3.copy(alpha = 0.52f)))
-                        },
-                    )
-                    .border(
-                        width = 0.5.dp,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(colors.crimson.copy(alpha = 0.42f), colors.lightRimBottom),
-                        ),
-                        shape = RavenShapes.PillShape,
-                    ),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .width(16.dp)
-                        .height(2.dp)
-                        .clip(CircleShape)
-                        .background(colors.crimson),
-                )
+    Column(Modifier.fillMaxSize()) {
+        RavenIncognitoStrip(isIncognito, motionReduced, onExitIncognito)
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth().then(
+                if (isIncognito) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier,
+            ),
+        ) { content() }
+        if (bottomOverlay != null) {
+            Box(Modifier.fillMaxWidth()) {
+                // Layout consumed any system-bar space already occupied by primary navigation.
+                bottomOverlay(true)
             }
         }
-        RavenMorphIcon(
-            glyph = glyph,
-            size = 24.dp,
-            strokeWidth = 2.dp,
-            springPreset = MorphSpringPreset.SNAPPY,
-            contentDescription = null,
-            modifier = Modifier
-                .ravenMotionFrameRate(active = scaleBoost, withLayer = false)
-                .graphicsLayer {
-                    val s = iconScaleState.value
-                    scaleX = s
-                    scaleY = s
-                },
-        )
     }
 }

@@ -16,6 +16,7 @@ import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.designsystem.component.RavenRankedVideoCard
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
@@ -148,9 +149,9 @@ internal fun LazyListScope.cinemaPrimaryRows(
             items = primaryRows,
             key = { rowIdx, row -> "vrow_${rowIdx}_${row.first().compositeKey}" },
         ) { _, rowItems ->
+            val rowMotion = if (LocalMotionReduced.current) Modifier else Modifier.animateItem(fadeInSpec = null)
             Row(
-                modifier = Modifier
-                    .animateItem()
+                modifier = rowMotion
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

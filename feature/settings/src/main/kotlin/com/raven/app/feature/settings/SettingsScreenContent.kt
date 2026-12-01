@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.ThemeMode
 import java.io.File
 
 @Composable
@@ -68,6 +69,8 @@ fun SettingsScreenContent(
     onClearAppPinVerified: VerifyCurrentPin = { _, _, done -> completePrivacyAction(onClearAppPin, done) },
     onConfigureDecoyPin: SaveVerifiedPin = { _, _, _, onResult -> onResult(false) },
     onClearDecoyPin: VerifyCurrentPin = { _, _, onResult -> onResult(false) },
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
+    onToggleDynamicColor: (Boolean) -> Unit = {},
     privacyExtras: @Composable () -> Unit = {},
 ) = SettingsPage(uiState, navigator, route, modifier, SettingsPageActions(
     onToggleReduceTransparency, onToggleTranslateTags, onToggleAutoFullscreen, onSelectQuality,
@@ -82,7 +85,7 @@ fun SettingsScreenContent(
     onToggleUiSoundEffects, onChangeImageLoadConcurrency, onResetFeatureTutorials, onToggleBlockedTermsEnabled,
     onSelectSeriesRetentionMaxChapters, onToggleAutoDeleteReadChapters, onToggleSiteIncognito,
     onToggleSafeCoverMode, onDisableAppLockVerified, onConfigureAppPinVerified, onClearAppPinVerified,
-    onConfigureDecoyPin, onClearDecoyPin, privacyExtras,
+    onConfigureDecoyPin, onClearDecoyPin, privacyExtras, onSelectThemeMode, onToggleDynamicColor,
 ))
 
 private fun completePrivacyAction(action: () -> Unit, onResult: (Boolean) -> Unit) {

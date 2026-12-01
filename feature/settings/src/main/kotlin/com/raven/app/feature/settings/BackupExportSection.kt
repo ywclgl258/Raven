@@ -18,7 +18,6 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.security.BackupCodec
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyItemScope
 
 @Composable
 internal fun ExportPasswordFields(
@@ -75,7 +74,7 @@ internal fun ExportPasswordFields(
 }
 
 @Composable
-internal fun LazyItemScope.ExportForm(
+internal fun ExportForm(
     uiState: BackupRestoreUiState,
     exportActions: BackupExportActions,
     form: BackupFormState,
@@ -83,7 +82,6 @@ internal fun LazyItemScope.ExportForm(
     RavenGroupedSection(
         title = "设置备份加密密码",
         footer = "请妥善保管备份密码；密码不会存储在设备中，遗忘后将无法解密备份文件。",
-        modifier = Modifier.animateItem(),
     ) {
         Column(
             modifier = Modifier
@@ -125,6 +123,7 @@ internal fun LazyListScope.exportBackup(
                 title = "导出失败",
                 message = exportErr,
                 tone = RavenStatusTone.ERROR,
+                announceChanges = true,
             )
         }
     }
@@ -137,6 +136,7 @@ internal fun LazyListScope.exportBackup(
                 message = "体积：${RavenFormatters.formatByteSize(exported.encryptedBytes.toLong())}\n${exported.summary.toDisplayText()}",
                 tone = RavenStatusTone.SUCCESS,
                 modifier = Modifier.testTag("backup_export_success_banner"),
+                announceChanges = true,
             )
         }
     }

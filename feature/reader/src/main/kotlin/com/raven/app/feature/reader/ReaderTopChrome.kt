@@ -6,8 +6,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -29,6 +27,12 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
+
+internal fun readerChromeEnter(motionReduced: Boolean): EnterTransition =
+    if (motionReduced) EnterTransition.None else fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing))
+
+internal fun readerChromeExit(motionReduced: Boolean): ExitTransition =
+    if (motionReduced) ExitTransition.None else fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing))
 
 @Composable
 internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewModel, openWorkDetail: () -> Unit) {
@@ -99,18 +103,8 @@ internal fun BoxScope.ReaderTopChrome(
     val colors = LocalRavenColors.current
     AnimatedVisibility(
         visible = uiState.chromeVisible,
-        enter = if (motionReduced) {
-            EnterTransition.None
-        } else {
-            fadeIn(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                slideInVertically(tween(180, easing = RavenMotion.HarmonyDecelerationEasing)) { -it }
-        },
-        exit = if (motionReduced) {
-            ExitTransition.None
-        } else {
-            fadeOut(tween(140, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                slideOutVertically(tween(160, easing = RavenMotion.HarmonyDecelerationEasing)) { -it }
-        },
+        enter = readerChromeEnter(motionReduced),
+        exit = readerChromeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.TopCenter)
             .fillMaxWidth()

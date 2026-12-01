@@ -45,7 +45,7 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
         if (diagnostics != null) return
         installedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
         val appContext = context.applicationContext
-        val dir = File(appContext.filesDir, "diagnostics").apply { mkdirs() }
+        val dir = File(appContext.filesDir, "diagnostics")
         val engine = Diagnostics(
             timelineFile = File(dir, "raven.log"),
             crashFile = File(dir, "crash.log"),

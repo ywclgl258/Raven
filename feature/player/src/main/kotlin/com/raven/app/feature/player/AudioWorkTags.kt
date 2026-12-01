@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.TagRef
@@ -46,13 +49,16 @@ internal fun ExpandableTagChips(
     onTagClick: (TagRef) -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
     var expanded by remember(tags) { mutableStateOf(false) }
     val visibleTags = if (expanded || tags.size <= COLLAPSED_TAG_COUNT) tags else tags.take(COLLAPSED_TAG_COUNT)
 
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(),
+            .animateContentSize(
+                animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
+            ),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

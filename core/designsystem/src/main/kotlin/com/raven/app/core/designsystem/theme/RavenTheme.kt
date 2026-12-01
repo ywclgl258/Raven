@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import com.raven.app.core.model.ThemeMode
 
 /**
  * Boss Key ("一键封面模糊 / 安全封面模式") switch consumed by [com.raven.app.core.designsystem.component.RavenImage].
@@ -29,33 +30,63 @@ import androidx.compose.ui.platform.LocalView
  */
 val LocalSafeCoverMode = compositionLocalOf { false }
 
-/**
- * Root theme for Raven (`渡鸦`) implementing **Dark Obsidian × Apple HIG Precision × Netflix Cinema**.
- *
- * Provides [RavenDarkColorScheme], [RavenTypography], [RavenShapes], [LocalRavenColors],
- * [LocalReduceTransparency], [LocalMotionReduced], [LocalSafeCoverMode], and [LocalRavenFeedback].
- */
+/** Root Material 3 theme for Raven. Dark Obsidian is the default appearance. */
 @Composable
 fun RavenTheme(
     reduceTransparency: Boolean = false,
     uiSoundEffectsEnabled: Boolean = true,
     safeCoverMode: Boolean = false,
+    themeMode: ThemeMode = ThemeMode.DARK,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current
-    val view = LocalView.current
-    val haptic = LocalHapticFeedback.current
-    val currentHaptic by rememberUpdatedState(haptic)
+    val darkTheme = resolveRavenDarkTheme(themeMode)
+    val colorScheme = ravenColorScheme(darkTheme, dynamicColor)
+    val extendedColors = remember(colorScheme, darkTheme) { colorScheme.toRavenColors(darkTheme) }
+    val motionReduced = rememberSystemMotionReduced()
+    val feedbackController = rememberRavenFeedbackController(uiSoundEffectsEnabled)
+
+    CompositionLocalProvider(
+        LocalRavenColors provides extendedColors,
+        LocalRavenDarkTheme provides darkTheme,
+        LocalReduceTransparency provides reduceTransparency,
+        LocalMotionReduced provides motionReduced,
+        LocalSafeCoverMode provides safeCoverMode,
+        LocalRavenFeedback provides feedbackController,
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = RavenTypography,
+            shapes = RavenShapes.MaterialShapes,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides extendedColors.inkPrimary, content = content)
+        }
+    }
+}
+
+@Composable
+private fun rememberRavenFeedbackController(uiSoundEffectsEnabled: Boolean): AndroidRavenFeedbackController {
+    val context = LocalContext.current.applicationContext
+    val currentHaptic by rememberUpdatedState(LocalHapticFeedback.current)
     val currentSoundEnabled by rememberUpdatedState(uiSoundEffectsEnabled)
-    val extendedColors = remember { RavenExtendedColors() }
-    var motionReduced by remember(context) { mutableStateOf(isSystemMotionReduced(context)) }
-    val feedbackController = remember(context.applicationContext) {
+    val controller = remember(context) {
         AndroidRavenFeedbackController(
-            context = context.applicationContext,
+            context = context,
             hapticProvider = { currentHaptic },
             soundEnabledProvider = { currentSoundEnabled },
         )
     }
+    DisposableEffect(controller) {
+        onDispose { controller.release() }
+    }
+    return controller
+}
+
+@Composable
+private fun rememberSystemMotionReduced(): Boolean {
+    val context = LocalContext.current
+    val view = LocalView.current
+    var motionReduced by remember(context) { mutableStateOf(isSystemMotionReduced(context)) }
 
     DisposableEffect(context, view) {
         val resolver = context.contentResolver
@@ -87,26 +118,7 @@ fun RavenTheme(
             }
         }
     }
-
-    DisposableEffect(feedbackController) {
-        onDispose { feedbackController.release() }
-    }
-
-    CompositionLocalProvider(
-        LocalRavenColors provides extendedColors,
-        LocalReduceTransparency provides reduceTransparency,
-        LocalMotionReduced provides motionReduced,
-        LocalSafeCoverMode provides safeCoverMode,
-        LocalRavenFeedback provides feedbackController,
-        LocalContentColor provides extendedColors.inkPrimary,
-    ) {
-        MaterialTheme(
-            colorScheme = RavenDarkColorScheme,
-            typography = RavenTypography,
-            shapes = RavenShapes.MaterialShapes,
-            content = content,
-        )
-    }
+    return motionReduced
 }
 
 /**

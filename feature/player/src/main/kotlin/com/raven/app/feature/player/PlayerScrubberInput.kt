@@ -45,7 +45,7 @@ internal fun scrubberInput(
         return snapToNearestBookmark(raw, dur, bookmarksState)?.positionMs ?: raw
     }
     return modifier
-        .height(44.dp)
+        .height(48.dp)
         .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
         .semantics {
             contentDescription = "播放进度条"
@@ -55,8 +55,7 @@ internal fun scrubberInput(
                     range = 0f..1f,
                 )
                 setProgress { targetFraction ->
-                    val clamped = targetFraction.coerceIn(0f, 1f)
-                    val targetMs = (durationMs * clamped).toLong()
+                    val targetMs = resolveTargetMs(targetFraction, durationMs)
                     startCb(targetMs)
                     endCb(targetMs)
                     true

@@ -23,10 +23,9 @@ internal fun isPureTopLevelLibrary(route: RavenRoute.Library): Boolean =
     route.siteId.isNullOrBlank() && route.initialTab.isNullOrBlank()
 
 /**
- * Pure route-level classification shared between bottom-bar visibility and transition selection:
- * only plain top-level entries return a [RavenTopDestination]; parameterized Search/Library pushes
- * and dedicated library sub-routes (`Downloads`, `Favorites`, `LocalLibrary`, `ImageFavorites`)
- * return `null` so deep navigation stacks never surface the bottom bar or play tab transitions.
+ * Pure route-level classification shared between compact bottom-bar visibility and transition
+ * selection. Parameterized Search/Library pushes and library sub-routes remain associated with
+ * the previous top-level entry in the wide shell.
  */
 internal fun resolveTopLevelDestination(route: RavenRoute): RavenTopDestination? = when (route) {
     RavenRoute.Home -> RavenTopDestination.HOME

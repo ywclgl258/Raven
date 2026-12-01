@@ -42,7 +42,7 @@ internal fun snapToNearestBookmark(
  * A-B loop range span + A/B markers, TimeBookmark visual dots with magnetic snapping, and local
  * intro/outro skip segments.
  *
- * Touch target height is `44.dp` (P1-V7), cancels cleanly via [onScrubCancel] without committing
+ * Touch target height is `48.dp`, cancels cleanly via [onScrubCancel] without committing
  * a seek, and exposes TalkBack `progressBarRangeInfo` + `setProgress` semantics.
  */
 @Composable

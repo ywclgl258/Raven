@@ -1,12 +1,9 @@
 package com.raven.app.feature.player
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,29 +22,28 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 
 @Composable
-internal fun RowScope.PlayerTimelineModeActions(
+private fun PlayerTimelineModeActions(
     uiState: PlayerUiState,
     onOpenSpeedSheet: () -> Unit,
     onOpenQualitySheet: () -> Unit,
     onToggleFullscreen: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    Spacer(modifier = Modifier.weight(1f))
 
     PlayerMiniControlPill(
         text = uiState.activeSpeedLabel,
         highlighted = uiState.sessionUserSpeed != null || uiState.effectivePlaybackSpeed != 1.0f || uiState.isTemporarySpeedLocked,
         onClick = onOpenSpeedSheet,
+        actionLabel = "更改播放速度",
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_SPEED_PILL),
     )
-
-    Spacer(modifier = Modifier.width(4.dp))
 
     PlayerMiniControlPill(
         text = uiState.activeQualityLabel,
         highlighted = uiState.isOffline || uiState.isLocal,
         enabled = uiState.canChooseQuality,
         onClick = onOpenQualitySheet,
+        actionLabel = "更改画质",
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_BOTTOM_QUALITY_PILL),
     )
 
@@ -71,6 +67,7 @@ internal fun RowScope.PlayerTimelineModeActions(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PlayerTimelineActions(
     uiState: PlayerUiState,
@@ -83,10 +80,11 @@ internal fun PlayerTimelineActions(
     displayedPositionMs: Long,
 ) {
     val colors = LocalRavenColors.current
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         IconButton(
             onClick = onTogglePlayPause,
@@ -100,7 +98,11 @@ internal fun PlayerTimelineActions(
                     uiState.isPlaying -> RavenMorphIcons.Pause
                     else -> RavenMorphIcons.Play
                 },
-                contentDescription = if (uiState.isPlaying && !uiState.isEnded) "暂停" else "播放",
+                contentDescription = when {
+                    uiState.isEnded -> "重新播放"
+                    uiState.isPlaying -> "暂停"
+                    else -> "播放"
+                },
                 tint = colors.inkPrimary,
                 size = 24.dp,
                 springPreset = MorphSpringPreset.SNAPPY,
@@ -121,11 +123,11 @@ internal fun PlayerTimelineActions(
         )
 
         if (uiState.loopRange.hasStart) {
-            Spacer(modifier = Modifier.width(4.dp))
             PlayerMiniControlPill(
                 text = if (uiState.loopRange.isActive) "A-B" else "A",
                 highlighted = true,
                 onClick = onOpenAbLoopSheet,
+                actionLabel = "设置 A-B 循环",
                 enabled = true,
             )
         }

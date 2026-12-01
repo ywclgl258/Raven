@@ -97,6 +97,7 @@ internal fun LazyListScope.accountFeedback(uiState: SiteAccountUiState) {
                 title = "认证未完成",
                 message = errorMsg,
                 tone = RavenStatusTone.ERROR,
+                announceChanges = true,
             )
         }
     }
@@ -107,6 +108,7 @@ internal fun LazyListScope.accountFeedback(uiState: SiteAccountUiState) {
                 title = "会话已更新",
                 message = successMsg,
                 tone = RavenStatusTone.SUCCESS,
+                announceChanges = true,
             )
         }
     }

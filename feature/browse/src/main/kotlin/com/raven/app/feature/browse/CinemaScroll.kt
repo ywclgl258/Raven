@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -68,7 +69,7 @@ internal fun rememberHomePositionRestore(
 ): (BrowsePosition, Int) -> Unit {
     val latest by rememberUpdatedState(uiState)
     val currentTargetIndex by rememberUpdatedState(targetIndex)
-    val scope = rememberCoroutineScope()
+    val scope = key(restoring) { rememberCoroutineScope() }
     return { position, columns ->
         if (!restoring.value) {
             restoring.value = true
@@ -81,7 +82,7 @@ internal fun rememberHomePositionRestore(
                         isLoadingMore = { latest.isLoadingMore },
                         paginationError = { latest.paginationErrorMessage },
                         onLoadNextPage = onLoadNextPage,
-                        onFound = { index -> scope.launch { scrollTo(currentTargetIndex(index, columns)) } },
+                        onFound = { index -> scrollTo(currentTargetIndex(index, columns)) },
                         host = snackbarHostState,
                     )
                 } finally {

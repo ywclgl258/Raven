@@ -4,32 +4,29 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.component.RavenTextButton
-import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
-import androidx.compose.foundation.lazy.LazyListScope
-import com.raven.app.core.designsystem.theme.RavenExtendedColors
 
+@OptIn(ExperimentalLayoutApi::class)
 internal fun LazyListScope.duplicateScanSummary(
     colors: RavenExtendedColors,
     uiState: DuplicateScannerUiState,
@@ -47,10 +44,10 @@ internal fun LazyListScope.duplicateScanSummary(
                 .testTag("duplicate_scanner_hero_card"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
@@ -79,34 +76,30 @@ internal fun LazyListScope.duplicateScanSummary(
                 )
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 RavenStatusPill(text = "已扫描 ${uiState.scannedBooks} 本")
                 RavenStatusPill(text = "SHA-256 校验 ${uiState.hashedCandidates} 本")
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (uiState.isScanning) {
-                    SettingsSecondaryButton(
-                        text = "停止扫描",
-                        onClick = onCancelScan,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    SettingsPrimaryButton(
-                        text = "重新全盘扫描",
-                        icon = RavenIcons.Outlined.Refresh,
-                        onClick = onRescan,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("duplicate_scanner_start_button"),
-                    )
-                }
+            if (uiState.isScanning) {
+                SettingsSecondaryButton(
+                    text = "停止扫描",
+                    onClick = onCancelScan,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                SettingsPrimaryButton(
+                    text = "重新全盘扫描",
+                    icon = RavenIcons.Outlined.Refresh,
+                    onClick = onRescan,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("duplicate_scanner_start_button"),
+                )
             }
         }
     }
@@ -115,26 +108,7 @@ internal fun LazyListScope.duplicateScanSummary(
 internal fun LazyListScope.duplicateScanStatus(
     uiState: DuplicateScannerUiState,
     onRescan: () -> Unit,
-    onDismissFeedback: () -> Unit,
 ) {
-    val feedback = uiState.feedbackMessage
-    if (!feedback.isNullOrBlank()) {
-        item(key = "duplicate_feedback_banner") {
-            SettingsNoticeBanner(
-                message = feedback,
-                tone = RavenStatusTone.SUCCESS,
-                action = {
-                    RavenTextButton(
-                        text = "知道了",
-                        onClick = onDismissFeedback,
-                        size = RavenButtonSize.Small,
-                        tone = RavenTextButtonTone.Primary,
-                    )
-                },
-            )
-        }
-    }
-
     val errMsg = uiState.errorMessage
     if (!errMsg.isNullOrBlank() && uiState.report == null) {
         item(key = "duplicate_error_state") {
@@ -150,6 +124,7 @@ internal fun LazyListScope.duplicateScanStatus(
                 title = "操作失败",
                 message = errMsg,
                 tone = RavenStatusTone.ERROR,
+                announceChanges = true,
             )
         }
     }

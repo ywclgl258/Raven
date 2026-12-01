@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -65,7 +66,11 @@ internal fun DuplicateGroupHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onToggleExpanded)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = if (expanded) "收起副本列表" else "展开副本列表",
+                onClick = onToggleExpanded,
+            )
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -81,7 +86,10 @@ internal fun DuplicateGroupHeader(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 RavenStatusPill(
                     text = "${group.copies.size} 份完全一致",
                     tone = RavenStatusTone.WARNING,
@@ -100,7 +108,7 @@ internal fun DuplicateGroupHeader(
 
         Icon(
             imageVector = RavenIcons.Outlined.ExpandMore,
-            contentDescription = if (expanded) "收起副本列表" else "展开副本列表",
+            contentDescription = null,
             tint = colors.inkSecondary,
             modifier = Modifier.graphicsLayer { rotationZ = chevronRotation.value },
         )
@@ -184,7 +192,7 @@ internal fun LazyListScope.duplicateGroups(
             siteLabelProvider = siteLabelProvider,
             onToggleExpanded = { onToggleGroup(group.fingerprint) },
             onDeleteCopy = { copy -> onRequestDeleteCopy(group, copy) },
-            modifier = Modifier.animateItem(),
+            modifier = if (LocalMotionReduced.current) Modifier else Modifier.animateItem(placementSpec = null),
         )
     }
 }

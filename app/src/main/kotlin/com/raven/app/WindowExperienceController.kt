@@ -23,28 +23,16 @@ data class SplashExitMotionSpec(
 )
 
 /**
- * Pure Kotlin specification for Android 14+ predictive-back pop-exit transitions in `RavenNavHost`.
- */
-data class PredictiveBackTransitionSpec(
-    val usePredictiveScale: Boolean,
-    val exitTargetScale: Float,
-    val exitSlideDivisor: Int,
-    val exitTargetAlpha: Float,
-)
-
-/**
  * System-level window experience utilities:
  * - Android 12+ native SplashScreen seamless icon-scale + fade exit transition (respecting reduced motion)
  * - API 26+ / 31+ seamless Picture-in-Picture policy and `sourceRectHint` clamping
- * - Android 14+ predictive-back pop-exit motion policy
+ * - Android 14+ player window close transition
  */
 object WindowExperienceController {
 
     internal const val SPLASH_EXIT_DURATION_MS: Long = 260L
     internal const val SPLASH_ICON_END_SCALE: Float = 1.12f
     internal const val SPLASH_ROOT_END_SCALE: Float = 1.03f
-    internal const val PREDICTIVE_BACK_EXIT_SCALE: Float = 0.92f
-    internal const val PREDICTIVE_BACK_SLIDE_DIVISOR: Int = 3
 
     fun resolveSplashExitMotionSpec(
         sdkInt: Int,
@@ -131,20 +119,16 @@ object WindowExperienceController {
         }
     }
 
-    /**
-     * Configures API 34+ close transition for [PlayerActivity], honoring reduced motion.
-     */
+    /** Installs the API 34+ stationary reveal for a same-task player return. */
     fun installPlayerCloseTransition(activity: Activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
-        if (DisplayRefreshRateController.isSystemMotionReduced(activity)) {
-            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
-        } else {
-            activity.overrideActivityTransition(
-                Activity.OVERRIDE_TRANSITION_CLOSE,
-                R.anim.raven_host_resume,
-                R.anim.raven_player_exit,
-            )
-        }
+        val noMotion = DisplayRefreshRateController.isSystemMotionReduced(activity)
+        // A zero exit ID falls back to the system cross-activity predictive animation.
+        activity.overrideActivityTransition(
+            Activity.OVERRIDE_TRANSITION_CLOSE,
+            if (noMotion) R.anim.raven_window_no_motion else R.anim.raven_host_resume,
+            if (noMotion) R.anim.raven_window_no_motion else R.anim.raven_player_exit,
+        )
     }
 
     /**
@@ -195,34 +179,6 @@ object WindowExperienceController {
             autoEnterEnabled = autoEnter,
             seamlessResizeEnabled = supportsSeamlessApi,
             sourceRectHint = sourceRect,
-        )
-    }
-
-    fun resolvePredictiveBackTransitionSpec(
-        sdkInt: Int,
-        motionReduced: Boolean,
-    ): PredictiveBackTransitionSpec {
-        if (motionReduced) {
-            return PredictiveBackTransitionSpec(
-                usePredictiveScale = false,
-                exitTargetScale = 1f,
-                exitSlideDivisor = 1,
-                exitTargetAlpha = 1f,
-            )
-        }
-        if (sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            return PredictiveBackTransitionSpec(
-                usePredictiveScale = true,
-                exitTargetScale = PREDICTIVE_BACK_EXIT_SCALE,
-                exitSlideDivisor = PREDICTIVE_BACK_SLIDE_DIVISOR,
-                exitTargetAlpha = 0f,
-            )
-        }
-        return PredictiveBackTransitionSpec(
-            usePredictiveScale = false,
-            exitTargetScale = 1f,
-            exitSlideDivisor = 1,
-            exitTargetAlpha = 0.85f,
         )
     }
 }

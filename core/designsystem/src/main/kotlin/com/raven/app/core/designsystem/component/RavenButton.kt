@@ -1,13 +1,8 @@
 package com.raven.app.core.designsystem.component
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,13 +17,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -58,7 +50,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -121,140 +112,6 @@ enum class RavenTextButtonTone {
     Primary,
     Subtle,
     Error,
-}
-
-/**
- * Unified HarmonyOS primary button (`RavenShapes.ButtonShape` 20dp, max width `448dp`,
- * spring press + pointer-origin interactive light + tactile haptic + inline loading/success states).
- */
-@Composable
-fun RavenPrimaryButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    loading: Boolean = false,
-    success: Boolean = false,
-    size: RavenButtonSize = RavenButtonSize.Medium,
-    variant: RavenPrimaryButtonVariant = RavenPrimaryButtonVariant.Crimson,
-    leadingIcon: ImageVector? = null,
-    trailingIcon: ImageVector? = null,
-    failure: Boolean = false,
-    contentPadding: PaddingValues? = null,
-    maxLines: Int = 1,
-    content: (@Composable RowScope.() -> Unit)? = null,
-) {
-    val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
-    val motionReduced = LocalMotionReduced.current
-    val reduceTransparency = LocalReduceTransparency.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
-    val isFocused by interactionSource.collectIsFocusedAsState()
-    val interactive = enabled && !loading
-    val colorSpec = if (motionReduced) {
-        snap<Color>()
-    } else {
-        tween(
-            durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-            easing = RavenMotion.HarmonyDecelerationEasing,
-        )
-    }
-
-    val baseContainer = when {
-        success -> colors.success
-        variant == RavenPrimaryButtonVariant.Cta -> colors.primaryCtaContainer
-        else -> colors.crimsonFill
-    }
-    val targetContainerColor = if (interactive && (isHovered || isFocused)) {
-        baseContainer.copy(alpha = 0.92f)
-    } else {
-        baseContainer
-    }
-    val containerColor by animateColorAsState(
-        targetValue = targetContainerColor,
-        animationSpec = colorSpec,
-        label = "ravenPrimaryButtonContainer",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = when {
-            success -> colors.canvas
-            variant == RavenPrimaryButtonVariant.Cta -> colors.primaryCtaInk
-            else -> colors.inkPrimary
-        },
-        animationSpec = colorSpec,
-        label = "ravenPrimaryButtonContent",
-    )
-    val focusBorder = when {
-        isFocused && interactive -> BorderStroke(1.5.dp, colors.inkPrimary.copy(alpha = 0.85f))
-        !interactive && !success -> BorderStroke(0.5.dp, colors.hairline)
-        interactive && !reduceTransparency -> BorderStroke(
-            width = 0.75.dp,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    if (variant == RavenPrimaryButtonVariant.Cta) Color.White.copy(alpha = 0.36f) else colors.lightRimTop,
-                    colors.lightRimBottom,
-                ),
-            ),
-        )
-        else -> null
-    }
-
-    Button(
-        onClick = {
-            feedback.perform(RavenFeedbackEffect.TAP)
-            onClick()
-        },
-        enabled = interactive,
-        interactionSource = interactionSource,
-        shape = RavenShapes.ButtonShape,
-        border = focusBorder,
-        contentPadding = contentPadding ?: PaddingValues(
-            horizontal = size.horizontalPadding,
-            vertical = size.verticalPadding,
-        ),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = containerColor,
-            contentColor = contentColor,
-            // Success usually disables the button; the disabled palette must not repaint it grey.
-            disabledContainerColor = if (success) colors.success else colors.surface3,
-            disabledContentColor = if (success) colors.canvas else colors.inkTertiary,
-        ),
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .widthIn(max = RavenLayout.ButtonMaxWidth)
-            .heightIn(min = size.minHeight)
-            .semantics {
-                if (loading) {
-                    contentDescription = "$text，加载中"
-                }
-            }
-            .ravenSpringPress(interactionSource = interactionSource, enabled = interactive)
-            .ravenBurstFeedback(trigger = success, burstColor = colors.success)
-            .ravenInteractiveLight(
-                interactionSource = interactionSource,
-                shape = RavenShapes.ButtonShape,
-                enabled = interactive,
-                glowColor = colors.interactiveGlow,
-            ),
-    ) {
-        if (content == null) {
-            RavenButtonContent(
-                text = text,
-                loading = loading,
-                success = success,
-                leadingIcon = leadingIcon,
-                trailingIcon = trailingIcon,
-                iconSize = size.iconSize,
-                indicatorColor = contentColor,
-                fontWeight = FontWeight.SemiBold,
-                failure = failure,
-                maxLines = maxLines,
-            )
-        } else {
-            content()
-        }
-    }
 }
 
 /**
@@ -911,79 +768,4 @@ fun RavenButtonRow(
 ) {
     val items = if (secondary != null) listOf(secondary, primary) else listOf(primary)
     RavenButtonRow(buttons = items, modifier = modifier)
-}
-
-private enum class ButtonIconState { IDLE, LOADING, SUCCESS, FAILURE }
-
-@Composable
-private fun RavenButtonContent(
-    text: String,
-    loading: Boolean,
-    success: Boolean,
-    leadingIcon: ImageVector?,
-    trailingIcon: ImageVector?,
-    iconSize: Dp,
-    indicatorColor: Color,
-    fontWeight: FontWeight,
-    failure: Boolean = false,
-    maxLines: Int = 1,
-) {
-    val motionReduced = LocalMotionReduced.current
-    val slotState = when {
-        loading -> ButtonIconState.LOADING
-        failure -> ButtonIconState.FAILURE
-        success -> ButtonIconState.SUCCESS
-        else -> ButtonIconState.IDLE
-    }
-    AnimatedContent(
-        targetState = slotState,
-        transitionSpec = {
-            val duration = if (motionReduced) 0 else RavenMotion.CHIP_TRANSITION_DURATION_MS
-            val fade = tween<Float>(duration, easing = RavenMotion.HarmonyDecelerationEasing)
-            (fadeIn(fade) togetherWith fadeOut(fade)).using(
-                SizeTransform { _, _ -> tween(duration, easing = RavenMotion.HarmonyDecelerationEasing) },
-            )
-        },
-        label = "ravenButtonLeadingSlot",
-    ) { state ->
-        if (state != ButtonIconState.IDLE || leadingIcon != null) {
-            Box(
-                modifier = Modifier.padding(end = 6.dp).size(iconSize),
-                contentAlignment = Alignment.Center,
-            ) {
-                when (state) {
-                    ButtonIconState.LOADING -> if (motionReduced) {
-                        RavenMorphIcon(RavenMorphIcons.Refresh, tint = LocalContentColor.current, size = iconSize)
-                    } else {
-                        val spinnerTint = LocalContentColor.current
-                        RavenCircularProgress(
-                            color = spinnerTint,
-                            trackColor = spinnerTint.copy(alpha = 0.22f),
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(iconSize - 2.dp),
-                        )
-                    }
-                    ButtonIconState.SUCCESS -> RavenMorphIcon(RavenMorphIcons.Check, tint = indicatorColor, size = iconSize)
-                    ButtonIconState.FAILURE -> RavenMorphIcon(RavenMorphIcons.Close, tint = indicatorColor, size = iconSize)
-                    ButtonIconState.IDLE -> if (leadingIcon != null) {
-                        Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(iconSize))
-                    }
-                }
-            }
-        }
-    }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = fontWeight),
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-    )
-    if (slotState == ButtonIconState.IDLE && trailingIcon != null) {
-        Spacer(modifier = Modifier.width(6.dp))
-        Icon(
-            imageVector = trailingIcon,
-            contentDescription = null,
-            modifier = Modifier.size(iconSize),
-        )
-    }
 }

@@ -58,5 +58,4 @@
 
 -keep class org.jsoup.nodes.** { *; }
 -keep class org.jsoup.select.** { *; }
--keep class androidx.media3.** { *; }
 -keep class coil3.** { *; }

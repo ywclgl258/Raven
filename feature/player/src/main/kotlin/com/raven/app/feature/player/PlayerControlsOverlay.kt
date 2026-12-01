@@ -5,7 +5,12 @@ import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -49,45 +54,38 @@ internal fun PlayerControlsOverlay(
     onStopCast: () -> Unit = {},
 ) {
     val supportsPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-
     val activeError = (uiState.loadError ?: uiState.playbackError).takeUnless { uiState.isRefreshingExpiredStream }
     Box(modifier = modifier.fillMaxSize()) {
-
         if (uiState.isLocked) {
             PlayerLockedControls(uiState, unlockPillVisible, onToggleLock, activeError)
             return@Box
         }
 
         val waitingLabel = playerWaitingLabel(uiState, activeError)
-
         val showChrome = controlsVisible && !uiState.showQueueNextOverlay
+        var timelineHeightPx by remember { mutableIntStateOf(0) }
+        val timelineHeight = with(LocalDensity.current) { timelineHeightPx.toDp() }
 
         PlayerHeaderOverlay(
             uiState, onBackClick, onToggleLock, onRequestPip, onOpenSleepTimerSheet,
             onOpenSettingsSheet, onOpenQueue, showChrome, supportsPip,
         )
-
         PlayerPlayButtonOverlay(uiState, onTogglePlayPause, activeError, waitingLabel, showChrome)
-
         PlayerTimelineOverlay(
             uiState, scrubbingPreviewFrame, onTogglePlayPause, onScrubStart,
             onScrubPositionChange, onScrubCommit, onOpenSpeedSheet, onOpenQualitySheet,
             onToggleFullscreen, progressStateFlow, onScrubCancel, onOpenAbLoopSheet,
             showChrome,
+            onHeightChanged = { timelineHeightPx = it },
         )
 
         PlayerTemporarySpeedOverlay(uiState, onUnlockTempSpeed, showChrome)
-
         PlayerNoticeOverlay(uiState, onDismissNotice, showChrome)
-
         PlayerCastOverlay(uiState, onStopCast, activeError, showChrome)
-
-        PlayerSkipOverlay(uiState, onExecuteSkipPrompt, onDismissSkipPrompt, activeError, showChrome)
+        PlayerSkipOverlay(uiState, onExecuteSkipPrompt, onDismissSkipPrompt, activeError, showChrome, timelineHeight)
 
         PlayerWaitingOverlay(waitingLabel)
-
         PlayerErrorOverlay(uiState, onRetry, onOpenSiteAccount, onOpenExternalPlayers, activeError)
-
         PlayerQueueOverlay(uiState, onConfirmQueueNext, onEndQueue, onOpenQueue, onCancelAutoContinue)
     }
 }

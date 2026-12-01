@@ -3,6 +3,7 @@ package com.raven.app.feature.settings
 import androidx.compose.runtime.Composable
 import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.ThemeMode
 import java.io.File
 
 typealias SaveVerifiedPin = (
@@ -67,6 +68,8 @@ internal class SettingsPageActions(
     val onConfigureDecoyPin: SaveVerifiedPin,
     val onClearDecoyPin: VerifyCurrentPin,
     val privacyExtras: @Composable () -> Unit,
+    val onSelectThemeMode: (ThemeMode) -> Unit,
+    val onToggleDynamicColor: (Boolean) -> Unit,
 )
 
 internal fun SettingsViewModel.settingsActions(
@@ -161,4 +164,6 @@ internal fun SettingsViewModel.settingsActions(
     onToggleUpdateNotifications = onToggleUpdateNotifications,
     onOpenNotificationSettings = onOpenNotificationSettings,
     privacyExtras = privacyExtras,
+    onSelectThemeMode = ::setThemeMode,
+    onToggleDynamicColor = ::setDynamicColorEnabled,
 )

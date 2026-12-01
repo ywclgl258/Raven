@@ -28,7 +28,7 @@ internal suspend fun jumpToSavedWork(
     isLoadingMore: () -> Boolean = { false },
     paginationError: () -> String? = { null },
     onLoadNextPage: () -> Unit,
-    onFound: (Int) -> Unit,
+    onFound: suspend (Int) -> Unit,
     host: SnackbarHostState,
 ) {
     for (attempt in 0 until MAX_RESTORE_PAGE_ATTEMPTS) {

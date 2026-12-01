@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -177,6 +178,7 @@ fun RavenListDetailItem(
         restWeight = FontWeight.Medium,
         emphasizedWeight = FontWeight.SemiBold,
     )
+    val labelMaxLines = if (LocalDensity.current.fontScale >= 1.3f) Int.MAX_VALUE else 2
     RavenSecondaryButton(
         text = label,
         onClick = onClick,
@@ -188,7 +190,7 @@ fun RavenListDetailItem(
             Text(
                 text = label,
                 style = labelStyle,
-                maxLines = 1,
+                maxLines = labelMaxLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )

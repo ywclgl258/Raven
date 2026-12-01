@@ -1,21 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<set xmlns:android="http://schemas.android.com/apk/res/android"
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="260"
+    android:fromAlpha="0.0"
     android:interpolator="@interpolator/raven_harmony_decelerate"
-    android:shareInterpolator="true">
-    <translate
-        android:duration="260"
-        android:fromYDelta="5%p"
-        android:toYDelta="0%p" />
-    <scale
-        android:duration="260"
-        android:fromXScale="0.97"
-        android:fromYScale="0.97"
-        android:pivotX="50%"
-        android:pivotY="50%"
-        android:toXScale="1.0"
-        android:toYScale="1.0" />
-    <alpha
-        android:duration="220"
-        android:fromAlpha="0.0"
-        android:toAlpha="1.0" />
-</set>
+    android:toAlpha="1.0" />

@@ -8,11 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.SiteId
 import org.koin.androidx.compose.koinViewModel
@@ -48,6 +47,8 @@ fun DownloadsFavoritesScreen(
     val collectionLayoutState = rememberSaveable { mutableStateOf(defaultCollectionLayout()) }
     val showClearSiteConfirmState = rememberSaveable { mutableStateOf(false) }
     val controls = CollectionControls(selectedTabState, collectionLayoutState, showClearSiteConfirmState)
+    val tabStateHolder = rememberSaveableStateHolder()
+    val selectedTab = controls.selectedTab
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -68,8 +69,8 @@ fun DownloadsFavoritesScreen(
         )
 
         Box(modifier = Modifier.weight(1f)) {
-            RavenContentCrossfade(targetState = controls.selectedTab) { tab ->
-                when (tab) {
+            tabStateHolder.SaveableStateProvider(selectedTab.name) {
+                when (selectedTab) {
                     CollectionTab.DOWNLOADS -> DownloadsScreen(
                         navigator = navigator,
                         siteId = siteId,
@@ -89,6 +90,15 @@ fun DownloadsFavoritesScreen(
         }
     }
 
+    ClearSiteFavoritesConfirmation(controls, favoritesState, favoritesViewModel::clearSiteFavorites)
+}
+
+@Composable
+private fun ClearSiteFavoritesConfirmation(
+    controls: CollectionControls,
+    favoritesState: FavoritesUiState,
+    onConfirm: (SiteId) -> Unit,
+) {
     val clearSiteId = favoritesState.siteFilter
     if (controls.showClearSiteConfirm && clearSiteId != null) {
         val label = favoritesState.siteLabels[clearSiteId] ?: clearSiteId.value
@@ -96,7 +106,7 @@ fun DownloadsFavoritesScreen(
             title = "清空「$label」的全部收藏？",
             message = "该站点的所有收藏条目将被移除，此操作不可撤销。",
             confirmLabel = "确认清空",
-            onConfirm = { favoritesViewModel.clearSiteFavorites(clearSiteId) },
+            onConfirm = { onConfirm(clearSiteId) },
             onDismiss = { controls.showClearSiteConfirm = false },
         )
     }

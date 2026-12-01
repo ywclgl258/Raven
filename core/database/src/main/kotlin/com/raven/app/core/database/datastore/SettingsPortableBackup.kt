@@ -11,6 +11,7 @@ import com.raven.app.core.database.model.WebDavAutoSyncState
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
+import com.raven.app.core.model.ThemeMode
 import java.util.Locale
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -105,6 +106,8 @@ internal object SettingsPortableBackup {
             downloadView = SettingsDataStore.decodeDownloadView(prefs[SettingsDataStore.Keys.DOWNLOAD_VIEW]),
             storageLocation = storage,
             pendingStorageLocation = pendingStorage,
+            themeMode = decodeThemeMode(prefs[SettingsDataStore.Keys.THEME_MODE]) ?: ThemeMode.DARK,
+            dynamicColorEnabled = prefs[SettingsDataStore.Keys.DYNAMIC_COLOR_ENABLED] ?: false,
             reduceTransparency = prefs[SettingsDataStore.Keys.REDUCE_TRANSPARENCY] ?: false,
             uiSoundEffectsEnabled = prefs[SettingsDataStore.Keys.UI_SOUND_EFFECTS_ENABLED] ?: true,
             autoUpdateCheck = prefs[SettingsDataStore.Keys.AUTO_UPDATE_CHECK] ?: true,
@@ -176,6 +179,9 @@ internal object SettingsPortableBackup {
         )
     }
 
+    private fun decodeThemeMode(raw: String?): ThemeMode? =
+        ThemeMode.entries.firstOrNull { it.name == raw }
+
     fun buildPortableMap(
         current: AppSettings,
         legacyPortable: Map<String, String>,
@@ -210,6 +216,8 @@ internal object SettingsPortableBackup {
             SettingsDataStore.KEY_DOWNLOAD_VIEW,
             json.encodeToString(DownloadViewPreferences.serializer(), current.downloadView),
         )
+        put(SettingsDataStore.KEY_THEME_MODE, current.themeMode.name)
+        put(SettingsDataStore.KEY_DYNAMIC_COLOR_ENABLED, current.dynamicColorEnabled.toString())
         put(SettingsDataStore.KEY_REDUCE_TRANSPARENCY, current.reduceTransparency.toString())
         put(SettingsDataStore.KEY_UI_SOUND_EFFECTS_ENABLED, current.uiSoundEffectsEnabled.toString())
         put(SettingsDataStore.KEY_AUTO_UPDATE_CHECK, current.autoUpdateCheck.toString())
@@ -296,6 +304,12 @@ internal object SettingsPortableBackup {
                 DownloadViewPreferences.serializer(),
                 SettingsDataStore.decodeDownloadView(raw),
             )
+        }
+        decodeThemeMode(settingsMap[SettingsDataStore.KEY_THEME_MODE])?.let {
+            prefs[SettingsDataStore.Keys.THEME_MODE] = it.name
+        }
+        settingsMap[SettingsDataStore.KEY_DYNAMIC_COLOR_ENABLED]?.toBooleanStrictOrNull()?.let {
+            prefs[SettingsDataStore.Keys.DYNAMIC_COLOR_ENABLED] = it
         }
         settingsMap[SettingsDataStore.KEY_REDUCE_TRANSPARENCY]?.toBooleanStrictOrNull()?.let {
             prefs[SettingsDataStore.Keys.REDUCE_TRANSPARENCY] = it

@@ -1,6 +1,8 @@
 package com.raven.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.captionBarPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -13,10 +15,11 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.AppSettings
+import com.raven.app.core.designsystem.component.ravenSafeWindowFrame
+import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.feature.player.VideoPlayerScreen
 import com.raven.app.feature.settings.AppLockSessionState
 import com.raven.app.feature.settings.RavenPrivacyGate
-import org.koin.androidx.viewmodel.ext.android.viewModel
 
 @Composable
 internal fun PlayerActivity.PlayerContent() {
@@ -53,7 +56,7 @@ internal fun PlayerActivity.PlayerContent() {
         }
     }
     SecureHostWindow(loadedSettings?.privacyScreenSecure, privateSession.unlocked)
-    RavenHostTheme(appSettings, safeCoverMode) {
+    RavenHostTheme(appSettings, safeCoverMode, darkMediaChrome = isFullscreen || isInPipMode) {
         RavenPrivacyGate(coordinator = appLockCoordinator) {
             if (canShowPlayback) PlaybackContent(appSettings, lockState, safeCoverMode, visibility, hostSnackbarState)
         }
@@ -94,21 +97,28 @@ private fun PlayerActivity.PlaybackContent(
         updatePlayerRefreshRate()
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        VideoPlayerScreen(
-            viewModel = playerViewModel,
-            navigator = playerNavigator,
-            isInPipMode = isInPipMode,
-            isFullscreen = isFullscreen,
-            onVideoBoundsChanged = { bounds ->
-                latestVideoBounds = bounds
-                updatePipParams(bounds)
-            },
-            onInteractiveOverlayChanged = { active ->
-                hasInteractiveOverlay = active
-            },
-            registerKeyboardHandler = { playerKeyboardHandler = it },
-        )
+    val viewportModifier = when {
+        isInPipMode -> Modifier
+        isFullscreen -> Modifier.captionBarPadding()
+        else -> Modifier.ravenSafeWindowFrame()
+    }
+    Box(modifier = Modifier.fillMaxSize().background(LocalRavenColors.current.canvas)) {
+        Box(Modifier.fillMaxSize().then(viewportModifier)) {
+            VideoPlayerScreen(
+                viewModel = playerViewModel,
+                navigator = playerNavigator,
+                isInPipMode = isInPipMode,
+                isFullscreen = isFullscreen,
+                onVideoBoundsChanged = { bounds ->
+                    latestVideoBounds = bounds
+                    updatePipParams(bounds)
+                },
+                onInteractiveOverlayChanged = { active ->
+                    hasInteractiveOverlay = active
+                },
+                registerKeyboardHandler = { playerKeyboardHandler = it },
+            )
+        }
         RavenHostSnackbarHost(
             hostState = hostSnackbarState,
             modifier = Modifier.align(Alignment.BottomCenter),

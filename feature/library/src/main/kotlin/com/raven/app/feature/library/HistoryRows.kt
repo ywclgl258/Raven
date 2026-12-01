@@ -73,9 +73,7 @@ internal fun LazyListScope.historyEntries(
                         onRemove = { viewModel.removeEntry(entry) },
                     )
                 },
-                modifier = Modifier
-                    .animateItem()
-                    .padding(horizontal = 16.dp),
+                modifier = libraryItemMotion().padding(horizontal = 16.dp),
             )
         }
     }

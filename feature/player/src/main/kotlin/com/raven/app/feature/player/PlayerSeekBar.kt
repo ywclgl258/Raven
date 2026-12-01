@@ -94,7 +94,7 @@ internal fun PlayerBottomBar(
 
     Column(
         modifier = modifier.seekBarBackground(uiState.isFullscreen),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         PlayerSeekPreview(previewFrame, scrubPositionMs, isScrubbing, snappedBookmark)
 
