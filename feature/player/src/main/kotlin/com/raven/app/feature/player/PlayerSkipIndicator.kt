@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -26,6 +25,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -89,12 +89,13 @@ internal fun BoxScope.PlayerSkipOverlay(
                             color = colors.inkPrimary,
                         )
                     }
-                    IconButton(
+                    RavenIconButton(
                         onClick = onDismissSkipPrompt,
+                        contentDescription = "忽略跳过提示",
                     ) {
                         Icon(
                             imageVector = RavenIcons.Outlined.Close,
-                            contentDescription = "忽略跳过提示",
+                            contentDescription = null,
                             tint = colors.inkSecondary,
                             modifier = Modifier.size(16.dp),
                         )

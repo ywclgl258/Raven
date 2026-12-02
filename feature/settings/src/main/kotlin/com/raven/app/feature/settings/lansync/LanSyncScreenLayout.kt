@@ -8,11 +8,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.security.TrustedLanPeer
@@ -30,26 +30,28 @@ internal fun LanSyncTopBar(
         title = "局域网多设备同步",
         subtitle = "同一 Wi-Fi 自动发现 · 端到端加密",
         navigationIcon = {
-            IconButton(
+            RavenIconButton(
                 onClick = navigator::navigateBack,
                 modifier = Modifier.testTag("lan_sync_back_button"),
+                contentDescription = "返回",
             ) {
                 Icon(
                     imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }
         },
         actions = {
-            IconButton(
+            RavenIconButton(
                 onClick = onRefreshDiscovery,
                 enabled = !uiState.isBusy,
                 modifier = Modifier.testTag("lan_sync_refresh_button"),
+                contentDescription = "重新扫描设备",
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.Refresh,
-                    contentDescription = "重新扫描设备",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }

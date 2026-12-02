@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +35,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -235,10 +235,10 @@ internal fun AudioControlIcon(
     onClick: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    IconButton(onClick = onClick, enabled = enabled) {
+    RavenIconButton(onClick = onClick, enabled = enabled, contentDescription = label) {
         Icon(
             imageVector = imageVector,
-            contentDescription = label,
+            contentDescription = null,
             tint = if (enabled) colors.inkSecondary else colors.inkTertiary,
         )
     }

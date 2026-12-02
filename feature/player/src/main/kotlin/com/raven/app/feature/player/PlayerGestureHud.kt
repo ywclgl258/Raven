@@ -148,7 +148,7 @@ internal fun PlayerGestureHudOverlay(
             rippleProgress.snapTo(0f)
             rippleProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 480, easing = RavenMotion.HarmonyDecelerationEasing),
+                animationSpec = tween(durationMillis = RavenMotion.HUD_DISMISS_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
             )
         } else {
             rippleProgress.snapTo(0f)

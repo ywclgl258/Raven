@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +23,7 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
@@ -109,10 +109,13 @@ internal fun ReaderBookmarksSheet(
                             iconTint = if (bookmark.page == currentPage) colors.crimson else colors.inkPrimary,
                             onClick = { onJumpToBookmark(bookmark) },
                             trailingContent = {
-                                IconButton(onClick = { onDeleteBookmark(bookmark.id) }) {
+                                RavenIconButton(
+                                    onClick = { onDeleteBookmark(bookmark.id) },
+                                    contentDescription = "删除书签",
+                                ) {
                                     Icon(
                                         imageVector = RavenIcons.Outlined.DeleteOutline,
-                                        contentDescription = "删除书签",
+                                        contentDescription = null,
                                         tint = colors.inkSecondary,
                                         modifier = Modifier.size(18.dp),
                                     )

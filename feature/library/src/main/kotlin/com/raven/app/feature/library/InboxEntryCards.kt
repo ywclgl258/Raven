@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
 import com.raven.app.core.designsystem.component.RavenGalleryCard
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenVideoCard
@@ -66,15 +66,16 @@ internal fun SubscriptionUpdateListRow(
             }
         },
         trailingContent = {
-            IconButton(
+            RavenIconButton(
                 onClick = onMenuClick,
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("inbox_list_menu_${entry.id}"),
+                contentDescription = "更新操作",
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.MoreVert,
-                    contentDescription = "更新操作",
+                    contentDescription = null,
                     tint = colors.inkSecondary,
                     modifier = Modifier.size(18.dp),
                 )
@@ -89,12 +90,13 @@ internal fun BoxScope.InboxCardMenuButton(
     entry: UpdateInboxItem,
     onMenuClick: () -> Unit,
 ) {
-    IconButton(
+    RavenIconButton(
         onClick = onMenuClick,
         modifier = Modifier
             .align(Alignment.TopEnd)
             .size(48.dp)
             .testTag("inbox_menu_${entry.id}"),
+        contentDescription = "更新操作",
     ) {
         Box(
             modifier = Modifier
@@ -105,7 +107,7 @@ internal fun BoxScope.InboxCardMenuButton(
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.MoreVert,
-                contentDescription = "更新操作",
+                contentDescription = null,
                 tint = colors.inkPrimary,
                 modifier = Modifier.size(18.dp),
             )

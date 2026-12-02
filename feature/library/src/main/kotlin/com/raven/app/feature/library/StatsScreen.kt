@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenCollapsingLargeTitleTopBar
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenLargeTitleHeader
 import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.component.rememberRavenLargeTitleCollapseFraction
@@ -96,10 +96,10 @@ fun StatsScreen(
             ambientTint = colors.crimson,
             ambientGlowAlpha = 0.10f,
             navigationIcon = {
-                IconButton(onClick = navigator::navigateBack) {
+                RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
                     Icon(
                         imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = "返回",
+                        contentDescription = null,
                         tint = colors.inkPrimary,
                     )
                 }

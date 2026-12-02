@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenDropdownMenu
 import com.raven.app.core.designsystem.component.RavenDropdownMenuItem
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -54,10 +54,11 @@ internal fun GroupActions(
 ) {
     var menuExpanded by remember(group.key) { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(
+        RavenIconButton(
             onClick = onCheck,
             enabled = !isChecking,
             modifier = Modifier.size(48.dp),
+            contentDescription = if (isChecking) null else "检查整组更新",
         ) {
             if (isChecking) {
                 RavenCircularProgress(
@@ -68,20 +69,21 @@ internal fun GroupActions(
             } else {
                 Icon(
                     imageVector = RavenIcons.Outlined.Refresh,
-                    contentDescription = "检查整组更新",
+                    contentDescription = null,
                     tint = colors.inkSecondary,
                     modifier = Modifier.size(20.dp),
                 )
             }
         }
         Box {
-            IconButton(
+            RavenIconButton(
                 onClick = { menuExpanded = true },
                 modifier = Modifier.size(48.dp),
+                contentDescription = "订阅更多操作",
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.MoreVert,
-                    contentDescription = "订阅更多操作",
+                    contentDescription = null,
                     tint = colors.inkSecondary,
                     modifier = Modifier.size(20.dp),
                 )

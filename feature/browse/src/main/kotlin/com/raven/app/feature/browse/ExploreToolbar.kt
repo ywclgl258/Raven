@@ -6,13 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -52,25 +52,27 @@ internal fun ExploreToolbar(
                     onToggle = onToggleSafeCoverMode,
                 )
             }
-            IconButton(
+            RavenIconButton(
                 onClick = feed.onRefresh,
                 modifier = Modifier.testTag("explore_refresh_button"),
+                contentDescription = "刷新",
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.Refresh,
-                    contentDescription = "刷新",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                     modifier = Modifier.size(22.dp),
                 )
             }
-            IconButton(
+            RavenIconButton(
                 onClick = filters.onClearFilters,
                 enabled = uiState.hasActiveFilter,
                 modifier = Modifier.testTag("explore_reset_filters_button"),
+                contentDescription = "重置筛选",
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.RestartAlt,
-                    contentDescription = "重置筛选",
+                    contentDescription = null,
                     tint = if (uiState.hasActiveFilter) colors.inkPrimary else colors.inkTertiary,
                     modifier = Modifier.size(22.dp),
                 )

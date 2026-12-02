@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.TagRef
@@ -101,7 +102,7 @@ fun GalleryDetailScreen(
     var resolvedAmbientTint by resolvedAmbientTintState
     val topBarAmbientTint by animateColorAsState(
         targetValue = resolvedAmbientTint ?: colors.crimson,
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = 320),
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.PUSH_TRANSITION_DURATION_MS),
         label = "galleryDetailTopBarAmbientTint",
     )
     val stageKey = when {

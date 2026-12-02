@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.ui.Alignment
@@ -14,6 +13,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 
@@ -47,10 +47,10 @@ internal fun BoxScope.DownloadsTopBar(
             ambientTint = colors.crimson,
             ambientGlowAlpha = 0.08f,
             navigationIcon = {
-                IconButton(onClick = navigator::navigateBack) {
+                RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
                     Icon(
                         imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = "返回",
+                        contentDescription = null,
                         tint = colors.inkPrimary,
                     )
                 }
@@ -61,7 +61,7 @@ internal fun BoxScope.DownloadsTopBar(
                     onToggle = { controls.standaloneLayout = activeLayout.toggled() },
                 )
                 if (uiState.items.isNotEmpty()) {
-                    IconButton(
+                    RavenIconButton(
                         onClick = {
                             if (uiState.selectionMode) {
                                 viewModel.clearSelection()
@@ -70,10 +70,11 @@ internal fun BoxScope.DownloadsTopBar(
                             }
                         },
                         modifier = Modifier.testTag("downloads_multi_select_button"),
+                        contentDescription = if (uiState.selectionMode) "退出多选" else "批量整理",
                     ) {
                         Icon(
                             imageVector = RavenIcons.Outlined.Checklist,
-                            contentDescription = if (uiState.selectionMode) "退出多选" else "批量整理",
+                            contentDescription = null,
                             tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
                         )
                     }

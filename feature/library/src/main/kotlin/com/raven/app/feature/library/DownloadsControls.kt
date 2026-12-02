@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 
@@ -31,7 +31,7 @@ internal fun DownloadsPresentationButtons(
     onOpenLayoutSheet: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    IconButton(
+    RavenIconButton(
         onClick = onToggleFilters,
         modifier = Modifier
             .size(48.dp)
@@ -45,14 +45,15 @@ internal fun DownloadsPresentationButtons(
             )
             .border(0.5.dp, colors.hairline, CircleShape)
             .testTag("downloads_filter_toggle_button"),
+        contentDescription = "筛选，已启用 ${uiState.activeExtraFilterCount} 项",
     ) {
         Icon(
             imageVector = RavenIcons.Outlined.FilterList,
-            contentDescription = "筛选，已启用 ${uiState.activeExtraFilterCount} 项",
+            contentDescription = null,
             tint = if (uiState.activeExtraFilterCount > 0) colors.crimson else colors.inkPrimary,
         )
     }
-    IconButton(
+    RavenIconButton(
         onClick = onOpenLayoutSheet,
         modifier = Modifier
             .size(48.dp)
@@ -60,10 +61,11 @@ internal fun DownloadsPresentationButtons(
             .background(colors.surface2)
             .border(0.5.dp, colors.hairline, CircleShape)
             .testTag("downloads_layout_button"),
+        contentDescription = "排列与分组",
     ) {
         Icon(
             imageVector = RavenIcons.AutoMirrored.Sort,
-            contentDescription = "排列与分组",
+            contentDescription = null,
             tint = if (uiState.sort != DownloadSort.RECENT || uiState.groupMode != DownloadGroupMode.NONE) {
                 colors.crimson
             } else {

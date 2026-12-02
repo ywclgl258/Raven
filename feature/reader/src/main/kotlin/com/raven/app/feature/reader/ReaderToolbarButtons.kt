@@ -34,6 +34,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
@@ -115,12 +116,12 @@ internal fun ReaderQuickBarButton(
     val interactionSource = remember { MutableInteractionSource() }
     val tint by animateColorAsState(
         targetValue = if (active) colors.crimson else colors.inkPrimary,
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = 150),
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS),
         label = "readerQuickBtnTint",
     )
     val labelColor by animateColorAsState(
         targetValue = if (active) colors.crimson else colors.inkSecondary,
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = 150),
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS),
         label = "readerQuickBtnLabel",
     )
 

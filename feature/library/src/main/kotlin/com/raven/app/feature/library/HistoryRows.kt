@@ -9,13 +9,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -139,24 +139,26 @@ internal fun HistoryRowTrailing(
         SelectCheckBadge(selected = selected)
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
+            RavenIconButton(
                 onClick = onAddToShelf,
                 modifier = Modifier.size(48.dp),
+                contentDescription = "加入片单",
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.BookmarkAdd,
-                    contentDescription = "加入片单",
+                    contentDescription = null,
                     tint = colors.inkSecondary,
                     modifier = Modifier.size(20.dp),
                 )
             }
-            IconButton(
+            RavenIconButton(
                 onClick = onRemove,
                 modifier = Modifier.size(48.dp),
+                contentDescription = "删除历史",
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.DeleteOutline,
-                    contentDescription = "删除历史",
+                    contentDescription = null,
                     tint = colors.inkTertiary,
                     modifier = Modifier.size(20.dp),
                 )

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +22,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -50,19 +50,23 @@ fun StorageHealthScreen(
         RavenTopBar(
             title = "存储空间体检",
             navigationIcon = {
-                IconButton(onClick = navigator::navigateBack) {
+                RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
                     Icon(
                         imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = "返回",
+                        contentDescription = null,
                         tint = colors.inkPrimary,
                     )
                 }
             },
             actions = {
-                IconButton(onClick = viewModel::refresh, enabled = !state.busy) {
+                RavenIconButton(
+                    onClick = viewModel::refresh,
+                    enabled = !state.busy,
+                    contentDescription = "刷新磁盘占用",
+                ) {
                     Icon(
                         imageVector = RavenIcons.Outlined.Refresh,
-                        contentDescription = "刷新磁盘占用",
+                        contentDescription = null,
                         tint = colors.inkPrimary,
                     )
                 }

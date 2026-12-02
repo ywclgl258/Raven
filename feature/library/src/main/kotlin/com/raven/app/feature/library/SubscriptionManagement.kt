@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenStatusTone
@@ -143,15 +143,20 @@ internal fun SubscriptionsToolbar(uiState: SubscriptionsUiState, viewModel: Subs
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("${uiState.visibleSubscriptionGroups.size} 个标签订阅", modifier = Modifier.weight(1f), color = colors.inkSecondary)
-        IconButton(onClick = onAdd, modifier = Modifier.testTag("subscriptions_add_button")) {
-            Icon(RavenIcons.Outlined.Add, contentDescription = "添加订阅", tint = colors.inkPrimary)
+        RavenIconButton(
+            onClick = onAdd,
+            modifier = Modifier.testTag("subscriptions_add_button"),
+            contentDescription = "添加订阅",
+        ) {
+            Icon(RavenIcons.Outlined.Add, contentDescription = null, tint = colors.inkPrimary)
         }
-        IconButton(
+        RavenIconButton(
             onClick = { viewModel.refreshAllUpdates() },
             enabled = !uiState.refreshProgress.isRefreshing,
             modifier = Modifier.testTag("subscriptions_refresh_button"),
+            contentDescription = "检查更新",
         ) {
-            Icon(RavenIcons.Outlined.Refresh, contentDescription = "检查更新", tint = colors.inkPrimary)
+            Icon(RavenIcons.Outlined.Refresh, contentDescription = null, tint = colors.inkPrimary)
         }
     }
 }

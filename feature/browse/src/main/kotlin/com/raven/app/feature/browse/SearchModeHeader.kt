@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
@@ -23,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
@@ -74,13 +74,14 @@ internal fun SearchModeHeader(
             )
         }
 
-        IconButton(
+        RavenIconButton(
             onClick = { overlays.open(SearchOverlay.OpenLink) },
             modifier = Modifier.testTag("search_open_link_button"),
+            contentDescription = "从链接打开",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.Link,
-                contentDescription = "从链接打开",
+                contentDescription = null,
                 tint = colors.inkPrimary,
             )
         }
@@ -170,15 +171,16 @@ internal fun SearchQueryField(
             },
             trailingContent = {
                 if (uiState.canSaveCurrentSearch) {
-                    IconButton(
+                    RavenIconButton(
                         onClick = { overlays.open(SearchOverlay.SaveSearch) },
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .testTag("search_save_button"),
+                        contentDescription = "保存当前搜索",
                     ) {
                         Icon(
                             imageVector = RavenIcons.Outlined.BookmarkBorder,
-                            contentDescription = "保存当前搜索",
+                            contentDescription = null,
                             tint = colors.inkPrimary,
                             modifier = Modifier.size(20.dp),
                         )

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -35,6 +34,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCollapsingLargeTitleTopBar
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenListDetailItem
 import com.raven.app.core.designsystem.component.RavenListDetailLayout
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
@@ -130,13 +130,14 @@ internal fun BoxScope.SettingsTopBar(
     density: Density,
 ) {
     val topBarBackButton: @Composable () -> Unit = {
-        IconButton(
+        RavenIconButton(
             onClick = navigator::navigateBack,
             modifier = Modifier.testTag("settings_back_button"),
+            contentDescription = "返回",
         ) {
             Icon(
                 imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                contentDescription = "返回",
+                contentDescription = null,
                 tint = colors.inkPrimary,
             )
         }

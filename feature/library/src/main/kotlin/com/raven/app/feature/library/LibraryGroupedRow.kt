@@ -183,7 +183,7 @@ internal fun LibraryMorphGroupedRow(
             hovered || focused -> colors.surface2.copy(alpha = 0.42f)
             else -> Color.Transparent
         },
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = 120),
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.MICRO_TRANSITION_DURATION_MS),
         label = "libraryMorphGroupedRowPressHighlight",
     )
     val iconScaleState = animateFloatAsState(

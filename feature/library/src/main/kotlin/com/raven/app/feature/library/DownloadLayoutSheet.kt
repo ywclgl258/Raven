@@ -20,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,8 +38,10 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 
 @Composable
@@ -89,14 +90,18 @@ internal fun DownloadSectionHeader(
             animationSpec = if (motionReduced) {
                 snap()
             } else {
-                tween(durationMillis = 180, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)
+                tween(durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)
             },
             label = "dlSectionChevronRotation",
         )
-        IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
+        RavenIconButton(
+            onClick = onToggle,
+            modifier = Modifier.size(48.dp),
+            contentDescription = if (section.isCollapsed) "展开${section.title}" else "收起${section.title}",
+        ) {
             Icon(
                 imageVector = RavenIcons.Outlined.ExpandMore,
-                contentDescription = if (section.isCollapsed) "展开${section.title}" else "收起${section.title}",
+                contentDescription = null,
                 tint = colors.inkSecondary,
                 modifier = Modifier.graphicsLayer { rotationZ = chevronRotation.value },
             )

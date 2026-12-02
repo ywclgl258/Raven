@@ -85,6 +85,15 @@ enum class RavenFeedbackEffect(
         endHz = 440f,
         decayExponent = 9.0f,
     ),
+    LONG_PRESS(
+        hapticType = HapticFeedbackType.LongPress,
+        volume = 0.20f,
+        fileName = "sfx_long_press.wav",
+        durationMs = 36,
+        startHz = 420f,
+        endHz = 300f,
+        decayExponent = 7.0f,
+    ),
     FAVORITE(
         hapticType = HapticFeedbackType.Confirm,
         volume = 0.26f,
@@ -197,6 +206,16 @@ object RavenHapticComposer {
         RavenFeedbackEffect.TAB_SWITCH -> RavenHapticCompositionSpec(
             primary = listOf(
                 RavenHapticStep(RavenHapticPrimitive.TICK, scale = 0.42f),
+            ),
+        )
+        RavenFeedbackEffect.LONG_PRESS -> RavenHapticCompositionSpec(
+            primary = listOf(
+                RavenHapticStep(RavenHapticPrimitive.LOW_TICK, scale = 0.58f),
+                RavenHapticStep(RavenHapticPrimitive.THUD, scale = 0.50f, delayMs = 20),
+            ),
+            api30Fallback = listOf(
+                RavenHapticStep(RavenHapticPrimitive.SLOW_RISE, scale = 0.52f),
+                RavenHapticStep(RavenHapticPrimitive.TICK, scale = 0.48f, delayMs = 18),
             ),
         )
         RavenFeedbackEffect.FAVORITE -> RavenHapticCompositionSpec(

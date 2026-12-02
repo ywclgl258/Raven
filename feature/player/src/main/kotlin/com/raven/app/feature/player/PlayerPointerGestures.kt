@@ -4,7 +4,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.State
-import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -17,7 +16,6 @@ internal suspend fun AwaitPointerEventScope.handlePlayerPointer(
     edgeDeadZonePx: Float,
     lockUpDragPx: Float,
     speedStepDragPx: Float,
-    haptic: HapticFeedback,
     feedback: RavenFeedbackController,
     tapMemory: PlayerTapMemory,
     scope: CoroutineScope,
@@ -63,7 +61,7 @@ internal suspend fun AwaitPointerEventScope.handlePlayerPointer(
     // Phase 2A: Long press temporary playback speed with upward lock (-56dp) and
     // horizontal 1.5x / 2.0x / 3.0x speed stepping.
     if (drag.longPressTriggered) {
-        trackPlayerLongPress(input, drag, down, lockUpDragPx, speedStepDragPx, haptic, feedback)
+        trackPlayerLongPress(input, drag, down, lockUpDragPx, speedStepDragPx, feedback)
         return
     }
 

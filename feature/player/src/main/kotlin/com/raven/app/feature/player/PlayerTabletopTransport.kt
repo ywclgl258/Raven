@@ -9,13 +9,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
@@ -35,10 +35,10 @@ internal fun TabletopTransportRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        IconButton(onClick = { onSeekByStep(false) }) {
+        RavenIconButton(onClick = { onSeekByStep(false) }, contentDescription = "快退") {
             Icon(
                 imageVector = RavenIcons.Filled.FastRewind,
-                contentDescription = "快退",
+                contentDescription = null,
                 tint = colors.inkPrimary,
                 modifier = Modifier.size(28.dp),
             )
@@ -64,10 +64,10 @@ internal fun TabletopTransportRow(
                 springPreset = MorphSpringPreset.SNAPPY,
             )
         }
-        IconButton(onClick = { onSeekByStep(true) }) {
+        RavenIconButton(onClick = { onSeekByStep(true) }, contentDescription = "快进") {
             Icon(
                 imageVector = RavenIcons.Filled.FastForward,
-                contentDescription = "快进",
+                contentDescription = null,
                 tint = colors.inkPrimary,
                 modifier = Modifier.size(28.dp),
             )

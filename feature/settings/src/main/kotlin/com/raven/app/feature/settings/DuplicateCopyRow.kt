@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -104,16 +104,17 @@ internal fun DuplicateCopyRow(
             CopySourcePath(colors, copy)
         }
 
-        IconButton(
+        RavenIconButton(
             onClick = { onDeleteCopy(copy) },
             enabled = !isDeleting && deletingIdentityKey == null,
             modifier = Modifier
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .testTag("duplicate_delete_copy_${copy.id}"),
+            contentDescription = "删除副本 ${copy.title}",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.DeleteOutline,
-                contentDescription = "删除副本 ${copy.title}",
+                contentDescription = null,
                 tint = if (isDeleting) colors.inkTertiary else colors.error,
             )
         }

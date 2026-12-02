@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +27,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -78,8 +78,12 @@ internal fun SettingsSearchList(
             searchExpanded = expanded, onSearchExpandedChange = { expanded = it },
             searchPlaceholder = placeholder, frostedFraction = if (expanded) 1f else scrollFraction,
             navigationIcon = {
-                IconButton(onClick = onBack, modifier = Modifier.testTag(backTag)) {
-                    Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回", tint = colors.inkPrimary)
+                RavenIconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag(backTag),
+                    contentDescription = "返回",
+                ) {
+                    Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = null, tint = colors.inkPrimary)
                 }
             },
             actions = actions,

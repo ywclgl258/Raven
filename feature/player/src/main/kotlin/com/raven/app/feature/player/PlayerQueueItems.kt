@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +23,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -91,10 +91,13 @@ internal fun PlayerQueueItems(
                         color = colors.inkSecondary,
                     )
                 }
-                IconButton(onClick = { onRemoveItem(index) }) {
+                RavenIconButton(
+                    onClick = { onRemoveItem(index) },
+                    contentDescription = "从队列移除 ${item.title}",
+                ) {
                     Icon(
                         imageVector = RavenIcons.Outlined.DeleteOutline,
-                        contentDescription = "从队列移除 ${item.title}",
+                        contentDescription = null,
                         tint = colors.inkTertiary,
                     )
                 }

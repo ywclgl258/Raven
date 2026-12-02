@@ -36,10 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -78,7 +76,6 @@ fun RavenVideoCard(
     showMetadata: Boolean = true,
 ) {
     val colors = LocalRavenColors.current
-    val haptic = LocalHapticFeedback.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val durationLabel = remember(item.durationSeconds) { RavenFormatters.formatDuration(item.durationSeconds) }
@@ -104,7 +101,7 @@ fun RavenVideoCard(
                 },
                 onLongClick = onLongClick?.let { callback ->
                     {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        feedback.perform(RavenFeedbackEffect.LONG_PRESS)
                         callback()
                     }
                 },
@@ -283,7 +280,6 @@ fun RavenGalleryCard(
     showCaption: Boolean = true,
 ) {
     val colors = LocalRavenColors.current
-    val haptic = LocalHapticFeedback.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     var resolvedRatio by remember(item.compositeKey) { mutableStateOf<Float?>(null) }
@@ -319,7 +315,7 @@ fun RavenGalleryCard(
                 },
                 onLongClick = onLongClick?.let { callback ->
                     {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        feedback.perform(RavenFeedbackEffect.LONG_PRESS)
                         callback()
                     }
                 },
@@ -429,7 +425,6 @@ fun RavenCompactMediaRow(
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
-    val haptic = LocalHapticFeedback.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isVideo = item.kind == MediaKind.VIDEO
@@ -476,7 +471,7 @@ fun RavenCompactMediaRow(
                 },
                 onLongClick = onLongClick?.let { callback ->
                     {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        feedback.perform(RavenFeedbackEffect.LONG_PRESS)
                         callback()
                     }
                 },

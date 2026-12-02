@@ -36,6 +36,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
@@ -153,7 +154,7 @@ internal fun DetailActionButton(
             active -> colors.crimson
             else -> colors.inkPrimary
         },
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = 160),
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS),
         label = "playerActionIconTint",
     )
 

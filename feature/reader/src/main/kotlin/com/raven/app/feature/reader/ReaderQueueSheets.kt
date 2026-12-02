@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
@@ -63,13 +63,14 @@ internal fun ReaderQueueHeading(session: PlaybackQueueSession, onDismiss: () -> 
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(
+        RavenIconButton(
             onClick = onDismiss,
             modifier = Modifier.size(32.dp),
+            contentDescription = "稍后",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.Close,
-                contentDescription = "稍后",
+                contentDescription = null,
                 tint = colors.inkSecondary,
                 modifier = Modifier.size(18.dp),
             )

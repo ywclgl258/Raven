@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +22,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -41,26 +41,28 @@ internal fun StorageMigrationToolbar(
         title = "存储位置管理",
         subtitle = "私有沙盒与公共目录 SHA-256 校验迁移",
         navigationIcon = {
-            IconButton(
+            RavenIconButton(
                 onClick = navigator::navigateBack,
                 modifier = Modifier.testTag("storage_migration_back_button"),
+                contentDescription = "返回",
             ) {
                 Icon(
                     imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }
         },
         actions = {
-            IconButton(
+            RavenIconButton(
                 onClick = onRefresh,
                 enabled = !uiState.isMigrating,
                 modifier = Modifier.testTag("storage_migration_refresh_button"),
+                contentDescription = "刷新存储状态",
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.Refresh,
-                    contentDescription = "刷新存储状态",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }

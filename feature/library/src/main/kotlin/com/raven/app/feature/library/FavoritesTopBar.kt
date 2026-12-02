@@ -3,7 +3,6 @@ package com.raven.app.feature.library
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -13,6 +12,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFloatingToolbar
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenToolbarAction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -47,10 +47,10 @@ internal fun BoxScope.FavoritesTopBar(
         ambientTint = colors.crimson,
         ambientGlowAlpha = 0.08f,
         navigationIcon = {
-            IconButton(onClick = onBack) {
+            RavenIconButton(onClick = onBack, contentDescription = "返回") {
                 Icon(
                     imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }
@@ -60,24 +60,26 @@ internal fun BoxScope.FavoritesTopBar(
                 layout = activeLayout,
                 onToggle = onToggleLayout,
             )
-            IconButton(
+            RavenIconButton(
                 onClick = { viewModel.toggleSelectionMode() },
                 modifier = Modifier.testTag("favorites_multiselect_button"),
+                contentDescription = "批量管理",
             ) {
                 Icon(
                     imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
-                    contentDescription = "批量管理",
+                    contentDescription = null,
                     tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
                 )
             }
             if (uiState.siteFilter != null && uiState.items.isNotEmpty()) {
-                IconButton(
+                RavenIconButton(
                     onClick = onClearSite,
                     modifier = Modifier.testTag("favorites_clear_site_button"),
+                    contentDescription = "清空当前站点收藏",
                 ) {
                     Icon(
                         imageVector = RavenIcons.Outlined.DeleteOutline,
-                        contentDescription = "清空当前站点收藏",
+                        contentDescription = null,
                         tint = colors.inkSecondary,
                     )
                 }

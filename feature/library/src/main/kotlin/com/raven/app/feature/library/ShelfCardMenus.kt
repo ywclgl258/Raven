@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenDropdownMenu
 import com.raven.app.core.designsystem.component.RavenDropdownMenuItem
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -32,16 +32,17 @@ internal fun ShelfMenu(
     val colors = LocalRavenColors.current
     var menuExpanded by remember(shelf.id) { mutableStateOf(false) }
     Box {
-        IconButton(
+        RavenIconButton(
             onClick = { menuExpanded = true },
             modifier = Modifier
                 .size(48.dp)
                 .ravenBurstFeedback(trigger = shelf.isPinned, burstColor = colors.crimson)
                 .testTag("shelf_card_more_${shelf.id}"),
+            contentDescription = "片单更多操作",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.MoreVert,
-                contentDescription = "片单更多操作",
+                contentDescription = null,
                 tint = colors.inkSecondary,
                 modifier = Modifier.size(20.dp),
             )
@@ -92,15 +93,16 @@ internal fun SmartShelfMenu(
     val colors = LocalRavenColors.current
     var menuExpanded by remember(smart.id) { mutableStateOf(false) }
     Box {
-        IconButton(
+        RavenIconButton(
             onClick = { menuExpanded = true },
             modifier = Modifier
                 .size(48.dp)
                 .testTag("smart_shelf_card_more_${smart.id}"),
+            contentDescription = "智能片单更多操作",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.MoreVert,
-                contentDescription = "智能片单更多操作",
+                contentDescription = null,
                 tint = colors.inkSecondary,
                 modifier = Modifier.size(20.dp),
             )

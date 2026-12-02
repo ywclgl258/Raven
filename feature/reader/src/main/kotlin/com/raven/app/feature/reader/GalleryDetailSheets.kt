@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -16,6 +15,7 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -52,10 +52,13 @@ internal fun PageBookmarksSection(
                     iconTint = colors.crimson,
                     onClick = { onJumpToPage(bookmark.page) },
                     trailingContent = {
-                        IconButton(onClick = { onDeleteBookmark(bookmark.id) }) {
+                        RavenIconButton(
+                            onClick = { onDeleteBookmark(bookmark.id) },
+                            contentDescription = "删除书签",
+                        ) {
                             Icon(
                                 imageVector = RavenIcons.Outlined.DeleteOutline,
-                                contentDescription = "删除书签",
+                                contentDescription = null,
                                 tint = colors.inkSecondary,
                                 modifier = Modifier.size(18.dp),
                             )

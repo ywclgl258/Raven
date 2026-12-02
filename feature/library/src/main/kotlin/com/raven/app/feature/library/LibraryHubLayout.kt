@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
@@ -15,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenCircularProgress
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -48,13 +48,14 @@ internal fun LibraryHubTopBar(
             }
             if ((selectedTab == LibraryHubTab.SHELVES && favoritesSelected) && favoritesViewModel != null) {
                 val favoritesState by favoritesViewModel.uiState.collectAsStateWithLifecycle()
-                IconButton(
+                RavenIconButton(
                     onClick = { favoritesViewModel.toggleSelectionMode() },
                     modifier = Modifier.testTag("favorites_multiselect_button"),
+                    contentDescription = "批量管理",
                 ) {
                     Icon(
                         imageVector = if (favoritesState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
-                        contentDescription = "批量管理",
+                        contentDescription = null,
                         tint = if (favoritesState.selectionMode) colors.crimson else colors.inkPrimary,
                     )
                 }
@@ -125,10 +126,11 @@ internal fun DownloadsSyncButton(viewModel: DownloadsViewModel) {
 @Composable
 internal fun DownloadsSyncButton(syncing: Boolean, onSync: () -> Unit) {
     val colors = LocalRavenColors.current
-    IconButton(
+    RavenIconButton(
         onClick = onSync,
         enabled = !syncing,
         modifier = Modifier.testTag("downloads_sync_disk_button"),
+        contentDescription = if (syncing) null else "同步磁盘离线记录",
     ) {
         if (syncing) {
             RavenCircularProgress(
@@ -139,7 +141,7 @@ internal fun DownloadsSyncButton(syncing: Boolean, onSync: () -> Unit) {
         } else {
             Icon(
                 imageVector = RavenIcons.Outlined.Sync,
-                contentDescription = "同步磁盘离线记录",
+                contentDescription = null,
                 tint = colors.inkPrimary,
             )
         }

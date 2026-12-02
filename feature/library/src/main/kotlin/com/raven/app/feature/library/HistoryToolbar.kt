@@ -2,13 +2,13 @@ package com.raven.app.feature.library
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import androidx.compose.foundation.layout.BoxScope
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
@@ -40,33 +40,35 @@ internal fun BoxScope.HistoryToolbar(
         ambientTint = colors.crimson,
         ambientGlowAlpha = 0.08f,
         navigationIcon = {
-            IconButton(onClick = navigator::navigateBack) {
+            RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
                 Icon(
                     imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }
         },
         actions = {
-            IconButton(
+            RavenIconButton(
                 onClick = { viewModel.toggleSelectionMode() },
                 modifier = Modifier.testTag("history_multiselect_button"),
+                contentDescription = "批量管理",
             ) {
                 Icon(
                     imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
-                    contentDescription = "批量管理",
+                    contentDescription = null,
                     tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
                 )
             }
             if (uiState.totalCount > 0) {
-                IconButton(
+                RavenIconButton(
                     onClick = onClear,
                     modifier = Modifier.testTag("history_clear_button"),
+                    contentDescription = "清空历史",
                 ) {
                     Icon(
                         imageVector = RavenIcons.Outlined.DeleteOutline,
-                        contentDescription = "清空历史",
+                        contentDescription = null,
                         tint = colors.inkSecondary,
                     )
                 }

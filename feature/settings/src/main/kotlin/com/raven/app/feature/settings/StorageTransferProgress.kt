@@ -38,7 +38,7 @@ internal fun MigrationFileProgress(colors: RavenExtendedColors, progress: Migrat
             animationSpec = if (motionReduced) {
                 snap()
             } else {
-                tween(durationMillis = 180, easing = RavenMotion.HarmonyDecelerationEasing)
+                tween(durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)
             },
             label = "storageMigrationProgress",
         )

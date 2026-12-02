@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.ui.Alignment
@@ -18,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -62,10 +62,10 @@ internal fun ShelfDetailContent(
                     title = uiState.title.ifBlank { if (uiState.isSmartShelf) "智能片单" else "片单详情" },
                     subtitle = "${uiState.visibleEntries.size} / ${uiState.totalItemCount} 项 · ${uiState.filterState.viewSort.label}",
                     navigationIcon = {
-                        IconButton(onClick = navigator::navigateBack) {
+                        RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
                             Icon(
                                 imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                                contentDescription = "返回",
+                                contentDescription = null,
                                 tint = colors.inkPrimary,
                             )
                         }

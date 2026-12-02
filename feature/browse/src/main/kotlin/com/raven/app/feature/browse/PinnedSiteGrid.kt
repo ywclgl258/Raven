@@ -24,10 +24,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackController
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import kotlin.math.roundToInt
@@ -43,7 +45,7 @@ internal fun SiteSwitcherReorderablePinnedGrid(
     sites: List<SiteDescriptor>, columns: Int, tiles: SiteTileOptions, reorderEnabled: Boolean,
     onReorder: (List<SiteDescriptor>) -> Unit, onDragOrderChanged: (List<SiteId>?) -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val feedback = LocalRavenFeedback.current
     val density = LocalDensity.current
     val gapPx = remember(density) { with(density) { 8.dp.toPx() } }
     var measuredRowHeightPx by remember(density) { mutableStateOf(with(density) { 56.dp.toPx() }) }
@@ -80,7 +82,7 @@ internal fun SiteSwitcherReorderablePinnedGrid(
                         val dragging = drag.index == flatIndex
                         val dropTarget = drag.target == flatIndex && drag.index != null && !dragging
                         val dragModifier = if (reorderEnabled) {
-                            Modifier.reorderPinnedSite(sites, flatIndex, slots, drag, haptics, onReorder, onDragOrderChanged)
+                            Modifier.reorderPinnedSite(sites, flatIndex, slots, drag, feedback, onReorder, onDragOrderChanged)
                         } else Modifier
                         Box(
                             modifier = Modifier.weight(1f).zIndex(if (dragging) 1f else 0f).graphicsLayer {
@@ -109,7 +111,7 @@ internal fun SiteSwitcherReorderablePinnedGrid(
 }
 
 private fun Modifier.reorderPinnedSite(
-    sites: List<SiteDescriptor>, index: Int, slots: PinnedGridSlots, drag: PinnedSiteDrag, haptics: HapticFeedback,
+    sites: List<SiteDescriptor>, index: Int, slots: PinnedGridSlots, drag: PinnedSiteDrag, feedback: RavenFeedbackController,
     onReorder: (List<SiteDescriptor>) -> Unit, onDragOrderChanged: (List<SiteId>?) -> Unit,
 ) = pointerInput(sites, slots) {
     fun stop() {
@@ -119,7 +121,7 @@ private fun Modifier.reorderPinnedSite(
     detectDragGesturesAfterLongPress(
         onDragStart = {
             drag.start(index)
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            feedback.perform(RavenFeedbackEffect.LONG_PRESS)
             onDragOrderChanged(sites.map { it.id })
         },
         onDrag = { change, amount ->
@@ -131,7 +133,7 @@ private fun Modifier.reorderPinnedSite(
                 val safeFrom = from.coerceIn(sites.indices)
                 val to = slots.target(safeFrom, drag.offset)
                 if (to != safeFrom) {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    feedback.perform(RavenFeedbackEffect.LONG_PRESS)
                     onReorder(SiteOrdering.moveGeneric(sites, safeFrom, to))
                 }
             }

@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFloatingToolbar
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenToolbarAction
@@ -98,8 +99,8 @@ internal fun ImageAlbumContent(
                     title = "单图收藏",
                     subtitle = "共 ${uiState.items.size} / ${uiState.totalCount} 张",
                     navigationIcon = {
-                        IconButton(onClick = navigator::navigateBack) {
-                            Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回", tint = colors.inkPrimary)
+                        RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
+                            Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = null, tint = colors.inkPrimary)
                         }
                     },
                     actions = {
@@ -125,8 +126,18 @@ internal fun ImageAlbumContent(
 
 @Composable
 internal fun ImageFavoritesClearButton(onClick: () -> Unit, enabled: Boolean) {
-    IconButton(onClick, enabled = enabled, modifier = Modifier.testTag("image_favorites_clear_button")) {
-        Icon(RavenIcons.Outlined.DeleteOutline, contentDescription = "清空单图收藏")
+    val iconColors = IconButtonDefaults.iconButtonColors()
+    RavenIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.testTag("image_favorites_clear_button"),
+        contentDescription = "清空单图收藏",
+    ) {
+        Icon(
+            RavenIcons.Outlined.DeleteOutline,
+            contentDescription = null,
+            tint = if (enabled) iconColors.contentColor else iconColors.disabledContentColor,
+        )
     }
 }
 

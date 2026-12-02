@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -19,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -89,13 +89,14 @@ internal fun BackupTopBar(navigator: SettingsNavigator, colors: RavenExtendedCol
         title = "加密备份与恢复",
         subtitle = "RVNBK01 原生 · 兼容 R34VBK01 导入",
         navigationIcon = {
-            IconButton(
+            RavenIconButton(
                 onClick = navigator::navigateBack,
                 modifier = Modifier.testTag("backup_restore_back_button"),
+                contentDescription = "返回",
             ) {
                 Icon(
                     imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }

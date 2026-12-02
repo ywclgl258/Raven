@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -38,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.computeExpandingSearchWidthPx
@@ -177,11 +177,9 @@ internal fun InlineSearchToggleButton(
     onClick: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val searchBtnInteraction = remember { MutableInteractionSource() }
-    IconButton(
+    RavenIconButton(
         onClick = onClick,
         enabled = enabled,
-        interactionSource = searchBtnInteraction,
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -198,8 +196,9 @@ internal fun InlineSearchToggleButton(
                     Modifier
                 },
             )
-            .ravenSquashPress(interactionSource = searchBtnInteraction)
+            .ravenSquashPress(enabled = enabled)
             .testTag(searchButtonTestTag),
+        contentDescription = "搜索",
     ) {
         Box(contentAlignment = Alignment.Center) {
             RavenMorphIcon(
@@ -208,7 +207,7 @@ internal fun InlineSearchToggleButton(
                 size = 20.dp,
                 strokeWidth = 1.9.dp,
                 springPreset = MorphSpringPreset.SNAPPY,
-                contentDescription = "搜索",
+                contentDescription = null,
             )
             if (query.isNotBlank()) {
                 Box(

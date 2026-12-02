@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenDangerButton
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenTextButton
@@ -107,10 +107,10 @@ internal fun LibrarySelectionActionBar(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             leadingIcon = RavenIcons.Outlined.BookmarkBorder,
         )
-        IconButton(onClick = onClearSelection) {
+        RavenIconButton(onClick = onClearSelection, contentDescription = "退出多选") {
             Icon(
                 imageVector = RavenIcons.Outlined.Close,
-                contentDescription = "退出多选",
+                contentDescription = null,
                 tint = colors.inkSecondary,
             )
         }

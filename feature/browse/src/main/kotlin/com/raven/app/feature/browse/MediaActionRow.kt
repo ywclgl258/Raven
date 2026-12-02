@@ -40,6 +40,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 
@@ -92,7 +93,7 @@ internal fun BrowseMorphGroupedRow(
             hovered || focused -> colors.surface2.copy(alpha = 0.42f)
             else -> Color.Transparent
         },
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = 120),
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.MICRO_TRANSITION_DURATION_MS),
         label = "browseMorphGroupedRowBackdrop",
     )
 

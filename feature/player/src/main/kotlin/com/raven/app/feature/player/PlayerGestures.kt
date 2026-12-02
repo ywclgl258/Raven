@@ -10,7 +10,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -50,7 +49,6 @@ internal fun PlayerGestureLayer(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
     val feedback = LocalRavenFeedback.current
     val edgeDeadZonePx = with(density) { EDGE_DEAD_ZONE_DP.dp.toPx() }
     val lockUpDragPx = with(density) { LONG_PRESS_LOCK_UP_DRAG_DP.dp.toPx() }
@@ -75,7 +73,7 @@ internal fun PlayerGestureLayer(
             .pointerInput(edgeDeadZonePx, lockUpDragPx, speedStepDragPx) {
                 awaitEachGesture {
                     handlePlayerPointer(
-                        input, edgeDeadZonePx, lockUpDragPx, speedStepDragPx, haptic, feedback, tapMemory,
+                        input, edgeDeadZonePx, lockUpDragPx, speedStepDragPx, feedback, tapMemory,
                         scope,
                     )
                 }

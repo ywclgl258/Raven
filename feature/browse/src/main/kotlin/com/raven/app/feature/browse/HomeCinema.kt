@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -24,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
@@ -31,9 +31,7 @@ import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFracti
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
@@ -150,7 +148,6 @@ internal fun HomeTopBarActions(
     onToggleSafeCoverMode: (() -> Unit)?,
     onQuickPreferences: () -> Unit,
 ) {
-    val feedback = LocalRavenFeedback.current
     val colors = LocalRavenColors.current
     if (onToggleSafeCoverMode != null) {
         BossKeyTopBarButton(
@@ -158,30 +155,26 @@ internal fun HomeTopBarActions(
             onToggle = onToggleSafeCoverMode,
         )
     }
-    IconButton(
-        onClick = {
-            feedback.perform(RavenFeedbackEffect.TAP)
-            onQuickPreferences()
-        },
+    RavenIconButton(
+        onClick = onQuickPreferences,
         modifier = Modifier.testTag("home_site_functions_button"),
+        contentDescription = "站点快捷偏好",
     ) {
         Icon(
             imageVector = RavenIcons.Outlined.Tune,
-            contentDescription = "站点快捷偏好",
+            contentDescription = null,
             tint = colors.inkPrimary,
             modifier = Modifier.size(22.dp),
         )
     }
-    IconButton(
-        onClick = {
-            feedback.perform(RavenFeedbackEffect.TAP)
-            navigator.openSearch()
-        },
+    RavenIconButton(
+        onClick = { navigator.openSearch() },
         modifier = Modifier.testTag("home_search_button"),
+        contentDescription = "搜索",
     ) {
         Icon(
             imageVector = RavenIcons.Outlined.Search,
-            contentDescription = "搜索",
+            contentDescription = null,
             tint = colors.inkPrimary,
             modifier = Modifier.size(22.dp),
         )

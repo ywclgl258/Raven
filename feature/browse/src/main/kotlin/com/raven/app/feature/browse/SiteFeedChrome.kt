@@ -9,13 +9,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenLanguageBar
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -37,22 +37,24 @@ internal fun SiteFeedTopBar(
         subtitle = uiState.subtitle,
         showBottomHairline = !uiState.supportsLanguageFilter && uiState.availableSorts.size <= 1,
         navigationIcon = {
-            IconButton(
+            RavenIconButton(
                 onClick = navigator::navigateBack,
                 modifier = Modifier.testTag("site_feed_back_button"),
+                contentDescription = "返回",
             ) {
                 Icon(
                     imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }
         },
         actions = {
             if (uiState.canSubscribe) {
-                IconButton(
+                RavenIconButton(
                     onClick = onToggleSubscribe,
                     modifier = Modifier.testTag("site_feed_subscribe_button"),
+                    contentDescription = if (uiState.isSubscribed) "取消订阅" else "订阅此标签",
                 ) {
                     Icon(
                         imageVector = if (uiState.isSubscribed) {
@@ -60,20 +62,21 @@ internal fun SiteFeedTopBar(
                         } else {
                             RavenIcons.Outlined.NotificationsNone
                         },
-                        contentDescription = if (uiState.isSubscribed) "取消订阅" else "订阅此标签",
+                        contentDescription = null,
                         tint = if (uiState.isSubscribed) colors.crimson else colors.inkPrimary,
                         modifier = Modifier.size(22.dp),
                     )
                 }
             }
             if (uiState.availableSorts.size > 1) {
-                IconButton(
+                RavenIconButton(
                     onClick = { showSortSheet.value = true },
                     modifier = Modifier.testTag("site_feed_sort_button"),
+                    contentDescription = "排序",
                 ) {
                     Icon(
                         imageVector = RavenIcons.AutoMirrored.Sort,
-                        contentDescription = "排序",
+                        contentDescription = null,
                         tint = if (uiState.selectedSort != FeedSort.DEFAULT) colors.crimson else colors.inkPrimary,
                         modifier = Modifier.size(22.dp),
                     )

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +22,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGalleryCard
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -95,28 +95,30 @@ private fun FavoriteWaterfallActions(
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(
+        RavenIconButton(
             onClick = onAddToShelf,
             modifier = Modifier
                 .size(48.dp)
                 .testTag("favorites_waterfall_shelf_${fav.compositeKey}"),
+            contentDescription = "加入片单",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.BookmarkAdd,
-                contentDescription = "加入片单",
+                contentDescription = null,
                 tint = colors.inkSecondary,
                 modifier = Modifier.size(20.dp),
             )
         }
-        IconButton(
+        RavenIconButton(
             onClick = onRemove,
             modifier = Modifier
                 .size(48.dp)
                 .testTag("favorites_waterfall_delete_${fav.compositeKey}"),
+            contentDescription = "取消收藏",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.DeleteOutline,
-                contentDescription = "取消收藏",
+                contentDescription = null,
                 tint = colors.inkTertiary,
                 modifier = Modifier.size(20.dp),
             )
@@ -170,13 +172,14 @@ internal fun FavoriteShortWaterfallCard(
         if (selectionMode) {
             SelectCheckBadge(selected = selected)
         } else {
-            IconButton(
+            RavenIconButton(
                 onClick = onRemove,
                 modifier = Modifier.size(48.dp),
+                contentDescription = "取消收藏",
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.DeleteOutline,
-                    contentDescription = "取消收藏",
+                    contentDescription = null,
                     tint = colors.inkTertiary,
                     modifier = Modifier.size(20.dp),
                 )

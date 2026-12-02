@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -67,7 +67,7 @@ internal fun ShelfDetailSearch(
                 size = RavenButtonSize.Small,
             )
         }
-        IconButton(
+        RavenIconButton(
             onClick = { controls.showFilters = !controls.showFilters },
             modifier = Modifier
                 .size(48.dp)
@@ -81,10 +81,11 @@ internal fun ShelfDetailSearch(
                 )
                 .border(0.5.dp, colors.hairline, CircleShape)
                 .testTag("shelf_toggle_filters_button"),
+        contentDescription = "展开筛选",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.FilterList,
-                contentDescription = "展开筛选",
+                contentDescription = null,
                 tint = if (uiState.filterState.hasActiveFilters) colors.crimson else colors.inkPrimary,
             )
         }

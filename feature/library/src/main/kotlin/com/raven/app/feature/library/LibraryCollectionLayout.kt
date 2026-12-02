@@ -1,10 +1,10 @@
 package com.raven.app.feature.library
 
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -28,9 +28,10 @@ internal fun LibraryCollectionLayoutButton(
     } else {
         LibraryCollectionLayout.WATERFALL.label
     }
-    IconButton(
+    RavenIconButton(
         onClick = onToggle,
         modifier = modifier.testTag("library_collection_layout_toggle"),
+        contentDescription = "切换为$nextLabel 展示",
     ) {
         RavenMorphIcon(
             glyph = if (layout == LibraryCollectionLayout.WATERFALL) {
@@ -38,7 +39,7 @@ internal fun LibraryCollectionLayoutButton(
             } else {
                 RavenMorphIcons.GridView
             },
-            contentDescription = "切换为$nextLabel 展示",
+            contentDescription = null,
             tint = colors.inkPrimary,
             size = 22.dp,
             springPreset = MorphSpringPreset.SNAPPY,

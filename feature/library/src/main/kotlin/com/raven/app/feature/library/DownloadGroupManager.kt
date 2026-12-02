@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -66,17 +66,19 @@ internal fun DownloadGroupRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(
+        RavenIconButton(
             onClick = { onRename(group) },
             modifier = Modifier.testTag("rename_group_${group.name}"),
+            contentDescription = "重命名${group.name}",
         ) {
-            Icon(RavenIcons.Outlined.Edit, contentDescription = "重命名${group.name}", tint = colors.inkSecondary)
+            Icon(RavenIcons.Outlined.Edit, contentDescription = null, tint = colors.inkSecondary)
         }
-        IconButton(
+        RavenIconButton(
             onClick = { onClear(group) },
             modifier = Modifier.testTag("clear_group_${group.name}"),
+            contentDescription = "移除分组${group.name}",
         ) {
-            Icon(RavenIcons.Outlined.DeleteOutline, contentDescription = "移除分组${group.name}", tint = colors.error)
+            Icon(RavenIcons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error)
         }
     }
 }

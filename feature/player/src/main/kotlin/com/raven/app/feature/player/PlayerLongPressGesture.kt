@@ -1,8 +1,6 @@
 package com.raven.app.feature.player
 
 import androidx.compose.runtime.State
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -16,7 +14,6 @@ internal suspend fun AwaitPointerEventScope.trackPlayerLongPress(
     down: PointerInputChange,
     lockUpDragPx: Float,
     speedStepDragPx: Float,
-    haptic: HapticFeedback,
     feedback: RavenFeedbackController,
 ) {
     var lockedByUpDrag = false
@@ -32,8 +29,7 @@ internal suspend fun AwaitPointerEventScope.trackPlayerLongPress(
                 val lpDy = primary.position.y - drag.longPressAnchor.y
                 if (!lockedByUpDrag && shouldLockLongPressSpeed(lpDy, lockUpDragPx)) {
                     lockedByUpDrag = true
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    feedback.perform(RavenFeedbackEffect.TOGGLE_ON)
+                    feedback.perform(RavenFeedbackEffect.LONG_PRESS)
                     input.value.onLongPressLock()
                 }
                 val nextSpeed = resolveLongPressSpeedStep(

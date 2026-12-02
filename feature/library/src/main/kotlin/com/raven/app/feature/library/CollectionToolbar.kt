@@ -1,11 +1,11 @@
 package com.raven.app.feature.library
 
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -23,24 +23,26 @@ internal fun CollectionActions(
         CollectionTab.DOWNLOADS -> DownloadsSyncButton(downloadsState.isSyncingDisk, downloadsViewModel::syncFromDisk)
 
         CollectionTab.FAVORITES -> {
-            IconButton(
+            RavenIconButton(
                 onClick = { favoritesViewModel.toggleSelectionMode() },
                 modifier = Modifier.testTag("favorites_multiselect_button"),
+                contentDescription = "批量管理",
             ) {
                 Icon(
                     imageVector = if (favoritesState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
-                    contentDescription = "批量管理",
+                    contentDescription = null,
                     tint = if (favoritesState.selectionMode) colors.crimson else colors.inkPrimary,
                 )
             }
             if (favoritesState.siteFilter != null && favoritesState.items.isNotEmpty()) {
-                IconButton(
+                RavenIconButton(
                     onClick = { controls.showClearSiteConfirm = true },
                     modifier = Modifier.testTag("favorites_clear_site_button"),
+                    contentDescription = "清空当前站点收藏",
                 ) {
                     Icon(
                         imageVector = RavenIcons.Outlined.DeleteOutline,
-                        contentDescription = "清空当前站点收藏",
+                        contentDescription = null,
                         tint = colors.inkSecondary,
                     )
                 }
@@ -69,13 +71,14 @@ internal fun CollectionToolbar(
             append(" · 收藏 ${favoritesState.totalCount}")
         },
         navigationIcon = {
-            IconButton(
+            RavenIconButton(
                 onClick = navigator::navigateBack,
                 modifier = Modifier.testTag("downloads_favorites_back_button"),
+                contentDescription = "返回",
             ) {
                 Icon(
                     imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }

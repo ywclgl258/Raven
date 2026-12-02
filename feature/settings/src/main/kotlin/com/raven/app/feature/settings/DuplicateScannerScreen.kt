@@ -7,13 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -115,25 +115,27 @@ fun DuplicateScannerScreenContent(
             title = "重复漫画检查",
             subtitle = "逐页 SHA-256 精确指纹比对",
             navigationIcon = {
-                IconButton(
+                RavenIconButton(
                     onClick = navigator::navigateBack,
                     modifier = Modifier.testTag("duplicate_scanner_back_button"),
+                    contentDescription = "返回",
                 ) {
                     Icon(
                         imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = "返回",
+                        contentDescription = null,
                         tint = colors.inkPrimary,
                     )
                 }
             },
             actions = {
-                IconButton(
+                RavenIconButton(
                     onClick = if (uiState.isScanning) onCancelScan else onRescan,
                     modifier = Modifier.testTag("duplicate_scanner_rescan_button"),
+                    contentDescription = if (uiState.isScanning) "停止扫描" else "重新扫描",
                 ) {
                     Icon(
                         imageVector = if (uiState.isScanning) RavenIcons.Outlined.Close else RavenIcons.Outlined.Refresh,
-                        contentDescription = if (uiState.isScanning) "停止扫描" else "重新扫描",
+                        contentDescription = null,
                         tint = colors.inkPrimary,
                     )
                 }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 
@@ -121,22 +121,23 @@ private fun LocalLibraryStandaloneTopBar(
         ambientTint = colors.crimson,
         ambientGlowAlpha = 0.08f,
         navigationIcon = {
-            IconButton(onClick = navigator::navigateBack) {
+            RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
                 Icon(
                     imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }
         },
         actions = {
-            IconButton(
+            RavenIconButton(
                 onClick = viewModel::toggleSelectionMode,
                 modifier = Modifier.testTag("local_library_multiselect_button"),
+                contentDescription = "批量管理",
             ) {
                 Icon(
                     imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
-                    contentDescription = "批量管理",
+                    contentDescription = null,
                     tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
                 )
             }
@@ -176,13 +177,14 @@ private fun LocalLibraryEmbeddedHeader(
             )
         },
         trailingActions = {
-            IconButton(
+            RavenIconButton(
                 onClick = onToggleSelectionMode,
                 modifier = Modifier.testTag("local_library_multiselect_button"),
+                contentDescription = "批量管理",
             ) {
                 Icon(
                     imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
-                    contentDescription = "批量管理",
+                    contentDescription = null,
                     tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
                 )
             }

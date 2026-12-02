@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -17,6 +16,7 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.TagTranslationEntry
 import androidx.compose.foundation.lazy.LazyListScope
@@ -107,15 +107,16 @@ internal fun LazyListScope.customTranslations(
                             onEdit(entry)
                         },
                         trailingContent = {
-                            IconButton(
+                            RavenIconButton(
                                 onClick = { onDelete(entry) },
                                 modifier = Modifier
                                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     .testTag("tag_dictionary_delete_${entry.qualifiedSlug}"),
+                                contentDescription = "删除 ${entry.qualifiedSlug}",
                             ) {
                                 Icon(
                                     imageVector = RavenIcons.Outlined.DeleteOutline,
-                                    contentDescription = "删除 ${entry.qualifiedSlug}",
+                                    contentDescription = null,
                                     tint = colors.error,
                                 )
                             }

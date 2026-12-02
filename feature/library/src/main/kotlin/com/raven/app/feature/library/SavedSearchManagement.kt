@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.SavedSearch
@@ -80,15 +80,16 @@ internal fun SavedSearchRow(
                 )
             }
         }
-        IconButton(
+        RavenIconButton(
             onClick = { onDelete(saved) },
             modifier = Modifier
                 .size(48.dp)
                 .testTag("delete_saved_search_${saved.id}"),
+            contentDescription = "删除保存的搜索",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.DeleteOutline,
-                contentDescription = "删除保存的搜索",
+                contentDescription = null,
                 tint = colors.error,
                 modifier = Modifier.size(20.dp),
             )

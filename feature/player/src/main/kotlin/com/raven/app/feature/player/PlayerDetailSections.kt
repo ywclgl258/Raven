@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
@@ -62,13 +62,14 @@ internal fun PlayerQueueHeading(queue: PlayerQueueUiState, onEndQueue: () -> Uni
                 RavenStatusPill(text = "纯离线", tone = RavenStatusTone.SUCCESS)
             }
         }
-        IconButton(
+        RavenIconButton(
             onClick = onEndQueue,
             modifier = Modifier.size(32.dp),
+            contentDescription = "结束队列",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.Close,
-                contentDescription = "结束队列",
+                contentDescription = null,
                 tint = colors.inkTertiary,
                 modifier = Modifier.size(18.dp),
             )

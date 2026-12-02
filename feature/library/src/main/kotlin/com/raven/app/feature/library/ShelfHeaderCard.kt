@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
@@ -68,17 +68,18 @@ internal fun ShelfHeaderButtons(
             maxLines = 2,
         )
 
-        IconButton(
+        RavenIconButton(
             onClick = onOpenOfflinePrep,
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
                 .background(colors.surface2)
                 .border(0.5.dp, colors.hairline, CircleShape),
+            contentDescription = "离线准备",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.CloudDownload,
-                contentDescription = "离线准备",
+                contentDescription = null,
                 tint = colors.inkPrimary,
                 modifier = Modifier.size(20.dp),
             )

@@ -10,13 +10,13 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
@@ -39,23 +39,25 @@ internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewMo
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     if (uiState.detail != null) {
-        IconButton(
+        RavenIconButton(
             onClick = openWorkDetail,
             modifier = Modifier.testTag(ReaderTestTags.READER_OPEN_DETAIL),
+            contentDescription = "返回作品详情",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.Info,
-                contentDescription = "返回作品详情",
+                contentDescription = null,
                 tint = colors.inkPrimary,
             )
         }
-        IconButton(
+        RavenIconButton(
             onClick = {
                 feedback.perform(
                     if (uiState.isCurrentPageBookmarked) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
                 )
                 viewModel.toggleCurrentPageBookmark()
             },
+            contentDescription = if (uiState.isCurrentPageBookmarked) "取消书签" else "添加书签",
         ) {
             RavenMorphToggleIcon(
                 active = uiState.isCurrentPageBookmarked,
@@ -65,11 +67,11 @@ internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewMo
                 inactiveTint = colors.inkPrimary,
                 size = 24.dp,
                 springPreset = MorphSpringPreset.SNAPPY,
-                contentDescription = if (uiState.isCurrentPageBookmarked) "取消书签" else "添加书签",
+                contentDescription = null,
             )
         }
 
-        IconButton(
+        RavenIconButton(
             onClick = {
                 feedback.perform(
                     if (uiState.isCurrentPageImageFavorited) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
@@ -77,6 +79,7 @@ internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewMo
                 viewModel.toggleCurrentPageImageFavorite()
             },
             modifier = Modifier.ravenBurstFeedback(trigger = uiState.isCurrentPageImageFavorited),
+            contentDescription = if (uiState.isCurrentPageImageFavorited) "取消收藏单图" else "收藏单图",
         ) {
             RavenMorphToggleIcon(
                 active = uiState.isCurrentPageImageFavorited,
@@ -86,7 +89,7 @@ internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewMo
                 inactiveTint = colors.inkPrimary,
                 size = 24.dp,
                 springPreset = MorphSpringPreset.BOUNCY,
-                contentDescription = if (uiState.isCurrentPageImageFavorited) "取消收藏单图" else "收藏单图",
+                contentDescription = null,
             )
         }
     }
@@ -123,10 +126,10 @@ internal fun BoxScope.ReaderTopChrome(
             subtitle = subtitle,
             frosted = true,
             navigationIcon = {
-                IconButton(onClick = navigator::navigateBack) {
+                RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
                     Icon(
                         imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = "返回",
+                        contentDescription = null,
                         tint = colors.inkPrimary,
                     )
                 }

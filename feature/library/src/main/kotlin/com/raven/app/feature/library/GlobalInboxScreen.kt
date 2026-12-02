@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenCircularProgress
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.UpdateInboxItem
@@ -56,10 +56,11 @@ internal fun InboxToolbar(
             color = if (uiState.unreadCount > 0) colors.crimson else colors.inkTertiary,
             modifier = Modifier.weight(1f),
         )
-        IconButton(
+        RavenIconButton(
             onClick = { viewModel.refreshAllUpdates() },
             enabled = !uiState.refreshProgress.isRefreshing,
             modifier = Modifier.testTag("inbox_refresh_all_button"),
+            contentDescription = if (uiState.refreshProgress.isRefreshing) null else "检查订阅更新",
         ) {
             if (uiState.refreshProgress.isRefreshing) {
                 RavenCircularProgress(
@@ -70,19 +71,20 @@ internal fun InboxToolbar(
             } else {
                 Icon(
                     imageVector = RavenIcons.Outlined.Refresh,
-                    contentDescription = "检查订阅更新",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }
         }
         if (uiState.inboxItems.any { !it.isRead }) {
-            IconButton(
+            RavenIconButton(
                 onClick = viewModel::markAllRead,
                 modifier = Modifier.testTag("inbox_mark_all_read_button"),
+                contentDescription = "全部标为已读",
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.DoneAll,
-                    contentDescription = "全部标为已读",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }

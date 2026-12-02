@@ -107,6 +107,8 @@ object RavenMotion {
     const val PUSH_TRANSITION_DURATION_MS: Int = 320
     const val POP_TRANSITION_DURATION_MS: Int = 280
     const val CHIP_TRANSITION_DURATION_MS: Int = 180
+    const val MICRO_TRANSITION_DURATION_MS: Int = 120
+    const val HUD_DISMISS_DURATION_MS: Int = 480
     const val IMAGE_CROSSFADE_MILLIS: Int = 220
 
     /**

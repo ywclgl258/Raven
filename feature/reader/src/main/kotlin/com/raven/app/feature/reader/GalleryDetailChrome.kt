@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -26,6 +25,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -81,20 +81,23 @@ internal fun BoxScope.GalleryDetailTopBar(
         ambientTint = if (stageKey == 3 && resolvedAmbientTint != null) topBarAmbientTint else null,
         ambientGlowAlpha = 0.12f,
         navigationIcon = {
-            IconButton(onClick = navigator::navigateBack) {
+            RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
                 Icon(
                     imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }
         },
         actions = {
             if (!uiState.isLocal) {
-                IconButton(onClick = { viewModel.loadDetail(forceRefresh = true) }) {
+                RavenIconButton(
+                    onClick = { viewModel.loadDetail(forceRefresh = true) },
+                    contentDescription = "刷新",
+                ) {
                     Icon(
                         imageVector = RavenIcons.Outlined.Refresh,
-                        contentDescription = "刷新",
+                        contentDescription = null,
                         tint = colors.inkPrimary,
                     )
                 }

@@ -14,13 +14,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
@@ -46,13 +46,14 @@ internal fun AuthToolbar(
         },
         subtitle = "安全隔离会话 · 已启用防截屏保护",
         navigationIcon = {
-            IconButton(
+            RavenIconButton(
                 onClick = onClose,
                 modifier = Modifier.testTag("site_auth_close_button"),
+                contentDescription = if (verificationMode == VerificationMode.CHALLENGE) "取消验证" else "取消登录",
             ) {
                 Icon(
                     imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = if (verificationMode == VerificationMode.CHALLENGE) "取消验证" else "取消登录",
+                    contentDescription = null,
                     tint = colors.inkPrimary,
                 )
             }

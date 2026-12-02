@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -14,6 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
@@ -47,11 +47,12 @@ private fun PlayerTimelineModeActions(
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_BOTTOM_QUALITY_PILL),
     )
 
-    IconButton(
+    RavenIconButton(
         onClick = onToggleFullscreen,
         modifier = Modifier
             .ravenSquashPress()
             .testTag(PlayerTestTags.PLAYER_FULLSCREEN_BUTTON),
+        contentDescription = if (uiState.isFullscreen) "退出全屏" else "全屏",
     ) {
         RavenMorphIcon(
             glyph = if (uiState.isFullscreen) {
@@ -59,7 +60,7 @@ private fun PlayerTimelineModeActions(
             } else {
                 RavenMorphIcons.FullscreenEnter
             },
-            contentDescription = if (uiState.isFullscreen) "退出全屏" else "全屏",
+            contentDescription = null,
             tint = colors.inkPrimary,
             size = 24.dp,
             springPreset = MorphSpringPreset.SNAPPY,
@@ -86,11 +87,16 @@ internal fun PlayerTimelineActions(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconButton(
+        RavenIconButton(
             onClick = onTogglePlayPause,
             modifier = Modifier
                 .ravenSquashPress()
                 .testTag(PlayerTestTags.PLAYER_PLAY_PAUSE),
+            contentDescription = when {
+                uiState.isEnded -> "重新播放"
+                uiState.isPlaying -> "暂停"
+                else -> "播放"
+            },
         ) {
             RavenMorphIcon(
                 glyph = when {
@@ -98,11 +104,7 @@ internal fun PlayerTimelineActions(
                     uiState.isPlaying -> RavenMorphIcons.Pause
                     else -> RavenMorphIcons.Play
                 },
-                contentDescription = when {
-                    uiState.isEnded -> "重新播放"
-                    uiState.isPlaying -> "暂停"
-                    else -> "播放"
-                },
+                contentDescription = null,
                 tint = colors.inkPrimary,
                 size = 24.dp,
                 springPreset = MorphSpringPreset.SNAPPY,

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -62,15 +62,16 @@ internal fun RowScope.PlayerHeaderActions(
         )
     }
 
-    IconButton(
+    RavenIconButton(
         onClick = onToggleLock,
         modifier = Modifier
             .ravenSquashPress()
             .testTag(PlayerTestTags.PLAYER_LOCK_BUTTON),
+        contentDescription = "锁屏",
     ) {
         RavenMorphIcon(
             glyph = if (uiState.isLocked) RavenMorphIcons.LockClosed else RavenMorphIcons.LockOpen,
-            contentDescription = "锁屏",
+            contentDescription = null,
             tint = colors.inkPrimary,
             size = 20.dp,
             springPreset = MorphSpringPreset.SNAPPY,
@@ -78,30 +79,32 @@ internal fun RowScope.PlayerHeaderActions(
     }
 
     if (supportsPip) {
-        IconButton(
+        RavenIconButton(
             onClick = onRequestPip,
             modifier = Modifier
                 .ravenSquashPress()
                 .testTag(PlayerTestTags.PLAYER_PIP_BUTTON),
+            contentDescription = "画中画",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.PictureInPictureAlt,
-                contentDescription = "画中画",
+                contentDescription = null,
                 tint = colors.inkPrimary,
                 modifier = Modifier.size(20.dp),
             )
         }
     }
 
-    IconButton(
+    RavenIconButton(
         onClick = onOpenSettingsSheet,
         modifier = Modifier
             .ravenSquashPress()
             .testTag(PlayerTestTags.PLAYER_MORE_BUTTON),
+        contentDescription = "播放设置",
     ) {
         Icon(
             imageVector = RavenIcons.Outlined.Tune,
-            contentDescription = "播放设置",
+            contentDescription = null,
             tint = colors.inkPrimary,
             modifier = Modifier.size(21.dp),
         )
@@ -147,13 +150,14 @@ internal fun PlayerTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        IconButton(
+        RavenIconButton(
             onClick = onBackClick,
             modifier = Modifier.ravenSquashPress(),
+            contentDescription = "返回",
         ) {
             Icon(
                 imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                contentDescription = "返回",
+                contentDescription = null,
                 tint = colors.inkPrimary,
             )
         }

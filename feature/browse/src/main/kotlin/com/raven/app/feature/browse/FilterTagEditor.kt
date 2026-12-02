@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +25,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -50,17 +50,18 @@ internal fun TagInput(
             onDone = { if (inputValue.isNotBlank()) onAddTag(inputValue) },
             modifier = Modifier.weight(1f),
         )
-        IconButton(
+        RavenIconButton(
             onClick = { if (inputValue.isNotBlank()) onAddTag(inputValue) },
             enabled = inputValue.isNotBlank(),
             modifier = Modifier
                 .size(48.dp)
                 .clip(RavenShapes.ControlShape)
                 .background(if (inputValue.isNotBlank()) colors.primaryCtaContainer else colors.surface2),
+            contentDescription = "添加标签",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.Add,
-                contentDescription = "添加标签",
+                contentDescription = null,
                 tint = if (inputValue.isNotBlank()) colors.primaryCtaInk else colors.inkTertiary,
             )
         }

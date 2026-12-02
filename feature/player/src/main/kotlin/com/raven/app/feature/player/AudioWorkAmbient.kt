@@ -20,6 +20,7 @@ import coil3.toBitmap
 import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.extractAmbientCoverColor
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CancellationException
@@ -38,7 +39,7 @@ internal fun rememberAudioTint(ui: AudioWorkUiState): Color? {
     )
     val animatedAmbientTint by animateColorAsState(
         targetValue = extractedAmbientColor ?: colors.crimson,
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = 320),
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.PUSH_TRANSITION_DURATION_MS),
         label = "audioWorkTopBarAmbientTint",
     )
     val effectiveAmbientTint = if (extractedAmbientColor != null) animatedAmbientTint else null

@@ -4,12 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -24,26 +24,28 @@ internal fun ShelfMoveButtons(
 ) {
     val colors = LocalRavenColors.current
     if (canMoveUp || canMoveDown) {
-        IconButton(
+        RavenIconButton(
             onClick = onMoveUp,
             enabled = canMoveUp,
             modifier = Modifier.size(48.dp),
+            contentDescription = "上移",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.KeyboardArrowUp,
-                contentDescription = "上移",
+                contentDescription = null,
                 tint = if (canMoveUp) colors.inkSecondary else colors.inkTertiary.copy(alpha = 0.35f),
                 modifier = Modifier.size(20.dp),
             )
         }
-        IconButton(
+        RavenIconButton(
             onClick = onMoveDown,
             enabled = canMoveDown,
             modifier = Modifier.size(48.dp),
+            contentDescription = "下移",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.KeyboardArrowDown,
-                contentDescription = "下移",
+                contentDescription = null,
                 tint = if (canMoveDown) colors.inkSecondary else colors.inkTertiary.copy(alpha = 0.35f),
                 modifier = Modifier.size(20.dp),
             )
@@ -94,13 +96,14 @@ internal fun ShelfEntryRow(
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ShelfMoveButtons(canMoveUp, canMoveDown, onMoveUp, onMoveDown)
-                IconButton(
+                RavenIconButton(
                     onClick = onMenuClick,
                     modifier = Modifier.size(48.dp),
+                    contentDescription = "更多操作",
                 ) {
                     Icon(
                         imageVector = RavenIcons.Outlined.MoreVert,
-                        contentDescription = "更多操作",
+                        contentDescription = null,
                         tint = colors.inkSecondary,
                         modifier = Modifier.size(20.dp),
                     )

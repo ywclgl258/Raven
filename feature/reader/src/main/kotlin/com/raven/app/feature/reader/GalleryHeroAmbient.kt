@@ -20,6 +20,7 @@ import coil3.toBitmap
 import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.extractAmbientCoverColor
 import com.raven.app.core.model.MediaItem
 import kotlinx.coroutines.CancellationException
@@ -67,7 +68,7 @@ internal fun rememberGalleryHeroTint(onAmbientTintResolved: ((Color) -> Unit)?, 
     }
     val ambientGlowTint by animateColorAsState(
         targetValue = extractedAmbientColor,
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = 320),
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.PUSH_TRANSITION_DURATION_MS),
         label = "galleryHeroAmbientTint",
     )
     return ambientGlowTint

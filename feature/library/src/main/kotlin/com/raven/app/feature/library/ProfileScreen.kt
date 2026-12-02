@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -17,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenCollapsingLargeTitleTopBar
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenLargeTitleHeader
 import com.raven.app.core.designsystem.component.rememberRavenLargeTitleCollapseFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -83,13 +83,14 @@ fun ProfileScreenContent(
             ambientTint = if (uiState.isIncognito) null else colors.crimson,
             ambientGlowAlpha = 0.10f,
             actions = {
-                IconButton(
+                RavenIconButton(
                     onClick = navigator::openSettings,
                     modifier = Modifier.testTag("profile_settings_button"),
+                    contentDescription = "设置",
                 ) {
                     Icon(
                         imageVector = RavenIcons.Outlined.Settings,
-                        contentDescription = "设置",
+                        contentDescription = null,
                         tint = colors.inkPrimary,
                     )
                 }

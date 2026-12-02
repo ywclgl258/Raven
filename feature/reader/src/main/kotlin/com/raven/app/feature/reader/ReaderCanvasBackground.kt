@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.media.reader.ReaderEdgeColorSampler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,7 +31,7 @@ internal fun rememberCanvasBackground(key: Any, bitmap: Bitmap?, sample: Boolean
     }
     val color by animateColorAsState(
         targetValue = sampled,
-        animationSpec = if (LocalMotionReduced.current) snap() else tween(durationMillis = 220),
+        animationSpec = if (LocalMotionReduced.current) snap() else tween(durationMillis = RavenMotion.TAB_TRANSITION_DURATION_MS),
         label = label,
     )
     return color

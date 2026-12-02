@@ -4,7 +4,6 @@ package com.raven.app.feature.settings
 
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -12,6 +11,7 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import androidx.compose.foundation.lazy.LazyListScope
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
@@ -69,15 +69,16 @@ internal fun LazyListScope.blockedTermResults(
                         subtitle = item.localizedHint?.let { "中文含义：$it" },
                         icon = RavenIcons.Outlined.Block,
                         trailingContent = {
-                            IconButton(
+                            RavenIconButton(
                                 onClick = { onRemoveTerm(item.term) },
                                 modifier = Modifier
                                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     .testTag("blocked_terms_remove_${item.term}"),
+                                contentDescription = "移除 ${item.term}",
                             ) {
                                 Icon(
                                     imageVector = RavenIcons.Outlined.DeleteOutline,
-                                    contentDescription = "移除 ${item.term}",
+                                    contentDescription = null,
                                     tint = colors.error,
                                 )
                             }

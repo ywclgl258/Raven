@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonRow
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
@@ -73,13 +73,14 @@ internal fun SiteSwitchTutorialHeader(
             )
         }
 
-        IconButton(
+        RavenIconButton(
             onClick = onDismiss,
             modifier = Modifier.size(48.dp),
+            contentDescription = "关闭提示",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.Close,
-                contentDescription = "关闭提示",
+                contentDescription = null,
                 tint = colors.inkTertiary,
                 modifier = Modifier.size(18.dp),
             )

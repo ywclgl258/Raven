@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -32,13 +32,14 @@ import org.koin.androidx.compose.koinViewModel
 internal fun LibrarySearchIconButton(navigator: LibraryNavigator) {
     val colors = LocalRavenColors.current
     var isOpen by rememberSaveable { mutableStateOf(false) }
-    IconButton(
+    RavenIconButton(
         onClick = { isOpen = true },
         modifier = Modifier.testTag("library_search_icon_button"),
+        contentDescription = "搜索资料库",
     ) {
         Icon(
             imageVector = RavenIcons.Outlined.Search,
-            contentDescription = "搜索资料库",
+            contentDescription = null,
             tint = colors.inkPrimary,
         )
     }

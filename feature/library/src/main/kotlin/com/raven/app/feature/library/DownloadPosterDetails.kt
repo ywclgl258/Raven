@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -45,12 +45,13 @@ internal fun DownloadPosterActions(
         }
         Spacer(modifier = Modifier.weight(1f))
         if (!selectionMode) {
-            IconButton(
+            RavenIconButton(
                 onClick = onPrimaryClick,
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
                     .background(colors.surface2),
+                contentDescription = item.primaryActionLabel(),
             ) {
                 Icon(
                     imageVector = when (item.status) {
@@ -62,18 +63,19 @@ internal fun DownloadPosterActions(
                         DownloadStatus.FAILED,
                         DownloadStatus.CANCELLED -> RavenIcons.Outlined.Refresh
                     },
-                    contentDescription = item.primaryActionLabel(),
+                    contentDescription = null,
                     tint = if (item.status == DownloadStatus.COMPLETED) colors.success else colors.inkPrimary,
                     modifier = Modifier.size(18.dp),
                 )
             }
-            IconButton(
+            RavenIconButton(
                 onClick = onMenuClick,
                 modifier = Modifier.size(48.dp),
+                contentDescription = "更多选项",
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.MoreVert,
-                    contentDescription = "更多选项",
+                    contentDescription = null,
                     tint = colors.inkSecondary,
                     modifier = Modifier.size(18.dp),
                 )

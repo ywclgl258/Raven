@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.common.TagSuggestion
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.RavenRoute
@@ -86,13 +86,14 @@ fun BlockedTermsScreenContent(
         listModifier = Modifier.imeNestedScroll(), spacing = 16.dp, bottomPadding = 14.dp,
         actions = {
             if (uiState.terms.isNotEmpty()) {
-                IconButton(
+                RavenIconButton(
                     onClick = { showClearConfirmSheet = true },
                     modifier = Modifier.testTag("blocked_terms_clear_all_button"),
+                    contentDescription = "清空全部屏蔽词",
                 ) {
                     Icon(
                         imageVector = RavenIcons.Outlined.DeleteSweep,
-                        contentDescription = "清空全部屏蔽词",
+                        contentDescription = null,
                         tint = colors.error,
                     )
                 }
