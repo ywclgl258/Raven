@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenDropdownMenu
 import com.raven.app.core.designsystem.component.RavenDropdownMenuItem
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.playback.AudioSubtitleLoader
@@ -95,8 +96,12 @@ internal fun AudioSubtitleRow(
 private fun AudioSubtitleMenu(subtitles: List<StreamSubtitle>, active: StreamSubtitle, onSelect: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }) {
-            Icon(RavenIcons.Outlined.Subtitles, contentDescription = "切换字幕，当前 ${active.title}")
+        RavenIconButton(
+            onClick = { expanded = true },
+            contentColor = IconButtonDefaults.iconButtonColors().contentColor,
+            contentDescription = "切换字幕，当前 ${active.title}",
+        ) {
+            Icon(RavenIcons.Outlined.Subtitles, contentDescription = null)
         }
         RavenDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             subtitles.forEachIndexed { index, subtitle ->

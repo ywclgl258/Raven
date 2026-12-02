@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonRow
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
@@ -67,13 +67,14 @@ internal fun LimitedTagBlockNoticeBanner(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        IconButton(
+        RavenIconButton(
             onClick = onDismiss,
             modifier = Modifier.size(36.dp),
+            contentDescription = "关闭提示",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.Close,
-                contentDescription = "关闭提示",
+                contentDescription = null,
                 tint = colors.inkTertiary,
                 modifier = Modifier.size(15.dp),
             )
@@ -172,7 +173,7 @@ internal fun BossKeyTopBarButton(
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
-    IconButton(
+    RavenIconButton(
         onClick = {
             feedback.perform(
                 if (safeCoverMode) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.TOGGLE_ON,
@@ -180,10 +181,11 @@ internal fun BossKeyTopBarButton(
             onToggle()
         },
         modifier = modifier.testTag("boss_key_toggle_button"),
+        contentDescription = if (safeCoverMode) "关闭封面模糊" else "一键封面模糊",
     ) {
         Icon(
             imageVector = if (safeCoverMode) RavenIcons.Filled.VisibilityOff else RavenIcons.Outlined.Visibility,
-            contentDescription = if (safeCoverMode) "关闭封面模糊" else "一键封面模糊",
+            contentDescription = null,
             tint = if (safeCoverMode) colors.crimson else colors.inkPrimary,
             modifier = Modifier.size(21.dp),
         )

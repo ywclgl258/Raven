@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -21,7 +20,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +27,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCompactBanner
+import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -50,50 +51,33 @@ internal fun BrowseActionMessageBanner(
     modifier: Modifier = Modifier,
 ) {
     if (message.isNullOrBlank()) return
-    val colors = LocalRavenColors.current
     // 收藏/下载这类结果只是一次性确认：看完就收起，避免长期占住列表顶部。
     LaunchedEffect(message) {
         delay(BROWSE_MESSAGE_TIMEOUT_MS)
         onDismiss()
     }
-    Row(
+    RavenCompactBanner(
+        message = message,
+        tone = RavenStatusTone.NEUTRAL,
+        icon = RavenIcons.Outlined.Info,
         modifier = modifier
-            .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RavenShapes.ControlShape)
-            .background(colors.surface2)
-            .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("browse_action_message"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = RavenIcons.Outlined.Info,
-            contentDescription = null,
-            tint = colors.crimson,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.inkPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(
-            onClick = onDismiss,
-            modifier = Modifier.size(36.dp),
-        ) {
-            Icon(
-                imageVector = RavenIcons.Outlined.Close,
+        trailing = {
+            RavenIconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(36.dp),
                 contentDescription = "关闭提示",
-                tint = colors.inkTertiary,
-                modifier = Modifier.size(15.dp),
-            )
-        }
-    }
+            ) {
+                Icon(
+                    imageVector = RavenIcons.Outlined.Close,
+                    contentDescription = null,
+                    tint = LocalRavenColors.current.inkTertiary,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        },
+    )
 }
 
 @Composable
@@ -148,6 +132,8 @@ internal fun RestoredAnchorBanner(
             text = "上次浏览至第 $throughPage 页",
             style = MaterialTheme.typography.bodySmall.tabular(),
             color = colors.inkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
                 .padding(start = 4.dp),

@@ -1,32 +1,21 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCompactBanner
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 
@@ -107,73 +96,33 @@ internal fun LibraryFeedbackBanner(
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
 ) {
-    val colors = LocalRavenColors.current
-    val accent = when (tone) {
-        RavenStatusTone.NEUTRAL -> colors.inkSecondary
-        RavenStatusTone.ACCENT -> colors.crimson
-        RavenStatusTone.SUCCESS -> colors.success
-        RavenStatusTone.WARNING -> colors.warning
-        RavenStatusTone.ERROR -> colors.error
-    }
-    val container = when (tone) {
-        RavenStatusTone.NEUTRAL -> colors.surface2
-        else -> accent.copy(alpha = 0.14f)
-    }
-    val borderColor = when (tone) {
-        RavenStatusTone.NEUTRAL -> colors.hairline
-        else -> accent.copy(alpha = 0.30f)
-    }
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RavenShapes.ControlShape)
-            .background(container)
-            .border(0.5.dp, borderColor, RavenShapes.ControlShape)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = RavenIcons.Filled.Info,
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.inkPrimary,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (!actionLabel.isNullOrBlank() && onActionClick != null) {
-            RavenTextButton(
-                text = actionLabel,
-                onClick = onActionClick,
-                size = RavenButtonSize.Small,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            ) {
-                Text(
+    RavenCompactBanner(
+        message = message,
+        tone = tone,
+        icon = RavenIcons.Filled.Info,
+        messageMaxLines = 3,
+        modifier = modifier,
+        trailing = {
+            if (!actionLabel.isNullOrBlank() && onActionClick != null) {
+                RavenTextButton(
                     text = actionLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = accent,
+                    onClick = onActionClick,
                 )
             }
-        }
-        if (onDismiss != null) {
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.Close,
+            if (onDismiss != null) {
+                RavenIconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp),
                     contentDescription = "关闭提示",
-                    tint = colors.inkSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
+                ) {
+                    Icon(
+                        imageVector = RavenIcons.Outlined.Close,
+                        contentDescription = null,
+                        tint = LocalRavenColors.current.inkSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
-        }
-    }
+        },
+    )
 }

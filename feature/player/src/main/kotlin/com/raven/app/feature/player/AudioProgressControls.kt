@@ -1,9 +1,6 @@
 package com.raven.app.feature.player
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,57 +13,41 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCompactBanner
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenSlider
+import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
 
 @Composable
 internal fun AudioInlineErrorBanner(
     message: String,
     onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val colors = LocalRavenColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RavenShapes.ControlShape)
-            .background(colors.crimson.copy(alpha = 0.12f))
-            .border(0.5.dp, colors.crimson.copy(alpha = 0.35f), RavenShapes.ControlShape)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.crimson,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = "重试",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.inkPrimary,
-            modifier = Modifier
-                .clip(RavenShapes.PillShape)
-                .background(colors.crimsonFill)
-                .clickable(role = Role.Button) { onRetry() }
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        )
-    }
+    RavenCompactBanner(
+        message = message,
+        tone = RavenStatusTone.ERROR,
+        messageMaxLines = 2,
+        modifier = modifier,
+        trailing = {
+            RavenTextButton(
+                text = "重试",
+                onClick = onRetry,
+                size = RavenButtonSize.Small,
+                tone = RavenTextButtonTone.Neutral,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            )
+        },
+    )
 }
 
 @Composable
