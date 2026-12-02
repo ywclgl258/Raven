@@ -74,8 +74,7 @@ internal class SettingsDiagnosticsController(
             auxState.update {
                 it.copy(
                     diagnostics = it.diagnostics.copy(selectedSiteId = siteId, hostDiagnostics = hostDiag),
-                    feedbackMessage = "已重置 $siteName 镜像租约与冷却状态",
-                )
+                ).withFeedback("已重置 $siteName 镜像租约与冷却状态")
             }
         }
     }

@@ -47,7 +47,7 @@ internal fun LibraryHubTopBar(
                 )
             }
             if ((selectedTab == LibraryHubTab.SHELVES && favoritesSelected) && favoritesViewModel != null) {
-                val favoritesState by favoritesViewModel.uiState.collectAsStateWithLifecycle()
+                val favoritesState = visibleFavoritesState(favoritesViewModel)
                 RavenIconButton(
                     onClick = { favoritesViewModel.toggleSelectionMode() },
                     modifier = Modifier.testTag("favorites_multiselect_button"),

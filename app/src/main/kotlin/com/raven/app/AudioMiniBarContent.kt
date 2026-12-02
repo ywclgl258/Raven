@@ -17,6 +17,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,24 +38,51 @@ import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.media.playback.AudioPlaybackState
+import com.raven.app.core.model.SiteId
+
+@Immutable
+internal data class AudioMiniBarPresentation(
+    val siteId: SiteId,
+    val mediaId: String,
+    val workUrl: String,
+    val title: String,
+    val coverUrl: String,
+    val trackLabel: String,
+    val isPlaying: Boolean,
+    val isBuffering: Boolean,
+    val queueToken: String?,
+)
+
+internal fun AudioPlaybackState.toMiniBarPresentation() = AudioMiniBarPresentation(
+    siteId = siteId,
+    mediaId = mediaId,
+    workUrl = workUrl,
+    title = title,
+    coverUrl = coverUrl,
+    trackLabel = currentTrackLabel,
+    isPlaying = isPlaying,
+    isBuffering = isBuffering,
+    queueToken = queueToken,
+)
 
 @Composable
 internal fun AudioMiniBarContentRow(
-    playback: AudioPlaybackState,
+    presentation: AudioMiniBarPresentation,
     onTogglePlayPause: () -> Unit,
     onStop: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
             .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RavenImage(
-            url = playback.coverUrl,
-            siteId = playback.siteId,
+            url = presentation.coverUrl,
+            siteId = presentation.siteId,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
@@ -57,11 +91,17 @@ internal fun AudioMiniBarContentRow(
                 .border(0.5.dp, colors.hairline, RavenShapes.ControlShape),
         )
         Spacer(modifier = Modifier.width(10.dp))
-        AudioMiniBarLabels(playback, Modifier.weight(1f))
+        AudioMiniBarLabels(
+            title = presentation.title,
+            trackLabel = presentation.trackLabel,
+            isPlaying = presentation.isPlaying,
+            isBuffering = presentation.isBuffering,
+            modifier = Modifier.weight(1f),
+        )
         Spacer(modifier = Modifier.width(4.dp))
         RavenMorphIconButton(
-            glyph = if (playback.isPlaying) RavenMorphIcons.Pause else RavenMorphIcons.Play,
-            contentDescription = if (playback.isPlaying) "暂停音声" else "继续播放音声",
+            glyph = if (presentation.isPlaying) RavenMorphIcons.Pause else RavenMorphIcons.Play,
+            contentDescription = if (presentation.isPlaying) "暂停音声" else "继续播放音声",
             tint = colors.crimson,
             containerColor = colors.crimson.copy(alpha = 0.14f),
             iconSize = 18.dp,
@@ -78,26 +118,30 @@ internal fun AudioMiniBarContentRow(
 }
 
 @Composable
-private fun AudioMiniBarLabels(playback: AudioPlaybackState, modifier: Modifier) {
+private fun AudioMiniBarLabels(
+    title: String,
+    trackLabel: String,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalRavenColors.current
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
-            text = playback.title,
+            text = title,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = colors.inkPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        val sub = playback.currentTrackLabel
         val statusLabel = when {
-            playback.isBuffering -> "缓冲中 · $sub"
-            sub == playback.title && playback.isPlaying -> "音声播放中"
-            sub == playback.title -> "音声已暂停"
-            else -> "音声 · $sub"
+            isBuffering -> "缓冲中 · $trackLabel"
+            trackLabel != title -> "音声 · $trackLabel"
+            else -> if (isPlaying) "音声播放中" else "音声已暂停"
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -107,7 +151,7 @@ private fun AudioMiniBarLabels(playback: AudioPlaybackState, modifier: Modifier)
                 modifier = Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(if (playback.isPlaying) colors.crimson else colors.inkTertiary),
+                    .background(if (isPlaying) colors.crimson else colors.inkTertiary),
             )
             Text(
                 text = statusLabel,
@@ -121,14 +165,21 @@ private fun AudioMiniBarLabels(playback: AudioPlaybackState, modifier: Modifier)
 }
 
 @Composable
-internal fun AudioMiniBarProgressStrip(
-    positionMs: Long,
-    durationMs: Long,
-) {
+internal fun AudioMiniBarProgressStrip(playback: State<AudioPlaybackState?>) {
     val colors = LocalRavenColors.current
-    if (durationMs > 0L) {
+    val snapshot = playback.value
+    var lastFraction by remember { mutableStateOf<Float?>(null) }
+    val fraction = if (snapshot == null) {
+        lastFraction
+    } else {
+        snapshot.durationMs.takeIf { it > 0L }?.let { durationMs ->
+            (snapshot.positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+        }
+    }
+    SideEffect { lastFraction = fraction }
+    if (fraction != null) {
         RavenCrimsonProgressBar(
-            fraction = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
+            fraction = fraction,
             modifier = Modifier.fillMaxWidth(),
             trackHeight = 2.5.dp,
         )

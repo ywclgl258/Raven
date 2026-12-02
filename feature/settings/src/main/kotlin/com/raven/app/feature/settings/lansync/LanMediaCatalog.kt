@@ -77,21 +77,31 @@ class LanMediaCatalog(
 
     override suspend fun offers(): List<LanMediaOffer> = listOffers()
 
-    override suspend fun export(offer: LanMediaOffer): LanMediaExport = withContext(Dispatchers.IO) {
-        offer.validate()
-        if (privateLibrary?.current(includeUnlocked = false)?.allowsMedia(offer.siteId, offer.mediaId) == false) {
-            throw LanSyncException(LanSyncErrorCode.MEDIA_NOT_FOUND, "选中的下载已不可用")
+    override suspend fun export(offer: LanMediaOffer): LanMediaExport {
+        var staged: File? = null
+        try {
+            val export = withContext(Dispatchers.IO) {
+                offer.validate()
+                if (privateLibrary?.current(includeUnlocked = false)?.allowsMedia(offer.siteId, offer.mediaId) == false) {
+                    throw LanSyncException(LanSyncErrorCode.MEDIA_NOT_FOUND, "选中的下载已不可用")
+                }
+                val target = File(exportDir(), "lan-export-${UUID.randomUUID()}.part")
+                staged = target
+                val exported = when (offer.kind) {
+                    DownloadKind.VIDEO -> exportVideo(offer, target)
+                    else -> exportGallery(offer, target)
+                }
+                if (!exported || !target.isFile || target.length() <= 0L) {
+                    throw LanSyncException(LanSyncErrorCode.MEDIA_NOT_FOUND, "选中的下载已不可用")
+                }
+                LanMediaExport(target)
+            }
+            staged = null
+            return export
+        } finally {
+            // Keep ownership until the caller resumes successfully after the dispatcher handoff.
+            staged?.delete()
         }
-        val target = File(exportDir(), "lan-export-${UUID.randomUUID()}.part")
-        val exported = when (offer.kind) {
-            DownloadKind.VIDEO -> exportVideo(offer, target)
-            else -> exportGallery(offer, target)
-        }
-        if (!exported || !target.isFile || target.length() <= 0L) {
-            target.delete()
-            throw LanSyncException(LanSyncErrorCode.MEDIA_NOT_FOUND, "选中的下载已不可用")
-        }
-        LanMediaExport(target)
     }
 
     override suspend fun receive(peerId: String, offer: LanMediaOffer, block: suspend (File) -> Unit) {

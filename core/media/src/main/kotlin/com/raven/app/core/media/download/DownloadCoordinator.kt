@@ -25,6 +25,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -331,11 +332,8 @@ class DownloadCoordinator(
         val removal = if (isVideo) null else galleryRemovalGuard.beginRemoval(id)
         try {
             when {
-                item == null -> {
-                    videoDownloadEngine.remove(id)
-                    downloadStateRepository.delete(id)
-                }
-                isVideo -> videoDownloadEngine.remove(id)
+                item == null -> videoDownloadEngine.remove(id, sourceRoot)
+                isVideo -> videoDownloadEngine.remove(id, sourceRoot.ifBlank { item.localPath.orEmpty() })
                 else -> galleryDownloadEngine.remove(id, sourceRoot = sourceRoot)
             }
         } finally {
@@ -395,14 +393,21 @@ class DownloadCoordinator(
      * Room `download_items` so reinstalls recover all offline books & videos automatically.
      */
     suspend fun syncFromDisk(): List<DownloadItem> = withContext(dispatchers.io) {
-        runCatching { videoDownloadEngine.projectAllToRepository() }
+        try {
+            videoDownloadEngine.projectAllToRepository()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            RavenLog.w("DownloadCoordinator", "Unable to project Media3 downloads", failure)
+        }
+        val scanContext = currentCoroutineContext()
         repeat(2) {
             val scanGeneration = videoDownloadEngine.removalGeneration()
             val galleryGenerations = galleryRemovalGuard.snapshotGenerations()
             val sidecars = storageRootManager.scanDiskSidecars(
                 isVideoCached = { key, root -> downloadCaches.isCached(key, root) },
                 inspectComicFolder = { siteId, folder, root ->
-                    galleryPageRepository.inspectDiskBookForRecovery(siteId, folder, root)
+                    galleryPageRepository.inspectDiskBookForRecovery(siteId, folder, root) { scanContext.ensureActive() }
                 },
             )
             val projected = mutableListOf<DownloadItem>()
@@ -567,7 +572,6 @@ class DownloadCoordinator(
     ): StorageMigrationResult {
         storageRootManager.beginMigration()
         return try {
-            videoDownloadEngine.pauseAll()
             videoDownloadEngine.pauseAllAndWait()
             videoDownloadEngine.awaitWriteQuiescence()
             galleryDownloadEngine.withWritersStopped {

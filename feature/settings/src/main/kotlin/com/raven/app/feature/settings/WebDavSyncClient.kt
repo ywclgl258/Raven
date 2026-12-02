@@ -2,6 +2,7 @@ package com.raven.app.feature.settings
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.network.awaitResponse
 import com.raven.app.core.database.model.BackupSummary as DatabaseBackupSummary
 import com.raven.app.core.database.model.WebDavAutoSyncState
 import com.raven.app.core.database.repository.BackupDataRepository
@@ -20,20 +21,16 @@ import java.io.OutputStream
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.Locale
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToStream
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.CookieJar
 import okhttp3.Credentials
 import okhttp3.HttpUrl
@@ -111,6 +108,7 @@ class WebDavSyncClient(
     private val dispatchers: AppDispatchers,
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val privateLibrary: com.raven.app.core.database.PrivateLibraryAccess? = null,
+    autoSyncScope: CoroutineScope? = null,
 ) {
     /**
      * Built exactly once (never per request) from Koin's shared API client. Cookies are disabled
@@ -128,27 +126,33 @@ class WebDavSyncClient(
         .build()
 
     private val syncMutex = Mutex()
+    internal val autoSyncWrites = WebDavAutoSyncWrites(this, autoSyncScope)
 
     internal suspend fun <T> withSyncLock(operation: suspend () -> T): T =
         withContext(dispatchers.io) { syncMutex.withLock { operation() } }
 
     /** Uploads only a locally changed snapshot and only against an acknowledged remote revision. */
-    suspend fun runAutoSync(store: WebDavCredentialStore): Unit = withSyncLock {
+    suspend fun runAutoSync(store: WebDavCredentialStore) {
+        autoSyncWrites.awaitPendingSave()
+        withSyncLock { runAutoSyncLocked(store) }
+    }
+
+    private suspend fun runAutoSyncLocked(store: WebDavCredentialStore) {
         val settings = preferencesRepository.currentSettings()
         val now = clockMs()
         var state = settings.webDavAutoSync
-        if (now < state.retryAfter) return@withSyncLock
+        if (now < state.retryAfter) return
         val privacyPolicy = privateLibrary?.current(includeUnlocked = true)
         if (privacyPolicy != null && privacyPolicy.hasPrivateData && !privacyPolicy.revealPrivate) {
-            return@withSyncLock
+            return
         }
 
         try {
             val config = store.load()?.takeIf { it.autoSyncEnabled }?.let(::assertNormalized)
-                ?: return@withSyncLock
+                ?: return
             val targetKey = syncTargetKey(config)
             if (state.targetKey != targetKey) state = WebDavAutoSyncState(targetKey = targetKey)
-            if (state.hasConflict) return@withSyncLock
+            if (state.hasConflict) return
 
             val remote = acknowledgedRemote(config, state)
             val payload = backupDataRepository.exportPayload(appVersion = appInfo.versionName)
@@ -157,7 +161,7 @@ class WebDavSyncClient(
                 if (state.failureCount != 0) {
                     preferencesRepository.setWebDavAutoSyncState(state.copy(failureCount = 0, retryAfter = 0L))
                 }
-                return@withSyncLock
+                return
             }
             val outcome = uploadBackup(config, payload, fingerprint, remote)
             if (!outcome.syncTimestampSaved) RavenLog.w(TAG, "Unable to save automatic WebDAV revision")
@@ -175,7 +179,6 @@ class WebDavSyncClient(
             )
             RavenLog.w(TAG, "Automatic WebDAV sync failed")
         }
-        Unit
     }
 
     suspend fun testConnection(rawConfig: WebDavConfig): WebDavSyncOutcome = withContext(dispatchers.io) {
@@ -586,7 +589,7 @@ class WebDavSyncClient(
         var current = request
         var hops = 0
         while (true) {
-            val response = executeCancellable(syncClient.newCall(current))
+            val response = syncClient.newCall(current).awaitResponse()
             val code = response.code
             if (code !in REDIRECT_STATUS_CODES) {
                 if (!response.request.url.isSameOriginAs(origin)) {
@@ -693,23 +696,6 @@ class WebDavSyncClient(
         return out.toByteArray()
     }
 
-    private suspend fun executeCancellable(call: Call): Response =
-        suspendCancellableCoroutine { cont ->
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (!cont.isCancelled) cont.resumeWithException(e)
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    if (cont.isCancelled) {
-                        response.close()
-                    } else {
-                        cont.resume(response)
-                    }
-                }
-            })
-        }
 
     companion object {
         private const val TAG = "WebDavSyncClient"

@@ -42,13 +42,11 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -57,6 +55,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * State for the selective page download [com.raven.app.core.designsystem.component.RavenBottomSheet].
@@ -81,6 +80,7 @@ class GalleryDetailViewModel(
     private val mediaTagCacheRepository: MediaTagCacheRepository? = null,
     private val tagDictionaryRepository: TagDictionaryRepository? = null,
     private val likeRepository: LikeRepository? = null,
+    private val persistenceScope: CoroutineScope? = null,
 ) : ViewModel() {
 
     constructor(
@@ -103,6 +103,7 @@ class GalleryDetailViewModel(
         mediaTagCacheRepository: MediaTagCacheRepository? = null,
         tagDictionaryRepository: TagDictionaryRepository? = null,
         likeRepository: LikeRepository? = null,
+        persistenceScope: CoroutineScope? = null,
     ) : this(
         route = route,
         siteRegistry = siteRegistry,
@@ -123,6 +124,7 @@ class GalleryDetailViewModel(
         mediaTagCacheRepository = mediaTagCacheRepository,
         tagDictionaryRepository = tagDictionaryRepository,
         likeRepository = likeRepository,
+        persistenceScope = persistenceScope,
     )
 
     private val parsedSiteId: SiteId? = runCatching { SiteId.of(route.siteId) }.getOrNull()
@@ -152,8 +154,19 @@ class GalleryDetailViewModel(
     )
     val uiState: StateFlow<GalleryDetailUiState> = _uiState.asStateFlow()
 
-    private val _events = MutableSharedFlow<GalleryDetailEvent>(extraBufferCapacity = 4)
-    val events: SharedFlow<GalleryDetailEvent> = _events.asSharedFlow()
+    private val commands = ReaderPendingCommands<GalleryDetailEvent.RequestSaveDocument>()
+    internal val pendingCommands = commands.state
+    internal suspend fun handleCommand(id: Long, action: suspend (GalleryDetailEvent.RequestSaveDocument) -> Unit) =
+        commands.handle(id, action)
+
+    override fun onCleared() {
+        val abandoned = commands.close().map { it.prepared }
+        val gateway = exportGateway
+        if (abandoned.isNotEmpty()) persistenceScope?.launch(dispatchers.io) {
+            abandoned.forEach { gateway.discard(it) }
+        }
+        super.onCleared()
+    }
 
     /** Selective download sheet + page-range validation (see [GalleryDownloadPlanner]). */
     private val downloadPlanner = GalleryDownloadPlanner(
@@ -239,7 +252,7 @@ class GalleryDetailViewModel(
         state = { _uiState.value },
         update = { transform -> _uiState.update(transform) },
         snackbar = ::emitSnackbar,
-        emitEvent = { event -> _events.emit(event) },
+        emitEvent = commands::publish,
     )
 
     init {
@@ -417,6 +430,8 @@ class GalleryDetailViewModel(
     fun loadDetail(forceRefresh: Boolean = false) {
         if (!forceRefresh && loadJob?.isActive == true) return
         loadJob?.cancel()
+        similar.cancel()
+        chapters.cancelLoading()
         loadJob = viewModelScope.launch(dispatchers.io) {
             _uiState.update {
                 it.copy(
@@ -441,16 +456,18 @@ class GalleryDetailViewModel(
             // Pre-check auth gate on auth-gated sites (e.g., ExHentai) before firing network load.
             val currentPlugin = plugin
             if (!offlineOnly && !siteId.isLocal && currentPlugin != null && currentPlugin.authProvider.requiresAuthGate) {
-                val authState = runCatching { currentPlugin.authProvider.currentAuthState() }.getOrNull()
+                val authState = readerResult { currentPlugin.authProvider.currentAuthState() }.getOrNull()
                 if (authState?.isAuthenticated != true) {
                     val accessNote = descriptor?.accessNote
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            authRequired = true,
-                            authMessage = accessNote?.takeIf(String::isNotBlank)
-                                ?: "访问 ${it.siteDisplayName} 图集需要先完成账号登录或导入 Cookie。",
-                        )
+                    withContext(dispatchers.main) {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                authRequired = true,
+                                authMessage = accessNote?.takeIf(String::isNotBlank)
+                                    ?: "访问 ${it.siteDisplayName} 图集需要先完成账号登录或导入 Cookie。",
+                            )
+                        }
                     }
                     return@launch
                 }
@@ -473,35 +490,37 @@ class GalleryDetailViewModel(
                     offlineOnly = offlineOnly,
                 )
                 val resolvedId = snapshot.detail.item.id.ifBlank { mediaId }
-                activeMediaId.value = resolvedId
                 val favoriteKind = favoriteKindFor(snapshot.detail.item.kind)
-                val isFavNow = runCatching {
+                val isFavNow = readerResult {
                     favoriteRepository.isFavorite(siteId, favoriteKind, resolvedId)
                 }.getOrDefault(_uiState.value.isFavorite)
-                cacheDetailTags(snapshot.detail)
+                withContext(dispatchers.main) {
+                    activeMediaId.value = resolvedId
+                    cacheDetailTags(snapshot.detail)
 
-                similar.resetFor(snapshot.detail)
+                    similar.resetFor(snapshot.detail)
 
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        detail = snapshot.detail,
-                        workSeriesId = chapters.resolveWorkSeriesId(snapshot.detail),
-                        filteredRelated = similar.rank(snapshot.detail, snapshot.detail.related, it.blockedTerms),
-                        downloadedPages = snapshot.downloadedPages,
-                        isOfflineComplete = snapshot.isComplete,
-                        sourceRoot = snapshot.sourceRoot,
-                        localSizeLabel = localBookSize ?: snapshot.detail.fileSizeLabel,
-                        isFavorite = isFavNow,
-                        authRequired = false,
-                        authMessage = null,
-                        challengeRequired = false,
-                        errorMessage = null,
-                    )
-                }
-                if (!offlineOnly) {
-                    similar.refresh(snapshot.detail, resolvedId)
-                    chapters.autoResume(snapshot.detail)
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            detail = snapshot.detail,
+                            workSeriesId = chapters.resolveWorkSeriesId(snapshot.detail),
+                            filteredRelated = similar.rank(snapshot.detail, snapshot.detail.related, it.blockedTerms),
+                            downloadedPages = snapshot.downloadedPages,
+                            isOfflineComplete = snapshot.isComplete,
+                            sourceRoot = snapshot.sourceRoot,
+                            localSizeLabel = localBookSize ?: snapshot.detail.fileSizeLabel,
+                            isFavorite = isFavNow,
+                            authRequired = false,
+                            authMessage = null,
+                            challengeRequired = false,
+                            errorMessage = null,
+                        )
+                    }
+                    if (!offlineOnly) {
+                        similar.refresh(snapshot.detail, resolvedId)
+                        chapters.autoResume(snapshot.detail)
+                    }
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -769,10 +788,10 @@ class GalleryDetailViewModel(
         val allTags = detail.tags + detail.characters + detail.categories + detail.item.tags
         if (allTags.isEmpty()) return
         viewModelScope.launch(dispatchers.io) {
-            val incognito = preferencesRepository.isIncognitoForSite(siteId) ||
-                runCatching { preferencesRepository.currentSettings().isIncognitoForSite(siteId) }.getOrDefault(false)
+            val incognito = readerResult { preferencesRepository.currentSettings().isIncognitoForSite(siteId) }
+                .getOrDefault(true) || preferencesRepository.isIncognitoForSite(siteId)
             if (incognito) return@launch
-            runCatching { repo.upsertTags(siteId, targetMediaId, allTags) }
+            readerResult { repo.upsertTags(siteId, targetMediaId, allTags) }
         }
     }
 

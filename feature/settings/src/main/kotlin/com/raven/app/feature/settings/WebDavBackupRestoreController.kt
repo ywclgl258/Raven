@@ -106,7 +106,6 @@ internal class WebDavBackupRestoreController(
                     it.copy(
                         isWebDavBusy = false,
                         webDavLastSyncAt = outcome.syncedAtMs,
-                        webDavAutoSyncConflict = !smartMerge && it.webDavAutoSyncConflict,
                         webDavPullPreview = null,
                         webDavRestoreCompleted = RestoreCompletedSummary(preview.decoded.format, outcome.mergedSummary),
                         webDavStatusMessage = message,

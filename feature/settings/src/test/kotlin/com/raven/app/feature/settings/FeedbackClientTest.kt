@@ -2,13 +2,25 @@ package com.raven.app.feature.settings
 
 import com.raven.app.core.common.CustomAppDispatchers
 import java.io.File
+import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import okhttp3.Dispatcher
+import okhttp3.MediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -69,6 +81,58 @@ class FeedbackClientTest {
         assertTrue(body.contains("播放中断"))
         assertTrue(body.contains("player stalled"))
         assertFalse(body.contains("cookie"))
+    }
+
+    @Test
+    fun submitClosesResponseWhenCancelledAfterCallbackBeforeDispatch() = runTest {
+        var ready: Runnable? = null
+        var closed = false
+        val executor = object : AbstractExecutorService() {
+            override fun execute(command: Runnable) { ready = command }
+            override fun shutdown() = Unit
+            override fun shutdownNow(): MutableList<Runnable> = mutableListOf()
+            override fun isShutdown(): Boolean = false
+            override fun isTerminated(): Boolean = false
+            override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = false
+        }
+        val http = OkHttpClient.Builder().dispatcher(Dispatcher(executor)).addInterceptor { chain ->
+            val body = object : ResponseBody() {
+                private val contents = object : ForwardingSource(Buffer().writeUtf8("{}")) {
+                    override fun close() {
+                        closed = true
+                        super.close()
+                    }
+                }.buffer()
+                override fun contentType(): MediaType? = null
+                override fun contentLength(): Long = 2
+                override fun source() = contents
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(body).build()
+        }.build()
+        val client = FeedbackClient(http, appInfo, mainDispatcherRule.appDispatchers)
+        val submit = launch {
+            client.submit(FeedbackSubmission(
+                category = "playback",
+                title = "标题",
+                body = "详情",
+                appVersion = appInfo.versionName,
+                versionCode = appInfo.versionCode,
+                packageName = appInfo.packageName,
+                deviceModel = "Pixel",
+                androidRelease = "14",
+                sdkInt = 34,
+                locale = "zh-CN",
+                installId = "install-test",
+            ), logFile = null)
+        }
+        runCurrent()
+        checkNotNull(ready).run()
+        assertFalse(closed)
+        submit.cancel()
+        runCurrent()
+        assertTrue(closed)
+        assertTrue(submit.isCancelled)
     }
 
     @Test

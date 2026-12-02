@@ -5,9 +5,9 @@ import android.graphics.BitmapFactory
 import android.util.Size
 import androidx.core.graphics.scale
 import com.raven.app.core.network.AvifBitmapDecoder
-import kotlin.coroutines.resumeWithException
-import kotlin.coroutines.resume
 import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -20,23 +20,35 @@ import okhttp3.Response
  * and cache collaborators without dragging the repository state along.
  */
 
-internal suspend fun executeCancellable(call: Call): Response =
-        suspendCancellableCoroutine { cont ->
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (!cont.isCancelled) cont.resumeWithException(e)
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    if (cont.isCancelled) {
-                        response.close()
-                    } else {
-                        cont.resume(response)
-                    }
-                }
-            })
+internal suspend fun <T> Call.consumeResponse(
+    mapRequestFailure: (IOException) -> Throwable = { it },
+    read: (Response) -> T,
+): T = suspendCancellableCoroutine { continuation ->
+    continuation.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            if (!continuation.isActive) return
+            val failure = try {
+                mapRequestFailure(e)
+            } catch (mappingFailure: Throwable) {
+                mappingFailure
+            }
+            continuation.resumeWithException(failure)
         }
+
+        override fun onResponse(call: Call, response: Response) {
+            try {
+                val value = response.use {
+                    if (!continuation.isActive) return
+                    read(it)
+                }
+                continuation.resume(value)
+            } catch (failure: Throwable) {
+                if (continuation.isActive) continuation.resumeWithException(failure)
+            }
+        }
+    })
+}
 
 internal fun galleryDecodePixelBudget(isLowRamDevice: Boolean, densityDpi: Int, smallestWidthDp: Int): Long {
     val highDensity = densityDpi >= 320

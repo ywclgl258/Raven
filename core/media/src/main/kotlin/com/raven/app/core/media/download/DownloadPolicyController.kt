@@ -3,9 +3,11 @@
 package com.raven.app.core.media.download
 
 import androidx.media3.exoplayer.scheduler.Requirements
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.network.NetworkMonitor
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -31,7 +33,7 @@ data class DownloadNetworkPolicy(
 }
 
 /**
- * Synchronizes [NetworkMonitor.isMetered]/[NetworkMonitor.isConnected] and
+ * Synchronizes [NetworkMonitor.connectivity] and
  * [SettingsDataStore.downloadUnmeteredOnly] across both video and gallery download engines
  * without ever overriding manual pause state.
  */
@@ -46,37 +48,46 @@ class DownloadPolicyController(
     private var collectorJob: Job? = null
     private val initialPolicy = CompletableDeferred<DownloadNetworkPolicy>()
 
-    private val _policy = MutableStateFlow(
-        evaluate(
-            isConnected = networkMonitor.isConnected.value,
-            isMetered = networkMonitor.isMetered.value,
-            unmeteredOnly = false,
-        ),
-    )
+    private val _policy = MutableStateFlow(networkMonitor.connectivity.value.let { network ->
+        DownloadNetworkPolicy(isAllowed = false, isConnected = network.isConnected, isMetered = network.isMetered)
+    })
     val policy: StateFlow<DownloadNetworkPolicy> = _policy.asStateFlow()
 
-    val isNetworkAllowed: Boolean get() = _policy.value.isAllowed
+    val isNetworkAllowed: Boolean
+        get() {
+            val network = networkMonitor.connectivity.value
+            return initialPolicy.isCompleted && network.isConnected && (!_policy.value.unmeteredOnly || !network.isMetered)
+        }
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
         collectorJob = applicationScope.launch {
             combine(
-                networkMonitor.isConnected,
-                networkMonitor.isMetered,
+                networkMonitor.connectivity,
                 settingsDataStore.settings.map { it.downloadUnmeteredOnly }.distinctUntilChanged(),
-            ) { connected, metered, unmeteredOnly ->
+            ) { network, unmeteredOnly ->
                 evaluate(
-                    isConnected = connected,
-                    isMetered = metered,
+                    isConnected = network.isConnected,
+                    isMetered = network.isMetered,
                     unmeteredOnly = unmeteredOnly,
                 )
             }
                 .distinctUntilChanged()
                 .collect { nextPolicy ->
-                    initialPolicy.complete(nextPolicy)
                     _policy.value = nextPolicy
-                    runCatching { applyVideoRequirements(nextPolicy.toMedia3Requirements()) }
-                    runCatching { onGalleryPolicyChanged(nextPolicy.isAllowed) }
+                    initialPolicy.complete(nextPolicy)
+                    try {
+                        applyVideoRequirements(nextPolicy.toMedia3Requirements())
+                    } catch (failure: Exception) {
+                        if (failure is CancellationException) throw failure
+                        RavenLog.w("DownloadPolicy", "Unable to apply video requirements", failure)
+                    }
+                    try {
+                        onGalleryPolicyChanged(nextPolicy.isAllowed)
+                    } catch (failure: Exception) {
+                        if (failure is CancellationException) throw failure
+                        RavenLog.w("DownloadPolicy", "Unable to apply gallery network policy", failure)
+                    }
                 }
         }
     }

@@ -54,7 +54,6 @@ internal class ReaderPreferenceController(
     private val notice: (String) -> Unit,
     private val recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
 ) {
-    private var latestIncognitoMode = false
     private val writeLock = Mutex()
     private var writeGeneration = 0L
     private val observedGeneration = MutableStateFlow<Long?>(0L)
@@ -64,10 +63,7 @@ internal class ReaderPreferenceController(
         .toInt()
         .coerceIn(READER_MEMORY_BUDGET_MIN_MB, READER_MEMORY_BUDGET_MAX_MB)
 
-    suspend fun persistedIncognito(): Boolean = latestIncognitoMode ||
-        runCatching { repository.currentSettings().isIncognitoForSite(siteId) }.getOrDefault(false)
-
-    suspend fun initialAppSettings(): AppSettings? = runCatching { repository.currentSettings() }.getOrNull()
+    suspend fun initialAppSettings(): AppSettings? = readerResult { repository.currentSettings() }.getOrNull()
         ?.also { settings ->
             val targetPrefetch = settings.readerPrefetchPages.coerceIn(1, ReaderBuffer.MAX_PREFETCH_AHEAD)
             val targetBudgetBytes = resolveEffectiveOffscreenBudgetBytes(
@@ -78,7 +74,6 @@ internal class ReaderPreferenceController(
             pageBuffer.prefetchAhead = targetPrefetch
             pageBuffer.budgetBytes = targetBudgetBytes
             pageBuffer.concurrency = targetConcurrency
-            latestIncognitoMode = settings.isIncognitoForSite(siteId)
         }
 
     private fun observeAppSettings() {
@@ -91,7 +86,6 @@ internal class ReaderPreferenceController(
                 )
                 val targetBudgetMb = (targetBudgetBytes / (1024L * 1024L)).toInt()
                 val targetConcurrency = resolveConcurrency(appSettings.imageLoadConcurrency)
-                latestIncognitoMode = appSettings.isIncognitoForSite(siteId)
                 update { state ->
                     state.copy(
                         showStatusBar = appSettings.readerShowStatusBar,

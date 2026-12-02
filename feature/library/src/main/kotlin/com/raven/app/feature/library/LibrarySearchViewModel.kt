@@ -16,13 +16,14 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal data class LibrarySearchState(
@@ -42,72 +43,68 @@ internal class LibrarySearchViewModel(
     private val shelfRepository: ShelfRepository? = null,
     private val searchRepository: LibrarySearchRepository? = null,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(LibrarySearchState())
-    val state = _state.asStateFlow()
     private val searchQuery = MutableStateFlow("")
 
-    init {
-        viewModelScope.launch {
-            combine(searchQuery, privateLibrary.observe(), localLibrary.books, ::Triple)
-                .collectLatest { (query, policy, books) ->
-                    if (query.isEmpty() || policy.restoring) {
-                        _state.value = LibrarySearchState()
-                        return@collectLatest
-                    }
-                    _state.value = LibrarySearchState(pending = true)
-                    delay(180)
-                    val visibleBooks = books.filter { book -> policy.allowsMedia(SiteId.LOCAL, book.id) }
-                    val bookTitleById = visibleBooks.associate { it.id to it.title }
-                    val imported = withContext(dispatchers.io) {
-                        val terms = query.split(' ').filter(String::isNotBlank)
-                        visibleBooks.asSequence()
-                            .filter { book ->
-                                val meta = book.metadata
-                                terms.all { term ->
-                                    book.title.contains(term, ignoreCase = true) ||
-                                        meta?.title?.contains(term, ignoreCase = true) == true ||
-                                        meta?.author?.contains(term, ignoreCase = true) == true ||
-                                        meta?.series?.contains(term, ignoreCase = true) == true ||
-                                        meta?.tags?.any { it.contains(term, ignoreCase = true) } == true
-                                }
-                            }
-                            .take(20)
-                            .map(localLibrary::toMediaItem)
-                            .toList()
-                    }
-                    _state.value = try {
-                        val rawHits = if (searchRepository != null) {
-                            searchRepository.search(query = query, limit = 50, includeUnlocked = true)
-                        } else {
-                            val visibleSmartIds = shelfRepository?.observeSmartShelves()?.first()
-                                ?.mapTo(hashSetOf()) { it.id }
-                            searchDao.search(
-                                query = query,
-                                hiddenSites = policy.hiddenSiteIds.map { it.value },
-                                revealPrivate = policy.revealPrivate,
-                            ).filter { hit ->
-                                hit.source != "smart_shelves" || visibleSmartIds == null || hit.targetId in visibleSmartIds
-                            }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val state = combine(searchQuery, privateLibrary.observe(), localLibrary.books, ::Triple)
+        .transformLatest { (query, policy, books) ->
+            if (query.isEmpty() || policy.restoring) {
+                emit(LibrarySearchState())
+                return@transformLatest
+            }
+            emit(LibrarySearchState(pending = true))
+            delay(180)
+            val visibleBooks = books.filter { book -> policy.allowsMedia(SiteId.LOCAL, book.id) }
+            val bookTitleById = visibleBooks.associate { it.id to it.title }
+            val imported = withContext(dispatchers.io) {
+                val terms = query.split(' ').filter(String::isNotBlank)
+                visibleBooks.asSequence()
+                    .filter { book ->
+                        val meta = book.metadata
+                        terms.all { term ->
+                            book.title.contains(term, ignoreCase = true) ||
+                                meta?.title?.contains(term, ignoreCase = true) == true ||
+                                meta?.author?.contains(term, ignoreCase = true) == true ||
+                                meta?.series?.contains(term, ignoreCase = true) == true ||
+                                meta?.tags?.any { it.contains(term, ignoreCase = true) } == true
                         }
-                        val hits = rawHits.map { hit ->
-                            if (hit.source == "watch_progress" && hit.kind != MediaKind.AUDIO.name) {
-                                hit.copy(kind = siteRegistry.resolveWatchMediaKind(SiteId.of(hit.siteId)).name)
-                            } else if (hit.title.isBlank() && hit.source == "local_media_metadata") {
-                                val fallback = bookTitleById[hit.mediaId] ?: hit.subtitle.ifBlank { "本地作品" }
-                                hit.copy(title = fallback)
-                            } else {
-                                hit
-                            }
-                        }
-                        LibrarySearchState(indexed = hits, imported = imported)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        LibrarySearchState(failed = true, imported = imported)
+                    }
+                    .take(20)
+                    .map(localLibrary::toMediaItem)
+                    .toList()
+            }
+            val result = try {
+                val rawHits = if (searchRepository != null) {
+                    searchRepository.search(query = query, limit = 50, includeUnlocked = true)
+                } else {
+                    val visibleSmartIds = shelfRepository?.observeSmartShelves()?.first()
+                        ?.mapTo(hashSetOf()) { it.id }
+                    searchDao.search(
+                        query = query,
+                        hiddenSites = policy.hiddenSiteIds.map { it.value },
+                        revealPrivate = policy.revealPrivate,
+                    ).filter { hit ->
+                        hit.source != "smart_shelves" || visibleSmartIds == null || hit.targetId in visibleSmartIds
                     }
                 }
-        }
-    }
+                val hits = rawHits.map { hit ->
+                    if (hit.source == "watch_progress" && hit.kind != MediaKind.AUDIO.name) {
+                        hit.copy(kind = siteRegistry.resolveWatchMediaKind(SiteId.of(hit.siteId)).name)
+                    } else if (hit.title.isBlank() && hit.source == "local_media_metadata") {
+                        val fallback = bookTitleById[hit.mediaId] ?: hit.subtitle.ifBlank { "本地作品" }
+                        hit.copy(title = fallback)
+                    } else {
+                        hit
+                    }
+                }
+                LibrarySearchState(indexed = hits, imported = imported)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                LibrarySearchState(failed = true, imported = imported)
+            }
+            emit(result)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), LibrarySearchState())
 
     suspend fun openImportedResult(navigator: LibraryNavigator, item: MediaItem) {
         if (privateLibrary.current().allowsMedia(item.siteId, item.id)) {

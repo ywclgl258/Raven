@@ -25,7 +25,7 @@ internal class ReaderExportCoordinator(
     private val gateway: GalleryExportGateway,
     private val state: StateFlow<ReaderUiState>,
     private val update: ((ReaderUiState) -> ReaderUiState) -> Unit,
-    private val emitEvent: (ReaderEvent) -> Unit,
+    private val emitEvent: (ReaderEvent) -> Boolean,
     private val notice: (String) -> Unit,
     private val mediaId: String,
     private val supportsOriginalImages: Boolean,
@@ -88,6 +88,7 @@ internal class ReaderExportCoordinator(
                 ExportMode.CBZ -> "打包 CBZ"
             }
             update { it.copy(isExporting = true, exportStatusText = "正在$actionName…") }
+            var unclaimed: PreparedExport? = null
             try {
                 val preferOriginal = supportsOriginalImages && state.preferences.preferOriginalImages
                 // Non-following exports use the opened gallery's detail and root.
@@ -115,8 +116,9 @@ internal class ReaderExportCoordinator(
                         update { it.copy(exportStatusText = text) }
                     },
                 )
+                unclaimed = prepared
                 update { it.copy(isExporting = false, exportStatusText = null) }
-                when (mode) {
+                val accepted = when (mode) {
                     ExportMode.SHARE_IMAGES -> {
                         emitEvent(
                             ReaderEvent.RequestShareExport(
@@ -154,12 +156,15 @@ internal class ReaderExportCoordinator(
                         }
                     }
                 }
+                if (accepted) unclaimed = null
             } catch (ce: CancellationException) {
                 update { it.copy(isExporting = false, exportStatusText = null) }
                 throw ce
             } catch (error: Throwable) {
                 update { it.copy(isExporting = false, exportStatusText = null) }
                 notice(error.message?.takeIf(String::isNotBlank) ?: "${actionName}失败")
+            } finally {
+                unclaimed?.let { gateway.discard(it) }
             }
         }
     }

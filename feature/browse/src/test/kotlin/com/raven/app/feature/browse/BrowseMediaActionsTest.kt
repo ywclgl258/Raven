@@ -58,13 +58,13 @@ class BrowseMediaActionsTest {
                 FavoriteKind.COMIC,
                 harness.favoriteDao.getAll().single().toDomain().kind,
             )
-            assertEquals("已收藏「Work One」", actions.messages.value)
+            assertEquals("已收藏「Work One」", actions.messages.value?.text)
 
             actions.toggleFavorite(item)
             advanceUntilIdle()
 
             assertTrue(harness.favoriteDao.getAll().isEmpty())
-            assertEquals("已取消收藏「Work One」", actions.messages.value)
+            assertEquals("已取消收藏「Work One」", actions.messages.value?.text)
         }
 
     @Test
@@ -85,7 +85,7 @@ class BrowseMediaActionsTest {
             actions.download(item)
             advanceUntilIdle()
             assertEquals(listOf("w2"), enqueuer.enqueued)
-            assertTrue(actions.messages.value!!.startsWith("已加入视频下载队列"))
+            assertTrue(actions.messages.value!!.text.startsWith("已加入视频下载队列"))
 
             // Simulate an queued row appearing so the next request is considered duplicate.
             harness.downloadDao.upsert(
@@ -102,7 +102,16 @@ class BrowseMediaActionsTest {
             actions.download(item)
             advanceUntilIdle()
             assertEquals("should not enqueue twice", 1, enqueuer.enqueued.size)
-            assertTrue(actions.messages.value!!.contains("已在下载队列中"))
+            val firstNotice = requireNotNull(actions.messages.value)
+            assertTrue(firstNotice.text.contains("已在下载队列中"))
+
+            actions.download(item)
+            advanceUntilIdle()
+            val newerNotice = requireNotNull(actions.messages.value)
+            assertEquals(firstNotice.text, newerNotice.text)
+            assertTrue(firstNotice.id != newerNotice.id)
+            actions.clearMessage(firstNotice.id)
+            assertEquals(newerNotice, actions.messages.value)
         }
 
     @Test
@@ -135,7 +144,7 @@ class BrowseMediaActionsTest {
             advanceUntilIdle()
 
             assertTrue(enqueuer.enqueued.isEmpty())
-            assertTrue(actions.messages.value!!.contains("已下载完成"))
+            assertTrue(actions.messages.value!!.text.contains("已下载完成"))
         }
 
     @Test

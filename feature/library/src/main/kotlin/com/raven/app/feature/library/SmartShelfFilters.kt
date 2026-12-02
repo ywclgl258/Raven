@@ -59,10 +59,10 @@ internal fun CombinedSmartShelfFilters(
     val colors = LocalRavenColors.current
     val tagRepo = remember { GlobalContext.getOrNull()?.getOrNull<MediaTagCacheRepository>() }
     val tagDictionary = remember { GlobalContext.getOrNull()?.getOrNull<TagDictionary>() ?: TagDictionary.default }
-    val cachedTags by (tagRepo?.observeAllTags() ?: flowOf(emptyMap()))
-        .collectAsStateWithLifecycle(initialValue = emptyMap())
-    val frequentTags = remember(suggestedTags, cachedTags, tagDictionary) {
-        suggestedTags ?: deriveFrequentSmartShelfTags(cachedTags, tagDictionary)
+    val frequentTags = suggestedTags ?: run {
+        val tagsFlow = remember(tagRepo) { tagRepo?.observeAllTags() ?: flowOf(emptyMap()) }
+        val cachedTags by tagsFlow.collectAsStateWithLifecycle(initialValue = emptyMap())
+        remember(cachedTags, tagDictionary) { deriveFrequentSmartShelfTags(cachedTags, tagDictionary) }
     }
 
     var includeText by rememberSaveable(shelfKey) { mutableStateOf(filter.includeTags.joinToString(", ")) }

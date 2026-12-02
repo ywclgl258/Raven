@@ -441,15 +441,9 @@ class PlayerViewModelTest {
         advanceUntilIdle()
         harness.playbackPort.simulatePosition(72_000L)
 
-        vm.sideEffects.test {
-            vm.selectRelatedVideo(sampleVideoItem(SiteId.R34V, "rel-clean", title = "Clean Related"))
-            advanceUntilIdle()
-
-            val effect = awaitItem()
-            assertTrue(effect is PlayerSideEffect.ActiveMediaChanged)
-            assertEquals("rel-clean", (effect as PlayerSideEffect.ActiveMediaChanged).args.mediaId)
-            cancelAndIgnoreRemainingEvents()
-        }
+        vm.selectRelatedVideo(sampleVideoItem(SiteId.R34V, "rel-clean", title = "Clean Related"))
+        advanceUntilIdle()
+        assertEquals("rel-clean", vm.activeLaunchArgs.value?.mediaId)
 
         // Previous video progress flushed before switching
         val prevSaved = harness.historyRepository.getWatchProgress(SiteId.R34V, "v-first")
@@ -530,7 +524,6 @@ class PlayerViewModelTest {
                 initialArgs = PlayerLaunchArgs.fromMediaItem(first, queueToken = session.token),
             )
             val effects = mutableListOf<PlayerSideEffect>()
-            val collect = launch { vm.sideEffects.collect { effects += it } }
             vm.uiState.test {
                 advanceUntilIdle()
                 if (automatic) {
@@ -544,13 +537,16 @@ class PlayerViewModelTest {
                     assertTrue(vm.selectQueueItem(1))
                 }
                 advanceUntilIdle()
+                assertEquals(first, harness.playbackQueueStore.snapshot()?.currentItem)
+                val pending = requireNotNull(vm.pendingQueueNavigation.value)
+                vm.deliverQueueNavigation(pending.id) { effects += it }
+                vm.deliverQueueNavigation(pending.id) { error("Queue command was already confirmed") }
                 assertEquals(listOf(PlayerSideEffect.OpenAudioFromQueue(audio, session.token)),
                     effects.filterIsInstance<PlayerSideEffect.OpenAudioFromQueue>())
                 assertTrue(effects.none { it is PlayerSideEffect.OpenGalleryFromQueue })
                 assertEquals(audio, harness.playbackQueueStore.snapshot()?.currentItem)
                 cancelAndIgnoreRemainingEvents()
             }
-            collect.cancel()
         }
     }
 

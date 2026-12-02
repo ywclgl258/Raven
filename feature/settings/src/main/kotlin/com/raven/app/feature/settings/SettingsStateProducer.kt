@@ -9,12 +9,15 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.network.NetworkMonitor
 import com.raven.app.core.sitespi.AuthMode
+import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -35,7 +38,7 @@ internal fun settingsUiState(
     appLockCoordinator: AppLockSessionCoordinator?,
     auxState: StateFlow<SettingsAuxState>,
 ): StateFlow<SettingsUiState> {
-    val activeBlockedCount = preferences.settings.map { it.activeSiteId }.flatMapLatest { siteId ->
+    val activeBlockedCount = preferences.settings.map { it.activeSiteId }.distinctUntilChanged().flatMapLatest { siteId ->
         blockedTerms.observeEffectiveTermsBySite(siteId).map { it.size }
     }
     val tagStats = tagDictionary?.observeStats() ?: flowOf(
@@ -77,7 +80,7 @@ internal fun settingsUiState(
             diagnostics = aux.diagnostics,
             updateState = aux.updateState,
             appInfo = appInfo,
-            feedbackMessage = aux.feedbackMessage,
+            feedbackMessage = aux.pendingFeedback.firstOrNull()?.message,
         )
     }.stateIn(
         scope = scope,
@@ -94,3 +97,15 @@ internal fun initialAuthSiteItems(sites: SiteRegistry): List<AuthSiteAccountItem
     sites.allPlugins()
         .filter { it.authProvider.mode != AuthMode.None }
         .map { AuthSiteAccountItem(descriptor = it.descriptor, authMode = it.authProvider.mode) }
+
+internal suspend fun readAuthSiteItems(sites: SiteRegistry): List<AuthSiteAccountItem> =
+    sites.allPlugins().filter { it.authProvider.mode != AuthMode.None }.map { plugin ->
+        val state = try {
+            plugin.authProvider.currentAuthState()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            AuthState(isAuthenticated = false)
+        }
+        AuthSiteAccountItem(plugin.descriptor, plugin.authProvider.mode, state)
+    }

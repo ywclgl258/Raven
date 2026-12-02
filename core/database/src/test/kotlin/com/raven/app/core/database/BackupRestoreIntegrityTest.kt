@@ -18,10 +18,14 @@ import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagTranslationEntry
 import com.raven.app.core.model.TimeBookmark
+import com.raven.app.core.model.TagTranslationSource
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,6 +42,7 @@ import org.junit.Test
  * - #7 merged payloads stay inside the export caps,
  * - #10 restoring custom tag translations refreshes the in-memory dictionary.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class BackupRestoreIntegrityTest {
 
     private fun repo(
@@ -168,11 +173,20 @@ class BackupRestoreIntegrityTest {
             }
         }
         val settingsStore = SettingsDataStore(gatedStore)
-        val repo = repo(db, settingsStore = settingsStore)
+        val dao = object : PrivateLibraryDao {
+            override fun observeHiddenLibrary() = flowOf(emptyList<PrivateLibraryIdentity>())
+            override suspend fun readHiddenLibrary() = emptyList<PrivateLibraryIdentity>()
+        }
+        fun access() = PrivateLibraryAccess(settingsStore, dao, backgroundScope, restoreJournal = db.backupRestoreJournal)
+        val liveAccess = access()
+        val repo = repo(db, settingsStore = settingsStore, privateLibrary = liveAccess)
 
         val incoming = RavenBackupPayload(
             exportedAt = 5L,
-            settings = mapOf(SettingsDataStore.KEY_PREFERRED_QUALITY to "1080p"),
+            settings = mapOf(
+                SettingsDataStore.KEY_PREFERRED_QUALITY to "1080p",
+                SettingsDataStore.KEY_HIDDEN_SITE_IDS to "[\"nhentai\"]",
+            ),
             siteLanguages = mapOf(SiteId.NHENTAI to com.raven.app.core.model.ComicLanguage.CHINESE),
         )
         val failure = runCatching { repo.applyBackup(incoming) }.exceptionOrNull()
@@ -180,9 +194,21 @@ class BackupRestoreIntegrityTest {
         assertTrue(failure is BackupPartialRestoreException)
         assertTrue(db.backupRestoreJournal.rows.value != null)
 
+        val coldAccess = access()
+        assertTrue(liveAccess.current().restoring)
+        assertFalse(coldAccess.snapshot()?.allowsSite(SiteId.NHENTAI) ?: true)
+        assertTrue(coldAccess.current().restoring)
+
         allowWrites = true
         assertTrue(repo.recoverPendingSettings())
         assertNull(db.backupRestoreJournal.rows.value)
+        runCurrent()
+        for (access in listOf(liveAccess, coldAccess)) {
+            val policy = access.current()
+            assertFalse(policy.restoring)
+            assertFalse(policy.allowsSite(SiteId.NHENTAI))
+            assertTrue(policy.allowsSite(SiteId.IWARA))
+        }
         assertEquals("1080p", settingsStore.currentSettings().preferredQuality)
         assertEquals(
             com.raven.app.core.model.ComicLanguage.CHINESE,
@@ -237,6 +263,39 @@ class BackupRestoreIntegrityTest {
         assertTrue(exported.shelves.any { it.id == Shelf.WATCH_LATER_ID })
         assertTrue(exported.shelves.any { it.id == "local-0" })
         assertTrue(exported.shelves.any { it.id == "local-599" })
+    }
+
+    @Test
+    fun `replay after cancelled dictionary hydration preserves later user settings`() = runTest {
+        val db = FakeRavenDb()
+        val settings = SettingsDataStore(InMemoryPreferencesDataStore())
+        val dictionary = com.raven.app.core.common.TagDictionary(emptyMap())
+        val translations = object : com.raven.app.core.database.dao.TagTranslationDao by db.tagTranslations {
+            override suspend fun getBySource(source: TagTranslationSource): Nothing =
+                throw CancellationException("cancelled during dictionary hydration")
+        }
+        val tags = com.raven.app.core.database.repository.TagDictionaryRepository(
+            db.tagTranslations, db.transactionRunner, dictionary,
+        )
+        val cancellableTags = com.raven.app.core.database.repository.TagDictionaryRepository(
+            translations, db.transactionRunner, dictionary,
+        )
+        val repository = repo(db, settingsStore = settings, tagDictionaryRepository = cancellableTags)
+        val backup = RavenBackupPayload(
+            exportedAt = 9L,
+            settings = mapOf(SettingsDataStore.KEY_PREFERRED_QUALITY to "1080p"),
+            customTagTranslations = listOf(TagTranslationEntry(rawSlug = "elf", chineseName = "精灵", updatedAt = 9L)),
+        )
+
+        assertTrue(runCatching { repository.applyBackup(backup) }.exceptionOrNull() is CancellationException)
+        assertNotNull(db.backupRestoreJournal.rows.value)
+        assertEquals("1080p", settings.currentSettings().preferredQuality)
+        settings.setPreferredQuality("720p")
+
+        assertTrue(repo(db, settingsStore = settings, tagDictionaryRepository = tags).recoverPendingSettings())
+        assertEquals("720p", settings.currentSettings().preferredQuality)
+        assertEquals("精灵", dictionary.translate("elf"))
+        assertNull(db.backupRestoreJournal.rows.value)
     }
 
     @Test

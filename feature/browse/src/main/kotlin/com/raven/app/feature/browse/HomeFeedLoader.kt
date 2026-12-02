@@ -18,6 +18,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -59,6 +60,19 @@ internal class HomeFeedLoader(
     val state = MutableStateFlow(HomeFeedLoadState())
     private var loadJob: Job? = null
     private var paginateJob: Job? = null
+    private var requestGeneration = 0L
+
+    fun loadIfNeeded(key: Pair<SiteId, ComicLanguage>) {
+        val current = state.value
+        if (current.loadedKey != key || (current.isLoading && loadJob?.isActive != true)) load(key, isRefresh = false)
+    }
+
+    fun stop() {
+        requestGeneration++
+        loadJob?.cancel()
+        paginateJob?.cancel()
+        state.update { it.copy(isRefreshing = false, isLoadingMore = false) }
+    }
 
     fun refresh() {
         scope.launch {
@@ -72,9 +86,11 @@ internal class HomeFeedLoader(
 
     fun load(key: Pair<SiteId, ComicLanguage>, isRefresh: Boolean) {
         val (siteId, language) = key
+        val generation = ++requestGeneration
         loadJob?.cancel()
         paginateJob?.cancel()
         loadJob = scope.launch {
+            if (generation != requestGeneration) return@launch
             val plugin = registry.get(siteId)
             val feedSource = plugin?.feedSource
             if (plugin == null || feedSource == null) {
@@ -128,14 +144,18 @@ internal class HomeFeedLoader(
                         primaryCount > 0 || heroCount > 0 || sectionCount > 0
                     },
                 )
+                ensureActive()
+                if (generation != requestGeneration) return@launch
                 state.value = HomeFeedLoadState(
                     loadedKey = key, isLoading = false, rawHeroItems = heroes, rawSections = home.sections,
                     rawPrimaryItems = paging.items, paginationBaseRequest = request, currentPage = paging.page,
                     nextPage = paging.nextPage, nextCursor = paging.cursor, hasMore = paging.hasMore, fromCache = home.fromCache,
                 )
             } catch (error: CancellationException) {
+                if (generation == requestGeneration) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
             } catch (error: Throwable) {
+                if (generation != requestGeneration) return@launch
                 val isAuth = error.isAuthError()
                 state.update { current ->
                     if (isRefresh && current.loadedKey == key && !isAuth) {
@@ -149,20 +169,22 @@ internal class HomeFeedLoader(
     }
 
     fun loadNextPage() {
+        if (loadJob?.isActive == true || paginateJob?.isActive == true) return
         val snapshot = state.value
         val key = snapshot.loadedKey ?: return
-        if (snapshot.isLoading || snapshot.isLoadingMore || snapshot.authGateRequired || !snapshot.hasMore) return
+        if (snapshot.isLoading || snapshot.isRefreshing || snapshot.isLoadingMore || snapshot.authGateRequired || !snapshot.hasMore) return
         val (siteId, language) = key
         if (sites.visible().none { it.id == siteId }) return
         val feed = registry.get(siteId)?.feedSource ?: return
-        paginateJob?.cancel()
+        val generation = requestGeneration
+        state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
         paginateJob = scope.launch {
-            state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
-            val enabled = preferences.currentSettings().blockedTermsEnabled
-            val blocked = blockedTerms.feedBlockedTerms(siteId, enabled, dispatchers.io)
-            val base = snapshot.paginationBaseRequest ?: defaultRequest(siteId, language)
+            if (generation != requestGeneration) return@launch
             val paging = BrowseFeedPaging(snapshot.rawPrimaryItems, snapshot.currentPage, snapshot.nextPage, snapshot.nextCursor, snapshot.hasMore)
             try {
+                val enabled = preferences.currentSettings().blockedTermsEnabled
+                val blocked = blockedTerms.feedBlockedTerms(siteId, enabled, dispatchers.io)
+                val base = snapshot.paginationBaseRequest ?: defaultRequest(siteId, language)
                 paging.append(
                     fetch = { page, cursor ->
                         val filters = if (enabled) {
@@ -179,11 +201,13 @@ internal class HomeFeedLoader(
                         before to filtering.countAllowed(items, blocked, enabled, tags)
                     },
                 )
-                publishAppend(key, paging, null)
+                ensureActive()
+                if (generation == requestGeneration) publishAppend(key, paging, null)
             } catch (error: CancellationException) {
+                if (generation == requestGeneration) state.update { it.copy(isLoadingMore = false) }
                 throw error
             } catch (error: Throwable) {
-                publishAppend(key, paging, error)
+                if (generation == requestGeneration) publishAppend(key, paging, error)
             }
         }
     }

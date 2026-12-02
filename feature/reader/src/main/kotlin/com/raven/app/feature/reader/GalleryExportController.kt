@@ -34,7 +34,7 @@ internal class GalleryExportController(
     private val state: () -> GalleryDetailUiState,
     private val update: ((GalleryDetailUiState) -> GalleryDetailUiState) -> Unit,
     private val snackbar: (String) -> Unit,
-    private val emitEvent: suspend (GalleryDetailEvent) -> Unit,
+    private val emitEvent: (GalleryDetailEvent.RequestSaveDocument) -> Boolean,
 ) {
     private var exportJob: Job? = null
 
@@ -52,10 +52,11 @@ internal class GalleryExportController(
         exportJob?.cancel()
         exportJob = scope.launch(dispatchers.io) {
             update { it.copy(isExporting = true, exportStatusText = "正在准备导出 CBZ…") }
+            var unclaimed: PreparedExport? = null
             try {
                 val targetMediaId = detail.item.id.ifBlank { mediaId }
                 val preferOriginal = if (descriptor()?.hasCapability(SiteCapability.ORIGINAL_IMAGES) == true) {
-                    runCatching {
+                    readerResult {
                         preferences.observeEffectiveReaderPreferences(siteId, targetMediaId).first().preferOriginalImages
                     }.getOrDefault(false)
                 } else {
@@ -79,18 +80,19 @@ internal class GalleryExportController(
                         update { it.copy(exportStatusText = progressText) }
                     },
                 )
+                unclaimed = prepared
                 val firstFile = prepared.files.firstOrNull()
                 if (firstFile != null) {
                     update { it.copy(isExporting = false, exportStatusText = null) }
-                    emitEvent(
+                    val accepted = emitEvent(
                         GalleryDetailEvent.RequestSaveDocument(
                             prepared = prepared,
                             suggestedFileName = firstFile.file.name,
                             mimeType = firstFile.mimeType,
                         ),
                     )
+                    if (accepted) unclaimed = null
                 } else {
-                    runCatching { gateway.removeStagingFolder(prepared.folder) }
                     update { it.copy(isExporting = false, exportStatusText = null) }
                     snackbar("导出文件为空")
                 }
@@ -100,6 +102,8 @@ internal class GalleryExportController(
             } catch (error: Throwable) {
                 update { it.copy(isExporting = false, exportStatusText = null) }
                 snackbar(error.message?.takeIf(String::isNotBlank) ?: "导出 CBZ 失败")
+            } finally {
+                unclaimed?.let { gateway.discard(it) }
             }
         }
     }

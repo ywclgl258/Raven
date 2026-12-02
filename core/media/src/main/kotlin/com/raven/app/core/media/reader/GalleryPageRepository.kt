@@ -275,7 +275,8 @@ class GalleryPageRepository(
                 cacheFile?.let { readJsonFile(it, GalleryDetail.serializer(), MAX_BOOK_JSON_BYTES) }
             }) ?: throw error
         }
-        val audit = diskBook?.audit()
+        val ctx = currentCoroutineContext()
+        val audit = diskBook?.audit { ctx.ensureActive() }
         OfflineGallerySnapshot(
             detail = detail,
             downloadedPages = audit?.validPages.orEmpty(),
@@ -868,7 +869,8 @@ class GalleryPageRepository(
         siteId: SiteId,
         folder: File,
         sourceRoot: String,
-    ): DiskSidecarRecord? = downloadAudit.inspectRecovery(siteId, folder, sourceRoot)
+        checkActive: () -> Unit = {},
+    ): DiskSidecarRecord? = downloadAudit.inspectRecovery(siteId, folder, sourceRoot, checkActive)
 
     fun duplicateBookCandidates(shouldStop: () -> Boolean = { false }): List<DuplicateBookCandidate> =
         downloadAudit.duplicateCandidates(shouldStop)

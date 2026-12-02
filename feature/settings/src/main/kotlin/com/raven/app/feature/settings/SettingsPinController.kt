@@ -17,15 +17,13 @@ internal class SettingsPinController(
     private val preferencesRepository: PreferencesRepository,
     private val privacyLockStore: PrivacyLockStore?,
 ) {
-    fun refreshPinStatus() {
-        scope.launch {
-            val (hasPin, hasDecoy) = withContext(dispatchers.io) {
-                val main = runCatching { privacyLockStore?.hasPin() ?: false }.getOrDefault(false)
-                val decoy = runCatching { privacyLockStore?.hasDecoyPin() ?: false }.getOrDefault(false)
-                main to decoy
-            }
-            auxState.update { it.copy(hasAppPin = hasPin, hasDecoyPin = hasDecoy) }
+    suspend fun readPinStatus() {
+        val (hasPin, hasDecoy) = withContext(dispatchers.io) {
+            val main = runCatching { privacyLockStore?.hasPin() ?: false }.getOrDefault(false)
+            val decoy = runCatching { privacyLockStore?.hasDecoyPin() ?: false }.getOrDefault(false)
+            main to decoy
         }
+        auxState.update { it.copy(hasAppPin = hasPin, hasDecoyPin = hasDecoy) }
     }
 
     private fun isMainPinAuthorized(
@@ -66,8 +64,7 @@ internal class SettingsPinController(
                     it.copy(
                         hasAppPin = true,
                         hasDecoyPin = hasDecoyAfter,
-                        feedbackMessage = "已设置应用锁 PIN 并开启锁定保护",
-                    )
+                    ).withFeedback("已设置应用锁 PIN 并开启锁定保护")
                 }
                 onResult(true)
             } catch (ce: CancellationException) {
@@ -99,7 +96,7 @@ internal class SettingsPinController(
             }
             preferencesRepository.setAppLockEnabled(false)
             auxState.update {
-                it.copy(hasAppPin = false, hasDecoyPin = false, feedbackMessage = "已关闭并清除应用锁 PIN")
+                it.copy(hasAppPin = false, hasDecoyPin = false).withFeedback("已关闭并清除应用锁 PIN")
             }
             onResult(true)
         }
@@ -112,7 +109,7 @@ internal class SettingsPinController(
                 runCatching { store?.hasPin() ?: false }.getOrDefault(false)
             }
             if (enabled && !hasPin) {
-                auxState.update { it.copy(hasAppPin = false, feedbackMessage = "请先设置 4 到 8 位数字解锁 PIN") }
+                auxState.update { it.copy(hasAppPin = false).withFeedback("请先设置 4 到 8 位数字解锁 PIN") }
                 onResult(false)
                 return@launch
             }
@@ -159,7 +156,7 @@ internal class SettingsPinController(
                     return@launch
                 }
                 auxState.update {
-                    it.copy(hasDecoyPin = true, feedbackMessage = "已设置访客/伪装 PIN（不纳入加密备份）")
+                    it.copy(hasDecoyPin = true).withFeedback("已设置访客/伪装 PIN（不纳入加密备份）")
                 }
                 onResult(true)
             } catch (ce: CancellationException) {
@@ -189,13 +186,13 @@ internal class SettingsPinController(
                 reject("清除访客 PIN 失败，请重试", onResult)
                 return@launch
             }
-            auxState.update { it.copy(hasDecoyPin = false, feedbackMessage = "已清除访客/伪装 PIN") }
+            auxState.update { it.copy(hasDecoyPin = false).withFeedback("已清除访客/伪装 PIN") }
             onResult(true)
         }
     }
 
     private fun reject(message: String, onResult: (Boolean) -> Unit): Boolean {
-        auxState.update { it.copy(feedbackMessage = message) }
+        auxState.update { it.withFeedback(message) }
         onResult(false)
         return false
     }

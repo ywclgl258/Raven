@@ -41,7 +41,7 @@ fun SettingsScreen(
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        viewModel.refreshOverview()
+        viewModel.onScreenResumed()
         notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 

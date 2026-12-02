@@ -90,6 +90,7 @@ class LanSyncViewModel(
     private var cachedPullPreview: LanSyncOutcome.PullPreviewReady? = null
     private var pendingMediaSelection: CompletableDeferred<Set<String>>? = null
     private var sessionActive: Boolean = false
+    private var startupJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -109,7 +110,7 @@ class LanSyncViewModel(
     }
 
     fun startSession() {
-        if (sessionActive && server.isRunning()) return
+        if (startupJob?.isActive == true || (sessionActive && server.isRunning())) return
         sessionActive = true
 
         if (discoveryCollectorJob == null) {
@@ -137,7 +138,7 @@ class LanSyncViewModel(
             }
         }
 
-        viewModelScope.launch {
+        startupJob = viewModelScope.launch {
             _uiState.update { it.copy(isStarting = true, errorMessage = null) }
             try {
                 val trustState = withContext(dispatchers.io) {
@@ -180,6 +181,8 @@ class LanSyncViewModel(
                 throw ce
             } catch (e: Exception) {
                 sessionActive = false
+                discoveryBridge.stop()
+                server.stop()
                 _uiState.update {
                     it.copy(
                         isStarting = false,
@@ -192,6 +195,8 @@ class LanSyncViewModel(
 
     fun stopSession() {
         sessionActive = false
+        startupJob?.cancel()
+        startupJob = null
         discoveryBridge.stop()
         server.stop()
         _uiState.update { it.copy(listeningPort = 0, isStarting = false) }

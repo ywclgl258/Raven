@@ -16,6 +16,11 @@ import com.raven.app.core.model.TagRef
  * Activity Result SAF contracts, and Android share sheets without any feature-to-feature coupling.
  */
 interface ReaderNavigator {
+    suspend fun deliverQueueItem(item: MediaItem, queueToken: String, offlineOnly: Boolean): Boolean {
+        openQueueItem(item, queueToken, offlineOnly)
+        return true
+    }
+
     fun openReader(
         siteId: SiteId,
         mediaId: String,

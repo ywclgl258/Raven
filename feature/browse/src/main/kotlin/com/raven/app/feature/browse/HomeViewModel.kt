@@ -123,10 +123,10 @@ class HomeViewModel(
             preferencesRepository.settings, siteKeyFlow, loader.state, showSiteSwitchTutorial, positions.dismissedKey,
             blockedTermsRepository, historyRepository, shelfRepository, browsePositionRepository,
             mediaTagCacheRepository, tagDictionaryRepository,
-        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0), HomeUiState())
+        ).observeFeedRequests(siteKeyFlow, loader::loadIfNeeded, loader::stop)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0), HomeUiState())
 
     init {
-        viewModelScope.launch { siteKeyFlow.collect { loader.load(it, isRefresh = false) } }
         viewModelScope.launch { positions.observeSettings() }
         viewModelScope.launch {
             val settings = preferencesRepository.settings.first()
@@ -166,7 +166,7 @@ class HomeViewModel(
     fun createShelfAndAdd(name: String, item: MediaItem) = cards.shelves.createShelfAndAdd(name, item)
     fun toggleFavorite(item: MediaItem) { cards.media?.toggleFavorite(item) }
     fun downloadMedia(item: MediaItem) { cards.media?.download(item) }
-    fun clearActionMessage() { cards.media?.clearMessage() }
+    fun clearActionMessage(id: Long) { cards.media?.clearMessage(id) }
 
     fun dismissSiteSwitchTutorial() { showSiteSwitchTutorial.value = false }
 

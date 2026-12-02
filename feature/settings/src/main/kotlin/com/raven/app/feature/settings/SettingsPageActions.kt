@@ -5,6 +5,7 @@ import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.ThemeMode
 import java.io.File
+import kotlinx.coroutines.flow.Flow
 
 typealias SaveVerifiedPin = (
     newPin: String, currentPin: String?, biometricVerified: Boolean, onResult: (Boolean) -> Unit,
@@ -33,7 +34,8 @@ internal class SettingsPageActions(
     val onDownloadUpdate: () -> Unit,
     val onInstallUpdate: (File) -> Unit,
     val onDismissUpdateSheet: () -> Unit,
-    val onDismissFeedback: () -> Unit,
+    val feedback: Flow<SettingsFeedback?>,
+    val onDismissFeedback: (Long) -> Unit,
     val onClearStreamingAndSeekCaches: () -> Unit,
     val onClearImageCache: () -> Unit,
     val onClearAllCaches: () -> Unit,
@@ -159,7 +161,8 @@ internal fun SettingsViewModel.settingsActions(
     onDownloadUpdate = ::downloadAvailableUpdate,
     onInstallUpdate = navigator::openAppUpdateInstaller,
     onDismissUpdateSheet = ::dismissUpdateSheet,
-    onDismissFeedback = ::clearFeedback,
+    feedback = feedbackEvents,
+    onDismissFeedback = ::acknowledgeFeedback,
     onResetFeatureTutorials = ::resetAllFeatureTutorials,
     onToggleUpdateNotifications = onToggleUpdateNotifications,
     onOpenNotificationSettings = onOpenNotificationSettings,

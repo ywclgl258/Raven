@@ -34,7 +34,8 @@ internal fun SubscriptionsScreen(
     ),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val follows by workbench.rows.collectAsStateWithLifecycle()
+    val followRows = remember(viewModel, workbench) { workbench.observeRows(viewModel.inbox) }
+    val follows by followRows.collectAsStateWithLifecycle(initialValue = emptyList())
     val followMessage by workbench.message.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
 

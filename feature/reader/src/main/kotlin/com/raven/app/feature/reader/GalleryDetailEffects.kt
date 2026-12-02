@@ -4,6 +4,13 @@ import android.content.Context
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -29,10 +36,18 @@ internal fun GalleryDetailEffects(
     val exportPicker = rememberExportDocumentPicker { prepared, uri, _ ->
         viewModel.completeSafExport(prepared, uri, context.contentResolver)
     }
-    LaunchedEffect(viewModel, navigator) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is GalleryDetailEvent.RequestSaveDocument -> exportPicker(event.prepared, false)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val currentPicker by rememberUpdatedState(exportPicker)
+    LaunchedEffect(viewModel, navigator, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.pendingCommands.collect { commands ->
+                val head = commands.firstOrNull() ?: return@collect
+                snapshotFlow { !currentPicker.isBusy() }.first { it }
+                viewModel.handleCommand(head.id) { event ->
+                    readerResult { currentPicker.launch(event.prepared, false) }.onFailure {
+                        viewModel.completeSafExport(event.prepared, null, context.contentResolver)
+                    }
+                }
             }
         }
     }

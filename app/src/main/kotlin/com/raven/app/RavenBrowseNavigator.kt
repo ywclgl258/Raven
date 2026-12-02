@@ -1,6 +1,7 @@
 package com.raven.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.navigation.NavHostController
 import com.raven.app.core.model.RavenRoute
@@ -14,7 +15,7 @@ internal fun rememberRavenBrowseNavigator(
     hostActions: MainActivityHostActions,
     openSearchRoute: (String?, Boolean, SiteId?) -> Unit,
     navigateReaderRoute: (RavenRoute.Reader) -> Unit,
-    onToggleSafeCoverMode: (() -> Unit)? = null,
+    onToggleSafeCoverMode: State<(() -> Unit)?>,
 ): BrowseNavigator = remember(navController, hostActions, openSearchRoute, navigateReaderRoute, onToggleSafeCoverMode) {
     RavenBrowseNavigator(navController, hostActions, openSearchRoute, navigateReaderRoute, onToggleSafeCoverMode)
 }
@@ -24,7 +25,7 @@ private class RavenBrowseNavigator(
     private val hostActions: MainActivityHostActions,
     private val openSearchRoute: (String?, Boolean, SiteId?) -> Unit,
     private val navigateReaderRoute: (RavenRoute.Reader) -> Unit,
-    private val onToggleSafeCoverMode: (() -> Unit)?,
+    private val onToggleSafeCoverMode: State<(() -> Unit)?>,
 ) : BrowseNavigator {
     override fun openVideo(
         siteId: SiteId,
@@ -161,7 +162,7 @@ private class RavenBrowseNavigator(
     }
 
     override fun toggleSafeCoverMode() {
-        onToggleSafeCoverMode?.invoke()
+        onToggleSafeCoverMode.value?.invoke()
     }
 
     override fun navigateBack() {

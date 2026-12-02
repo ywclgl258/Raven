@@ -26,6 +26,23 @@ class SiteAccountViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     @Test
+    fun `first resume reuses initial auth refresh and later resumes reload`() = runTest {
+        val registry = createTestSiteRegistry()
+        val provider = registry.get(SiteId.R34V)?.authProvider as FakeSiteAuthProvider
+        val vm = SiteAccountViewModel(
+            route = RavenRoute.SiteAccount(SiteId.R34V.value),
+            siteRegistry = registry,
+            dispatchers = mainDispatcherRule.appDispatchers,
+        )
+        vm.onScreenResumed()
+        advanceUntilIdle()
+        assertEquals(1, provider.authReads)
+        vm.onScreenResumed()
+        advanceUntilIdle()
+        assertEquals(2, provider.authReads)
+    }
+
+    @Test
     fun `credential login clears password on success and logout clears ONLY target SiteId`() = runTest {
         val sessionStore = InMemorySiteSessionStore()
         // Pre-seed Iwara Bearer token to verify R34V logout does not affect Iwara

@@ -27,6 +27,7 @@ import java.io.File
 import java.lang.reflect.Proxy
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -53,17 +54,49 @@ class SettingsViewModelTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    @Test
+    fun `first resume skips duplicate overview and pending feedback survives collector gaps`() = runTest {
+        val registry = createTestSiteRegistry()
+        val (vm, _) = buildFixture(registry = registry)
+        val provider = registry.get(SiteId.R34V)?.authProvider as FakeSiteAuthProvider
+        advanceUntilIdle()
+        assertEquals(1, provider.authReads)
+        vm.onScreenResumed()
+        advanceUntilIdle()
+        assertEquals(1, provider.authReads)
+        vm.onScreenResumed()
+        advanceUntilIdle()
+        assertEquals(2, provider.authReads)
+
+        vm.resetAllFeatureTutorials()
+        vm.resetAllFeatureTutorials()
+        advanceUntilIdle()
+        val first = checkNotNull(vm.feedbackEvents.first())
+        vm.feedbackEvents.test {
+            assertEquals(first, awaitItem())
+            vm.acknowledgeFeedback(first.id)
+            val second = checkNotNull(awaitItem())
+            assertEquals(first.message, second.message)
+            assertTrue(first.id < second.id)
+            vm.acknowledgeFeedback(first.id)
+            expectNoEvents()
+            vm.acknowledgeFeedback(second.id)
+            assertNull(awaitItem())
+        }
+    }
+
     private fun buildFixture(
         server: MockWebServer? = null,
         isDebug: Boolean = false,
         imageLoader: ImageLoader? = null,
+        registry: com.raven.app.core.sitespi.SiteRegistry? = null,
     ): Pair<SettingsViewModel, FakeDatabaseBundle> {
         val db = FakeDatabaseBundle()
         val sessionStore = InMemorySiteSessionStore()
         sessionStore.saveCookies(SiteId.R34V, mapOf("PHPSESSID" to "abc"))
         sessionStore.saveUsername(SiteId.R34V, "raven-user")
 
-        val registry = createTestSiteRegistry(sessionStore = sessionStore)
+        val siteRegistry = registry ?: createTestSiteRegistry(sessionStore = sessionStore)
         val privateDir = tempFolder.newFolder("private-${System.nanoTime()}")
         val sharedDir = tempFolder.newFolder("shared-${System.nanoTime()}")
         val localDir = tempFolder.newFolder("local-${System.nanoTime()}")
@@ -94,7 +127,7 @@ class SettingsViewModelTest {
             imageClient = OkHttpClient(),
             storageRootManager = storageRootManager,
             localLibraryImporter = localImporter,
-            siteRegistryProvider = { registry },
+            siteRegistryProvider = { siteRegistry },
             dispatchers = mainDispatcherRule.appDispatchers,
             cacheRootOverride = readingCacheRoot,
             requireAndroidImageDecoder = false,
@@ -117,10 +150,10 @@ class SettingsViewModelTest {
             dispatcher = Dispatcher(),
             dns = Ipv4FirstDns(),
             proxySelector = proxySelector,
-            cookieJar = SiteCookieJar(sessionStore, registry),
+            cookieJar = SiteCookieJar(sessionStore, siteRegistry),
             mediaRedirectCache = mediaRedirectCache,
             peerTracker = peerTracker,
-            siteRegistryProvider = { registry },
+            siteRegistryProvider = { siteRegistry },
             sessionStoreProvider = { sessionStore },
         )
         val siteHttpClient = SiteHttpClient(
@@ -129,7 +162,7 @@ class SettingsViewModelTest {
             sessionStore = sessionStore,
             networkMonitor = networkMonitor,
             rateLimitLog = rateLimitLog,
-            siteRegistryProvider = { registry },
+            siteRegistryProvider = { siteRegistry },
             dispatchers = mainDispatcherRule.appDispatchers,
         )
         val diagnostics = NetworkDiagnostics(
@@ -139,7 +172,7 @@ class SettingsViewModelTest {
             peerTracker = peerTracker,
             hostPacer = hostPacer,
             mediaRedirectCache = mediaRedirectCache,
-            siteRegistry = registry,
+            siteRegistry = siteRegistry,
         )
 
         val appInfo = RavenAppInfo(
@@ -182,7 +215,7 @@ class SettingsViewModelTest {
         val vm = SettingsViewModel(
             preferencesRepository = db.preferencesRepository,
             blockedTermsRepository = db.blockedTermsRepository,
-            siteRegistry = registry,
+            siteRegistry = siteRegistry,
             galleryPageRepository = galleryPageRepo,
             storageRootManager = storageRootManager,
             networkDiagnostics = diagnostics,
@@ -301,6 +334,7 @@ class SettingsViewModelTest {
             assertEquals(4096L, failed.mediaCache.imageBytes)
             assertFalse(failed.mediaCache.isClearing)
             assertEquals(1, memoryClears)
+            vm.acknowledgeFeedback(checkNotNull(vm.feedbackEvents.first()).id)
 
             failClear = false
             vm.clearImageCache()
@@ -416,6 +450,7 @@ class SettingsViewModelTest {
             val blocked = expectMostRecentItem()
             assertFalse(blocked.settings.appLockEnabled)
             assertNotNull(blocked.feedbackMessage)
+            vm.assertAndAcknowledgeFeedback("请先设置 4 到 8 位数字解锁 PIN")
 
             // Configure valid PIN and verify lock + timeout + incognito + screen secure + reader settings persist
             assertTrue(vm.configureAppPin("2580"))
@@ -448,12 +483,14 @@ class SettingsViewModelTest {
             assertTrue(updated.settings.readerAutoSplitWidePages)
             assertFalse(updated.settings.backgroundSubscriptionSync)
             assertFalse(updated.settings.blockTagsGlobally)
+            vm.assertAndAcknowledgeFeedback("已设置应用锁 PIN 并开启锁定保护")
 
             // Clearing without verifying current PIN must be rejected
             vm.clearAppPin()
             advanceUntilIdle()
             assertTrue(expectMostRecentItem().hasAppPin)
             assertTrue(db.preferencesRepository.currentSettings().appLockEnabled)
+            vm.assertAndAcknowledgeFeedback("清除应用锁 PIN 前请先验证当前主 PIN 或生物识别")
 
             // Clearing with valid current PIN succeeds
             vm.clearAppPin(currentPin = "2580")
@@ -462,6 +499,7 @@ class SettingsViewModelTest {
             assertFalse(cleared.hasAppPin)
             assertFalse(cleared.settings.appLockEnabled)
             assertFalse(db.preferencesRepository.currentSettings().appLockEnabled)
+            vm.assertAndAcknowledgeFeedback("已关闭并清除应用锁 PIN")
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -476,6 +514,7 @@ class SettingsViewModelTest {
             advanceUntilIdle()
             assertTrue(expectMostRecentItem().hasAppPin)
             assertTrue(db.preferencesRepository.currentSettings().appLockEnabled)
+            vm.assertAndAcknowledgeFeedback("已设置应用锁 PIN 并开启锁定保护")
 
             // 1. Disabling app lock without current PIN or with wrong PIN is blocked
             var disableOk = true
@@ -483,12 +522,14 @@ class SettingsViewModelTest {
             advanceUntilIdle()
             assertFalse(disableOk)
             assertTrue(db.preferencesRepository.currentSettings().appLockEnabled)
+            vm.assertAndAcknowledgeFeedback("关闭应用锁前请先验证当前主 PIN 或生物识别")
 
             // 2. Changing existing PIN without verifying current PIN is blocked
             var changeOk = true
             vm.configureAppPin("1357", currentPin = "0000", onResult = { changeOk = it })
             advanceUntilIdle()
             assertFalse(changeOk)
+            vm.assertAndAcknowledgeFeedback("当前主 PIN 校验未通过，无法修改解锁 PIN")
 
             // 3. Decoy PIN cannot equal main PIN and requires main PIN verification
             var decoySameOk = true
@@ -496,12 +537,14 @@ class SettingsViewModelTest {
             advanceUntilIdle()
             assertFalse(decoySameOk)
             assertFalse(expectMostRecentItem().hasDecoyPin)
+            vm.assertAndAcknowledgeFeedback("访客 PIN 不能与主 PIN 相同")
 
             var decoyWrongMainOk = true
             vm.configureDecoyPin("9999", currentMainPin = "0000") { decoyWrongMainOk = it }
             advanceUntilIdle()
             assertFalse(decoyWrongMainOk)
             assertFalse(expectMostRecentItem().hasDecoyPin)
+            vm.assertAndAcknowledgeFeedback("当前主 PIN 校验未通过，无法配置访客 PIN")
 
             // 4. Valid main PIN authorizes setting distinct decoy PIN
             var decoySetOk = false
@@ -509,6 +552,7 @@ class SettingsViewModelTest {
             advanceUntilIdle()
             assertTrue(decoySetOk)
             assertTrue(expectMostRecentItem().hasDecoyPin)
+            vm.assertAndAcknowledgeFeedback("已设置访客/伪装 PIN（不纳入加密备份）")
 
             // 5. Decoy PIN must NEVER authorize disabling or clearing main PIN
             var decoyClearMainOk = true
@@ -516,12 +560,14 @@ class SettingsViewModelTest {
             advanceUntilIdle()
             assertFalse(decoyClearMainOk)
             assertTrue(expectMostRecentItem().hasAppPin)
+            vm.assertAndAcknowledgeFeedback("清除应用锁 PIN 前请先验证当前主 PIN 或生物识别")
 
             // 6. Biometric verification or correct main PIN allows changing PIN and disabling lock
             var bioChangeOk = false
             vm.configureAppPin("6543", biometricVerified = true, onResult = { bioChangeOk = it })
             advanceUntilIdle()
             assertTrue(bioChangeOk)
+            vm.assertAndAcknowledgeFeedback("已设置应用锁 PIN 并开启锁定保护")
 
             var pinDisableOk = false
             vm.setAppLockEnabled(false, currentPin = "6543") { pinDisableOk = it }
@@ -537,8 +583,15 @@ class SettingsViewModelTest {
             val finalState = expectMostRecentItem()
             assertFalse(finalState.hasAppPin)
             assertFalse(finalState.hasDecoyPin)
+            vm.assertAndAcknowledgeFeedback("已关闭并清除应用锁 PIN")
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    private suspend fun SettingsViewModel.assertAndAcknowledgeFeedback(expected: String) {
+        val feedback = checkNotNull(feedbackEvents.first()) { "Expected queued feedback: $expected" }
+        assertEquals(expected, feedback.message)
+        acknowledgeFeedback(feedback.id)
     }
 
     @Test

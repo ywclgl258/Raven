@@ -2,6 +2,7 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
@@ -21,7 +22,8 @@ internal class BrowseFeedFiltering(
             withContext(ioDispatcher) { tagCache.getTagsBySiteAndIds(siteId, items.map { it.id }) }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            RavenLog.w("BrowseFeed", "Cached tags unavailable (${failure.javaClass.simpleName})")
             emptyMap()
         }
     }

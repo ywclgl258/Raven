@@ -436,12 +436,9 @@ class AudioWorkViewModel internal constructor(
                 }
                 cacheDetailTagsIfAllowed(resolvedMediaId, detail)
                 historyRepository?.observeWatchProgress(siteId, resolvedMediaId)?.collect { progress ->
-                    if (progress != null) {
-                        val (track, position) = resolveAudioResumeTarget(progress, detail.streams.size)
-                        contentState.update {
-                            it.copy(savedResume = if (track > 0 || position > 0L) AudioResumeTarget(track, position) else null)
-                        }
-                    }
+                    val (track, position) = resolveAudioResumeTarget(progress, detail.streams.size)
+                    val resume = AudioResumeTarget(track, position).takeIf { track > 0 || position > 0L }
+                    contentState.update { it.copy(savedResume = resume) }
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -778,7 +775,7 @@ private suspend fun loadSavedAudioProgress(
             repo.getWatchProgress(siteId, resolvedMediaId)
                 ?: if (resolvedMediaId != routeMediaId) repo.getWatchProgress(siteId, routeMediaId) else null
         }
-    }.getOrNull()
+    }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 }
 
 private fun resolveAudioMediaItem(

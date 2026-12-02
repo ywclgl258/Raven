@@ -145,6 +145,8 @@ internal fun planReaderNavigation(
 interface MainActivityHostActions {
     val fileProviderAuthority: String
     fun launchPlayer(args: PlayerLaunchArgs)
+    suspend fun launchQueuedPlayer(args: PlayerLaunchArgs): Boolean
+    suspend fun deliverQueuedMedia(siteId: SiteId, mediaId: String, open: () -> Unit): Boolean
     fun launchWebViewAuth(siteId: SiteId)
     fun launchChallengeVerification(siteId: SiteId, targetUrl: String? = null) {}
     fun setSystemBarsVisible(visible: Boolean)

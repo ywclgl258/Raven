@@ -23,6 +23,7 @@ import com.raven.app.core.model.TagTranslationSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 internal class FakeDownloadItemDao : DownloadItemDao {
         override suspend fun autoCleanupCandidates(cutoff: Long, hiddenSites: List<String>, downloadId: String?): List<DownloadItemEntity> = emptyList()
@@ -367,12 +368,14 @@ internal class FakeBackupRestoreJournalDao : BackupRestoreJournalDao {
 
     override suspend fun get(): BackupRestoreJournalEntity? = rows.value
 
+    override fun observeRestoreId(): Flow<String?> = rows.map { it?.restoreId }
+
     override suspend fun put(entry: BackupRestoreJournalEntity) {
         rows.value = entry
     }
 
-    override suspend fun clear() {
-        rows.value = null
+    override suspend fun clear(restoreId: String) {
+        rows.update { current -> current?.takeUnless { it.restoreId == restoreId } }
     }
 }
 

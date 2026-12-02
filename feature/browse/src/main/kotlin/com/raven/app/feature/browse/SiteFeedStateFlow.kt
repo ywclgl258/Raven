@@ -17,11 +17,13 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SitePlugin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 internal class SiteFeedStateFlow(
     private val route: RavenRoute.SiteFeed,
@@ -52,10 +54,10 @@ internal class SiteFeedStateFlow(
         }
         val tags = siteId?.let { cache?.observeTagsBySite(it) } ?: flowOf(emptyMap())
         val reading = if (siteId != null) {
-            combine(history.observeReadingProgressBySite(siteId), history.observeReadingHistoryBySite(siteId)) { raw, grouped ->
+            history.observeReadingProgressBySite(siteId).map { raw ->
                 buildMap {
                     raw.forEach { put(it.mediaId, it.progressFraction) }
-                    grouped.forEach { put(it.workId, it.progressFraction) }
+                    raw.latestReadingByWork().forEach { put(it.workId, it.progressFraction) }
                 }
             }
         } else {

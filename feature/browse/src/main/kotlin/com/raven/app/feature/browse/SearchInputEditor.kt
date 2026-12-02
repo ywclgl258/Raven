@@ -41,7 +41,7 @@ internal class SearchInputEditor(
     fun selectActiveSite(siteId: SiteId) {
         if (sites.browse.visible().none { it.id == siteId }) return
         sites.overrideSite(siteId)
-        session.single.reset(siteId)
+        session.resetResults(SearchMode.SINGLE_SITE, siteId)
         input.update {
             it.copy(scope = SearchScope.ALL, sort = FeedSort.DEFAULT, languageOverride = null, advancedFilters = AdvancedSearchFilters())
         }

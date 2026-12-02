@@ -12,12 +12,14 @@ import com.raven.app.core.sitespi.SitePlugin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal data class SiteFeedNetworkState(
+    val loadedKey: Pair<FeedSort, ComicLanguage>? = null,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
@@ -48,8 +50,21 @@ internal class SiteFeedLoader(
     val state = MutableStateFlow(SiteFeedNetworkState())
     private var loadJob: Job? = null
     private var paginateJob: Job? = null
+    private var requestGeneration = 0L
     // Consume the share link's starting page after its first successful fetch.
     private var initialPageConsumed = false
+
+    fun loadIfNeeded(key: Pair<FeedSort, ComicLanguage>) {
+        val current = state.value
+        if (current.loadedKey != key || (current.isLoading && loadJob?.isActive != true)) load(key.first, key.second, isRefresh = false)
+    }
+
+    fun stop() {
+        requestGeneration++
+        loadJob?.cancel()
+        paginateJob?.cancel()
+        state.update { it.copy(isRefreshing = false, isLoadingMore = false) }
+    }
 
     fun refresh() {
         val targetId = siteId ?: return
@@ -60,27 +75,29 @@ internal class SiteFeedLoader(
     }
 
     fun load(sort: FeedSort, language: ComicLanguage, isRefresh: Boolean) {
+        val generation = ++requestGeneration
         loadJob?.cancel()
         paginateJob?.cancel()
         loadJob = scope.launch {
+            if (generation != requestGeneration) return@launch
             val targetPlugin = plugin
             val targetId = siteId
             if (targetPlugin == null || targetId == null || (targetPlugin.feedSource == null && targetPlugin.searchSource == null)) {
-                state.value = SiteFeedNetworkState(isLoading = false, errorMessage = "未找到对应站点或该站点不支持列表浏览")
+                state.value = SiteFeedNetworkState(loadedKey = sort to language, isLoading = false, errorMessage = "未找到对应站点或该站点不支持列表浏览")
                 return@launch
             }
             state.update { current ->
                 if (isRefresh && current.rawItems.isNotEmpty()) {
                     current.copy(isRefreshing = true, isLoading = false, errorMessage = null, isLoadingMore = false)
                 } else {
-                    SiteFeedNetworkState()
+                    SiteFeedNetworkState(loadedKey = sort to language)
                 }
             }
             try {
                 if (targetPlugin.authProvider.requiresAuthGate &&
                     !withContext(dispatchers.io) { targetPlugin.authProvider.currentAuthState() }.isAuthenticated
                 ) {
-                    state.value = SiteFeedNetworkState(isLoading = false, authGateRequired = true)
+                    state.value = SiteFeedNetworkState(loadedKey = sort to language, isLoading = false, authGateRequired = true)
                     return@launch
                 }
                 val enabled = preferences.currentSettings().blockedTermsEnabled
@@ -89,17 +106,19 @@ internal class SiteFeedLoader(
                 val paging = BrowseFeedPaging(emptyList(), start, start, null, false)
                 paging.loadFirstVisible(
                     fetch = { page, cursor ->
-                        fetch(targetPlugin, sort, language, page, cursor, blocked, enabled).also {
-                            initialPageConsumed = true
-                        }
+                        fetch(targetPlugin, sort, language, page, cursor, blocked, enabled)
                     },
                     isVisible = { items ->
                         val tags = filtering.loadCachedTags(targetId, items)
                         filtering.countAllowed(items, blocked, enabled, tags) > 0
                     },
                 )
+                ensureActive()
+                if (generation != requestGeneration) return@launch
+                initialPageConsumed = true
                 state.value = SiteFeedNetworkState(
                     isLoading = false,
+                    loadedKey = sort to language,
                     rawItems = paging.items,
                     serverTitle = paging.title,
                     currentPage = paging.page,
@@ -108,14 +127,16 @@ internal class SiteFeedLoader(
                     hasMore = paging.hasMore,
                 )
             } catch (error: CancellationException) {
+                if (generation == requestGeneration) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
             } catch (error: Throwable) {
+                if (generation != requestGeneration) return@launch
                 val isAuth = error.isAuthError()
                 state.update { current ->
                     if (isRefresh && current.rawItems.isNotEmpty() && !isAuth) {
                         current.copy(isLoading = false, isRefreshing = false, errorMessage = error.toBrowseErrorMessage())
                     } else {
-                        SiteFeedNetworkState(isLoading = false, authGateRequired = isAuth, errorMessage = error.toBrowseErrorMessage())
+                        SiteFeedNetworkState(loadedKey = sort to language, isLoading = false, authGateRequired = isAuth, errorMessage = error.toBrowseErrorMessage())
                     }
                 }
             }
@@ -123,32 +144,36 @@ internal class SiteFeedLoader(
     }
 
     fun loadNextPage() {
+        if (loadJob?.isActive == true || paginateJob?.isActive == true) return
         val snap = state.value
-        if (snap.isLoading || snap.isLoadingMore || snap.authGateRequired || !snap.hasMore) return
+        val (sort, language) = snap.loadedKey ?: return
+        if (snap.isLoading || snap.isRefreshing || snap.isLoadingMore || snap.authGateRequired || !snap.hasMore) return
         val targetId = siteId ?: return
         val targetPlugin = plugin ?: return
-        paginateJob?.cancel()
+        val generation = requestGeneration
+        state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
         paginateJob = scope.launch {
-            state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
-            val settings = preferences.currentSettings()
-            val enabled = settings.blockedTermsEnabled
-            val language = if (supportsLanguage) settings.languageFor(targetId) else ComicLanguage.ALL
-            val blocked = blockedTerms.feedBlockedTerms(targetId, enabled, dispatchers.io)
+            if (generation != requestGeneration) return@launch
             val paging = BrowseFeedPaging(snap.rawItems, snap.currentPage, snap.nextPage, snap.nextCursor, snap.hasMore)
             try {
+                val settings = preferences.currentSettings()
+                val enabled = settings.blockedTermsEnabled
+                val blocked = blockedTerms.feedBlockedTerms(targetId, enabled, dispatchers.io)
                 paging.append(
-                    fetch = { page, cursor -> fetch(targetPlugin, selectedSort.value, language, page, cursor, blocked, enabled) },
+                    fetch = { page, cursor -> fetch(targetPlugin, sort, language, page, cursor, blocked, enabled) },
                     countVisible = { items, baseline ->
                         val tags = filtering.loadCachedTags(targetId, items)
                         val before = baseline?.let { filtering.countAllowed(it, blocked, enabled, tags) } ?: 0
                         before to filtering.countAllowed(items, blocked, enabled, tags)
                     },
                 )
-                publishAppend(paging, null)
+                ensureActive()
+                if (generation == requestGeneration) publishAppend(paging, null)
             } catch (error: CancellationException) {
+                if (generation == requestGeneration) state.update { it.copy(isLoadingMore = false) }
                 throw error
             } catch (error: Throwable) {
-                publishAppend(paging, error)
+                if (generation == requestGeneration) publishAppend(paging, error)
             }
         }
     }

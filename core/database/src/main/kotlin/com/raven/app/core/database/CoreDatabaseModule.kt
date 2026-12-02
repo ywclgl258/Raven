@@ -76,6 +76,7 @@ val coreDatabaseModule: Module = module {
             get(),
             get<RavenDatabase>().privateLibraryDao(),
             CoroutineScope(SupervisorJob() + dispatchers.io),
+            restoreJournal = get(),
         )
     }
 
@@ -238,7 +239,7 @@ val coreDatabaseModule: Module = module {
             // Optional: lets applyBackup refresh the in-memory TagDictionary custom layer so
             // restored translations take effect without a process restart.
             tagDictionaryRepository = getOrNull<TagDictionaryRepository>(),
-            backupRestoreJournalDao = getOrNull(),
+            backupRestoreJournalDao = get(),
             seriesFollowDao = get(),
             privateLibrary = get(),
         )

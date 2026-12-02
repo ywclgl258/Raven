@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Chapter list loading for serial comics on the gallery detail page: manual refresh, initial
@@ -46,35 +47,21 @@ internal class GalleryChapterController(
     private val onChapterResumed: (detail: GalleryDetail, resolvedId: String) -> Unit = { _, _ -> },
 ) {
     private var chaptersJob: Job? = null
+    private var autoResumeJob: Job? = null
     private var resumeApplied: Boolean = false
+
+    fun cancelLoading() {
+        if (autoResumeJob?.isActive == true) resumeApplied = false
+        chaptersJob?.cancel()
+        update { it.copy(chaptersLoading = false) }
+    }
 
     /** 手动刷新章节列表（详情页「选集」面板打开时调用）。 */
     fun refreshChapters() {
         val detail = state().detail ?: return
         if (state().chaptersLoading) return
         chaptersJob?.cancel()
-        chaptersJob = scope.launch(dispatchers.io) {
-            update { it.copy(chaptersLoading = true, chaptersError = null) }
-            try {
-                val chapters = fetchChapters(detail)
-                update {
-                    it.copy(
-                        chaptersLoading = false,
-                        chapters = chapters,
-                        chaptersError = if (chapters.isEmpty()) "没有可用章节" else null,
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Throwable) {
-                update {
-                    it.copy(
-                        chaptersLoading = false,
-                        chaptersError = error.message?.takeIf(String::isNotBlank) ?: "章节列表加载失败",
-                    )
-                }
-            }
-        }
+        chaptersJob = scope.launch(dispatchers.main) { loadChapters(detail) }
     }
 
     /**
@@ -86,33 +73,12 @@ internal class GalleryChapterController(
         resumeApplied = true
         if (detail.chaptersUrl.isNullOrBlank()) return
         chaptersJob?.cancel()
-        chaptersJob = scope.launch(dispatchers.io) {
-            update { it.copy(chaptersLoading = true, chaptersError = null) }
-            val chapters = try {
-                fetchChapters(detail)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Throwable) {
-                update {
-                    it.copy(
-                        chaptersLoading = false,
-                        chaptersError = error.message?.takeIf(String::isNotBlank) ?: "章节列表加载失败",
-                    )
-                }
-                return@launch
-            }
-
-            update {
-                it.copy(
-                    chaptersLoading = false,
-                    chapters = chapters,
-                    chaptersError = if (chapters.isEmpty()) "没有可用章节" else null,
-                )
-            }
+        chaptersJob = scope.launch(dispatchers.main) {
+            val chapters = loadChapters(detail) ?: return@launch
             // Explicit chapter selections must never be replaced by an older reading-history entry.
             if (!isSeriesRootEntry(detail) || chapters.size <= 1) return@launch
             val chapterIds = chapters.mapTo(HashSet()) { it.id }
-            val readingHistory = runCatching {
+            val readingHistory = readerResult {
                 history.observeReadingProgressBySite(siteId).first()
             }.getOrElse { emptyList() }
             val candidates = readingHistory.filter {
@@ -123,40 +89,59 @@ internal class GalleryChapterController(
             val chapter = chapters.firstOrNull { it.id == resume.mediaId } ?: return@launch
             if (chapter.id == detail.item.id) return@launch
             val snapshot = try {
-                pageLoader.loadDetail(siteId, chapter.id, chapter.url, offlineOnly = false)
+                withContext(dispatchers.io) { pageLoader.loadDetail(siteId, chapter.id, chapter.url, offlineOnly = false) }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
                 snackbar(error.message?.takeIf(String::isNotBlank) ?: "历史续读章节加载失败，请手动选话")
                 return@launch
             }
-            // A refresh or a newer selection may have changed the visible detail while resume was loading.
-            if (state().detail?.item?.id != detail.item.id) return@launch
             val resumedId = snapshot.detail.item.id.ifBlank { chapter.id }
-            setActiveMediaId(resumedId)
-            val resumedFav = runCatching {
+            val resumedFav = readerResult {
                 favorites.isFavorite(siteId, favoriteKindOf(snapshot.detail.item.kind), resumedId)
             }.getOrDefault(state().isFavorite)
-            update {
-                it.copy(
-                    detail = snapshot.detail,
-                    downloadedPages = snapshot.downloadedPages,
-                    isOfflineComplete = snapshot.isComplete,
-                    sourceRoot = snapshot.sourceRoot,
-                    isFavorite = resumedFav,
-                    workSeriesId = resolveWorkSeriesId(snapshot.detail),
-                    readingProgress = it.readingProgressByMediaId[chapter.id],
-                    localSizeLabel = snapshot.detail.fileSizeLabel,
-                    filteredRelated = filterRelatedCandidates(
-                        raw = snapshot.detail.related,
-                        blockedTerms = it.blockedTerms,
-                        cachedTagsByKey = cachedTagsByKey(),
-                        tagDictionary = dictionary,
-                    ),
-                )
+            withContext(dispatchers.main) {
+                if (state().detail !== detail) return@withContext
+                setActiveMediaId(resumedId)
+                update {
+                    it.copy(
+                        detail = snapshot.detail,
+                        downloadedPages = snapshot.downloadedPages,
+                        isOfflineComplete = snapshot.isComplete,
+                        sourceRoot = snapshot.sourceRoot,
+                        isFavorite = resumedFav,
+                        workSeriesId = resolveWorkSeriesId(snapshot.detail),
+                        readingProgress = it.readingProgressByMediaId[chapter.id],
+                        localSizeLabel = snapshot.detail.fileSizeLabel,
+                        filteredRelated = filterRelatedCandidates(
+                            raw = snapshot.detail.related,
+                            blockedTerms = it.blockedTerms,
+                            cachedTagsByKey = cachedTagsByKey(),
+                            tagDictionary = dictionary,
+                        ),
+                    )
+                }
+                onChapterResumed(snapshot.detail, resumedId)
             }
-            onChapterResumed(snapshot.detail, resumedId)
+        }.also { autoResumeJob = it }
+    }
+
+    private suspend fun loadChapters(detail: GalleryDetail): List<MediaItem>? {
+        update { it.copy(chaptersLoading = true, chaptersError = null) }
+        val result = readerResult { withContext(dispatchers.io) { fetchChapters(detail) } }
+        val chapters = result.getOrNull()
+        update {
+            it.copy(
+                chaptersLoading = false,
+                chapters = chapters ?: it.chapters,
+                chaptersError = if (chapters == null) {
+                    result.exceptionOrNull()?.message?.takeIf(String::isNotBlank) ?: "章节列表加载失败"
+                } else {
+                    "没有可用章节".takeIf { chapters.isEmpty() }
+                },
+            )
         }
+        return chapters
     }
 
     /** Work identity shared by every chapter row of the same serial comic. */

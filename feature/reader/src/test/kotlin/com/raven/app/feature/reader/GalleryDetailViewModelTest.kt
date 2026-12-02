@@ -1,6 +1,5 @@
 package com.raven.app.feature.reader
 
-import app.cash.turbine.test
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.OfflineGallerySnapshot
@@ -562,11 +561,12 @@ class GalleryDetailViewModelTest {
         )
         advanceUntilIdle()
 
-        viewModel.events.test {
-            viewModel.exportCbz(selectedPages = listOf(1, 3))
-            advanceUntilIdle()
+        viewModel.exportCbz(selectedPages = listOf(1, 3))
+        advanceUntilIdle()
 
-            val event = awaitItem() as GalleryDetailEvent.RequestSaveDocument
+        // No collector was registered while the archive was built.
+        val pending = viewModel.pendingCommands.value.single()
+        viewModel.handleCommand(pending.id) { event ->
             assertTrue(event.suggestedFileName.endsWith(".cbz"))
             val cbzFile = event.prepared.files.single().file
             ZipFile(cbzFile).use { zip ->
@@ -574,8 +574,9 @@ class GalleryDetailViewModelTest {
                 assertEquals(listOf("000001.png", "000003.png"), names)
             }
             harness.exportGateway.removeStagingFolder(event.prepared.folder)
-            cancelAndIgnoreRemainingEvents()
         }
+        assertTrue(viewModel.pendingCommands.value.isEmpty())
+        viewModel.handleCommand(pending.id) { error("Export command was already confirmed") }
     }
 
     @Test

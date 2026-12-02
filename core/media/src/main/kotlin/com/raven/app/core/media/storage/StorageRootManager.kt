@@ -20,6 +20,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Locale
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -668,6 +669,7 @@ class StorageRootManager(
 
         // Copy Media3 video caches through their cache owner.
         copyVideos()
+        coroutineCtx.ensureActive()
 
         // Remove stale completion markers before overwriting partial destinations.
         for ((_, toBook) in completeBookCopies) {
@@ -743,7 +745,8 @@ class StorageRootManager(
             .forEach { noteSharedGallery(it.replace(File.separatorChar, '/')) }
 
         coroutineCtx.ensureActive()
-        requestDeferredSwitch(StorageLocation.SHARED)
+        // Once scheduled, keep the persisted reservation and the in-memory state in sync.
+        withContext(NonCancellable) { requestDeferredSwitch(StorageLocation.SHARED) }
 
         val mb = doneBytes / (1024L * 1024L)
         // Page payloads and sidecars were re-hashed above; Media3 spans are the cache owner's

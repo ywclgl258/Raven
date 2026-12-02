@@ -12,6 +12,7 @@ import com.raven.app.core.media.storage.StorageStatus
 import com.raven.app.core.model.StorageLocation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -114,36 +115,37 @@ class StorageMigrationViewModel(
     val uiState: StateFlow<StorageMigrationUiState> = _uiState.asStateFlow()
 
     private var migrationJob: Job? = null
+    private var refreshJob: Job? = null
+    private var hasResumed = false
 
     init {
         refreshStatus()
     }
 
+    fun onScreenResumed() {
+        if (hasResumed) refreshStatus() else hasResumed = true
+    }
+
     fun refreshStatus() {
-        viewModelScope.launch {
+        if (_uiState.value.isMigrating || refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true) }
-            val refreshed = storageRootManager.statusAsync()
-            val persistedPending = runCatching {
-                preferencesRepository?.currentSettings()?.pendingStorageLocation
-            }.getOrNull()
-            val cancelled = if (preferencesRepository != null) {
-                refreshed.pendingLocation != null && persistedPending == null
-            } else {
-                _uiState.value.pendingSwitchCancelled
-            }
-            val effectiveStatus = if (cancelled) {
-                refreshed.copy(pendingLocation = null, note = "")
-            } else {
-                refreshed
-            }
-            _uiState.update {
-                it.copy(
-                    privatePath = storageRootManager.layoutOf(StorageLocation.PRIVATE).root.path,
-                    sharedSupported = storageRootManager.isSharedSupported(),
-                    status = effectiveStatus,
-                    pendingSwitchCancelled = cancelled,
-                    isRefreshing = false,
-                )
+            try {
+                val refreshed = storageRootManager.statusAsync()
+                val persistedPending = preferencesRepository?.currentSettings()?.pendingStorageLocation
+                val cancelled = if (preferencesRepository != null) {
+                    refreshed.pendingLocation != null && persistedPending == null
+                } else {
+                    _uiState.value.pendingSwitchCancelled
+                }
+                val status = if (cancelled) refreshed.copy(pendingLocation = null, note = "") else refreshed
+                _uiState.update { it.copy(status = status, pendingSwitchCancelled = cancelled) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _uiState.update { it.copy(errorMessage = failure.message ?: "无法读取存储状态") }
+            } finally {
+                _uiState.update { it.copy(isRefreshing = false) }
             }
         }
     }
@@ -165,7 +167,8 @@ class StorageMigrationViewModel(
             return
         }
 
-        migrationJob?.cancel()
+        if (migrationJob?.isActive == true) return
+        refreshJob?.cancel()
         migrationJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -176,6 +179,7 @@ class StorageMigrationViewModel(
                     infoMessage = null,
                 )
             }
+            var committedResult: StorageMigrationResult? = null
             try {
                 val result = withContext(dispatchers.io) {
                     migrationExecutor.migrateToShared { doneBytes, totalBytes, fileName ->
@@ -188,7 +192,7 @@ class StorageMigrationViewModel(
                                 ),
                             )
                         }
-                    }
+                    }.also { committedResult = it }
                 }
                 val refreshed = storageRootManager.statusAsync()
                 _uiState.update {
@@ -209,13 +213,20 @@ class StorageMigrationViewModel(
                     )
                 }
             } catch (ce: CancellationException) {
-                val refreshed = runCatching { storageRootManager.statusAsync() }.getOrNull()
+                val refreshed = withContext(NonCancellable) { storageRootManager.statusAsync() }
+                val scheduled = refreshed.pendingLocation == StorageLocation.SHARED
                 _uiState.update {
                     it.copy(
-                        status = refreshed ?: it.status,
+                        status = refreshed,
+                        pendingSwitchCancelled = false,
                         isMigrating = false,
                         progress = null,
-                        infoMessage = "迁移已取消，当前存储位置未更改。",
+                        lastResult = committedResult.takeIf { scheduled },
+                        infoMessage = if (scheduled) {
+                            "已预约切换至公共目录，下次冷启动应用后生效。"
+                        } else {
+                            "迁移已取消，当前存储位置未更改。"
+                        },
                     )
                 }
                 throw ce

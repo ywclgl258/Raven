@@ -21,6 +21,7 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WatchProgress
+import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
 import com.raven.app.core.model.workTitle
 import com.raven.app.core.sitespi.SiteRegistry
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class HomeFeedStateFlow(
@@ -51,7 +53,7 @@ internal class HomeFeedStateFlow(
     ): Flow<HomeUiState> {
         val revision = dictionaryRepository?.observeRevision() ?: flowOf(0L)
         val local = siteKey.flatMapLatest { (siteId, language) ->
-            val reading = combine(history.observeReadingProgressBySite(siteId), history.observeReadingHistoryBySite(siteId), ::Pair)
+            val reading = history.observeReadingProgressBySite(siteId).map { it to it.latestReadingByWork() }
             val base = combine(
                 blockedTerms.observeEffectiveTermsBySite(siteId),
                 cache?.observeTagsBySite(siteId) ?: flowOf(emptyMap()),
@@ -62,7 +64,7 @@ internal class HomeFeedStateFlow(
                 LocalContext(blocked, tags, watches, raw, grouped, watchLater)
             }
             combine(base, positions.observe(HomeViewModel.homePositionKey(siteId, language)), revision) { data, position, rev ->
-                data.copy(browsePosition = position, dictRevision = rev)
+                data.copy(browsePosition = position, dictRevision = rev, key = siteId to language)
             }
         }
         return combine(combine(settings, sites.visibility, ::Pair), local, feed, tutorial, dismissedRestoreKey) {
@@ -74,7 +76,7 @@ internal class HomeFeedStateFlow(
     private fun build(
         settings: AppSettings,
         policy: PrivateLibraryVisibility?,
-        local: LocalContext,
+        cachedLocal: LocalContext,
         network: HomeFeedLoadState,
         tutorialVisible: Boolean,
         dismissedKey: String?,
@@ -84,7 +86,9 @@ internal class HomeFeedStateFlow(
         val descriptor = registry.get(siteId)?.descriptor
         val supportsLanguage = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
         val language = if (supportsLanguage) settings.languageFor(siteId) else ComicLanguage.ALL
-        val aligned = network.loadedKey == (siteId to language)
+        val key = siteId to language
+        val aligned = network.loadedKey == key && cachedLocal.key == key
+        val local = cachedLocal.takeIf { it.key == key } ?: LocalContext()
         val translateTags = settings.translateTags
         val blocked = local.blockedTerms
         val allowed: (MediaItem) -> Boolean = { item ->
@@ -163,13 +167,14 @@ internal class HomeFeedStateFlow(
         .take(HomeViewModel.CONTINUE_READING_LIMIT)
 
     private data class LocalContext(
-        val blockedTerms: List<String>,
-        val cachedTags: Map<String, List<TagRef>>,
-        val watchProgress: List<WatchProgress>,
-        val readingProgress: List<ReadingProgress>,
-        val readingHistory: List<ReadingProgress>,
-        val watchLaterKeys: Set<String>,
+        val blockedTerms: List<String> = emptyList(),
+        val cachedTags: Map<String, List<TagRef>> = emptyMap(),
+        val watchProgress: List<WatchProgress> = emptyList(),
+        val readingProgress: List<ReadingProgress> = emptyList(),
+        val readingHistory: List<ReadingProgress> = emptyList(),
+        val watchLaterKeys: Set<String> = emptySet(),
         val browsePosition: BrowsePosition? = null,
         val dictRevision: Long = 0L,
+        val key: Pair<SiteId, ComicLanguage>? = null,
     )
 }

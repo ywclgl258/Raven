@@ -569,10 +569,11 @@ internal class FakeReaderPreferencesDao : ReaderPreferencesDao {
 }
 
 internal class FakeBackupRestoreJournalDao : BackupRestoreJournalDao {
-    var row: BackupRestoreJournalEntity? = null
-    override suspend fun get(): BackupRestoreJournalEntity? = row
-    override suspend fun put(entry: BackupRestoreJournalEntity) { row = entry }
-    override suspend fun clear() { row = null }
+    private val row = MutableStateFlow<BackupRestoreJournalEntity?>(null)
+    override suspend fun get(): BackupRestoreJournalEntity? = row.value
+    override fun observeRestoreId(): Flow<String?> = row.map { it?.restoreId }
+    override suspend fun put(entry: BackupRestoreJournalEntity) { row.value = entry }
+    override suspend fun clear(restoreId: String) { row.update { it?.takeUnless { entry -> entry.restoreId == restoreId } } }
 }
 
 internal class FakeTagTranslationDao : TagTranslationDao {
@@ -786,6 +787,8 @@ internal class FakeSiteAuthProvider(
 
     // Mirrors production session semantics: aliased hosts (E-Hentai / ExHentai) share one bucket.
     private val accountSiteId: SiteId = siteId.accountId
+    var authReads = 0
+        private set
 
     override suspend fun loginWithCredentials(username: String, password: String): AuthState {
         if (!acceptCredentials(username, password)) {
@@ -816,6 +819,7 @@ internal class FakeSiteAuthProvider(
     }
 
     override suspend fun currentAuthState(): AuthState {
+        authReads++
         val hasCreds = sessionStore.getBearerToken(accountSiteId) != null ||
             sessionStore.getCookies(accountSiteId).isNotEmpty()
         return AuthState(

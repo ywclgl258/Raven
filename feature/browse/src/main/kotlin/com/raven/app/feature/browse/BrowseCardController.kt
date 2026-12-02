@@ -39,5 +39,5 @@ internal class BrowseCardController(
         ?: media?.downloadStatesFlow(fixedSiteId)
         ?: flowOf(emptyMap()))
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000L), emptyMap())
-    val actionMessage = media?.messages ?: MutableStateFlow<String?>(null).asStateFlow()
+    val actionMessage = media?.messages ?: MutableStateFlow<BrowseActionMessage?>(null).asStateFlow()
 }

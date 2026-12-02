@@ -80,7 +80,6 @@ internal class WebDavBackupUploadController(
         state.update {
             it.copy(
                 webDavLastSyncAt = outcome.syncedAtMs,
-                webDavAutoSyncConflict = false,
                 webDavHasUnsavedChanges = if (saved != null) false else it.webDavHasUnsavedChanges,
                 isWebDavBusy = false,
                 webDavStatusMessage = uploadMessage,

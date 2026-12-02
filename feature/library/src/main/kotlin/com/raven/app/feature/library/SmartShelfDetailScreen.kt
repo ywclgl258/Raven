@@ -2,9 +2,7 @@ package com.raven.app.feature.library
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -21,21 +19,13 @@ fun SmartShelfDetailScreen(
         parameters = { parametersOf(ShelfDetailTarget.Smart(smartShelfId)) },
     ),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState = visibleShelfDetailState(viewModel)
 
     LaunchedEffect(uiState.deleted) {
         if (uiState.deleted) navigator.navigateBack()
     }
 
-    LaunchedEffect(uiState.pendingLaunch) {
-        val launch = uiState.pendingLaunch ?: return@LaunchedEffect
-        viewModel.consumeLaunchEvent()
-        navigator.openMedia(
-            item = launch.firstItem,
-            offlineOnly = launch.offlineOnly,
-            queueToken = launch.queueToken,
-        )
-    }
+    ShelfQueueLaunchEffect(uiState.pendingLaunch, viewModel, navigator)
 
     ShelfDetailScreenBody(
         uiState = uiState,

@@ -72,7 +72,7 @@ fun SiteAccountScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        viewModel.refreshAuthState()
+        viewModel.onScreenResumed()
     }
 
     SiteAccountScreenContent(

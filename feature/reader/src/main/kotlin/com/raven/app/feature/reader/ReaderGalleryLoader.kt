@@ -7,9 +7,12 @@ import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.SitePlugin
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Loads the primary gallery and restores its initial page, settings and chapter list. */
 internal class ReaderGalleryLoader(
@@ -43,7 +46,7 @@ internal class ReaderGalleryLoader(
         if (!forceRefresh && loadJob?.isActive == true) return
         loadJob?.cancel()
         chapters.resetForReload()
-        loadJob = scope.launch(dispatchers.io) {
+        loadJob = scope.launch(dispatchers.main) {
             update {
                 it.copy(
                     isLoading = true,
@@ -67,7 +70,9 @@ internal class ReaderGalleryLoader(
             // Pre-check auth gate when opening online from an auth-gated site.
             val currentPlugin = plugin
             if (!offlineOnly && !siteId.isLocal && currentPlugin != null && currentPlugin.authProvider.requiresAuthGate) {
-                val authState = runCatching { currentPlugin.authProvider.currentAuthState() }.getOrNull()
+                val authState = readerResult {
+                    withContext(dispatchers.io) { currentPlugin.authProvider.currentAuthState() }
+                }.getOrNull()
                 if (authState?.isAuthenticated != true) {
                     val accessNote = descriptor?.accessNote
                     update {
@@ -86,12 +91,9 @@ internal class ReaderGalleryLoader(
                 val effectivePrefs = preferences.currentEffective()
                 val savedProgress = historyRepository.getReadingProgress(siteId, mediaId)
                 val prepared = handoff.take(route).takeUnless { forceRefresh }
-                val snapshot = prepared?.snapshot ?: pageLoader.loadDetail(
-                    siteId = siteId,
-                    mediaId = mediaId,
-                    url = url,
-                    offlineOnly = offlineOnly,
-                )
+                val snapshot = prepared?.snapshot ?: withContext(dispatchers.io) {
+                    pageLoader.loadDetail(siteId = siteId, mediaId = mediaId, url = url, offlineOnly = offlineOnly)
+                }
                 val detail = snapshot.detail
                 chapters.onDetailLoaded(detail)
                 val totalPages = detail.pageCount.coerceAtLeast(detail.pages.size).coerceAtLeast(1)
@@ -132,6 +134,7 @@ internal class ReaderGalleryLoader(
                 }
 
                 val currentSettings = preferences.initialAppSettings()
+                currentCoroutineContext().ensureActive()
                 val preferOriginal = supportsOriginalImages && effectivePrefs.preferOriginalImages
                 update {
                     it.copy(

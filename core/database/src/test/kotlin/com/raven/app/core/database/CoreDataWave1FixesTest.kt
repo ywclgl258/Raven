@@ -46,6 +46,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WatchProgress
 import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -432,6 +433,40 @@ class CoreDataWave1FixesTest {
         }
         assertEquals(countAfterInsert, emissions.size)
         collectJob.cancel()
+    }
+
+    @Test
+    fun `smart shelf replay is filtered after private space locks without collectors`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val db = FakeRavenDb()
+        val settings = SettingsDataStore(InMemoryPreferencesDataStore())
+        settings.setSiteHidden(SiteId.EHENTAI, true)
+        val dao = object : PrivateLibraryDao {
+            override fun observeHiddenLibrary() = MutableStateFlow(emptyList<PrivateLibraryIdentity>())
+            override suspend fun readHiddenLibrary() = emptyList<PrivateLibraryIdentity>()
+        }
+        val access = PrivateLibraryAccess(settings, dao, backgroundScope)
+        val repo = ShelfRepository(
+            shelfDao = db.shelves, shelfItemDao = db.shelfItems, smartShelfDao = db.smartShelves,
+            watchProgressDao = db.watchProgress, readingProgressDao = db.readingProgress,
+            favoriteDao = db.favorites, downloadItemDao = db.downloadItems, blockedTermDao = db.blockedTerms,
+            transactionRunner = db.transactionRunner, privateLibrary = access,
+            dispatchers = CustomAppDispatchers(dispatcher), catalogScope = backgroundScope, catalogDebounceMs = 150L,
+        )
+        db.favorites.upsert(FavoriteItem(
+            SiteId.EHENTAI, "g1", FavoriteKind.COMIC, "Private", "https://e-hentai.org/g/1/abc/", addedAt = 1L,
+        ).toEntity())
+        access.unlock()
+        val visible = async { repo.observeCatalog().first() }
+        advanceTimeBy(151L)
+        assertEquals(listOf("g1"), visible.await().map { it.mediaId })
+        advanceTimeBy(5_001L)
+        access.lock()
+
+        val next = async { repo.observeCatalog().first() }
+        runCurrent()
+        assertTrue(next.isCompleted)
+        assertTrue(next.await().isEmpty())
     }
 
     @Test

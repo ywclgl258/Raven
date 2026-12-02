@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -62,8 +63,9 @@ internal class BrowseMediaActions(
     private val ioDispatcher: CoroutineDispatcher,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
-    private val _messages = MutableStateFlow<String?>(null)
-    val messages: StateFlow<String?> = _messages.asStateFlow()
+    private val _messages = MutableStateFlow<BrowseActionMessage?>(null)
+    val messages: StateFlow<BrowseActionMessage?> = _messages.asStateFlow()
+    private var nextMessageId = 0L
     private val enqueuingKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /** Composite keys (`siteId:mediaId`) of favorited works, optionally scoped to one site. */
@@ -157,12 +159,12 @@ internal class BrowseMediaActions(
         }
     }
 
-    fun clearMessage() {
-        _messages.value = null
+    fun clearMessage(id: Long) {
+        _messages.update { message -> message.takeUnless { it?.id == id } }
     }
 
     private fun postMessage(message: String) {
-        _messages.value = message
+        _messages.value = BrowseActionMessage(++nextMessageId, message)
     }
 
     companion object {

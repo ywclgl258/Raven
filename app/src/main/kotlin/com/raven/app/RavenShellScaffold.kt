@@ -35,8 +35,8 @@ internal fun RavenShellScaffold(
     unreadInboxCount: Int,
     isIncognito: Boolean,
     onExitIncognito: (() -> Unit)?,
-    modifier: Modifier,
     hostSnackbarState: SnackbarHostState?,
+    modifier: Modifier = Modifier,
     content: @Composable (String?) -> Unit,
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()

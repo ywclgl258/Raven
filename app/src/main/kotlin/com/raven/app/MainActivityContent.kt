@@ -24,9 +24,8 @@ internal fun MainActivity.MainContent() {
         initialValue = null,
     )
     val appSettings = loadedSettings ?: AppSettings()
-    val unreadCount by subscriptionRepository.observeUnreadCount().collectAsStateWithLifecycle(
-        initialValue = 0,
-    )
+    val unreadCountFlow = remember(subscriptionRepository) { subscriptionRepository.observeUnreadCount() }
+    val unreadCount by unreadCountFlow.collectAsStateWithLifecycle(initialValue = 0)
     val startupUpdate by StartupUpdateNotifier.latestUpdate.collectAsStateWithLifecycle()
     val lockState by appLockCoordinator.state.collectAsStateWithLifecycle()
     val safeCoverMode = lockState.safeCoverMode || lockState.isDecoySession

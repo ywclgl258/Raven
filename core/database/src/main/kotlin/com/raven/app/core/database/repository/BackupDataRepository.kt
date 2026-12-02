@@ -41,6 +41,7 @@ import com.raven.app.core.model.TagTranslationSource
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.ReadingProgress
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -102,8 +103,7 @@ class BackupDataRepository(
         // first, otherwise the exported payload would pair new data with stale settings.
         recoverPendingSettingsLocked()
         val now = clock()
-        val appSettings = settingsDataStore.readPersistedSettings()
-        val portableSettings = settingsDataStore.exportPortableSettings()
+        val (appSettings, portableSettings) = settingsDataStore.readPortableSettingsSnapshot()
         val policy = privateLibrary?.current(includeUnlocked = true)
         check(policy?.restoring != true) { "片库隐私设置正在恢复，请稍后重试备份" }
         val raw = transactionRunner {
@@ -203,13 +203,9 @@ class BackupDataRepository(
      *    [BackupRestoreJournalEntity] holding the settings that still have to reach DataStore.
      *    The journal is therefore atomic with the data: a crash before commit leaves neither, a
      *    crash after commit always leaves both.
-     * 2. `commitBackupSettings` applies that snapshot to DataStore.
-     * 3. The journal row is deleted (separate statement; replay is idempotent, so a crash between
-     *    2 and 3 just re-applies identical values).
-     *
-     * A failed step 2 keeps the journal, so the next startup / export / restore replays it and
-     * completes the restore. The user-visible states are "restored" and "restored, settings
-     * finishing on next launch" — never new library data permanently paired with old settings.
+     * 2. DataStore applies the snapshot and records its restore ID in one write.
+     * 3. The runtime dictionary is refreshed, then the matching journal row is deleted.
+     * Replaying the same ID preserves any user settings edited after step 2.
      */
     suspend fun applyBackup(
         incoming: RavenBackupPayload,
@@ -221,13 +217,8 @@ class BackupDataRepository(
         return backupMutex.withLock {
             // Finish any restore interrupted on a previous run before merging on top of it.
             recoverPendingSettingsLocked()
-            val hiddenSites = SettingsDataStore.decodeSiteIdList(
-                incoming.settings[SettingsDataStore.KEY_HIDDEN_SITE_IDS],
-            ).toSet()
             val apply = suspend { applyBackupLocked(incoming, appVersion) }
-            val needsPrivacyBarrier = hiddenSites.isNotEmpty() || incoming.shelves.any { it.isHidden } ||
-                privateLibrary?.current(includeUnlocked = false)?.hasPrivateData == true
-            if (needsPrivacyBarrier && privateLibrary != null) privateLibrary.duringRestore(apply) else apply()
+            privateLibrary?.duringRestore(apply) ?: apply()
         }
     }
 
@@ -236,8 +227,7 @@ class BackupDataRepository(
         appVersion: String,
     ): BackupSummary {
         val now = clock()
-        val appSettings = settingsDataStore.readPersistedSettings()
-        val portableSettings = settingsDataStore.exportPortableSettings()
+        val (appSettings, portableSettings) = settingsDataStore.readPortableSettingsSnapshot()
 
         val (merged, restoreId) = transactionRunner.runWithoutFtsTriggers {
             val local = readLocalSnapshot(
@@ -251,82 +241,42 @@ class BackupDataRepository(
             combined to writeRestoreJournal(combined, now)
         }
 
-        commitJournaledSettings(
-            settingsMap = merged.settings,
-            siteLanguages = merged.siteLanguages,
-            restoreId = restoreId,
-            journalMustSurviveOnFailure = true,
-        )
-
-        // Custom tag entries were replaced inside the Room transaction; the in-memory
-        // TagDictionary still holds the previous custom layer until it is rehydrated.
-        runCatching { tagDictionaryRepository?.hydrateCustomLayer() }
+        completeRestore(restoreId, reportPartialRestore = true) { merged.settings to merged.siteLanguages }
         return BackupMerger.summarize(merged)
     }
 
-    /**
-     * Replays a journal left behind by an interrupted restore and clears it. Idempotent; called
-     * before every export/restore and from app startup (`RavenApplication`).
-     *
-     * @return `true` when a pending journal was found and replayed.
-     */
-    suspend fun recoverPendingSettings(): Boolean = backupMutex.withLock {
-        recoverPendingSettingsLocked()
-    }
+    /** Replays a committed Room restore before startup, export or the next restore. */
+    suspend fun recoverPendingSettings(): Boolean = backupMutex.withLock { recoverPendingSettingsLocked() }
 
     private suspend fun recoverPendingSettingsLocked(): Boolean {
-        val dao = backupRestoreJournalDao ?: return false
-        val journal = runCatching { dao.get() }.getOrNull() ?: return false
-        val decoded = runCatching { journal.toSettingsSnapshot() }.getOrNull()
-        if (decoded == null) {
-            // Corrupt journal: drop it rather than replay garbage on every start.
-            clearRestoreJournal(journal.restoreId)
-            return false
-        }
-        commitJournaledSettings(
-            settingsMap = decoded.first,
-            siteLanguages = decoded.second,
-            restoreId = journal.restoreId,
-            journalMustSurviveOnFailure = false,
-        )
-        runCatching { tagDictionaryRepository?.hydrateCustomLayer() }
+        val journal = backupRestoreJournalDao?.get() ?: return false
+        val replay = suspend { completeRestore(journal.restoreId) { journal.toSettingsSnapshot() } }
+        privateLibrary?.duringRestore(replay) ?: replay()
         return true
     }
 
-    private suspend fun commitJournaledSettings(
-        settingsMap: Map<String, String>,
-        siteLanguages: Map<SiteId, ComicLanguage>,
+    private suspend fun completeRestore(
         restoreId: String?,
-        journalMustSurviveOnFailure: Boolean,
+        reportPartialRestore: Boolean = false,
+        snapshot: () -> Pair<Map<String, String>, Map<SiteId, ComicLanguage>>,
     ) {
+        var settingsCommitted = false
         try {
-            settingsDataStore.commitBackupSettings(settingsMap, siteLanguages)
-        } catch (ce: kotlinx.coroutines.CancellationException) {
+            settingsDataStore.commitBackupSettings(restoreId, snapshot)
+            settingsCommitted = true
+            tagDictionaryRepository?.hydrateCustomLayer()
+            if (restoreId != null) backupRestoreJournalDao?.clear(restoreId)
+        } catch (ce: CancellationException) {
             throw ce
         } catch (failure: Exception) {
-            if (journalMustSurviveOnFailure) {
-                throw BackupPartialRestoreException(
-                    message = "本地数据已恢复，设置将在下次启动时自动补齐",
-                    dataRestored = true,
-                    settingsCommitted = false,
-                    cause = failure,
-                )
-            }
-            throw failure
-        }
-        clearRestoreJournal(restoreId)
-    }
-
-    /**
-     * Deletes the journal only when it still belongs to [restoreId]. A newer restore must never
-     * lose its settings journal to an older recovery finishing late.
-     */
-    private suspend fun clearRestoreJournal(restoreId: String?) {
-        val dao = backupRestoreJournalDao ?: return
-        if (restoreId == null) return
-        val current = runCatching { dao.get() }.getOrNull() ?: return
-        if (current.restoreId == restoreId) {
-            dao.clear()
+            if (!reportPartialRestore) throw failure
+            throw BackupPartialRestoreException(
+                message = if (settingsCommitted) "本地数据和设置已恢复，剩余步骤将在下次启动时自动补齐"
+                else "本地数据已恢复，设置将在下次启动时自动补齐",
+                dataRestored = true,
+                settingsCommitted = settingsCommitted,
+                cause = failure,
+            )
         }
     }
 

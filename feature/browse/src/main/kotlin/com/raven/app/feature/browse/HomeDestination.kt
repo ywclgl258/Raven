@@ -25,8 +25,8 @@ import com.raven.app.core.model.SiteDescriptor
 
 @Composable
 internal fun BoxScope.HomeActionMessage(
-    actionMessage: String?,
-    onDismissActionMessage: () -> Unit,
+    actionMessage: BrowseActionMessage?,
+    onDismissActionMessage: (Long) -> Unit,
 ) {
     if (actionMessage != null) {
         Box(
@@ -53,8 +53,8 @@ internal fun HomeDestination(
     snackbarHostState: SnackbarHostState,
     safeCoverMode: Boolean,
     onToggleSafeCoverMode: (() -> Unit)?,
-    actionMessage: String?,
-    onDismissActionMessage: () -> Unit,
+    actionMessage: BrowseActionMessage?,
+    onDismissActionMessage: (Long) -> Unit,
 ) {
     val colors = LocalRavenColors.current
     Box(

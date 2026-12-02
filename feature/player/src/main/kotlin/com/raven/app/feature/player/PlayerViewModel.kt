@@ -17,6 +17,7 @@ import com.raven.app.core.model.VideoStream
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -54,7 +55,7 @@ class PlayerViewModel internal constructor(
         notice = session::postNotice,
         emitSideEffect = { effect -> session.sideEffects.tryEmit(effect) },
     )
-    private val queueController = PlayerQueueController(
+    private val queueController: PlayerQueueController = PlayerQueueController(
         store = playbackQueueStore,
         scope = viewModelScope,
         activeTarget = { activeTarget.value },
@@ -62,13 +63,12 @@ class PlayerViewModel internal constructor(
         settings = { latestAppSettings.value },
         engine = { playback.state.value },
         elapsedRealtime = session.elapsedRealtimeMs,
-        openArgs = ::open,
+        openArgs = ::openQueuedVideo,
         canOpenItem = { item -> canOpenQueueItem(item) },
         persistProgress = progressPolicy::persist,
-        emitSideEffect = { effect -> session.sideEffects.tryEmit(effect) },
         notice = session::postNotice,
     )
-    private val opening = PlayerMediaOpening(
+    private val opening: PlayerMediaOpening = PlayerMediaOpening(
         session, playback, mediaLoader, progressPolicy, queueController, castController, subtitles, privateLibrary,
     )
     private val skipPrompts: PlayerSkipPrompts = PlayerSkipPrompts(
@@ -80,14 +80,16 @@ class PlayerViewModel internal constructor(
     private val lifecycle = PlayerLifecycle(session, playback, progressPolicy, sleepTimer, queueController, skipPrompts)
     private val flows = PlayerStateFlows(viewModelScope, session, playback, playbackQueueStore, library, preferencesRepository)
 
+    internal val activeLaunchArgs = activeTarget.asStateFlow()
     val sideEffects: SharedFlow<PlayerSideEffect> = session.sideEffects.asSharedFlow()
+    internal val pendingQueueNavigation = queueController.pendingNavigation
+    internal fun deliverQueueNavigation(id: Long, open: (PlayerSideEffect.QueueNavigation) -> Unit) =
+        queueController.deliverNavigation(id, open)
     val seekPreviewFrame: StateFlow<Bitmap?> get() = mediaLoader.seekPreviewFrame
     val externalSubtitle get() = playback.externalSubtitle
     val subtitleOffsetMs = subtitles.subtitleOffsetMs
     val uiState = flows.uiState
     val progressState = flows.progressState
-
-    /** Omits high-frequency position updates from the screen's structural state. */
     val structuralUiState = flows.structuralUiState
 
     init {
@@ -98,7 +100,6 @@ class PlayerViewModel internal constructor(
         skipRuleEditor.observeRules()
         if (initialArgs != null) open(initialArgs)
     }
-
     fun currentPlayer() = playback.currentPlayer()
     fun pipAspectRatioPair(): Pair<Int, Int>? = playback.pipAspectRatioPair()
     private fun canOpenQueueItem(item: MediaItem): Boolean = opening.canOpenMedia(item.siteId, item.id)
@@ -107,6 +108,10 @@ class PlayerViewModel internal constructor(
     fun open(args: PlayerLaunchArgs, forceReload: Boolean = false) {
         opening.open(args, forceReload)
     }
+    private fun openQueuedVideo(args: PlayerLaunchArgs, selection: PlayerQueueSelection) {
+        opening.open(args, forceReload = true, queueSelection = selection)
+    }
+
     fun retryLoad() = opening.retryLoad()
     fun selectRelatedVideo(item: MediaItem) = opening.selectRelatedVideo(item)
 
@@ -131,7 +136,6 @@ class PlayerViewModel internal constructor(
     fun clearNotice() = transport.clearNotice()
     fun requestSeekPreviewFrame(positionMs: Long) = mediaLoader.requestSeekPreviewFrame(positionMs)
     fun clearSeekPreviewFrame() = mediaLoader.clearSeekPreviewFrame()
-
     fun setSessionSpeed(speed: Float) = settings.setSessionSpeed(speed)
     fun resetSessionSpeedToDefault() = settings.resetSessionSpeedToDefault()
     fun startTemporarySpeed() = settings.startTemporarySpeed()
@@ -153,7 +157,6 @@ class PlayerViewModel internal constructor(
     fun updateGestureSensitivitySecondsPreference(seconds: Int) = settings.updateGestureSensitivitySecondsPreference(seconds)
     fun updateAutoFullscreenPreference(enabled: Boolean) = settings.updateAutoFullscreenPreference(enabled)
     fun resetSitePlaybackPreferences() = settings.resetSitePlaybackPreferences()
-
     fun selectAudioTrack(groupIndex: Int, trackIndex: Int) = subtitles.selectAudioTrack(groupIndex, trackIndex)
     fun selectSubtitleTrack(groupIndex: Int, trackIndex: Int) = subtitles.selectSubtitleTrack(groupIndex, trackIndex)
     fun disableSubtitles() = subtitles.disableSubtitles()
@@ -162,7 +165,6 @@ class PlayerViewModel internal constructor(
     fun adjustSubtitleOffsetMs(deltaMs: Int) = subtitles.adjustSubtitleOffsetMs(deltaMs)
     fun loadPickedSubtitle(targetKey: String, uri: Uri) = subtitles.loadPickedSubtitle(targetKey, uri)
     fun removeExternalSubtitle() = subtitles.removeExternalSubtitle()
-
     fun setActiveSheetOpen(open: Boolean) { session.activeSheetOpen.value = open }
     fun setLocked(locked: Boolean) = localState.update { it.copy(isLocked = locked) }
     fun toggleLock() = localState.update { it.copy(isLocked = !it.isLocked) }

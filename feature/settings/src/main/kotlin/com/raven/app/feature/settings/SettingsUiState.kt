@@ -94,6 +94,8 @@ data class SettingsUiState(
         get() = readingCache.totalBytes + mediaCache.totalBytes
 }
 
+internal data class SettingsFeedback(val id: Long, val message: String)
+
 internal data class SettingsAuxState(
     val authSites: List<AuthSiteAccountItem> = emptyList(),
     val readingCache: ReadingCacheSummary = ReadingCacheSummary(),
@@ -103,5 +105,12 @@ internal data class SettingsAuxState(
     val storageStatus: StorageStatus? = null,
     val diagnostics: NetworkDiagnosticsUiState = NetworkDiagnosticsUiState(),
     val updateState: UpdateUiState = UpdateUiState.Idle,
-    val feedbackMessage: String? = null,
-)
+    val pendingFeedback: List<SettingsFeedback> = emptyList(),
+    private val lastFeedbackId: Long = 0L,
+) {
+    fun withFeedback(message: String?): SettingsAuxState {
+        if (message == null) return this
+        val id = lastFeedbackId + 1
+        return copy(pendingFeedback = pendingFeedback + SettingsFeedback(id, message), lastFeedbackId = id)
+    }
+}

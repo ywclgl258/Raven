@@ -50,6 +50,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -85,9 +86,9 @@ class DeletionGenerationGuard {
         return deferred
     }
 
-    fun completeRemoval(id: String, deferred: CompletableDeferred<Unit>) {
-        inFlightRemovals.remove(id, deferred)
-        deferred.complete(Unit)
+    fun completeRemoval(id: String, deferred: CompletableDeferred<Unit>, failure: Throwable? = null) {
+        if (!inFlightRemovals.remove(id, deferred)) return
+        if (failure == null) deferred.complete(Unit) else deferred.completeExceptionally(failure)
     }
 
     /**
@@ -225,7 +226,9 @@ class VideoDownloadEngine(
                     lastProjectedSnapshots.remove(id)
                     releasingIds.remove(id)
                     importingIds.remove(id)
-                    val removal = generationGuard.removalDeferred(id) ?: generationGuard.beginRemoval(id)
+                    val removal = synchronized(generationGuard) {
+                        generationGuard.removalDeferred(id) ?: generationGuard.beginRemoval(id)
+                    }
                     if (removal != null) {
                         cleanupRemoved(id, removal)
                     }
@@ -396,18 +399,13 @@ class VideoDownloadEngine(
     }
 
     suspend fun awaitWriteQuiescence(timeoutMs: Long = 5_000L) {
-        val start = clockMs()
-        while (clockMs() - start < timeoutMs) {
-            val active = withContext(dispatchers.main) {
-                runCatching { manager.currentDownloads }.getOrNull().orEmpty().any { dl ->
-                    dl.state == Download.STATE_DOWNLOADING ||
-                        dl.state == Download.STATE_QUEUED ||
-                        dl.state == Download.STATE_RESTARTING
-                }
+        val idle = withTimeoutOrNull(timeoutMs) {
+            withContext(dispatchers.main) {
+                // An idle manager has acknowledged pause and has no active cache writers.
+                while (!manager.isIdle) delay(100L)
             }
-            if (!active) break
-            kotlinx.coroutines.delay(100)
         }
+        check(idle != null) { "视频下载尚未停止写入，请稍后重试迁移" }
     }
 
     fun resumeAll() {
@@ -452,8 +450,8 @@ class VideoDownloadEngine(
 
         generationGuard.removalDeferred(id)?.let { pendingRemoval ->
             applicationScope.launch(dispatchers.main) {
-                pendingRemoval.await()
-                if (!generationGuard.isStale(id, expectedGeneration)) {
+                pendingRemoval.join()
+                if (!pendingRemoval.isCancelled && !generationGuard.isStale(id, expectedGeneration)) {
                     runCatching { enqueueInternal(meta, stream, expectedGeneration) }
                 }
             }
@@ -587,7 +585,7 @@ class VideoDownloadEngine(
                 headers = emptyMap(),
             )
         }
-        val dbItem = runCatching { downloadStateRepository.getById(id) }.getOrNull() ?: return null
+        val dbItem = downloadStateRepository.getById(id) ?: return null
         return VideoDownloadMeta(
             siteId = dbItem.siteId,
             mediaId = dbItem.mediaId,
@@ -600,33 +598,40 @@ class VideoDownloadEngine(
         )
     }
 
+    suspend fun remove(id: String, sourceRoot: String = "") = requestRemoval(id, sourceRoot).await()
+
     @Synchronized
-    fun remove(id: String) {
-        val removal = generationGuard.beginRemoval(id) ?: return
+    private fun requestRemoval(id: String, sourceRoot: String): CompletableDeferred<Unit> {
+        val removal = synchronized(generationGuard) {
+            generationGuard.removalDeferred(id)?.let { return it }
+            checkNotNull(generationGuard.beginRemoval(id))
+        }
         refreshedOnce.remove(id)
         refreshJobs.remove(id)?.cancel()
-        try {
-            val existing = runCatching { manager.downloadIndex.getDownload(id) }.getOrNull()
-            if (id !in submittedIds && existing == null) {
-                cleanupRemoved(id, removal)
-            } else {
-                try {
-                    DownloadService.sendRemoveDownload(appContext, VideoDownloadService::class.java, id, false)
-                } catch (_: IllegalStateException) {
-                    // Android 8+ blocks non-foreground startService from background workers; remove directly.
-                    applicationScope.launch(dispatchers.main) {
-                        try {
-                            manager.removeDownload(id)
-                        } catch (_: Exception) {
-                            cleanupRemoved(id, removal)
-                        }
+        applicationScope.launch(dispatchers.io) {
+            try {
+                val knownRoot = sourceRoot.ifBlank { downloadStateRepository.getById(id)?.localPath.orEmpty() }
+                if (knownRoot.isNotBlank()) storageRootManager.resolveSourceLayout(knownRoot)
+                val existing = manager.downloadIndex.getDownload(id)
+                if (id !in submittedIds && existing == null) {
+                    cleanRemovedFiles(id, removal)
+                } else {
+                    try {
+                        // Deliver a pending add through the service before removing it.
+                        DownloadService.sendRemoveDownload(appContext, VideoDownloadService::class.java, id, false)
+                    } catch (_: IllegalStateException) {
+                        withContext(dispatchers.main) { manager.removeDownload(id) }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                generationGuard.completeRemoval(id, removal, failure)
             }
-        } catch (error: Exception) {
-            generationGuard.completeRemoval(id, removal)
-            throw error
+        }.invokeOnCompletion { failure ->
+            if (failure != null) generationGuard.completeRemoval(id, removal, failure)
         }
+        return removal
     }
 
     suspend fun movePriority(id: String, delta: Int) = reorderWaiting(id) { it - delta }
@@ -822,27 +827,31 @@ class VideoDownloadEngine(
 
     private fun cleanupRemoved(id: String, deferred: CompletableDeferred<Unit>) {
         applicationScope.launch(dispatchers.io) {
-            try {
-                mutationMutex.withLock {
-                    val cacheRemoved = runCatching { downloadCaches.removeDownload(id) }.isSuccess
-                    val parts = id.split(':')
-                    if (parts.size >= 3) {
-                        val siteId = runCatching { SiteId.of(parts.first()) }.getOrNull()
-                        val mediaId = parts.subList(1, parts.size - 1).joinToString(":")
-                        val quality = parts.last()
-                        if (siteId != null) {
-                            runCatching { storageRootManager.removeVideoSidecar(siteId, mediaId, quality) }
-                        }
-                    }
-                    if (cacheRemoved) {
-                        runCatching { downloadStateRepository.delete(id) }
-                    } else {
-                        RavenLog.w("VideoDownloadEngine", "Failed to remove cached video data; keeping DB row for retry")
-                    }
-                }
-            } finally {
-                generationGuard.completeRemoval(id, deferred)
+            cleanRemovedFiles(id, deferred)
+        }.invokeOnCompletion { failure ->
+            if (failure != null) generationGuard.completeRemoval(id, deferred, failure)
+        }
+    }
+
+    private suspend fun cleanRemovedFiles(id: String, deferred: CompletableDeferred<Unit>) = mutationMutex.withLock {
+        if (generationGuard.removalDeferred(id) !== deferred) return@withLock
+        try {
+            // Media3 emits onDownloadRemoved even if its index delete failed.
+            check(manager.downloadIndex.getDownload(id) == null) { "无法删除视频下载索引，请重试" }
+            downloadCaches.removeDownload(id)
+            val parts = id.split(':')
+            val siteId = parseSiteIdFromDownloadId(id)
+            if (parts.size >= 3 && siteId != null) {
+                val mediaId = parts.subList(1, parts.lastIndex).joinToString(":")
+                storageRootManager.removeVideoSidecar(siteId, mediaId, parts.last())
             }
+            downloadStateRepository.delete(id)
+            generationGuard.completeRemoval(id, deferred)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            RavenLog.w("VideoDownloadEngine", "Unable to finish video deletion", failure)
+            generationGuard.completeRemoval(id, deferred, failure)
         }
     }
 

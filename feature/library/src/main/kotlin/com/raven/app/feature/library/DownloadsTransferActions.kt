@@ -92,8 +92,13 @@ internal class DownloadsTransferActions(
 
     private fun runAction(errorFallback: String, action: suspend () -> Unit) {
         scope.launch(dispatchers.io) {
-            runCatching { action() }
-                .onFailure { error -> showMessage(error.message ?: errorFallback) }
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showMessage(error.message ?: errorFallback)
+            }
         }
     }
 

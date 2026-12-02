@@ -12,6 +12,8 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -37,6 +39,7 @@ internal class SearchSession(
     )
     // Invalidates a submit that's still preparing settings or history when a newer intent arrives.
     private var generation = 0L
+    private var submitJob: Job? = null
     val single = SingleSiteSearchRunner(
         scope, dispatchers, registry, preferences, blockedTerms, dictionary,
         inputState = { input.value }, currentGeneration = { generation }, mediaTagCache = mediaTagCache,
@@ -48,6 +51,7 @@ internal class SearchSession(
 
     fun cancelPending() {
         generation++
+        submitJob?.cancel()
         single.cancel()
         cross.cancelAll()
     }
@@ -70,7 +74,8 @@ internal class SearchSession(
 
         input.update { it.copy(submittedQuery = query, crossSiteFilterSiteId = null) }
         val submittedGeneration = ++generation
-        scope.launch {
+        submitJob?.cancel()
+        submitJob = scope.launch {
             val settings = preferences.currentSettings()
             if (submittedGeneration != generation) return@launch
             val policy = privateLibrary?.current()
@@ -82,6 +87,7 @@ internal class SearchSession(
             val historySiteId = if (mode == SearchMode.CROSS_SITE) SiteId.GLOBAL else activeSiteId
             val incognito = if (mode == SearchMode.CROSS_SITE) settings.incognitoMode else settings.isIncognitoForSite(activeSiteId)
             if (query.isNotEmpty() && !incognito) history.recordSearch(historySiteId, query, snapshot.scope)
+            ensureActive()
             if (submittedGeneration != generation) return@launch
 
             when (mode) {

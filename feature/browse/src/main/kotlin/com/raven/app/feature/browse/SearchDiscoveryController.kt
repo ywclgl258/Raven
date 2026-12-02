@@ -116,7 +116,14 @@ internal class SearchDiscoveryController(
     ): List<MediaItem> {
         val siteId = plugin.id
         if (plugin.authProvider.requiresAuthGate) {
-            val auth = runCatching { plugin.authProvider.currentAuthState() }.getOrNull()
+            val auth = try {
+                plugin.authProvider.currentAuthState()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                RavenLog.w("SearchDiscovery", "Auth lookup failed (${error.javaClass.simpleName})")
+                null
+            }
             if (auth?.isAuthenticated != true) return emptyList()
         }
         try {

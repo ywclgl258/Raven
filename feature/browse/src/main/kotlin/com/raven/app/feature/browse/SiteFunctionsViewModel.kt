@@ -3,6 +3,7 @@ package com.raven.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
@@ -18,6 +19,9 @@ import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -152,16 +156,21 @@ class SiteFunctionsViewModel(
         initialValue = SiteFunctionsUiState(site = plugin?.descriptor),
     )
 
-    init {
-        refreshAuthState()
-    }
+    private var authRefresh: Job? = null
 
     fun refreshAuthState() {
         val targetPlugin = plugin ?: return
-        viewModelScope.launch {
-            val state = runCatching {
+        authRefresh?.cancel()
+        authRefresh = viewModelScope.launch {
+            val state = try {
                 withContext(dispatchers.io) { targetPlugin.authProvider.currentAuthState() }
-            }.getOrDefault(AuthState(isAuthenticated = false))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                RavenLog.w("SiteFunctions", "Auth lookup failed (${error.javaClass.simpleName})")
+                AuthState(isAuthenticated = false)
+            }
+            ensureActive()
             authStateFlow.value = state
         }
     }

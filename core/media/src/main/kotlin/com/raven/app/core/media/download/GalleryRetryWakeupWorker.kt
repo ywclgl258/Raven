@@ -8,7 +8,9 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.raven.app.core.common.log.RavenLog
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -25,7 +27,7 @@ class GalleryRetryWakeupWorker(
     private val downloadCoordinator: DownloadCoordinator by inject()
 
     override suspend fun doWork(): Result {
-        return runCatching {
+        return try {
             downloadCoordinator.syncFromDisk()
             // resumePending reports false only when a runnable task exists but the foreground
             // service could not be started (e.g. API 31+ background FGS denial). Never report
@@ -35,7 +37,10 @@ class GalleryRetryWakeupWorker(
             } else {
                 Result.retry()
             }
-        }.getOrElse {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            RavenLog.w("GalleryRetryWakeup", "Unable to resume gallery downloads", failure)
             Result.retry()
         }
     }

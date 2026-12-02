@@ -19,6 +19,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,24 +80,6 @@ internal class SingleSiteSearchRunner(
         paginateJob = scope.launch {
             if (runGeneration != currentGeneration()) return@launch
             _state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
-            val settings = preferences.currentSettings()
-            val blockedEnabled = settings.blockedTermsEnabled
-            val effectiveBlocked = if (blockedEnabled) {
-                blockedTerms.observeEffectiveTermsBySite(siteId).first()
-            } else {
-                emptyList()
-            }
-            val baseRequest = activeSubmittedRequest ?: buildSingleSiteRequest(
-                plugin = plugin,
-                query = inputState().submittedQuery,
-                page = 1,
-                cursor = null,
-                inputSnapshot = inputState(),
-                siteLanguage = settings.languageFor(siteId),
-                effectiveBlockedTerms = effectiveBlocked,
-                blockedTermsEnabled = blockedEnabled,
-            )
-
             var currentRaw = snap.rawItems
             var currentPageNum = snap.currentPage
             var nextPageNum = snap.nextPage ?: (snap.currentPage + 1)
@@ -106,6 +89,14 @@ internal class SingleSiteSearchRunner(
             var initialVisibleCount = -1
 
             try {
+                val settings = preferences.currentSettings()
+                val blockedEnabled = settings.blockedTermsEnabled
+                val effectiveBlocked = if (blockedEnabled) blockedTerms.observeEffectiveTermsBySite(siteId).first() else emptyList()
+                val baseRequest = activeSubmittedRequest ?: buildSingleSiteRequest(
+                    plugin = plugin, query = inputState().submittedQuery, page = 1, cursor = null,
+                    inputSnapshot = inputState(), siteLanguage = settings.languageFor(siteId),
+                    effectiveBlockedTerms = effectiveBlocked, blockedTermsEnabled = blockedEnabled,
+                )
                 while (true) {
                     if (runGeneration != currentGeneration()) return@launch
                     val request = baseRequest.copy(
@@ -158,6 +149,7 @@ internal class SingleSiteSearchRunner(
                         continue
                     }
 
+                    ensureActive()
                     _state.update { cur ->
                         if (cur.siteId != siteId || runGeneration != currentGeneration()) return@update cur
                         cur.copy(
@@ -226,6 +218,7 @@ internal class SingleSiteSearchRunner(
             try {
                 if (plugin.authProvider.requiresAuthGate) {
                     val auth = withContext(dispatchers.io) { plugin.authProvider.currentAuthState() }
+                    if (generation != currentGeneration()) return@launch
                     if (!auth.isAuthenticated) {
                         _state.value = SingleSiteResultState(
                             siteId = targetSiteId,
@@ -297,6 +290,8 @@ internal class SingleSiteSearchRunner(
                     break
                 }
 
+                ensureActive()
+                if (generation != currentGeneration()) return@launch
                 _state.value = SingleSiteResultState(
                     siteId = targetSiteId,
                     isLoading = false,
@@ -330,11 +325,7 @@ internal class SingleSiteSearchRunner(
     ): Map<String, List<TagRef>> {
         val repo = mediaTagCache ?: return emptyMap()
         if (items.isEmpty()) return emptyMap()
-        return runCatching {
-            withContext(dispatchers.io) {
-                repo.getTagsBySiteAndIds(siteId, items.map { it.id })
-            }
-        }.getOrDefault(emptyMap())
+        return BrowseFeedFiltering(repo, dispatchers.io, tagDictionary).loadCachedTags(siteId, items)
     }
 
     private fun countVisible(

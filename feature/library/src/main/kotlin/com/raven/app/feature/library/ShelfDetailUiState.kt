@@ -1,5 +1,6 @@
 package com.raven.app.feature.library
 
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.media.download.BatchEnqueueProgress
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
@@ -78,6 +79,7 @@ data class ShelfQueueLaunchEvent(
     val queueToken: String,
     val offlineOnly: Boolean,
     val skippedCount: Int = 0,
+    val attempt: Int = 0,
 )
 
 data class ShelfDetailFilterState(
@@ -113,6 +115,7 @@ data class ShelfDetailUiState(
     val offlinePrep: OfflinePreparationSummary = OfflinePreparationSummary(),
     val batchProgress: BatchEnqueueProgress = BatchEnqueueProgress(),
     val pendingLaunch: ShelfQueueLaunchEvent? = null,
+    internal val visibility: PrivateLibraryVisibility? = null,
     val deleted: Boolean = false,
     val message: String? = null,
 ) {
@@ -124,6 +127,7 @@ data class ShelfDetailUiState(
 
 internal data class ShelfEphemeralState(
     val pendingLaunch: ShelfQueueLaunchEvent? = null,
+    val launchFailed: Boolean = false,
     val deleted: Boolean = false,
     val message: String? = null,
 )

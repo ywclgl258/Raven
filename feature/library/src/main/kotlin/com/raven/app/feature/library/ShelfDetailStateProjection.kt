@@ -1,9 +1,10 @@
 package com.raven.app.feature.library
 
 import com.raven.app.core.common.NaturalSortComparator
-import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.model.SmartShelfEntry
+import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.media.download.BatchEnqueueProgress
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
@@ -16,6 +17,12 @@ import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 internal data class ShelfSourcePayload(
     val shelf: Shelf?,
@@ -23,6 +30,20 @@ internal data class ShelfSourcePayload(
     val customItems: List<ShelfItem>,
     val smartEntries: List<SmartShelfEntry>,
 )
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun ShelfRepository.observeShelfDetail(target: ShelfDetailTarget, clockMs: () -> Long): Flow<ShelfSourcePayload> =
+    when (target) {
+        is ShelfDetailTarget.Custom -> combine(observeShelf(target.shelfId), observeShelfItems(target.shelfId)) { shelf, items ->
+            ShelfSourcePayload(shelf = shelf, smartShelf = null, customItems = items, smartEntries = emptyList())
+        }
+        is ShelfDetailTarget.Smart -> observeSmartShelf(target.smartShelfId).flatMapLatest { shelf ->
+            if (shelf == null) flowOf(ShelfSourcePayload(null, null, emptyList(), emptyList()))
+            else observeSmartShelfEntries(shelf, nowProvider = clockMs).map { entries ->
+                ShelfSourcePayload(shelf = null, smartShelf = shelf, customItems = emptyList(), smartEntries = entries)
+            }
+        }
+    }
 
 internal data class ShelfAuxState(
     val watches: List<WatchProgress>,
@@ -48,7 +69,6 @@ private class ProgressLookups(aux: ShelfAuxState) {
 internal class ShelfDetailStateProjection(
     private val target: ShelfDetailTarget,
     private val siteRegistry: SiteRegistry,
-    private val privateLibrary: PrivateLibraryAccess?,
     private val allSiteOptions: List<SiteFilterOption>,
     private val clockMs: () -> Long,
 ) {
@@ -57,24 +77,28 @@ internal class ShelfDetailStateProjection(
         aux: ShelfAuxState,
         filters: ShelfDetailFilterState,
         ephemeral: ShelfEphemeralState,
+        policy: PrivateLibraryVisibility?,
     ): ShelfDetailUiState {
-        val rawEntries = buildEntries(source, aux)
+        val shelf = source.shelf?.takeIf { policy?.allowsShelf(it.id) != false && (!it.isHidden || policy?.revealPrivate != false) }
+        val smartShelf = source.smartShelf?.takeIf { policy?.allowsShelf(it.id) != false }
+        val rawEntries = if (shelf == null && smartShelf == null) emptyList() else {
+            buildEntries(source, aux).filter { policy?.allowsMedia(it.siteId, it.mediaId) != false }
+        }
         val sorted = filterAndSort(rawEntries, filters, clockMs())
         val offlinePrep = computeOfflinePrepSummary(sorted)
         val siteOptions = siteRegistry.buildSiteFilterOptions(rawEntries.map { it.siteId })
         val isNotFound = when (target) {
-            is ShelfDetailTarget.Custom -> source.shelf == null
-            is ShelfDetailTarget.Smart -> source.smartShelf == null
+            is ShelfDetailTarget.Custom -> shelf == null
+            is ShelfDetailTarget.Smart -> smartShelf == null
         }
-        val policy = privateLibrary?.snapshot(includeUnlocked = true)
         val visibleAllSites = allSiteOptions.filter { policy?.allowsSite(it.siteId) != false }
         return ShelfDetailUiState(
             isSmartShelf = target is ShelfDetailTarget.Smart,
-            shelf = source.shelf,
-            smartShelf = source.smartShelf,
+            shelf = shelf,
+            smartShelf = smartShelf,
             isNotFound = isNotFound,
-            title = source.shelf?.name ?: source.smartShelf?.name.orEmpty(),
-            note = source.shelf?.note.orEmpty(),
+            title = shelf?.name ?: smartShelf?.name.orEmpty(),
+            note = shelf?.note.orEmpty(),
             totalItemCount = rawEntries.size,
             completedCount = rawEntries.count { it.completed },
             allEntries = rawEntries,
@@ -84,7 +108,10 @@ internal class ShelfDetailStateProjection(
             allSiteOptions = visibleAllSites,
             offlinePrep = offlinePrep,
             batchProgress = aux.batchProgress,
-            pendingLaunch = ephemeral.pendingLaunch,
+            pendingLaunch = ephemeral.pendingLaunch?.takeIf { event ->
+                !isNotFound && policy?.allowsMedia(event.firstItem.siteId, event.firstItem.id) != false
+            },
+            visibility = policy,
             deleted = ephemeral.deleted,
             message = ephemeral.message,
         )

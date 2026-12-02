@@ -33,16 +33,14 @@ internal class SettingsUpdateController(
                     auxState.update {
                         it.copy(
                             updateState = UpdateUiState.UpToDate(outcome.latestTag),
-                            feedbackMessage = if (manual) "当前已是最新版本 (${outcome.currentVersion})" else it.feedbackMessage,
-                        )
+                        ).withFeedback(if (manual) "当前已是最新版本 (${outcome.currentVersion})" else null)
                     }
                 }
                 is UpdateCheckOutcome.DebugBuildSkipped -> {
                     auxState.update {
                         it.copy(
                             updateState = UpdateUiState.DebugSkipped(outcome.message),
-                            feedbackMessage = if (manual) outcome.message else it.feedbackMessage,
-                        )
+                        ).withFeedback(outcome.message.takeIf { manual })
                     }
                 }
                 UpdateCheckOutcome.Throttled -> {
@@ -52,8 +50,7 @@ internal class SettingsUpdateController(
                     auxState.update {
                         it.copy(
                             updateState = UpdateUiState.Error(outcome.message),
-                            feedbackMessage = if (manual) outcome.message else it.feedbackMessage,
-                        )
+                        ).withFeedback(outcome.message.takeIf { manual })
                     }
                 }
             }
@@ -91,8 +88,7 @@ internal class SettingsUpdateController(
                             readyApk = verifiedFile,
                             downloadError = null,
                         ),
-                        feedbackMessage = "更新包 ${release.tagName} 已下载并通过签名校验",
-                    )
+                    ).withFeedback("更新包 ${release.tagName} 已下载并通过签名校验")
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -115,11 +111,7 @@ internal class SettingsUpdateController(
         val wasDownloading = current is UpdateUiState.Available && current.isDownloading
         if (wasDownloading) updateJob?.cancel()
         auxState.update {
-            it.copy(
-                updateState = UpdateUiState.Idle,
-                // 取消必须留下痕迹，否则用户会以为下载仍在后台继续。
-                feedbackMessage = if (wasDownloading) "已取消更新下载" else it.feedbackMessage,
-            )
+            it.copy(updateState = UpdateUiState.Idle).withFeedback("已取消更新下载".takeIf { wasDownloading })
         }
     }
 }

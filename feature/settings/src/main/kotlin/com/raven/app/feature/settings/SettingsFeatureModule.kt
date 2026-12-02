@@ -8,6 +8,7 @@ import com.raven.app.core.media.storage.DuplicateSource
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.deleteLocalBookCompletely
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.network.ApplicationScope
 import com.raven.app.core.network.RavenOkHttpPool
 import com.raven.app.core.security.PrivacyLockStore
 import com.raven.app.feature.settings.lansync.AndroidLanSyncDiscoveryBridge
@@ -116,6 +117,7 @@ val settingsFeatureModule: Module = module {
             appInfo = info,
             dispatchers = get(),
             privateLibrary = getOrNull(),
+            autoSyncScope = get<ApplicationScope>(),
         )
     }
 

@@ -1,10 +1,16 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -14,7 +20,14 @@ internal suspend fun BlockedTermsRepository.feedBlockedTerms(
     io: CoroutineDispatcher,
 ): List<String> = if (enabled) {
     withContext(io) {
-        runCatching { observeEffectiveTermsBySite(siteId).first() }.getOrDefault(emptyList())
+        try {
+            observeEffectiveTermsBySite(siteId).first()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            RavenLog.w("BrowseFeed", "Blocked terms unavailable (${failure.javaClass.simpleName})")
+            emptyList()
+        }
     }
 } else {
     emptyList()
@@ -101,6 +114,19 @@ internal class BrowseFeedPaging(
                 },
             )
             if (result.items.isEmpty() || didGainVisibleItems || !hasMore) return
+        }
+    }
+}
+
+/** The retained loader caches results, but its automatic requests belong to the active feed subscription. */
+internal fun <T, K> Flow<T>.observeFeedRequests(keys: Flow<K>, load: (K) -> Unit, stop: () -> Unit): Flow<T> = flow {
+    coroutineScope {
+        val observer = launch { keys.collect { load(it) } }
+        try {
+            this@observeFeedRequests.collect { emit(it) }
+        } finally {
+            observer.cancel()
+            stop()
         }
     }
 }

@@ -527,7 +527,6 @@ class ShelfRepository(
                     blockedTermsEnabled = input.blockedTermsEnabled,
                 )
             }
-            .filterLibraryMedia(privateLibrary, SmartShelfEntry::siteId, SmartShelfEntry::mediaId)
             .distinctUntilChanged()
             .flowOn(dispatchers.default)
     }
@@ -540,7 +539,10 @@ class ShelfRepository(
         )
     }
 
-    fun observeCatalog(): Flow<List<SmartShelfEntry>> = sharedCatalog ?: buildCatalogFlow()
+    // Apply visibility after replay, in the consumer's flow.
+    fun observeCatalog(): Flow<List<SmartShelfEntry>> = (sharedCatalog ?: buildCatalogFlow())
+        .filterLibraryMedia(privateLibrary, SmartShelfEntry::siteId, SmartShelfEntry::mediaId)
+        .distinctUntilChanged()
 
     private class CatalogInputs(
         val watches: List<com.raven.app.core.model.WatchProgress>,

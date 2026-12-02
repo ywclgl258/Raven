@@ -17,11 +17,14 @@ import com.raven.app.core.model.ThemeMode
 import com.raven.app.core.network.NetworkDiagnostics
 import com.raven.app.core.network.NetworkMonitor
 import com.raven.app.core.security.PrivacyLockStore
-import com.raven.app.core.sitespi.AuthMode
-import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,46 +75,48 @@ class SettingsViewModel(
         auxState = auxState,
     )
 
+    internal val feedbackEvents = auxState.map { it.pendingFeedback.firstOrNull() }.distinctUntilChanged()
+    private val overviewRequests = MutableStateFlow(0L)
+    private var firstResume = true
+
     init {
-        refreshOverview()
+        viewModelScope.launch {
+            overviewRequests.collectLatest {
+                coroutineScope {
+                    launch { refreshAuthStatuses() }
+                    launch { caches.refreshReadingStats() }
+                    launch { caches.refreshMediaStats() }
+                    launch { pins.readPinStatus() }
+                    launch { refreshStorageStatus() }
+                }
+            }
+        }
     }
 
-    /** Refreshes transient settings data, including on resume after account or storage changes. */
-    fun refreshOverview() {
-        refreshAuthStatuses()
-        refreshReadingCacheStats()
-        refreshMediaCacheStats()
-        refreshPinStatus()
-        refreshStorageStatus()
+    internal fun onScreenResumed() {
+        if (firstResume) firstResume = false else refreshOverview()
     }
+
+    fun refreshOverview() { overviewRequests.update { it + 1 } }
 
     fun setThemeMode(mode: ThemeMode) = writePreference { setThemeMode(mode) }
     fun setDynamicColorEnabled(enabled: Boolean) = writePreference { setDynamicColorEnabled(enabled) }
     fun setReduceTransparency(enabled: Boolean) = writePreference { setReduceTransparency(enabled) }
     fun setUiSoundEffectsEnabled(enabled: Boolean) = writePreference { setUiSoundEffectsEnabled(enabled) }
     fun setTranslateTags(enabled: Boolean) = writePreference { setTranslateTags(enabled) }
-
     fun setAutoFullscreen(enabled: Boolean) = writePreference { setAutoFullscreen(enabled) }
-
     fun setPreferredQuality(quality: String) = writePreference { setPreferredQuality(quality) }
 
     fun setDefaultPlaybackSpeed(speed: Float) {
         val snapped = SettingsFormatters.snapPlaybackSpeed(speed)
         writePreference { setDefaultPlaybackSpeed(snapped) }
     }
-
     fun setStreamCacheEnabled(enabled: Boolean) = writePreference { setStreamCacheEnabled(enabled) }
-
     fun setSeekCacheEnabled(enabled: Boolean) = writePreference { setSeekCacheEnabled(enabled) }
-
     fun setBlockedTermsEnabled(enabled: Boolean) = writePreference { setBlockedTermsEnabled(enabled) }
-
     fun setBlockTagsGlobally(enabled: Boolean) = writePreference { setBlockTagsGlobally(enabled) }
-
     fun setAutoplayVideo(enabled: Boolean) = writePreference { setAutoplayVideo(enabled) }
-
     fun setBackgroundAudioPlayback(enabled: Boolean) = writePreference { setBackgroundAudioPlayback(enabled) }
-
     fun setReaderTapZonesEnabled(enabled: Boolean) = writePreference { setReaderTapZonesEnabled(enabled) }
 
     fun setReaderShowStatusBar(enabled: Boolean) = writePreference { setReaderShowStatusBar(enabled) }
@@ -137,8 +142,6 @@ class SettingsViewModel(
     fun setBackgroundSubscriptionSync(enabled: Boolean) = writePreference { setBackgroundSubscriptionSync(enabled) }
 
     fun setUpdateNotificationsEnabled(enabled: Boolean) = writePreference { setUpdateNotificationsEnabled(enabled) }
-
-    fun refreshPinStatus() = pins.refreshPinStatus()
 
     fun configureAppPin(
         pin: String,
@@ -185,26 +188,28 @@ class SettingsViewModel(
     fun resetAllFeatureTutorials() {
         viewModelScope.launch(dispatchers.io) {
             preferencesRepository.resetAllTutorials()
-            auxState.update { it.copy(feedbackMessage = "已重置全部功能新手引导，重新进入对应页面即可再次查看") }
+            auxState.update { it.withFeedback("已重置全部功能新手引导，重新进入对应页面即可再次查看") }
         }
     }
 
-    fun refreshMediaCacheStats() = caches.refreshMedia()
     fun clearStreamingCache() = caches.clearStreaming()
     fun clearSeekCaches() = caches.clearSeek()
     fun clearStreamingAndSeekCaches() = caches.clearStreamingAndSeek()
     fun clearImageCache() = caches.clearImages()
     fun clearAllCaches() = caches.clearAll()
-    fun refreshReadingCacheStats() = caches.refreshReading()
     fun clearAllReadingCaches() = caches.clearReading()
 
     fun setDownloadUnmeteredOnly(enabled: Boolean) = writePreference { setDownloadUnmeteredOnly(enabled) }
 
-    fun refreshStorageStatus() {
-        viewModelScope.launch {
-            val status = runCatching { storageRootManager.statusAsync() }.getOrNull()
-            auxState.update { it.copy(storageStatus = status) }
+    private suspend fun refreshStorageStatus() {
+        val status = try {
+            storageRootManager.statusAsync()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
         }
+        auxState.update { it.copy(storageStatus = status) }
     }
 
     fun setStartupDefaultSiteId(siteId: SiteId?) {
@@ -212,17 +217,9 @@ class SettingsViewModel(
         writePreference { setStartupDefaultSiteId(siteId) }
     }
 
-    fun refreshAuthStatuses() {
-        viewModelScope.launch {
-            val items = withContext(dispatchers.io) {
-                siteRegistry.allPlugins().filter { it.authProvider.mode != AuthMode.None }.map { plugin ->
-                    val state = runCatching { plugin.authProvider.currentAuthState() }
-                        .getOrDefault(AuthState(isAuthenticated = false))
-                    AuthSiteAccountItem(plugin.descriptor, plugin.authProvider.mode, state)
-                }
-            }
-            auxState.update { it.copy(authSites = items) }
-        }
+    private suspend fun refreshAuthStatuses() {
+        val items = withContext(dispatchers.io) { readAuthSiteItems(siteRegistry) }
+        auxState.update { it.copy(authSites = items) }
     }
 
     fun prepareDiagnosticsSnapshot(siteId: SiteId? = null) =
@@ -239,8 +236,12 @@ class SettingsViewModel(
     fun downloadAvailableUpdate() = updater.downloadAvailableUpdate()
     fun dismissUpdateSheet() = updater.dismissUpdateSheet()
 
-    fun clearFeedback() {
-        auxState.update { it.copy(feedbackMessage = null) }
+    internal fun acknowledgeFeedback(id: Long) {
+        auxState.update { state ->
+            if (state.pendingFeedback.firstOrNull()?.id == id) {
+                state.copy(pendingFeedback = state.pendingFeedback.drop(1))
+            } else state
+        }
     }
 
     private fun writePreference(write: suspend PreferencesRepository.() -> Unit) {

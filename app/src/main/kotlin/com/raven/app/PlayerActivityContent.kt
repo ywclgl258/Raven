@@ -48,6 +48,9 @@ internal fun PlayerActivity.PlayerContent() {
             playerViewModel.pause()
             window.keepMediaScreenOn(false)
             updatePipParams()
+            // The privacy gate removes PlaybackContent and its window effects when locked.
+            updatePlayerWindowColorMode()
+            updatePlayerRefreshRate()
             if (isInPipMode) {
                 // PiP keeps the Activity started, so the lock gate never renders over it.
                 // Close the floating video and let the normal lock screen take over.
@@ -89,7 +92,7 @@ private fun PlayerActivity.PlaybackContent(
         appSettings.backgroundAudioPlayback, visibility, lockState.isLocked, isInPipMode,
     ) { updatePipParams() }
 
-    LaunchedEffect(uiState.isPlaying, isInPipMode, lockState.isLocked, safeCoverMode) {
+    LaunchedEffect(uiState.isPlaying, isInPipMode, safeCoverMode) {
         updatePlayerWindowColorMode()
     }
 

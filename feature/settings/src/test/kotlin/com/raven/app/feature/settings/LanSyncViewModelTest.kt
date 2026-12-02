@@ -153,6 +153,7 @@ class LanSyncViewModelTest {
 
             advanceUntilIdle()
             vm.startSession()
+            vm.startSession()
             waitUntil(vm) { bridge.startedCount == 1 && vm.uiState.value.listeningPort > 0 }
 
             assertEquals(1, bridge.startedCount)

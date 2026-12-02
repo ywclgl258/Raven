@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Similar-work discovery for the gallery detail page: fetches same-author, same-title/series, and
@@ -63,6 +64,8 @@ internal class GallerySimilarController(
 
     /** Latest cached tag map, also consumed by chapter resume filtering. */
     fun cachedTags(): Map<String, List<TagRef>> = cachedTagsByKey
+
+    fun cancel() { job?.cancel() }
 
     /** Resets the merged candidate pool to the plugin-provided related list for a newly loaded work. */
     fun resetFor(detail: GalleryDetail) {
@@ -174,18 +177,14 @@ internal class GallerySimilarController(
                 }
             }
 
-            // A refresh or a newer selection may have changed the visible detail while discovery ran.
-            if (state().detail?.item?.id != expectedMediaId) return@launch
-            val allCandidates = merged.values.toList()
-            rawCandidates = allCandidates
-            authorCandidateKeys = authorKeys
-            titleCandidateKeys = titleKeys
-            tagHintKeysByItem = tagHints.mapValues { it.value.toSet() }
-
-            update { current ->
-                current.copy(
-                    filteredRelated = rank(detail, allCandidates, current.blockedTerms),
-                )
+            withContext(dispatchers.main) {
+                if (state().detail !== detail) return@withContext
+                val allCandidates = merged.values.toList()
+                rawCandidates = allCandidates
+                authorCandidateKeys = authorKeys
+                titleCandidateKeys = titleKeys
+                tagHintKeysByItem = tagHints.mapValues { it.value.toSet() }
+                update { current -> current.copy(filteredRelated = rank(detail, allCandidates, current.blockedTerms)) }
             }
         }
     }

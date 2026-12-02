@@ -127,10 +127,15 @@ class BrowseBlockedTermInjectionTest {
             )
 
             advanceUntilIdle()
-            val initialRequest = plugin.feedRequests.firstOrNull()
-            assertTrue(
-                "explore trigger-load request should carry the blocked term",
-                initialRequest != null && initialRequest.advancedFilters.excludeTags.contains("big breasts"),
-            )
+            assertTrue("explore should wait for a UI subscriber", plugin.feedRequests.isEmpty())
+            vm.uiState.test {
+                advanceUntilIdle()
+                val initialRequest = plugin.feedRequests.firstOrNull()
+                assertTrue(
+                    "explore trigger-load request should carry the blocked term",
+                    initialRequest != null && initialRequest.advancedFilters.excludeTags.contains("big breasts"),
+                )
+                cancelAndIgnoreRemainingEvents()
+            }
         }
 }

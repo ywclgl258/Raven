@@ -133,7 +133,7 @@ class SearchViewModel(
     fun createShelfAndAdd(name: String, item: MediaItem) = cards.shelves.createShelfAndAdd(name, item)
     fun toggleFavorite(item: MediaItem) { cards.media?.toggleFavorite(item) }
     fun downloadMedia(item: MediaItem) { cards.media?.download(item) }
-    fun clearActionMessage() { cards.media?.clearMessage() }
+    fun clearActionMessage(id: Long) { cards.media?.clearMessage(id) }
 
     fun submitSearch(
         overrideMode: SearchMode? = null,

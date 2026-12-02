@@ -135,10 +135,10 @@ class ExploreViewModel(
         .observe(
             preferencesRepository.settings, loadKeyFlow, loader.state, blockedTermsRepository, historyRepository,
             shelfRepository, mediaTagCacheRepository, tagDictionaryRepository,
-        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0), ExploreUiState())
+        ).observeFeedRequests(loadKeyFlow, loader::loadIfNeeded, loader::stop)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0), ExploreUiState())
 
     init {
-        viewModelScope.launch { loadKeyFlow.collect { loader.load(it, isRefresh = false) } }
         viewModelScope.launch { filters.observeSettings() }
     }
 
@@ -164,7 +164,7 @@ class ExploreViewModel(
     fun createShelfAndAdd(name: String, item: MediaItem) = cards.shelves.createShelfAndAdd(name, item)
     fun toggleFavorite(item: MediaItem) { cards.media?.toggleFavorite(item) }
     fun downloadMedia(item: MediaItem) { cards.media?.download(item) }
-    fun clearActionMessage() { cards.media?.clearMessage() }
+    fun clearActionMessage(id: Long) { cards.media?.clearMessage(id) }
 
     /** Kept for signature compatibility; Explore does not restore scroll anchors so disk writes are skipped. */
     @Suppress("UNUSED_PARAMETER")

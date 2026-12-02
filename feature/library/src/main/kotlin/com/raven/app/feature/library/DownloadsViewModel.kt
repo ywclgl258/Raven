@@ -112,7 +112,7 @@ class DownloadsViewModel(
 
     private fun persistLayout(action: suspend () -> Unit) {
         viewModelScope.launch(dispatchers.io) {
-            runCatching { action() }.onFailure { error ->
+            libraryActionResult { action() }.onFailure { error ->
                 controls.update { it.copy(message = "当前页面已生效，但保存排列偏好失败：${error.message ?: "未知错误"}") }
             }
         }

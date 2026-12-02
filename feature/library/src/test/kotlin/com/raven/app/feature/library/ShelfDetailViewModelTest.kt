@@ -223,7 +223,27 @@ class ShelfDetailViewModelTest {
             assertEquals(2, launchEvent?.skippedCount)
             assertEquals(launchEvent?.queueToken, harness.playbackQueueStore.snapshot()?.token)
 
-            vm.consumeLaunchEvent()
+            val pending = requireNotNull(launchEvent)
+            vm.consumeLaunchEvent("older-token")
+            assertEquals(pending, vm.uiState.value.pendingLaunch)
+            var launches = 0
+            val navigator = object : LibraryNavigator by RecordingLibraryNavigator() {
+                override suspend fun deliverQueueLaunch(
+                    item: com.raven.app.core.model.MediaItem, offlineOnly: Boolean, queueToken: String,
+                ): Boolean {
+                    assertEquals(pending.queueToken, queueToken)
+                    return ++launches == 2
+                }
+            }
+            vm.deliverLaunch(pending, navigator)
+            advanceUntilIdle()
+            assertEquals(pending, vm.uiState.value.pendingLaunch)
+            vm.startSequentialOffline()
+            advanceUntilIdle()
+            val retry = requireNotNull(vm.uiState.value.pendingLaunch)
+            assertEquals(pending.queueToken, retry.queueToken)
+            assertEquals(pending.attempt + 1, retry.attempt)
+            vm.deliverLaunch(retry, navigator)
             advanceUntilIdle()
             assertNull(expectMostRecentItem().pendingLaunch)
 

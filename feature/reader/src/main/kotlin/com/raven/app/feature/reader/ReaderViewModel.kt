@@ -13,7 +13,6 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.download.ActiveReaderSessions
-import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.reader.ExportMode
 import com.raven.app.core.media.reader.GalleryExporter
@@ -111,6 +110,10 @@ class ReaderViewModel internal constructor(
 
     val uiState: StateFlow<ReaderUiState> = session.uiState
     val events: SharedFlow<ReaderEvent> = session.events
+    internal val pendingCommands = session.commands.state
+
+    internal suspend fun handleCommand(id: Long, action: suspend (ReaderEvent) -> Unit) = session.commands.handle(id, action)
+    internal suspend fun openQueuedItem(event: ReaderEvent.OpenNextQueueItem, open: suspend () -> Boolean) = queue.open(event, open)
     internal val scrubPreviewState: StateFlow<ReaderScrubPreview?> = controllers.scrubPreviewState
 
     init { controllers.start() }
@@ -133,7 +136,9 @@ class ReaderViewModel internal constructor(
     internal fun onStripChapterPullReleased() = chapters.onStripChapterPullReleased()
     fun refreshChapters() = chapters.refreshChapters()
     fun onChapterNavigationFailed() = chapters.onChapterNavigationFailed()
-    fun onScreenStarted() = chapters.onScreenStarted()
+    fun onScreenStarted() {
+        if (pendingCommands.value.none { it.event is ReaderEvent.OpenChapter }) chapters.onScreenStarted()
+    }
 
     fun onViewportOrientationChanged(isLandscape: Boolean) = viewport.onViewportOrientationChanged(isLandscape)
     fun onVisiblePagesChanged(anchorPage: Int, visiblePages: Set<Int> = setOf(anchorPage), scrollOffsetPx: Int = 0) =
@@ -227,8 +232,6 @@ class ReaderViewModel internal constructor(
     fun dismissQueueNextCard() = queue.dismissQueueNextCard()
     fun endQueueSession() = queue.endQueueSession()
     fun advanceQueue(): Boolean = queue.advanceQueue()
-    fun rollbackQueueAdvance(previous: PlaybackQueueSession, replacement: PlaybackQueueSession) =
-        queue.rollbackQueueAdvance(previous, replacement)
     fun flushProgress() = controllers.progress.flush()
     suspend fun flushProgressNow() = controllers.progress.flushNow()
 

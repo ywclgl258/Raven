@@ -4,7 +4,9 @@ import app.cash.turbine.test
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.StorageLocation
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -102,6 +104,41 @@ class StorageMigrationViewModelTest {
             assertTrue(File(sharedDir, "comics/nhentai/book1/0.image").isFile)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `cancellation after scheduling shared storage leaves the reservation visible`() = runTest {
+        val db = FakeDatabaseBundle()
+        val storage = StorageRootManager(
+            context = null,
+            settingsDataStore = db.settingsDataStore,
+            privateRootOverride = tempFolder.newFolder("private-commit"),
+            sharedRootOverride = tempFolder.newFolder("shared-commit"),
+            sharedPermissionProvider = { true },
+            dispatchers = mainDispatcherRule.appDispatchers,
+        )
+        val scheduled = CompletableDeferred<Unit>()
+        val vm = StorageMigrationViewModel(
+            storageRootManager = storage,
+            migrationExecutor = StorageMigrationExecutor {
+                storage.requestDeferredSwitch(StorageLocation.SHARED)
+                scheduled.complete(Unit)
+                awaitCancellation()
+            },
+            dispatchers = mainDispatcherRule.appDispatchers,
+        )
+        advanceUntilIdle()
+        vm.onScreenResumed()
+        vm.startMigrationToShared()
+        scheduled.await()
+        vm.cancelMigration()
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertFalse(state.isMigrating)
+        assertEquals(StorageLocation.SHARED, state.effectivePendingLocation)
+        assertTrue(state.infoMessage.orEmpty().contains("已预约"))
+        assertEquals(StorageLocation.SHARED, db.settingsDataStore.currentSettings().pendingStorageLocation)
     }
 
     @Test

@@ -44,6 +44,7 @@ val coreSecurityModule: Module = module {
             cipher = get(),
             storage = SharedPreferencesVaultStorage(
                 androidContext().getSharedPreferences(WebDavCredentialStore.DEFAULT_PREFS_NAME, Context.MODE_PRIVATE),
+                commitWrites = true,
             ),
         )
     }

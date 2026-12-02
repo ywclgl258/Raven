@@ -1,14 +1,18 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Owns the reader's sequential shelf queue, including completion and navigation rollback. */
 internal class ReaderQueueController(
@@ -22,9 +26,13 @@ internal class ReaderQueueController(
     private val state: StateFlow<ReaderUiState>,
     private val update: ((ReaderUiState) -> ReaderUiState) -> Unit,
     private val flushProgress: () -> Unit,
-    private val emitEvent: (ReaderEvent) -> Unit,
+    private val emitEvent: (ReaderEvent) -> Boolean,
+    private val notice: (String) -> Unit,
 ) {
     private var hasPromptedQueueForCurrentBook = false
+    private var completionJob: Job? = null
+    private var completedShelfId: String? = null
+    private var pendingAdvance: ReaderEvent.OpenNextQueueItem? = null
 
     fun observe() {
         val token = queueToken
@@ -55,15 +63,19 @@ internal class ReaderQueueController(
             snapshot.pageNumbers.size >= snapshot.totalPages &&
             snapshot.pageNumbers.firstOrNull() == 1 &&
             snapshot.pageNumbers.lastOrNull() == snapshot.totalPages
-        if (hasFullBookRange) {
-            scope.launch(dispatchers.io) {
-                runCatching {
-                    shelfRepository.setItemCompleted(
-                        shelfId = session.shelfId,
-                        siteId = siteId,
-                        mediaId = mediaId,
-                        completed = true,
-                    )
+        if (hasFullBookRange && completedShelfId != session.shelfId && completionJob?.isActive != true) {
+            completionJob = scope.launch(dispatchers.main) {
+                readerResult {
+                    withContext(dispatchers.io) {
+                        shelfRepository.setItemCompleted(
+                            shelfId = session.shelfId,
+                            siteId = siteId,
+                            mediaId = mediaId,
+                            completed = true,
+                        )
+                    }
+                }.onSuccess { completedShelfId = session.shelfId }.onFailure {
+                    RavenLog.w("ReaderQueue", "Unable to mark item completed (${it.javaClass.simpleName})")
                 }
             }
         }
@@ -86,26 +98,51 @@ internal class ReaderQueueController(
     }
 
     fun advanceQueue(): Boolean {
-        val current = state.value.queueSession ?: return false
-        val advanced = playbackQueueStore.advance(current.token, siteId, mediaId) ?: return false
-        val nextItem = advanced.currentItem ?: run {
-            playbackQueueStore.restore(current, advanced)
+        if (pendingAdvance != null) return false
+        val current = playbackQueueStore.sessionFor(queueToken, siteId, mediaId) ?: return false
+        val nextItem = current.nextItem ?: return false
+        if (current.offlineOnly && nextItem.kind.isAudio) {
+            notice("音声暂不支持离线播放")
             return false
         }
-        flushProgress()
-        update { it.copy(showQueueNextCard = false, queueSession = advanced) }
-        emitEvent(
-            ReaderEvent.OpenNextQueueItem(
-                previous = current,
-                replacement = advanced,
-                nextItem = nextItem,
-            ),
-        )
-        return true
+        val event = ReaderEvent.OpenNextQueueItem(current, current.copy(currentIndex = current.currentIndex + 1), nextItem)
+        pendingAdvance = event
+        if (emitEvent(event)) return true
+        pendingAdvance = null
+        return false
     }
 
-    fun rollbackQueueAdvance(previous: PlaybackQueueSession, replacement: PlaybackQueueSession) {
-        playbackQueueStore.restore(previous, replacement)
-        update { it.copy(queueSession = previous, showQueueNextCard = true) }
+    suspend fun open(event: ReaderEvent.OpenNextQueueItem, open: suspend () -> Boolean) {
+        if (pendingAdvance !== event) return
+        if (playbackQueueStore.snapshot() != event.previous) {
+            pendingAdvance = null
+            return
+        }
+        val advanced = playbackQueueStore.advance(event.previous.token, siteId, mediaId) ?: run {
+            pendingAdvance = null
+            return
+        }
+        try {
+            flushProgress()
+            if (open()) {
+                update { it.copy(showQueueNextCard = false, queueSession = null) }
+                pendingAdvance = null
+                return
+            }
+        } catch (cancelled: CancellationException) {
+            rollbackQueueAdvance(event.previous, advanced)
+            throw cancelled
+        } catch (error: Exception) {
+            RavenLog.w("ReaderQueue", "Queue item handoff failed (${error.javaClass.simpleName})")
+        }
+        rollbackQueueAdvance(event.previous, advanced)
+        pendingAdvance = null
+        notice("无法打开队列下一项")
+    }
+
+    private fun rollbackQueueAdvance(previous: PlaybackQueueSession, replacement: PlaybackQueueSession) {
+        if (playbackQueueStore.snapshot() == replacement) playbackQueueStore.restore(previous, replacement)
+        val active = playbackQueueStore.sessionFor(previous.token, siteId, mediaId)
+        update { it.copy(queueSession = active, showQueueNextCard = active?.hasNext == true) }
     }
 }

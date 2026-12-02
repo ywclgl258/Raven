@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,6 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
@@ -44,7 +46,7 @@ fun FavoritesScreen(
     ),
     onScrollFractionChange: ((Float) -> Unit)? = null,
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState = visibleFavoritesState(viewModel)
     val colors = LocalRavenColors.current
 
     var shelfPickerTargets by remember { mutableStateOf<List<FavoriteItem>?>(null) }
@@ -108,7 +110,8 @@ fun FavoritesScreen(
             FavoritesSelectionToolbar(uiState, viewModel, { shelfPickerTargets = it }, { showBulkRemoveConfirm = true })
         }
     }
-    FavoriteConfirmationDialogs(uiState, viewModel, showBulkRemoveConfirm, shelfPickerTargets, showClearConfirm,
+    val visibleTargets = shelfPickerTargets?.filter { favorite -> uiState.items.any { it.compositeKey == favorite.compositeKey } }
+    FavoriteConfirmationDialogs(uiState, viewModel, showBulkRemoveConfirm, visibleTargets?.takeIf { it.isNotEmpty() }, showClearConfirm,
         { showBulkRemoveConfirm = false }, { shelfPickerTargets = null }, { showClearConfirm = false })
 }
 
@@ -132,6 +135,7 @@ data class FavoritesUiState(
     val selectionMode: Boolean = false,
     val selectedKeys: Set<String> = emptySet(),
     val message: String? = null,
+    internal val visibility: PrivateLibraryVisibility? = null,
 )
 
 /**
@@ -193,4 +197,11 @@ internal fun FavoriteConfirmationDialogs(
             },
         )
     }
+}
+
+@Composable
+internal fun visibleFavoritesState(viewModel: FavoritesViewModel): FavoritesUiState {
+    val cached by viewModel.uiState.collectAsStateWithLifecycle()
+    val visibility by viewModel.visibility.collectAsState(initial = viewModel.currentVisibility())
+    return if (cached.visibility == visibility && visibility == viewModel.currentVisibility()) cached else FavoritesUiState()
 }

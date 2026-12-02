@@ -283,6 +283,11 @@ interface GalleryExportGateway {
     fun removeStagingFolder(folder: java.io.File)
 }
 
+internal fun GalleryExportGateway.discard(prepared: PreparedExport) {
+    readerResult { removeStagingFolder(prepared.folder) }
+        .onFailure { com.raven.app.core.common.log.RavenLog.w("GalleryExport", "Unable to remove staging (${it.javaClass.simpleName})") }
+}
+
 /**
  * Production [GalleryExportGateway] backed directly by [GalleryExporter].
  */

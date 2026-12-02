@@ -41,7 +41,7 @@ fun DownloadsFavoritesScreen(
 ) {
     val colors = LocalRavenColors.current
     val downloadsState by downloadsViewModel.uiState.collectAsStateWithLifecycle()
-    val favoritesState by favoritesViewModel.uiState.collectAsStateWithLifecycle()
+    val favoritesState = visibleFavoritesState(favoritesViewModel)
     val selectedTabState = rememberSaveable(
         siteId?.value, initialTab,
         saver = enumStateSaver(CollectionTab.entries, CollectionTab::tabKey),

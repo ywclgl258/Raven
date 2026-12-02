@@ -168,6 +168,13 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         }
     }
 
+    override suspend fun launchQueuedPlayer(args: PlayerLaunchArgs): Boolean = deliverQueuedMedia(args.siteId, args.mediaId) {
+        startMediaActivity(args.toIntent(this, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    }
+
+    override suspend fun deliverQueuedMedia(siteId: SiteId, mediaId: String, open: () -> Unit): Boolean =
+        deliverMediaWhenResumed(siteId, mediaId, open)
+
     override fun launchWebViewAuth(siteId: SiteId) {
         val authIntent = SiteAuthActivity.createIntent(this, siteId)
         startMediaActivity(authIntent)

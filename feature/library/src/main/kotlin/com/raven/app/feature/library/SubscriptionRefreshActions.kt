@@ -22,9 +22,9 @@ internal class SubscriptionRefreshActions(
 
     fun checkSubscriptionGroup(group: SubscriptionGroup) {
         val sourceIds = group.sourceIds
-        if (sourceIds.isEmpty()) return
-        scope.launch(dispatchers.io) {
-            controls.update { it.copy(checkingSourceIds = it.checkingSourceIds + sourceIds) }
+        if (sourceIds.isEmpty() || group.key in controls.value.groupChecks) return
+        controls.update { it.copy(groupChecks = it.groupChecks + (group.key to sourceIds)) }
+        scope.launch {
             try {
                 val summary = syncRunner.syncTags(group.subscriptions, forceRefresh = true)
                 controls.update { it.copy(message = groupCheckMessage(group.label, summary)) }
@@ -35,7 +35,7 @@ internal class SubscriptionRefreshActions(
                     it.copy(message = "检查「${group.label}」失败：${error.message ?: "请稍后重试"}")
                 }
             } finally {
-                controls.update { it.copy(checkingSourceIds = it.checkingSourceIds - sourceIds) }
+                controls.update { it.copy(groupChecks = it.groupChecks - group.key) }
             }
         }
     }
@@ -46,25 +46,23 @@ internal class SubscriptionRefreshActions(
         includeSeries: Boolean,
         siteFilter: SiteId?,
     ) {
-        if (controls.value.refreshProgress.isRefreshing) return
-        refreshJob?.cancel()
+        if (refreshJob?.isActive == true) return
+        controls.update { it.copy(refreshProgress = InboxRefreshProgress(isRefreshing = true)) }
         refreshJob = scope.launch(dispatchers.io) {
-            val totalSources = countSources(includeTags, includeSavedSearches, includeSeries, siteFilter)
-            if (totalSources == 0) {
-                controls.update { it.copy(message = "暂无可检查的订阅或追更作品") }
-                return@launch
-            }
-            controls.update {
-                it.copy(refreshProgress = InboxRefreshProgress(isRefreshing = true, totalSources = totalSources))
-            }
             try {
+                val totalSources = countSources(includeTags, includeSavedSearches, includeSeries, siteFilter)
+                if (totalSources == 0) {
+                    controls.update { it.copy(message = "暂无可检查的订阅或追更作品") }
+                    return@launch
+                }
+                controls.update { it.copy(refreshProgress = it.refreshProgress.copy(totalSources = totalSources)) }
                 val summary = syncRunner.syncAll(
                     includeTags = includeTags,
                     includeSavedSearches = includeSavedSearches,
                     includeSeries = includeSeries,
                     siteFilter = siteFilter,
                     onSourceStarted = { sourceId ->
-                        controls.update { it.copy(checkingSourceIds = it.checkingSourceIds + sourceId) }
+                        controls.update { it.copy(refreshingSourceIds = it.refreshingSourceIds + sourceId) }
                     },
                     onSourceFinished = ::recordProgressTick,
                     forceRefresh = true,
@@ -72,7 +70,7 @@ internal class SubscriptionRefreshActions(
                 controls.update {
                     it.copy(
                         refreshProgress = it.refreshProgress.copy(isRefreshing = false),
-                        checkingSourceIds = emptySet(),
+                        refreshingSourceIds = emptySet(),
                         message = summary.toStatusMessage(),
                     )
                 }
@@ -82,7 +80,7 @@ internal class SubscriptionRefreshActions(
                 controls.update { it.copy(message = "检查更新失败：${error.message ?: "请稍后重试"}") }
             } finally {
                 controls.update {
-                    it.copy(refreshProgress = it.refreshProgress.copy(isRefreshing = false), checkingSourceIds = emptySet())
+                    it.copy(refreshProgress = it.refreshProgress.copy(isRefreshing = false), refreshingSourceIds = emptySet())
                 }
             }
         }
@@ -110,7 +108,7 @@ internal class SubscriptionRefreshActions(
         controls.update { current ->
             val progress = current.refreshProgress
             current.copy(
-                checkingSourceIds = current.checkingSourceIds - sourceId,
+                refreshingSourceIds = current.refreshingSourceIds - sourceId,
                 refreshProgress = progress.copy(
                     completedSources = progress.completedSources + 1,
                     newlyDiscoveredCount = progress.newlyDiscoveredCount + outcome.newlyDiscovered,

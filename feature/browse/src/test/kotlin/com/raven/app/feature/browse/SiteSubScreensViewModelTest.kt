@@ -18,6 +18,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -98,6 +99,72 @@ class SiteSubScreensViewModelTest {
                 cancelAndIgnoreRemainingEvents()
             }
         }
+
+    @Test
+    fun `refresh cancels the old append and blocks pagination until new results publish`() = runTest(mainDispatcherRule.dispatcher) {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val appendStarted = CompletableDeferred<Unit>()
+        val refreshStarted = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Unit>()
+        val releaseOldAppend = CompletableDeferred<Unit>()
+        var firstPages = 0
+        var appends = 0
+        val plugin = FakeSitePlugin(
+            descriptor = SiteDescriptor(SiteId.R34V, "R34V", "R34V", MediaKind.VIDEO, defaultHost = "rule34video.com"),
+            feedHandler = { request ->
+                val id = if (request.page == 1) {
+                    if (++firstPages == 2) {
+                        refreshStarted.complete(Unit)
+                        releaseRefresh.await()
+                    }
+                    "first-$firstPages"
+                } else {
+                    if (++appends == 1) {
+                        appendStarted.complete(Unit)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { releaseOldAppend.await() }
+                    }
+                    "append-$appends"
+                }
+                FeedPage(items = listOf(sampleMediaItem(SiteId.R34V, id)), hasMore = request.page == 1, nextPage = 2)
+            },
+        )
+        val vm = SiteFeedViewModel(
+            route = RavenRoute.SiteFeed(siteId = SiteId.R34V.value),
+            siteRegistry = SiteRegistry(listOf(plugin)),
+            preferencesRepository = harness.preferencesRepository,
+            blockedTermsRepository = harness.blockedTermsRepository,
+            historyRepository = harness.historyRepository,
+            shelfRepository = harness.shelfRepository,
+            subscriptionRepository = harness.subscriptionRepository,
+            browsePositionRepository = harness.browsePositionRepository,
+            dispatchers = harness.dispatchers,
+        )
+
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals("first-1", expectMostRecentItem().items.single().id)
+            vm.loadNextPage()
+            appendStarted.await()
+            try {
+                vm.refresh()
+                refreshStarted.await()
+                vm.loadNextPage()
+                advanceUntilIdle()
+                assertEquals(1, appends)
+                releaseRefresh.complete(Unit)
+                advanceUntilIdle()
+                assertEquals("first-2", vm.uiState.value.items.single().id)
+            } finally {
+                releaseOldAppend.complete(Unit)
+            }
+            advanceUntilIdle()
+            assertEquals("first-2", vm.uiState.value.items.single().id)
+            vm.loadNextPage()
+            advanceUntilIdle()
+            assertEquals(listOf("first-2", "append-2"), vm.uiState.value.items.map { it.id })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 
     @Test
     fun `SiteDirectoryViewModel filters locally with Chinese tag translations and switches sections`() =

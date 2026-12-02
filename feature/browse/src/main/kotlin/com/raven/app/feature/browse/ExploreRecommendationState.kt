@@ -7,10 +7,14 @@ import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.model.LibraryTagPreference
 import com.raven.app.core.model.LikedMedia
+import com.raven.app.core.model.LikedTagWeight
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartRecommendationCard
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WeightedTagDisplay
+import com.raven.app.core.common.log.RavenLog
+import kotlinx.coroutines.CancellationException
 
 /** Local recommendation results and their editable tag weights. */
 data class ExploreRecommendationsUiState(
@@ -70,4 +74,41 @@ internal fun buildRecommendationUiState(
         )
     }
     return ExploreRecommendationsUiState(recState.isLoading, likes.size, displayWeights, filteredItems, recState.error)
+}
+
+internal fun rankRecommendationCards(
+    likes: List<LikedMedia>,
+    weights: List<LikedTagWeight>,
+    candidates: List<MediaItem>,
+    cachedTagsByKey: Map<String, List<TagRef>>,
+    translateTags: Boolean,
+    dictionary: TagDictionary,
+    siteLabel: (SiteId) -> String,
+): List<SmartRecommendationCard> = LikeRecommendationEngine.rankSmartRecommendations(
+    likes = likes,
+    tagWeights = weights,
+    candidates = candidates,
+    cachedTagsByKey = cachedTagsByKey,
+    limit = 30,
+).map { rec ->
+    val matched = rec.matchedTags.map { raw ->
+        if (translateTags) dictionary.translate(raw, "") ?: raw else raw
+    }
+    SmartRecommendationCard(
+        item = rec.item,
+        siteLabel = siteLabel(rec.item.siteId),
+        reason = if (matched.isEmpty()) rec.reason.ifBlank { "基于你的点赞偏好推荐" }
+        else "偏好匹配：${matched.joinToString(" · ")}",
+        matchedTags = matched,
+        score = rec.score,
+    )
+}
+
+internal inline fun <T> readRecommendationInput(fallback: T, read: () -> T): T = try {
+    read()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    RavenLog.w("ExploreRecommendations", "Optional recommendation data unavailable (${failure.javaClass.simpleName})")
+    fallback
 }

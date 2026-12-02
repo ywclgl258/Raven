@@ -15,6 +15,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.DownloadViewPreferences
@@ -30,14 +31,15 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -49,20 +51,22 @@ import kotlinx.serialization.builtins.serializer
 class SettingsDataStore(
     private val dataStore: DataStore<Preferences>,
 ) {
-    @Volatile
-    private var incognitoHydrated: Boolean = false
+    private data class IncognitoPolicy(val global: Boolean, val siteIds: Set<String>) {
+        fun appliesTo(siteId: String?): Boolean = global || (siteId != null && siteId in siteIds)
+    }
 
-    private val _incognitoMode = MutableStateFlow(false)
-    val incognitoModeState: StateFlow<Boolean> = _incognitoMode.asStateFlow()
-
-    private val _incognitoSiteIds = MutableStateFlow<Set<String>>(emptySet())
-    val incognitoSiteIdsState: StateFlow<Set<String>> = _incognitoSiteIds.asStateFlow()
+    private val incognitoMutex = Mutex()
+    private var canSeedIncognitoFromEmission = true
+    @Volatile private var incognitoPolicy: IncognitoPolicy? = null
 
     // In-memory session overlays active while incognito blocks disk writes for active site / explore filters.
     private val _inMemoryActiveSiteId = MutableStateFlow<SiteId?>(null)
     private val _inMemoryExploreFilters = MutableStateFlow<Map<SiteId, ExploreFilterState>>(emptyMap())
 
-    private val persistedSettings: Flow<AppSettings> = dataStore.data.map(::mapPreferences)
+    private val persistedSettings: Flow<AppSettings> = dataStore.data.map { prefs ->
+        if (incognitoPolicy == null) hydrateIncognitoPolicy(prefs)
+        SettingsPortableBackup.mapPreferences(prefs)
+    }
 
     private fun Flow<AppSettings>.retryTransientIo(): Flow<AppSettings> = retryWhen { cause, attempt ->
         if (cause !is IOException) throw cause
@@ -108,16 +112,22 @@ class SettingsDataStore(
     // Storage-root selection and backup snapshots must never substitute defaults on an I/O error.
     suspend fun readPersistedSettings(): AppSettings = persistedSettings.first()
 
-    fun isIncognitoForSite(siteId: String? = null): Boolean =
-        _incognitoMode.value || (siteId != null && siteId in _incognitoSiteIds.value)
+    fun isIncognitoForSite(siteId: String? = null): Boolean = incognitoPolicy?.appliesTo(siteId) ?: true
 
     fun isIncognitoForSite(siteId: SiteId?): Boolean = isIncognitoForSite(siteId?.value)
 
-    suspend fun isIncognitoForSiteAsync(siteId: String? = null): Boolean {
-        if (!incognitoHydrated) {
-            runCatching { readPersistedSettings() }
+    suspend fun isIncognitoForSiteAsync(siteId: String? = null): Boolean = try {
+        (incognitoPolicy ?: hydrateIncognitoPolicy()).appliesTo(siteId)
+    } catch (error: IOException) {
+        RavenLog.w("SettingsDataStore", "Unable to read incognito policy; skipping persistence", error)
+        true
+    }
+
+    private suspend fun hydrateIncognitoPolicy(observed: Preferences? = null): IncognitoPolicy = incognitoMutex.withLock {
+        incognitoPolicy ?: run {
+            val snapshot = observed?.takeIf { canSeedIncognitoFromEmission } ?: dataStore.data.first()
+            snapshot.incognitoPolicy().also { incognitoPolicy = it }
         }
-        return isIncognitoForSite(siteId)
     }
 
     suspend fun setActiveSiteId(siteId: SiteId) {
@@ -127,7 +137,7 @@ class SettingsDataStore(
         }
         _inMemoryActiveSiteId.value = null
         dataStore.edit { prefs ->
-            prefs[Keys.ACTIVE_SITE_ID] = siteId.value
+            if (!prefs.incognitoPolicy().appliesTo(siteId.value)) prefs[Keys.ACTIVE_SITE_ID] = siteId.value
         }
     }
 
@@ -145,6 +155,7 @@ class SettingsDataStore(
         }
         _inMemoryActiveSiteId.value = null
         dataStore.edit { prefs ->
+            if (prefs.incognitoPolicy().appliesTo(siteId.value)) return@edit
             prefs[Keys.ACTIVE_SITE_ID] = siteId.value
             incrementSiteOpenIfAllowed(prefs, siteId)
         }
@@ -175,6 +186,7 @@ class SettingsDataStore(
             ?.takeIf { it.isNotEmpty() && !it.equals("chapters", ignoreCase = true) }
         val key = Keys.siteExploreFilter(siteId)
         dataStore.edit { prefs ->
+            if (prefs.incognitoPolicy().appliesTo(siteId.value)) return@edit
             if (filter == null || filter.isEmpty) {
                 prefs.remove(key)
             } else {
@@ -247,6 +259,7 @@ class SettingsDataStore(
         _inMemoryExploreFilters.update { it - siteId }
         val key = Keys.siteExploreFilter(siteId)
         dataStore.edit { prefs ->
+            if (prefs.incognitoPolicy().appliesTo(siteId.value)) return@edit
             if (filter == null || filter.isEmpty) {
                 prefs.remove(key)
             } else {
@@ -519,54 +532,41 @@ class SettingsDataStore(
         this[Keys.HIDDEN_SITE_IDS] = this[Keys.HIDDEN_SITE_IDS].orEmpty() + hiddenSites.map { it.value }
     }
 
-    suspend fun setIncognitoMode(enabled: Boolean) {
-        incognitoHydrated = true
-        _incognitoMode.value = enabled
-        if (!enabled) {
-            _inMemoryActiveSiteId.value = null
-            _inMemoryExploreFilters.update { current ->
-                val activePerSite = _incognitoSiteIds.value
-                current.filterKeys { it.value in activePerSite }
-            }
-        }
-        dataStore.edit { prefs -> prefs[Keys.INCOGNITO_MODE] = enabled }
+    suspend fun setIncognitoMode(enabled: Boolean) = updateIncognito(clearActiveSite = !enabled) { prefs ->
+        prefs[Keys.INCOGNITO_MODE] = enabled
     }
 
-    suspend fun setIncognitoSiteIds(siteIds: Set<String>) {
-        val normalized = siteIds.mapNotNull { raw ->
-            raw.trim().takeIf(String::isNotEmpty)?.let { SiteId.of(it).value }
-        }.toSet()
-        incognitoHydrated = true
-        _incognitoSiteIds.value = normalized
-        if (!_incognitoMode.value) {
-            _inMemoryExploreFilters.update { current -> current.filterKeys { it.value in normalized } }
-            val active = _inMemoryActiveSiteId.value
-            if (active != null && active.value !in normalized) {
-                _inMemoryActiveSiteId.value = null
-            }
-        }
-        dataStore.edit { prefs -> prefs[Keys.INCOGNITO_SITE_IDS] = normalized }
+    suspend fun setIncognitoSiteIds(siteIds: Set<String>) = updateIncognito { prefs ->
+        prefs[Keys.INCOGNITO_SITE_IDS] = normalizeIncognitoSites(siteIds)
     }
 
     suspend fun setSiteIncognito(siteId: SiteId, enabled: Boolean) = setSiteIncognito(siteId.value, enabled)
 
-    suspend fun setSiteIncognito(siteId: String, enabled: Boolean) {
+    suspend fun setSiteIncognito(siteId: String, enabled: Boolean) = updateIncognito { prefs ->
         val value = SiteId.of(siteId).value
-        var updated: Set<String> = emptySet()
-        dataStore.edit { prefs ->
-            val current = prefs[Keys.INCOGNITO_SITE_IDS].orEmpty()
-            updated = if (enabled) current + value else current - value
-            prefs[Keys.INCOGNITO_SITE_IDS] = updated
-        }
-        incognitoHydrated = true
-        _incognitoSiteIds.value = updated
-        if (!enabled && !_incognitoMode.value) {
-            _inMemoryExploreFilters.update { it - SiteId.of(value) }
-            if (_inMemoryActiveSiteId.value?.value == value) {
-                _inMemoryActiveSiteId.value = null
-            }
+        val current = prefs.incognitoPolicy().siteIds
+        prefs[Keys.INCOGNITO_SITE_IDS] = if (enabled) current + value else current - value
+    }
+
+    private suspend fun updateIncognito(
+        clearActiveSite: Boolean = false,
+        transform: (MutablePreferences) -> Unit,
+    ) = incognitoMutex.withLock {
+        // An emission already queued by another collector can predate the write.
+        canSeedIncognitoFromEmission = false
+        incognitoPolicy = null
+        val committed = dataStore.edit { transform(it) }.incognitoPolicy()
+        incognitoPolicy = committed
+        if (!committed.global) {
+            _inMemoryExploreFilters.update { filters -> filters.filterKeys { it.value in committed.siteIds } }
+            _inMemoryActiveSiteId.update { active -> active?.takeIf { !clearActiveSite && it.value in committed.siteIds } }
         }
     }
+
+    private fun Preferences.incognitoPolicy() = IncognitoPolicy(
+        global = this[Keys.INCOGNITO_MODE] == true,
+        siteIds = normalizeIncognitoSites(this[Keys.INCOGNITO_SITE_IDS].orEmpty()),
+    )
 
     suspend fun setWebDavSyncCompleted(epochMs: Long, state: WebDavAutoSyncState) {
         dataStore.edit { prefs ->
@@ -640,36 +640,35 @@ class SettingsDataStore(
      * Exports ONLY safe portable user settings for encrypted backups.
      * Never exports device-local storage roots, tutorial flags, credentials, or keys.
      */
-    suspend fun exportPortableSettings(): Map<String, String> {
-        val current = readPersistedSettings()
-        val legacyPortable = runCatching {
-            dataStore.data.first()[Keys.LEGACY_PORTABLE_SETTINGS]
+    suspend fun exportPortableSettings(): Map<String, String> = readPortableSettingsSnapshot().second
+
+    internal suspend fun readPortableSettingsSnapshot(): Pair<AppSettings, Map<String, String>> {
+        val prefs = dataStore.data.first()
+        val legacyPortable = try {
+            prefs[Keys.LEGACY_PORTABLE_SETTINGS]
                 ?.let { json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), it) }
                 .orEmpty()
-        }.getOrDefault(emptyMap())
-        return SettingsPortableBackup.buildPortableMap(current, legacyPortable)
+        } catch (error: SerializationException) {
+            RavenLog.w("SettingsDataStore", "Ignoring malformed legacy portable settings", error)
+            emptyMap()
+        }
+        val current = SettingsPortableBackup.mapPreferences(prefs)
+        return current to SettingsPortableBackup.buildPortableMap(current, legacyPortable)
     }
 
-    /**
-     * Applies portable settings and per-site languages from a merged backup payload.
-     * Strictly ignores unknown or device-local keys (`storage_location`, `pending_storage_location`, etc.).
-     */
-    suspend fun applyBackupSettings(
-        settingsMap: Map<String, String>,
-        siteLanguages: Map<SiteId, ComicLanguage>,
-    ) {
-        dataStore.edit { prefs -> applyBackupEntries(prefs, settingsMap, siteLanguages) }
-    }
+    /** Imports portable settings and site languages without altering device-local preferences. */
+    suspend fun applyBackupSettings(settingsMap: Map<String, String>, siteLanguages: Map<SiteId, ComicLanguage>) =
+        commitBackupSettings(restoreId = null) { settingsMap to siteLanguages }
 
-    /**
-     * Applies a restore's settings snapshot. Used both for the normal path and for replaying a
-     * journal left behind by an interrupted restore, so the two can never diverge.
-     */
-    suspend fun commitBackupSettings(
-        settingsMap: Map<String, String>,
-        siteLanguages: Map<SiteId, ComicLanguage>,
-    ) {
-        dataStore.edit { prefs -> applyBackupEntries(prefs, settingsMap, siteLanguages) }
+    /** Records the restore ID in the same edit so retries preserve subsequent user changes. */
+    internal suspend fun commitBackupSettings(
+        restoreId: String?,
+        snapshot: () -> Pair<Map<String, String>, Map<SiteId, ComicLanguage>>,
+    ) = updateIncognito { prefs ->
+        if (restoreId != null && prefs[Keys.APPLIED_RESTORE_ID] == restoreId) return@updateIncognito
+        val (settingsMap, siteLanguages) = snapshot()
+        applyBackupEntries(prefs, settingsMap, siteLanguages)
+        if (restoreId != null) prefs[Keys.APPLIED_RESTORE_ID] = restoreId
     }
 
     private fun applyBackupEntries(
@@ -690,14 +689,6 @@ class SettingsDataStore(
                 prefs[key] = language.name
             }
         }
-    }
-
-    private fun mapPreferences(prefs: Preferences): AppSettings {
-        val mapped = SettingsPortableBackup.mapPreferences(prefs)
-        _incognitoMode.value = mapped.incognitoMode
-        _incognitoSiteIds.value = mapped.incognitoSiteIds
-        incognitoHydrated = true
-        return mapped
     }
 
     object Keys {
@@ -752,6 +743,7 @@ class SettingsDataStore(
         val WEBDAV_LAST_SYNC_AT = longPreferencesKey(KEY_WEBDAV_LAST_SYNC_AT)
         val UPDATE_NOTIFICATIONS_ENABLED = booleanPreferencesKey(KEY_UPDATE_NOTIFICATIONS_ENABLED)
         val WEBDAV_AUTO_SYNC_STATE = stringPreferencesKey(KEY_WEBDAV_AUTO_SYNC_STATE)
+        internal val APPLIED_RESTORE_ID = stringPreferencesKey("applied_backup_restore_id")
         val LEGACY_PORTABLE_SETTINGS = stringPreferencesKey(KEY_LEGACY_PORTABLE_SETTINGS)
         val SUBTITLE_FONT_SCALE = floatPreferencesKey(KEY_SUBTITLE_FONT_SCALE)
         val SUBTITLE_BOTTOM_MARGIN_FRACTION = floatPreferencesKey(KEY_SUBTITLE_BOTTOM_MARGIN_FRACTION)
@@ -877,6 +869,10 @@ class SettingsDataStore(
             KEY_SERIES_RETENTION_MAX_CHAPTERS,
             KEY_AUTO_DELETE_READ_CHAPTERS,
         )
+
+        internal fun normalizeIncognitoSites(siteIds: Set<String>): Set<String> = siteIds.mapNotNull { raw ->
+            raw.trim().takeIf(String::isNotEmpty)?.let { SiteId.of(it).value }
+        }.toSet()
 
         private val json = RavenTypeConverters.json
         private val stringListSerializer = ListSerializer(String.serializer())

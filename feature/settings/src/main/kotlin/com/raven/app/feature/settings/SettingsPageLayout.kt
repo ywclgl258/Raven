@@ -27,9 +27,15 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -194,13 +200,16 @@ internal fun SettingsPageLayout(
             .background(colors.canvas)
             .testTag("settings_screen"),
     ) {
-        val feedback = content.uiState.feedbackMessage
         val snackbarHost = remember { SnackbarHostState() }
-        // 结果跟着用户当前位置走，不再只在列表顶部那条看不见的 banner 里。
-        LaunchedEffect(feedback) {
-            if (!feedback.isNullOrBlank()) {
-                snackbarHost.showSnackbar(feedback, duration = SnackbarDuration.Short)
-                content.actions.onDismissFeedback()
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val actions by rememberUpdatedState(content.actions)
+        val feedback = content.actions.feedback
+        LaunchedEffect(lifecycle, feedback, snackbarHost) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                feedback.filterNotNull().collect { item ->
+                    snackbarHost.showSnackbar(item.message, duration = SnackbarDuration.Short)
+                    actions.onDismissFeedback(item.id)
+                }
             }
         }
 

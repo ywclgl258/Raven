@@ -9,6 +9,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Proxy as AndroidProxy
 import android.os.Build
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +20,8 @@ import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
+data class NetworkConnectivity(val isConnected: Boolean, val isMetered: Boolean)
+
 /**
  * Observes OS default network and system proxy changes via [ConnectivityManager.NetworkCallback]
  * and `PROXY_CHANGE_ACTION`.
@@ -25,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * On any route/network/proxy transition:
  * 1. Evicts idle connections from the shared [ConnectionPool] so new requests honor the new route.
  * 2. Increments [routeEpoch] monotonically so route-keyed caches (e.g. `MirrorLeaseRouter`) invalidate.
- * 3. Updates [isMetered] and [isConnected] reactively for unmetered-only downloads and UI banners.
+ * 3. Publishes the connected and metered flags together in [connectivity].
  */
 class NetworkMonitor(
     private val context: Context?,
@@ -39,11 +43,28 @@ class NetworkMonitor(
     private val _routeEpoch = MutableStateFlow(0L)
     val routeEpoch: StateFlow<Long> = _routeEpoch.asStateFlow()
 
-    private val _isMetered = MutableStateFlow(false)
-    val isMetered: StateFlow<Boolean> = _isMetered.asStateFlow()
+    private val _connectivity = MutableStateFlow(NetworkConnectivity(isConnected = true, isMetered = false))
+    val connectivity: StateFlow<NetworkConnectivity> = _connectivity.asStateFlow()
+    val isMetered: StateFlow<Boolean> = observeFlag(NetworkConnectivity::isMetered)
+    val isConnected: StateFlow<Boolean> = observeFlag(NetworkConnectivity::isConnected)
 
-    private val _isConnected = MutableStateFlow(true)
-    val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    private fun observeFlag(select: (NetworkConnectivity) -> Boolean): StateFlow<Boolean> =
+        object : StateFlow<Boolean> {
+            override val value: Boolean get() = select(connectivity.value)
+            override val replayCache: List<Boolean> get() = listOf(value)
+
+            override suspend fun collect(collector: FlowCollector<Boolean>): Nothing {
+                var previous: Boolean? = null
+                return connectivity.collect(FlowCollector { snapshot ->
+                    val flag = select(snapshot)
+                    if (flag != previous) {
+                        previous = flag
+                        collector.emit(flag)
+                    }
+                })
+            }
+        }
 
     @Volatile
     private var activeNetworkHandle: Long? = null
@@ -68,7 +89,7 @@ class NetworkMonitor(
                 override fun onAvailable(network: Network) {
                     val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
                     val metered = caps?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
-                        ?: runCatching { cm.isActiveNetworkMetered }.getOrDefault(false)
+                        ?: true
                     onDefaultNetworkAvailable(network.networkHandle, metered)
                 }
 
@@ -151,14 +172,10 @@ class NetworkMonitor(
 
     internal fun onDefaultNetworkAvailable(networkHandle: Long?, metered: Boolean) {
         val changed = synchronized(stateLock) {
-            _isConnected.value = true
-            _isMetered.value = metered
-            if (networkHandle != null && networkHandle == activeNetworkHandle) {
-                false
-            } else {
-                activeNetworkHandle = networkHandle
-                true
-            }
+            val routeChanged = networkHandle == null || networkHandle != activeNetworkHandle
+            activeNetworkHandle = networkHandle
+            _connectivity.value = NetworkConnectivity(isConnected = true, isMetered = metered)
+            routeChanged
         }
         if (changed) {
             invalidateRoute()
@@ -167,9 +184,8 @@ class NetworkMonitor(
 
     internal fun onCapabilitiesChanged(networkHandle: Long?, metered: Boolean) {
         synchronized(stateLock) {
-            if (activeNetworkHandle == null || networkHandle == activeNetworkHandle) {
-                _isMetered.value = metered
-                _isConnected.value = true
+            if (networkHandle == activeNetworkHandle && _connectivity.value.isConnected) {
+                _connectivity.value = NetworkConnectivity(isConnected = true, isMetered = metered)
             }
         }
     }
@@ -180,7 +196,7 @@ class NetworkMonitor(
                 false
             } else {
                 activeNetworkHandle = null
-                _isConnected.value = false
+                _connectivity.value = _connectivity.value.copy(isConnected = false)
                 true
             }
         }
@@ -198,11 +214,11 @@ class NetworkMonitor(
             ?: return
         runCatching {
             val active = cm.activeNetwork
-            activeNetworkHandle = active?.networkHandle
-            _isConnected.value = active != null
             val caps = active?.let { cm.getNetworkCapabilities(it) }
-            _isMetered.value = caps?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
+            val metered = caps?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
                 ?: cm.isActiveNetworkMetered
+            activeNetworkHandle = active?.networkHandle
+            _connectivity.value = NetworkConnectivity(isConnected = active != null, isMetered = metered)
         }
     }
 

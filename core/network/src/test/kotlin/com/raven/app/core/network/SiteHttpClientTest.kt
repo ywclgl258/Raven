@@ -19,7 +19,9 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.ConnectionPool
 import okhttp3.CookieJar
@@ -597,6 +599,34 @@ class SiteHttpClientTest {
         monitor.onDefaultNetworkLost(networkHandle = 1001L)
         assertEquals(3L, monitor.routeEpoch.value)
         assertFalse(monitor.isConnected.value)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `reconnecting to a metered default publishes both network flags together`() = runTest {
+        val monitor = buildTestStack().networkMonitor
+        monitor.onDefaultNetworkAvailable(networkHandle = 1001L, metered = false)
+        monitor.onDefaultNetworkLost(networkHandle = 1001L)
+        val snapshots = mutableListOf<NetworkConnectivity>()
+        val meteredFlags = mutableListOf<Boolean>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            monitor.connectivity.collect { snapshots += it }
+        }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            monitor.isMetered.collect { meteredFlags += it }
+        }
+
+        monitor.onCapabilitiesChanged(networkHandle = 1001L, metered = false)
+        monitor.onDefaultNetworkAvailable(networkHandle = 1002L, metered = true)
+        monitor.onCapabilitiesChanged(networkHandle = 1001L, metered = false)
+
+        assertEquals(
+            listOf(NetworkConnectivity(isConnected = false, isMetered = false),
+                NetworkConnectivity(isConnected = true, isMetered = true)),
+            snapshots,
+        )
+        assertEquals(listOf(false, true), meteredFlags)
+        assertTrue(monitor.isConnected.value)
     }
 
     @Test

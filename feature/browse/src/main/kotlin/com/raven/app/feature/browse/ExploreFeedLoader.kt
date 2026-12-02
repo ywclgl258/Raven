@@ -12,6 +12,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,6 +49,19 @@ internal class ExploreFeedLoader(
     val state = MutableStateFlow(ExploreLoadState())
     private var loadJob: Job? = null
     private var paginateJob: Job? = null
+    private var requestGeneration = 0L
+
+    fun loadIfNeeded(key: ExploreLoadKey) {
+        val current = state.value
+        if (current.loadedKey != key || (current.isLoading && loadJob?.isActive != true)) load(key, isRefresh = false)
+    }
+
+    fun stop() {
+        requestGeneration++
+        loadJob?.cancel()
+        paginateJob?.cancel()
+        state.update { it.copy(isRefreshing = false, isLoadingMore = false) }
+    }
 
     fun refresh() {
         scope.launch {
@@ -59,9 +73,11 @@ internal class ExploreFeedLoader(
     }
 
     fun load(key: ExploreLoadKey, isRefresh: Boolean) {
+        val generation = ++requestGeneration
         loadJob?.cancel()
         paginateJob?.cancel()
         loadJob = scope.launch {
+            if (generation != requestGeneration) return@launch
             val plugin = registry.get(key.siteId)
             val feedSource = plugin?.feedSource
             if (plugin == null || feedSource == null) {
@@ -95,6 +111,8 @@ internal class ExploreFeedLoader(
                         countVisible(items, key.filter, blocked, enabled, tags) > 0
                     },
                 )
+                ensureActive()
+                if (generation != requestGeneration) return@launch
                 state.value = ExploreLoadState(
                     loadedKey = key,
                     isLoading = false,
@@ -106,8 +124,10 @@ internal class ExploreFeedLoader(
                     pageTitle = paging.title,
                 )
             } catch (error: CancellationException) {
+                if (generation == requestGeneration) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
             } catch (error: Throwable) {
+                if (generation != requestGeneration) return@launch
                 val isAuth = error.isAuthError()
                 state.update { current ->
                     if (isRefresh && current.loadedKey == key && !isAuth) {
@@ -121,19 +141,21 @@ internal class ExploreFeedLoader(
     }
 
     fun loadNextPage() {
+        if (loadJob?.isActive == true || paginateJob?.isActive == true) return
         val snapshot = state.value
         val key = snapshot.loadedKey ?: return
         if (sites.visible().none { it.id == key.siteId }) return
-        if (snapshot.isLoading || snapshot.isLoadingMore || snapshot.authGateRequired || !snapshot.hasMore) return
+        if (snapshot.isLoading || snapshot.isRefreshing || snapshot.isLoadingMore || snapshot.authGateRequired || !snapshot.hasMore) return
         val plugin = registry.get(key.siteId) ?: return
         val feedSource = plugin.feedSource ?: return
-        paginateJob?.cancel()
+        val generation = requestGeneration
+        state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
         paginateJob = scope.launch {
-            state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
-            val enabled = preferences.currentSettings().blockedTermsEnabled
-            val blocked = blockedTerms.feedBlockedTerms(key.siteId, enabled, dispatchers.io)
+            if (generation != requestGeneration) return@launch
             val paging = BrowseFeedPaging(snapshot.rawItems, snapshot.currentPage, snapshot.nextPage, snapshot.nextCursor, snapshot.hasMore)
             try {
+                val enabled = preferences.currentSettings().blockedTermsEnabled
+                val blocked = blockedTerms.feedBlockedTerms(key.siteId, enabled, dispatchers.io)
                 paging.append(
                     fetch = { page, cursor ->
                         val request = requests.build(plugin, key.siteId, key.filter, page, cursor, blocked, enabled)
@@ -145,11 +167,13 @@ internal class ExploreFeedLoader(
                         before to countVisible(items, key.filter, blocked, enabled, tags)
                     },
                 )
-                publishAppend(key, paging, null)
+                ensureActive()
+                if (generation == requestGeneration) publishAppend(key, paging, null)
             } catch (error: CancellationException) {
+                if (generation == requestGeneration) state.update { it.copy(isLoadingMore = false) }
                 throw error
             } catch (error: Throwable) {
-                publishAppend(key, paging, error)
+                if (generation == requestGeneration) publishAppend(key, paging, error)
             }
         }
     }

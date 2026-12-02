@@ -13,13 +13,17 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
+import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.sitespi.SiteRegistry
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -32,7 +36,7 @@ class ShelfDetailViewModel(
     playbackQueueStore: PlaybackQueueStore,
     siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
-    privateLibrary: PrivateLibraryAccess? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     private val initialSort = when (target) {
@@ -45,46 +49,36 @@ class ShelfDetailViewModel(
         presentSiteIds = emptyList(),
         includeAllRegistered = true,
     )
-    private val projection = ShelfDetailStateProjection(target, siteRegistry, privateLibrary, allSiteOptions, clockMs)
+    private val projection = ShelfDetailStateProjection(target, siteRegistry, allSiteOptions, clockMs)
+    internal val visibility = privateLibrary?.observe() ?: flowOf(null)
+    internal fun currentVisibility() = privateLibrary?.snapshot()
 
-    private val sourcePayloadFlow: Flow<ShelfSourcePayload> = when (target) {
-        is ShelfDetailTarget.Custom -> combine(
-            shelfRepository.observeShelf(target.shelfId),
-            shelfRepository.observeShelfItems(target.shelfId),
-        ) { shelf, items ->
-            ShelfSourcePayload(shelf = shelf, smartShelf = null, customItems = items, smartEntries = emptyList())
-        }
-        is ShelfDetailTarget.Smart -> combine(
-            shelfRepository.observeSmartShelf(target.smartShelfId),
-            shelfRepository.observeSmartShelfEntries(target.smartShelfId, nowProvider = clockMs),
-        ) { smartShelf, entries ->
-            ShelfSourcePayload(shelf = null, smartShelf = smartShelf, customItems = emptyList(), smartEntries = entries)
-        }
-    }
+    private val sourcePayloadFlow = shelfRepository.observeShelfDetail(target, clockMs)
 
     private val auxFlow = combine(
         historyRepository.observeAllWatchProgress(),
         historyRepository.observeAllReadingProgress(),
-        historyRepository.observeReadingHistory(),
         downloadGateway.downloads,
         downloadGateway.batchProgress,
-        ::ShelfAuxState,
+    ) { watches, readings, downloads, batch ->
+        ShelfAuxState(watches, readings, readings.latestReadingByWork(), downloads, batch)
+    }
+
+    private val initialState = ShelfDetailUiState(
+        isSmartShelf = target is ShelfDetailTarget.Smart,
+        filterState = ShelfDetailFilterState(viewSort = initialSort),
+        allSiteOptions = if (privateLibrary == null) allSiteOptions else emptyList(),
     )
 
-    val uiState: StateFlow<ShelfDetailUiState> = combine(
-        sourcePayloadFlow,
-        auxFlow,
-        filterState,
-        ephemeralState,
-        projection::buildUiState,
-    ).flowOn(dispatchers.default).stateIn(
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<ShelfDetailUiState> = visibility.flatMapLatest { policy ->
+        combine(sourcePayloadFlow, auxFlow, filterState, ephemeralState) { source, aux, filters, ephemeral ->
+            projection.buildUiState(source, aux, filters, ephemeral, policy)
+        }.onStart { emit(initialState.copy(visibility = policy)) }
+    }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = ShelfDetailUiState(
-            isSmartShelf = target is ShelfDetailTarget.Smart,
-            filterState = ShelfDetailFilterState(viewSort = initialSort),
-            allSiteOptions = allSiteOptions,
-        ),
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
+        initialValue = initialState,
     )
 
     private val offlineActions = ShelfDetailOfflineActions(
@@ -161,7 +155,7 @@ class ShelfDetailViewModel(
     ) {
         val customTarget = target as? ShelfDetailTarget.Custom ?: return
         viewModelScope.launch(dispatchers.io) {
-            runCatching {
+            libraryActionResult {
                 val renameArg = if (customTarget.shelfId == Shelf.WATCH_LATER_ID) null else name
                 shelfRepository.updateShelf(
                     shelfId = customTarget.shelfId,
@@ -190,7 +184,7 @@ class ShelfDetailViewModel(
         val smartTarget = target as? ShelfDetailTarget.Smart ?: return
         val existingCreatedAt = uiState.value.smartShelf?.createdAt ?: clockMs()
         viewModelScope.launch(dispatchers.io) {
-            runCatching {
+            libraryActionResult {
                 shelfRepository.saveSmartShelf(
                     SmartShelf(
                         id = smartTarget.smartShelfId,
@@ -213,7 +207,7 @@ class ShelfDetailViewModel(
 
     fun deleteCurrentShelf() {
         viewModelScope.launch(dispatchers.io) {
-            runCatching {
+            libraryActionResult {
                 when (target) {
                     is ShelfDetailTarget.Custom -> shelfRepository.deleteShelf(target.shelfId)
                     is ShelfDetailTarget.Smart -> shelfRepository.deleteSmartShelf(target.smartShelfId)
@@ -230,8 +224,13 @@ class ShelfDetailViewModel(
 
     fun startSequentialOffline(includeCompleted: Boolean = false) = offlineActions.startSequentialOffline(includeCompleted)
 
-    fun consumeLaunchEvent() {
-        ephemeralState.update { it.copy(pendingLaunch = null) }
+    fun consumeLaunchEvent(queueToken: String) = offlineActions.consumeLaunchEvent(queueToken)
+
+    internal suspend fun deliverLaunch(event: ShelfQueueLaunchEvent, navigator: LibraryNavigator) {
+        val policy = currentVisibility()
+        if (privateLibrary != null && (policy?.allowsShelf(target.id) != true ||
+                !policy.allowsMedia(event.firstItem.siteId, event.firstItem.id))) return
+        offlineActions.deliverLaunch(event, navigator)
     }
 
     fun enqueueMissingDownloads() = offlineActions.enqueueMissingDownloads()

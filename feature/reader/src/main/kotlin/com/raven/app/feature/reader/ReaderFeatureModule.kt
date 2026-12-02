@@ -36,6 +36,7 @@ val readerFeatureModule: Module = module {
             mediaTagCacheRepository = get(),
             tagDictionaryRepository = get(),
             likeRepository = get(),
+            persistenceScope = get(NetworkQualifiers.APPLICATION_SCOPE),
         )
     }
 

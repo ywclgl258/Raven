@@ -90,6 +90,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -128,6 +130,14 @@ internal class InMemoryPreferencesDataStore(
             next
         }
 }
+
+internal fun ReaderViewModel.handledEvents(): Flow<ReaderEvent> = merge(
+    events,
+    pendingCommands.transform { commands ->
+        val head = commands.firstOrNull() ?: return@transform
+        handleCommand(head.id) { emit(it) }
+    },
+)
 
 internal class ReaderTestHarness(
     dispatcher: TestDispatcher,

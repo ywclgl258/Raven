@@ -7,9 +7,6 @@ import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.network.SiteHttpClient
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -35,6 +32,7 @@ class SeriesFollowSyncRunner(
     private val dispatchers: AppDispatchers,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
+    internal val checks = SubscriptionChecks()
     private val cataloguePermits = Semaphore(2)
 
     suspend fun syncAll(forceRefresh: Boolean = false): SeriesFollowSyncSummary = withContext(dispatchers.io) {
@@ -48,12 +46,9 @@ class SeriesFollowSyncRunner(
                 .map { it.sourceId }
                 .toHashSet()
         }
-        val outcomes = coroutineScope {
-            follows.map { follow ->
-                val inboxSourceId = "${follow.siteId.value}:${follow.seriesId}"
-                val hasUnread = inboxSourceId in unreadSeriesSourceIds
-                async { syncFollow(follow, forceRefresh = forceRefresh, hasUnread = hasUnread) }
-            }.awaitAll()
+        val outcomes = follows.mapSubscriptionChecks { follow ->
+            val inboxSourceId = "${follow.siteId.value}:${follow.seriesId}"
+            syncFollow(follow, forceRefresh = forceRefresh, hasUnread = inboxSourceId in unreadSeriesSourceIds)
         }
 
         SeriesFollowSyncSummary(
@@ -74,7 +69,9 @@ class SeriesFollowSyncRunner(
         if (shouldSkipSeriesFollow(follow = follow, hasUnread = hasUnread, nowMs = now, forceRefresh = forceRefresh)) {
             return SourceCheckOutcome(sourceId = sid, skipped = true)
         }
-        return cataloguePermits.withPermit { checkFollow(follow, sid) }
+        return checks.run(InboxSourceKind.SERIES_FOLLOW, sid) {
+            cataloguePermits.withPermit { checkFollow(follow, sid) }
+        }
     }
 
     private suspend fun checkFollow(follow: SeriesFollow, sourceId: String): SourceCheckOutcome {

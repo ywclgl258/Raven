@@ -124,7 +124,7 @@ class LocalLibraryViewModel(
 
     fun removeBook(bookId: String) {
         viewModelScope.launch(dispatchers.io) {
-            runCatching {
+            libraryActionResult {
                 deleteBook(bookId)
             }.onSuccess {
                 controls.update { it.copy(message = "已删除本地内容，并清理关联片单、收藏、书签与历史记录") }
@@ -151,7 +151,7 @@ class LocalLibraryViewModel(
             var removed = 0
             var failed = 0
             for (id in ids) {
-                runCatching {
+                libraryActionResult {
                     deleteBook(id)
                 }.onSuccess { removed += 1 }
                     .onFailure { failed += 1 }
@@ -194,7 +194,7 @@ class LocalLibraryViewModel(
         val selectedMedia = selectedMedia()
         if (selectedMedia.isEmpty()) return
         viewModelScope.launch(dispatchers.io) {
-            runCatching {
+            libraryActionResult {
                 val created = shelfRepository.createShelf(name = shelfName)
                 val added = shelfRepository.addItems(
                     shelfId = created.id,

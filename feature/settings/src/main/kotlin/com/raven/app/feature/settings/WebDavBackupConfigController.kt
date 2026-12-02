@@ -23,10 +23,17 @@ internal class WebDavBackupConfigController(
     private var savedConfig: WebDavConfig? = null
 
     fun load() {
-        if (store == null && preferences == null) return
+        val store = store ?: return
         scope.launch {
-            val config = withContext(dispatchers.io) {
-                runCatching { store?.load() }.getOrNull()
+            state.update { it.copy(isWebDavBusy = true) }
+            val config = try {
+                client?.autoSyncWrites?.awaitPendingSave()
+                withContext(dispatchers.io) { store.load() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                state.update { it.copy(isWebDavBusy = false, webDavError = failure.message ?: "读取 WebDAV 配置失败") }
+                return@launch
             }
             savedConfig = config
             state.update { current ->
@@ -37,6 +44,7 @@ internal class WebDavBackupConfigController(
                     webDavPassphrase = config?.backupPassphrase ?: current.webDavPassphrase,
                     webDavRemoteFileName = config?.remoteFileName ?: current.webDavRemoteFileName,
                     webDavSaved = config != null,
+                    isWebDavBusy = false,
                     webDavHasUnsavedChanges = false,
                     webDavAutoSyncEnabled = config?.autoSyncEnabled ?: current.webDavAutoSyncEnabled,
                 )
@@ -45,51 +53,52 @@ internal class WebDavBackupConfigController(
     }
 
     fun updateAutoSyncEnabled(enabled: Boolean) {
+        if (state.value.isWebDavBusy) return
         val store = store
         val saved = savedConfig
-        val nextDraft = currentDraft().copy(autoSyncEnabled = enabled)
-        if (store != null && saved != null && !state.value.isWebDavBusy &&
-            nextDraft.copy(autoSyncEnabled = saved.autoSyncEnabled) == saved
-        ) {
-            state.update { it.copy(webDavAutoSyncEnabled = enabled, webDavError = null) }
-            scope.launch {
-                val persisted = runCatching { withConfigLock { store.save(nextDraft) } }.getOrNull()
-                if (persisted != null) {
-                    savedConfig = persisted
-                    state.update {
-                        it.copy(
-                            webDavAutoSyncEnabled = persisted.autoSyncEnabled,
-                            webDavSaved = true,
-                            webDavHasUnsavedChanges = false,
-                            webDavStatusMessage = if (persisted.autoSyncEnabled) {
-                                "已开启自动上传加密备份"
-                            } else {
-                                "已关闭自动上传加密备份"
-                            },
-                        )
-                    }
-                } else {
-                    state.update {
-                        it.copy(
-                            webDavAutoSyncEnabled = enabled,
-                            webDavHasUnsavedChanges = true,
-                            webDavStatusMessage = null,
-                        )
-                    }
-                }
+        val draft = currentDraft()
+        if (store != null && saved != null && draft.copy(autoSyncEnabled = saved.autoSyncEnabled) == saved) {
+            persistAutoSync(store, saved, enabled)
+        } else {
+            state.update {
+                it.copy(
+                    webDavAutoSyncEnabled = enabled,
+                    webDavHasUnsavedChanges = draft.copy(autoSyncEnabled = enabled) != saved,
+                    webDavStatusMessage = null,
+                )
             }
-            return
         }
-        state.update {
-            it.copy(
-                webDavAutoSyncEnabled = enabled,
-                webDavHasUnsavedChanges = saved == null || nextDraft != saved,
-                webDavStatusMessage = null,
-            )
+    }
+
+    private fun persistAutoSync(store: WebDavCredentialStore, saved: WebDavConfig, enabled: Boolean) {
+        state.update { it.copy(isWebDavBusy = true, webDavError = null, webDavStatusMessage = null) }
+        // Submit immediately. Only observing the result belongs to this ViewModel.
+        val write = client?.autoSyncWrites?.save(scope, store, saved, enabled)
+        scope.launch {
+            try {
+                val persisted = write?.await() ?: withConfigLock { saveWebDavAutoSync(store, saved, enabled) }
+                savedConfig = persisted
+                val message = if (persisted.autoSyncEnabled) "已开启自动上传加密备份" else "已关闭自动上传加密备份"
+                state.update {
+                    it.copy(
+                        webDavAutoSyncEnabled = persisted.autoSyncEnabled,
+                        webDavSaved = true,
+                        webDavHasUnsavedChanges = false,
+                        webDavStatusMessage = message,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                state.update { it.copy(webDavError = failure.message ?: "保存自动上传设置失败，请重试") }
+            } finally {
+                state.update { it.copy(isWebDavBusy = false) }
+            }
         }
     }
 
     fun updateDraft(update: (BackupRestoreUiState) -> BackupRestoreUiState) {
+        if (state.value.isWebDavBusy) return
         discardPreview()
         state.update { current ->
             val updated = update(current)

@@ -32,6 +32,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.extractAmbientCoverColor
 import com.raven.app.core.model.SiteDescriptor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -66,7 +67,10 @@ internal fun cinemaHeroAmbientTint(
                 val result = platformContext.imageLoader.execute(request) as? SuccessResult
                 val bitmap = result?.image?.toBitmap()
                 extractAmbientCoverColor(bitmap, fallback = colors.crimson)
-            }.getOrDefault(colors.crimson)
+            }.getOrElse { failure ->
+                if (failure is CancellationException) throw failure
+                colors.crimson
+            }
         }
         sampledAmbientColor = extracted
     }

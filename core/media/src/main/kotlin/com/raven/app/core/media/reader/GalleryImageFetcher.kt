@@ -15,7 +15,6 @@ import com.raven.app.core.sitespi.ImageUnscrambler
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteRegistry
-import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -128,11 +127,7 @@ internal class GalleryImageFetcher(
         preferOriginal: Boolean,
         refererHint: String?,
     ): ByteArray {
-        val targetUrl = if (preferOriginal && !page.originalImageUrl.isNullOrBlank()) {
-            page.originalImageUrl!!
-        } else {
-            page.imageUrl
-        }
+        val targetUrl = page.originalImageUrl?.takeIf { preferOriginal && it.isNotBlank() } ?: page.imageUrl
         val parsedTarget = targetUrl.toHttpUrlOrNull()
             ?: throw SiteException.Network("无效的图片地址：$targetUrl", siteId = siteId)
         val referer = refererHint?.takeIf { it.isNotBlank() }
@@ -158,104 +153,34 @@ internal class GalleryImageFetcher(
         val plugin = siteRegistryProvider().get(siteId)
         hostPacer?.paceForImageWithJitter(parsedTarget.host, plugin?.descriptor)
 
-        val response = try {
-            executeCancellable(imageClient.newCall(reqBuilder.build()))
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Throwable) {
-            val error = SiteHttpErrorMapper.fromThrowable(e, siteId)
-            if (plugin != null) errorReporter?.recordSiteFailure(plugin, error, parsedTarget.host)
-            throw error
+        val ctx = currentCoroutineContext()
+        val result = imageClient.newCall(reqBuilder.build()).consumeResponse(
+            mapRequestFailure = { failure ->
+                val error = SiteHttpErrorMapper.fromThrowable(failure, siteId)
+                if (plugin != null) errorReporter?.recordSiteFailure(plugin, error, parsedTarget.host)
+                error
+            },
+        ) { response ->
+            readGalleryImageResponse(response, siteId, parsedTarget.host, gallerySource.rejectCrossHostImageRedirect) {
+                ctx.ensureActive()
+            }
+        }
+        val rawBytes = when (result) {
+            is GalleryImageResponse.Image -> result.bytes
+            is GalleryImageResponse.Rejected -> {
+                result.cooldownMs?.let { hostPacer?.penalize(parsedTarget.host, it) }
+                if (plugin != null) {
+                    errorReporter?.recordSiteFailure(plugin, result.error, parsedTarget.host, result.responseHost, result.status)
+                }
+                throw result.error
+            }
         }
 
-        val ctx = currentCoroutineContext()
-        return response.use { res ->
-            fun report(error: SiteException): SiteException {
-                if (plugin != null) {
-                    errorReporter?.recordSiteFailure(plugin, error, parsedTarget.host, res.request.url.host, res.code)
-                }
-                return error
-            }
-
-            if (gallerySource.rejectCrossHostImageRedirect &&
-                !res.request.url.host.equals(parsedTarget.host, ignoreCase = true)
-            ) {
-                throw report(
-                    SiteException.Network(
-                        message = "图片发生跨站重定向 (${parsedTarget.host} -> ${res.request.url.host})",
-                        siteId = siteId,
-                    ),
-                )
-            }
-            if (!res.isSuccessful) {
-                val retryAfter = com.raven.app.core.media.download.DownloadErrorClassifier
-                    .parseRetryAfterMs(res.header("Retry-After"))
-                    ?.let { it / 1_000L }
-                when (res.code) {
-                    429, 503 -> {
-                        val cooldownMs = ((retryAfter ?: 4L) * 1_000L).coerceIn(1_500L, 60_000L)
-                        hostPacer?.penalize(parsedTarget.host, cooldownMs)
-                    }
-                    509 -> hostPacer?.penalize(parsedTarget.host, 8_000L)
-                }
-                val error = when (res.code) {
-                    401 -> SiteException.AuthRequired("图片需要登录访问 (HTTP 401)", siteId = siteId)
-                    403 -> {
-                        val challenged = res.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true
-                        SiteException.Forbidden(
-                            isChallenge = challenged,
-                            message = if (challenged) "图片触发站点安全验证 (HTTP 403)" else "图片访问被拒绝 (HTTP 403)",
-                            siteId = siteId,
-                        )
-                    }
-                    404, 410 -> SiteException.NotFound("图片已被移除 (HTTP ${res.code})", siteId = siteId)
-                    429 -> SiteException.RateLimited(
-                        retryAfterSeconds = retryAfter,
-                        message = "图片服务暂时不可用 (HTTP ${res.code})",
-                        siteId = siteId,
-                    )
-                    503 -> {
-                        val challenged = res.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true
-                        if (challenged) {
-                            SiteException.Forbidden(
-                                isChallenge = true,
-                                message = "图片触发站点安全验证 (HTTP 503)",
-                                siteId = siteId,
-                            )
-                        } else {
-                            SiteException.RateLimited(
-                                retryAfterSeconds = retryAfter,
-                                message = "图片服务暂时不可用 (HTTP ${res.code})",
-                                siteId = siteId,
-                            )
-                        }
-                    }
-                    509 -> SiteException.QuotaExceeded("原站图片配额已用尽 (HTTP 509)", siteId = siteId)
-                    else -> SiteException.Network("图片读取失败：HTTP ${res.code}", siteId = siteId)
-                }
-                throw report(error)
-            }
-            val body = res.body ?: throw report(SiteException.Network("图片响应为空", siteId = siteId))
-            val rawBytes = body.byteStream().use { stream ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(16 * 1024)
-                while (true) {
-                    ctx.ensureActive()
-                    val count = stream.read(buf)
-                    if (count < 0) break
-                    if (out.size() + count > MAX_GALLERY_IMAGE_BYTES) {
-                        throw report(SiteException.ParseError("单张图片超过 24 MiB 限制", siteId = siteId))
-                    }
-                    out.write(buf, 0, count)
-                }
-                out.toByteArray()
-            }
-            val transportHook = plugin?.mediaTransportHook
-            if (transportHook != null && transportHook.requiresFullResponseUnwrap(targetUrl)) {
-                transportHook.unwrapMediaBytes(targetUrl, rawBytes)?.bytes ?: rawBytes
-            } else {
-                rawBytes
-            }
+        val transportHook = plugin?.mediaTransportHook
+        return if (transportHook != null && transportHook.requiresFullResponseUnwrap(targetUrl)) {
+            transportHook.unwrapMediaBytes(targetUrl, rawBytes)?.bytes ?: rawBytes
+        } else {
+            rawBytes
         }
     }
 }

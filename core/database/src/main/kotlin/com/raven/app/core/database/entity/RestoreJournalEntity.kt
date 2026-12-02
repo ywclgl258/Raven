@@ -14,8 +14,8 @@ import androidx.room.PrimaryKey
  * - process dies after it commits -> the journal exists together with the new data and is replayed
  *   on the next start, export, or restore.
  *
- * The row is deleted only after the DataStore settings write succeeded. Replaying the same
- * snapshot twice is idempotent, so a crash between the DataStore write and the delete is harmless.
+ * The row is deleted after DataStore records this restore ID along with the settings and the
+ * runtime dictionary is refreshed. Recovery skips settings whose ID DataStore already recorded.
  */
 @Entity(tableName = "backup_restore_journal")
 data class BackupRestoreJournalEntity(

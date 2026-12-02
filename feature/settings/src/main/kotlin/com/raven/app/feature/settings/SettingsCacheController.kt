@@ -25,14 +25,6 @@ internal class SettingsCacheController(
 ) {
     private enum class Cache { READING, STREAM, SEEK, IMAGE_MEMORY, IMAGE_DISK }
 
-    fun refreshMedia() {
-        scope.launch { refreshMediaStats() }
-    }
-
-    fun refreshReading() {
-        scope.launch { refreshReadingStats() }
-    }
-
     fun clearStreaming() = clear("已清理视频流式缓存", "视频流式缓存清理失败", Cache.STREAM)
 
     fun clearSeek() = clear("已清理 Seek 回看会话缓存", "Seek 回看会话缓存清理失败", Cache.SEEK)
@@ -57,7 +49,6 @@ internal class SettingsCacheController(
                 it.copy(
                     readingCache = it.readingCache.copy(isClearing = reading || it.readingCache.isClearing),
                     mediaCache = it.mediaCache.copy(isClearing = media || it.mediaCache.isClearing),
-                    feedbackMessage = null,
                 )
             }
             try {
@@ -69,7 +60,7 @@ internal class SettingsCacheController(
                     errors.size < caches.size -> "部分$failure：${errors.first()}"
                     else -> "$failure：${errors.first()}"
                 }
-                state.update { it.copy(feedbackMessage = message) }
+                state.update { it.withFeedback(message) }
             } finally {
                 state.update {
                     it.copy(
@@ -96,7 +87,7 @@ internal class SettingsCacheController(
         error.message?.takeIf(String::isNotBlank) ?: "请重试"
     }
 
-    private suspend fun refreshMediaStats() {
+    suspend fun refreshMediaStats() {
         state.update { it.copy(mediaCache = it.mediaCache.copy(isRefreshing = true)) }
         try {
             val summary = withContext(dispatchers.io) {
@@ -112,7 +103,7 @@ internal class SettingsCacheController(
         }
     }
 
-    private suspend fun refreshReadingStats() {
+    suspend fun refreshReadingStats() {
         state.update { it.copy(readingCache = it.readingCache.copy(isRefreshing = true)) }
         try {
             val summary = withContext(dispatchers.io) {

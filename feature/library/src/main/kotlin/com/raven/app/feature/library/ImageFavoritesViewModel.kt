@@ -168,7 +168,8 @@ class ImageFavoritesViewModel(
         viewModelScope.launch(dispatchers.io) {
             var removed = 0
             ids.forEach { id ->
-                runCatching { bookmarkRepository.deleteImageFavorite(id) }.onSuccess { removed += 1 }
+                libraryActionResult { bookmarkRepository.deleteImageFavorite(id) }
+                    .onSuccess { removed += 1 }
             }
             controls.update {
                 it.copy(
@@ -185,7 +186,8 @@ class ImageFavoritesViewModel(
         viewModelScope.launch(dispatchers.io) {
             var removed = 0
             visibleIds.forEach { id ->
-                runCatching { bookmarkRepository.deleteImageFavorite(id) }.onSuccess { removed += 1 }
+                libraryActionResult { bookmarkRepository.deleteImageFavorite(id) }
+                    .onSuccess { removed += 1 }
             }
             controls.update {
                 it.copy(

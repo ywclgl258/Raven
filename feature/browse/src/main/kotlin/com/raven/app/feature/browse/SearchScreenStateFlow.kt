@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -44,6 +45,7 @@ internal class SearchScreenStateFlow(
     hasPrivateLibrary: Boolean,
 ) {
     private val effectiveBlocked = sites.activeSiteId.flatMapLatest { blockedTerms.observeEffectiveTermsBySite(it) }
+        .shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
     private val discoveryBlocked = combine(
         preferences.settings.map { it.blockedTermsEnabled }.distinctUntilChanged(),
         effectiveBlocked,

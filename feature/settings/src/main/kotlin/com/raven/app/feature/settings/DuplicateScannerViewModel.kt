@@ -87,6 +87,7 @@ class DuplicateScannerViewModel(
     val uiState: StateFlow<DuplicateScannerUiState> = _uiState.asStateFlow()
 
     private var scanJob: Job? = null
+    private var scanGeneration = 0L
 
     init {
         if (privateLibrary != null) {
@@ -108,6 +109,7 @@ class DuplicateScannerViewModel(
     }
 
     fun startScan() {
+        val generation = ++scanGeneration
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
             _uiState.update {
@@ -135,7 +137,7 @@ class DuplicateScannerViewModel(
                     )
                 }
             } catch (ce: CancellationException) {
-                _uiState.update { it.copy(isScanning = false) }
+                if (generation == scanGeneration) _uiState.update { it.copy(isScanning = false) }
                 throw ce
             } catch (e: Exception) {
                 _uiState.update {

@@ -21,31 +21,31 @@ import com.raven.app.feature.library.ProfileScreen
 internal fun NavGraphBuilder.browseDestinations(
     navController: NavHostController,
     visibilityState: State<PrivateLibraryVisibility?>,
-    safeCoverMode: Boolean,
-    onToggleSafeCoverMode: (() -> Unit)?,
+    safeCoverMode: State<Boolean>,
+    onToggleSafeCoverMode: State<(() -> Unit)?>,
     browseNavigator: BrowseNavigator,
     libraryNavigator: LibraryNavigator,
 ) {
     composable<RavenRoute.Home> {
         HomeScreen(
             navigator = browseNavigator,
-            safeCoverMode = safeCoverMode,
-            onToggleSafeCoverMode = onToggleSafeCoverMode,
+            safeCoverMode = safeCoverMode.value,
+            onToggleSafeCoverMode = onToggleSafeCoverMode.value,
         )
     }
     composable<RavenRoute.Explore> {
         ExploreScreen(
             navigator = browseNavigator,
-            safeCoverMode = safeCoverMode,
-            onToggleSafeCoverMode = onToggleSafeCoverMode,
+            safeCoverMode = safeCoverMode.value,
+            onToggleSafeCoverMode = onToggleSafeCoverMode.value,
         )
     }
     privateDestination<RavenRoute.Search>(navController, visibilityState) { route ->
         SearchScreen(
             navigator = browseNavigator,
             route = route,
-            safeCoverMode = safeCoverMode,
-            onToggleSafeCoverMode = onToggleSafeCoverMode,
+            safeCoverMode = safeCoverMode.value,
+            onToggleSafeCoverMode = onToggleSafeCoverMode.value,
         )
     }
     privateDestination<RavenRoute.Library>(navController, visibilityState) { route ->

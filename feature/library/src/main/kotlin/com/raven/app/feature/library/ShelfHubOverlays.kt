@@ -12,26 +12,25 @@ import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
 
 @Stable
 internal class ShelfHubControls(
     showCreateShelfSheet: MutableState<Boolean>,
-    editingShelf: MutableState<Shelf?>,
-    deletingShelf: MutableState<Shelf?>,
+    editingShelfId: MutableState<String?>,
+    deletingShelfId: MutableState<String?>,
     showCreateSmartShelfSheet: MutableState<Boolean>,
-    editingSmartShelf: MutableState<SmartShelf?>,
-    deletingSmartShelf: MutableState<SmartShelf?>,
+    editingSmartShelfId: MutableState<String?>,
+    deletingSmartShelfId: MutableState<String?>,
     shelvesPane: MutableState<ShelvesPane>,
 ) {
     var showCreateShelfSheet by showCreateShelfSheet
-    var editingShelf by editingShelf
-    var deletingShelf by deletingShelf
+    var editingShelfId by editingShelfId
+    var deletingShelfId by deletingShelfId
     var showCreateSmartShelfSheet by showCreateSmartShelfSheet
-    var editingSmartShelf by editingSmartShelf
-    var deletingSmartShelf by deletingSmartShelf
+    var editingSmartShelfId by editingSmartShelfId
+    var deletingSmartShelfId by deletingSmartShelfId
     var shelvesPane by shelvesPane
 }
 
@@ -41,19 +40,19 @@ internal fun rememberShelfHubControls(
     siteId: SiteId?,
 ): ShelfHubControls {
     val showCreateShelfSheetState = rememberSaveable { mutableStateOf(false) }
-    val editingShelfState = remember { mutableStateOf<Shelf?>(null) }
-    val deletingShelfState = remember { mutableStateOf<Shelf?>(null) }
+    val editingShelfIdState = remember { mutableStateOf<String?>(null) }
+    val deletingShelfIdState = remember { mutableStateOf<String?>(null) }
 
     val showCreateSmartShelfSheetState = rememberSaveable { mutableStateOf(false) }
-    val editingSmartShelfState = remember { mutableStateOf<SmartShelf?>(null) }
-    val deletingSmartShelfState = remember { mutableStateOf<SmartShelf?>(null) }
+    val editingSmartShelfIdState = remember { mutableStateOf<String?>(null) }
+    val deletingSmartShelfIdState = remember { mutableStateOf<String?>(null) }
 
     val shelvesPaneState = rememberSaveable(openFavorites, siteId?.value, saver = enumStateSaver(ShelvesPane.entries)) {
         mutableStateOf(if (openFavorites) ShelvesPane.ALL_FAVORITES else ShelvesPane.SHELF_MANAGER)
     }
     val controls = ShelfHubControls(
-        showCreateShelfSheetState, editingShelfState, deletingShelfState,
-        showCreateSmartShelfSheetState, editingSmartShelfState, deletingSmartShelfState,
+        showCreateShelfSheetState, editingShelfIdState, deletingShelfIdState,
+        showCreateSmartShelfSheetState, editingSmartShelfIdState, deletingSmartShelfIdState,
         shelvesPaneState,
     )
     return controls
@@ -61,13 +60,14 @@ internal fun rememberShelfHubControls(
 
 @Composable
 internal fun ShelfHubCustomDialogs(
+    uiState: LibraryHubUiState,
     onCreateShelf: (name: String, note: String, isPinned: Boolean) -> Unit,
     onUpdateShelf: (shelfId: String, name: String, note: String, isPinned: Boolean) -> Unit,
     onDeleteShelf: (String) -> Unit,
     controls: ShelfHubControls,
 ) {
-    if (controls.showCreateShelfSheet || controls.editingShelf != null) {
-        val target = controls.editingShelf
+    val target = uiState.shelves.firstOrNull { it.shelf.id == controls.editingShelfId }?.shelf
+    if (controls.showCreateShelfSheet || target != null) {
         ShelfEditorBottomSheet(
             editingShelf = target,
             onSave = { name, note, isPinned ->
@@ -79,12 +79,12 @@ internal fun ShelfHubCustomDialogs(
             },
             onDismiss = {
                 controls.showCreateShelfSheet = false
-                controls.editingShelf = null
+                controls.editingShelfId = null
             },
             onDelete = if (target != null && !target.isSystem && target.id != Shelf.WATCH_LATER_ID) {
                 {
-                    controls.editingShelf = null
-                    controls.deletingShelf = target
+                    controls.editingShelfId = null
+                    controls.deletingShelfId = target.id
                 }
             } else {
                 null
@@ -92,13 +92,13 @@ internal fun ShelfHubCustomDialogs(
         )
     }
 
-    controls.deletingShelf?.let { shelf ->
+    uiState.shelves.firstOrNull { it.shelf.id == controls.deletingShelfId }?.shelf?.let { shelf ->
         LibraryConfirmBottomSheet(
             title = "删除片单「${shelf.name}」？",
             message = "片单内的作品分组关系将被移除，不会删除历史、收藏或已下载文件。",
             confirmLabel = "删除片单",
             onConfirm = { onDeleteShelf(shelf.id) },
-            onDismiss = { controls.deletingShelf = null },
+            onDismiss = { controls.deletingShelfId = null },
         )
     }
 }
@@ -119,8 +119,8 @@ internal fun ShelfHubSmartDialogs(
     siteId: SiteId?,
     controls: ShelfHubControls,
 ) {
-    if (controls.showCreateSmartShelfSheet || controls.editingSmartShelf != null) {
-        val target = controls.editingSmartShelf
+    val target = uiState.smartShelves.firstOrNull { it.smartShelf.id == controls.editingSmartShelfId }?.smartShelf
+    if (controls.showCreateSmartShelfSheet || target != null) {
         SmartShelfEditorBottomSheet(
             editingShelf = target,
             siteOptions = uiState.allSiteOptions,
@@ -137,12 +137,12 @@ internal fun ShelfHubSmartDialogs(
             },
             onDismiss = {
                 controls.showCreateSmartShelfSheet = false
-                controls.editingSmartShelf = null
+                controls.editingSmartShelfId = null
             },
             onDelete = if (target != null) {
                 {
-                    controls.editingSmartShelf = null
-                    controls.deletingSmartShelf = target
+                    controls.editingSmartShelfId = null
+                    controls.deletingSmartShelfId = target.id
                 }
             } else {
                 null
@@ -150,13 +150,13 @@ internal fun ShelfHubSmartDialogs(
         )
     }
 
-    controls.deletingSmartShelf?.let { smartShelf ->
+    uiState.smartShelves.firstOrNull { it.smartShelf.id == controls.deletingSmartShelfId }?.smartShelf?.let { smartShelf ->
         LibraryConfirmBottomSheet(
             title = "删除智能片单「${smartShelf.name}」？",
             message = "仅删除该智能规则配置，不会影响任何作品记录。",
             confirmLabel = "删除",
             onConfirm = { onDeleteSmartShelf(smartShelf.id) },
-            onDismiss = { controls.deletingSmartShelf = null },
+            onDismiss = { controls.deletingSmartShelfId = null },
         )
     }
 }

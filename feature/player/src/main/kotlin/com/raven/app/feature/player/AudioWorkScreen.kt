@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.model.MediaItem
+import kotlinx.coroutines.flow.collectLatest
 
 internal val WIDE_AUDIO_BREAKPOINT = 600.dp
 
@@ -61,8 +62,7 @@ fun AudioWorkScreen(
     val effectiveAmbientTint = rememberAudioTint(ui)
 
     LaunchedEffect(viewModel) {
-        viewModel.messages.collect { message ->
-            snackbarHostState.currentSnackbarData?.dismiss()
+        viewModel.messages.collectLatest { message ->
             snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
         }
     }

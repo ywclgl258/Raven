@@ -31,12 +31,15 @@ import java.net.SocketTimeoutException
 import java.security.cert.CertPathValidatorException
 import javax.net.ssl.SSLHandshakeException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -47,6 +50,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -350,6 +354,28 @@ class DownloadCoordinationTest {
         assertFalse(guard.isRemoving(id))
         assertTrue(guard.isStale(id, capturedGen))
         assertFalse(guard.isStale(id, guard.currentGeneration(id)))
+    }
+
+    @Test
+    fun `video deletion receipt survives a cancelled waiter and delivers cleanup failure to the next waiter`() = runBlocking {
+        val guard = DeletionGenerationGuard()
+        val id = "r34v:vid-42:720p"
+        val receipt = checkNotNull(guard.beginRemoval(id))
+        val firstWaiter = launch(start = CoroutineStart.UNDISPATCHED) { receipt.await() }
+        firstWaiter.cancelAndJoin()
+
+        assertFalse(receipt.isCompleted)
+        assertSame(receipt, guard.removalDeferred(id))
+        val diskFailure = IOException("sidecar delete failed")
+        guard.completeRemoval(id, receipt, diskFailure)
+
+        val failure = runCatching { receipt.await() }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        assertEquals(diskFailure.message, failure?.message)
+        assertFalse(guard.isRemoving(id))
+        val retry = checkNotNull(guard.beginRemoval(id))
+        guard.completeRemoval(id, retry)
+        retry.await()
     }
 
     // ---- DownloadPolicyController ----

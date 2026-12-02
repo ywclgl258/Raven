@@ -70,7 +70,7 @@ internal fun SubscriptionsRepoSnapshot.toUiState(
         inboxSiteOptions = siteRegistry.buildSiteFilterOptions(allInbox.map { it.item.siteId }),
         siteLabels = allPresentSites.distinct().associateWith { siteRegistry.displayNameFor(it) },
         refreshProgress = ctrl.refreshProgress,
-        checkingSourceIds = ctrl.checkingSourceIds,
+        checkingSourceIds = ctrl.refreshingSourceIds + ctrl.groupChecks.values.flatten(),
         showSubscriptionsTutorial = showTutorial,
         message = ctrl.message,
         isSavingGroup = ctrl.isSavingGroup,

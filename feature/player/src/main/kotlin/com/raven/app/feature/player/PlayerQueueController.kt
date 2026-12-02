@@ -1,23 +1,33 @@
 package com.raven.app.feature.player
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.playback.PlayerEngineState
 import com.raven.app.core.model.MediaItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * Player queue + auto-continue: in-place queue switching (select / remove / advance / end) and the
- * 5s auto-continue countdown that is evaluated by the foreground ticker.
- *
- * In-place switching is guarded by [switchInFlightKey]: the queue index is committed before
- * [openArgs] flushes the old progress and resolves the new media, and [PlayerViewModel.open]
- * clears the marker once its load finishes so a failed load cannot wedge the queue.
- */
+internal data class PlayerQueueNavigation(
+    val id: Long,
+    val effect: PlayerSideEffect.QueueNavigation,
+    val selection: PlayerQueueSelection,
+)
+
+internal data class PlayerQueueSelection(
+    val item: MediaItem,
+    val target: PlayerLaunchArgs,
+    val previous: PlaybackQueueSession,
+    val index: Int,
+    val removeCurrent: Boolean,
+)
+
+/** Keeps a requested selection pending until its destination is ready. */
 internal class PlayerQueueController(
     private val store: PlaybackQueueStore,
     private val scope: CoroutineScope,
@@ -26,25 +36,26 @@ internal class PlayerQueueController(
     private val settings: () -> AppSettings,
     private val engine: () -> PlayerEngineState,
     private val elapsedRealtime: () -> Long,
-    private val openArgs: (PlayerLaunchArgs, Boolean) -> Unit,
+    private val openArgs: (PlayerLaunchArgs, PlayerQueueSelection) -> Unit,
     private val persistProgress: suspend (PlayerLaunchArgs, Boolean) -> Unit,
-    private val emitSideEffect: (PlayerSideEffect) -> Unit,
     private val notice: (String) -> Unit,
     private val canOpenItem: (MediaItem) -> Boolean = { true },
 ) {
-    /** Set to the composite key being switched to; null means a queue switch may start. */
-    var switchInFlightKey: String? = null
+    private var inPlace: PlayerQueueSelection? = null
+    private val pending = MutableStateFlow<PlayerQueueNavigation?>(null)
+    val pendingNavigation = pending.asStateFlow()
+    private var nextNavigationId = 0L
 
     fun select(index: Int): Boolean {
         val target = activeTarget() ?: return false
         val token = target.queueToken ?: return false
-        if (switchInFlightKey != null) return false
+        if (inPlace != null || pending.value != null) return false
         val previous = store.sessionFor(token, target.siteId, target.mediaId) ?: return false
-        if (index !in previous.items.indices || index == previous.currentIndex) return false
+        val item = previous.items.getOrNull(index) ?: return false
+        if (index == previous.currentIndex) return false
 
         clearCountdown()
-        val selected = store.select(token, target.siteId, target.mediaId, index) ?: return false
-        return openSelectedQueueItem(previous, target, selected)
+        return requestSelection(PlayerQueueSelection(item, target, previous, index, removeCurrent = false))
     }
 
     /**
@@ -55,21 +66,23 @@ internal class PlayerQueueController(
     fun remove(index: Int): Boolean {
         val target = activeTarget() ?: return false
         val token = target.queueToken ?: return false
-        if (switchInFlightKey != null) return false
+        if (inPlace != null || pending.value != null) return false
         val previous = store.sessionFor(token, target.siteId, target.mediaId) ?: return false
         if (index !in previous.items.indices) return false
         val removesCurrent = index == previous.currentIndex
-        if (removesCurrent) clearCountdown()
-
+        if (removesCurrent) {
+            clearCountdown()
+            val replacement = previous.items.getOrNull(index + 1) ?: previous.items.getOrNull(index - 1)
+            if (replacement != null) {
+                return requestSelection(PlayerQueueSelection(replacement, target, previous, index, removeCurrent = true))
+            }
+        }
         val updated = store.removeAt(token, index)
         if (updated == null) {
             return previous.items.size == 1 && store.snapshot() == null
         }
-        if (!removesCurrent) {
-            if (!updated.hasNext) clearCountdown()
-            return true
-        }
-        return openSelectedQueueItem(previous, target, updated)
+        if (!updated.hasNext) clearCountdown()
+        return true
     }
 
     fun advance(): Boolean {
@@ -80,50 +93,76 @@ internal class PlayerQueueController(
         return select(current.currentIndex + 1)
     }
 
-    private fun openSelectedQueueItem(
-        previous: PlaybackQueueSession,
-        target: PlayerLaunchArgs,
-        selected: PlaybackQueueSession,
-    ): Boolean {
-        val item = selected.currentItem ?: run {
-            store.restore(previous, selected)
-            return false
-        }
+    private fun canOpen(item: MediaItem, offlineOnly: Boolean): Boolean {
         if (!canOpenItem(item)) {
-            store.restore(previous, selected)
             notice("请先解锁私密空间")
             return false
         }
-        if (item.kind.isAudio && selected.offlineOnly) {
-            store.restore(previous, selected)
+        if (item.kind.isAudio && offlineOnly) {
             notice("音声暂不支持离线播放")
             return false
         }
-        switchInFlightKey = target.compositeKey
+        return true
+    }
+
+    private fun requestSelection(selection: PlayerQueueSelection): Boolean {
+        val item = selection.item
+        val previous = selection.previous
+        if (!canOpen(item, previous.offlineOnly)) return false
         if (item.kind.isVideo) {
+            inPlace = selection
             val args = PlayerLaunchArgs.fromMediaItem(
-                item = item,
-                autoplay = true,
-                offlineOnly = selected.offlineOnly,
-                queueToken = selected.token,
+                item, autoplay = true, offlineOnly = previous.offlineOnly, queueToken = previous.token,
             )
-            openArgs(args, true)
+            openArgs(args, selection)
         } else {
-            scope.launch {
-                runCatching { persistProgress(target, true) }
-            }
-            emitSideEffect(
-                if (item.kind.isAudio) PlayerSideEffect.OpenAudioFromQueue(item, selected.token)
-                else PlayerSideEffect.OpenGalleryFromQueue(
-                    item = item,
-                    offlineOnly = selected.offlineOnly,
-                    queueToken = selected.token,
-                ),
-            )
-            switchInFlightKey = null
+            val effect = if (item.kind.isAudio) PlayerSideEffect.OpenAudioFromQueue(item, previous.token)
+            else PlayerSideEffect.OpenGalleryFromQueue(item, previous.offlineOnly, previous.token)
+            pending.value = PlayerQueueNavigation(++nextNavigationId, effect, selection)
         }
         return true
     }
+
+    fun commitInPlace(selection: PlayerQueueSelection): Boolean =
+        inPlace === selection && applySelection(selection) != null
+
+    fun clearInPlace(selection: PlayerQueueSelection? = inPlace) {
+        if (inPlace === selection) inPlace = null
+    }
+
+    private fun applySelection(selection: PlayerQueueSelection): PlaybackQueueSession? {
+        val previous = selection.previous
+        val target = selection.target
+        if (activeTarget()?.compositeKey != target.compositeKey || store.snapshot() != previous ||
+            !canOpen(selection.item, previous.offlineOnly)
+        ) return null
+        return if (selection.removeCurrent) store.removeAt(previous.token, selection.index)
+        else store.select(previous.token, target.siteId, target.mediaId, selection.index)
+    }
+
+    fun deliverNavigation(id: Long, open: (PlayerSideEffect.QueueNavigation) -> Unit) {
+        val request = pending.value?.takeIf { it.id == id } ?: return
+        val selection = request.selection
+        val selected = applySelection(selection)
+        try {
+            if (selected == null) return
+            scope.launch {
+                runCatching { persistProgress(selection.target, true) }.onFailure {
+                    if (it is CancellationException) throw it
+                    RavenLog.w("PlayerQueue", "Unable to save progress (${it.javaClass.simpleName})")
+                }
+            }
+            open(request.effect)
+        } catch (error: Exception) {
+            if (selected != null && store.snapshot() == selected) store.restore(selection.previous, selected)
+            if (error is CancellationException) throw error
+            notice("无法打开队列下一项")
+        } finally {
+            if (pending.value?.id == id) pending.value = null
+        }
+    }
+
+    fun cancelPendingNavigation() { pending.value = null }
 
     fun cancelCountdown() {
         if (clearCountdown()) notice("已取消自动连播")
@@ -139,7 +178,7 @@ internal class PlayerQueueController(
     }
 
     fun maybeStartCountdown() {
-        if (!settings().autoContinueQueue || switchInFlightKey != null) return
+        if (!settings().autoContinueQueue || inPlace != null || pending.value != null) return
         if (localState.value.autoContinueDeadlineElapsedMs != null) return
         val target = activeTarget() ?: return
         val engine = engine()
@@ -187,6 +226,8 @@ internal class PlayerQueueController(
     }
 
     fun end() {
+        cancelPendingNavigation()
+        clearInPlace()
         clearCountdown()
         val target = activeTarget() ?: return
         val token = target.queueToken ?: return

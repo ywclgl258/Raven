@@ -2,7 +2,9 @@ package com.raven.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -146,29 +148,33 @@ internal fun PendingNavigationEffects(
     pendingSharedLink: SharedLinkPrompt?,
     onDismissSharedLink: () -> Unit,
 ) {
-    LaunchedEffect(pendingNavigationRoute, visibility) {
+    val latestNavigateReaderRoute by rememberUpdatedState(navigateReaderRoute)
+    val latestConsumeNavigationRoute by rememberUpdatedState(onConsumeNavigationRoute)
+    val latestDismissSharedLink by rememberUpdatedState(onDismissSharedLink)
+
+    LaunchedEffect(navController, pendingNavigationRoute, visibility) {
         val target = pendingNavigationRoute ?: return@LaunchedEffect
         val policy = visibility ?: return@LaunchedEffect
         if (policy.restoring) return@LaunchedEffect
         if (!policy.allows(target)) {
-            onConsumeNavigationRoute()
+            latestConsumeNavigationRoute()
             return@LaunchedEffect
         }
         if (target is RavenRoute.Reader) {
-            navigateReaderRoute(target)
+            latestNavigateReaderRoute(target)
         } else {
             navController.navigate(target) {
                 launchSingleTop = true
             }
         }
-        onConsumeNavigationRoute()
+        latestConsumeNavigationRoute()
     }
 
     LaunchedEffect(pendingSharedLink, visibility) {
         val shared = pendingSharedLink ?: return@LaunchedEffect
         val policy = visibility ?: return@LaunchedEffect
         if (!policy.restoring && !policy.allows(shared)) {
-            onDismissSharedLink()
+            latestDismissSharedLink()
         }
     }
 }

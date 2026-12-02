@@ -17,6 +17,7 @@ import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -57,10 +58,9 @@ class StatsViewModel(
         combine(
             historyRepository.observeAllWatchProgress(),
             historyRepository.observeAllReadingProgress(),
-            historyRepository.observeReadingHistory(),
             favoriteRepository.observeAll(),
-        ) { watches, rawReadings, workReadings, favorites ->
-            Triple(watches, Pair(rawReadings, workReadings), favorites)
+        ) { watches, rawReadings, favorites ->
+            Triple(watches, Pair(rawReadings, rawReadings.latestReadingByWork()), favorites)
         },
         combine(
             shelfRepository.observeShelvesWithSummary(),

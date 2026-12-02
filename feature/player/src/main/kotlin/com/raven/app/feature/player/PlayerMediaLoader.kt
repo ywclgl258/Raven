@@ -140,7 +140,6 @@ internal class PlayerMediaLoader(
         }
         if (normalizedTarget != session.activeTarget.value) {
             session.activeTarget.value = normalizedTarget
-            session.sideEffects.tryEmit(PlayerSideEffect.ActiveMediaChanged(normalizedTarget))
         }
 
         library.cacheDetailTags(args.siteId, resolvedMediaId, detail)

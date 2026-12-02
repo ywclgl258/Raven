@@ -6,11 +6,13 @@ import com.raven.app.core.model.ImageFavorite
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 
 /**
@@ -34,15 +36,17 @@ internal class ReaderBookmarkController(
 ) {
     fun observe() {
         if (isInvalidSiteId) return
+        val primaryBookmarks = repository.observePageBookmarks(siteId, mediaId)
+            .shareIn(scope, SharingStarted.WhileSubscribed(), replay = 1)
         scope.launch(dispatchers.main) {
-            repository.observePageBookmarks(siteId, mediaId).collectLatest { bookmarks ->
+            primaryBookmarks.collectLatest { bookmarks ->
                 update { it.copy(thumbnailPageBookmarks = bookmarks) }
             }
         }
         scope.launch(dispatchers.main) {
             uiState.map { it.displayMediaId }.distinctUntilChanged().collectLatest { id ->
                 combine(
-                    repository.observePageBookmarks(siteId, id),
+                    if (id == mediaId) primaryBookmarks else repository.observePageBookmarks(siteId, id),
                     repository.observeImageFavoritesForMedia(siteId, id),
                 ) { bookmarks, imageFavorites ->
                     Pair(bookmarks, imageFavorites.mapTo(linkedSetOf()) { it.pageIndex })

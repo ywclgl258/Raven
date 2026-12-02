@@ -212,6 +212,10 @@ class AudioWorkViewModelTest {
         assertEquals(0, fakeAudio.playCalls.last().startTrackIndex)
         assertEquals(0L, fakeAudio.playCalls.last().startPositionMs)
 
+        harness.historyRepository.clearWatchProgress(testAudioSite)
+        advanceUntilIdle()
+        assertEquals(null, vm.uiState.value.savedResume)
+
         collectUi.cancel()
     }
 

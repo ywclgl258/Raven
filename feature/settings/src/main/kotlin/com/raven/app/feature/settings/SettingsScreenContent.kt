@@ -2,12 +2,14 @@ package com.raven.app.feature.settings
 
 import android.provider.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.ThemeMode
 import java.io.File
+import kotlinx.coroutines.flow.flowOf
 
 @Composable
 fun SettingsScreenContent(
@@ -77,7 +79,8 @@ fun SettingsScreenContent(
     onSelectStartupDefaultSite, onChangeDefaultSpeed, onToggleStreamCache, onToggleSeekCache, onClearReadingCache,
     onToggleDownloadUnmeteredOnly, onSelectOfflineCleanup, onOpenDiagnostics, onRunLiveDiagnostics,
     onToggleAutoUpdateCheck, onManualCheckUpdate, onDownloadUpdate, onInstallUpdate, onDismissUpdateSheet,
-    onDismissFeedback, onClearStreamingAndSeekCaches, onClearImageCache, onClearAllCaches, onToggleBackgroundSync,
+    remember(uiState.feedbackMessage) { flowOf(uiState.feedbackMessage?.let { SettingsFeedback(0L, it) }) },
+    { onDismissFeedback() }, onClearStreamingAndSeekCaches, onClearImageCache, onClearAllCaches, onToggleBackgroundSync,
     onSeriesCacheCount, onToggleUpdateNotifications, onOpenNotificationSettings, onToggleBlockTagsGlobally,
     onToggleAutoplayVideo, onToggleBackgroundAudio, onToggleReaderTapZones, onToggleReaderShowStatusBar,
     onToggleReaderAutoSplit, onChangeReaderPrefetch, onChangeReaderMemoryBudget, onToggleIncognitoMode,

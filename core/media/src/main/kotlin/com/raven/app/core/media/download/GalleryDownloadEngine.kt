@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.reader.GalleryAudit
 import com.raven.app.core.media.reader.GalleryPageRepository
@@ -69,6 +70,7 @@ class GalleryDownloadEngine(
     private val retryTimerJobs = ConcurrentHashMap<String, Job>()
     private val maintenanceLock = Mutex()
     private val stateMutationLock = Mutex()
+    private val removingIds = mutableSetOf<String>()
 
     private val _changes = MutableStateFlow(0L)
     val changes: StateFlow<Long> = _changes.asStateFlow()
@@ -106,6 +108,7 @@ class GalleryDownloadEngine(
 
         val queuedItem = stateMutationLock.withLock {
             galleryPageRepository.checkDownloadsAllowed()
+            check(id !in removingIds) { "正在删除此图集，请稍后重试" }
             val previous = getTask(id)
             if (previous != null && (previous.status in ACTIVE_STATUSES || activeJobs.containsKey(id))) {
                 val existingSelection = previous.selectedPages.takeIf { it.isNotEmpty() }
@@ -162,17 +165,25 @@ class GalleryDownloadEngine(
     }
 
     suspend fun pause(id: String) = withContext(dispatchers.io) {
-        retryTimerJobs.remove(id)?.cancel()
-        updateIf(id, predicate = { it.status in ACTIVE_STATUSES }) { task ->
-            task.copy(
-                status = DownloadStatus.PAUSED,
-                errorCategory = null,
-                errorMessage = null,
-                retryAtEpochMs = null,
-                updatedAt = clockMs(),
-            )
+        pauseTask(id)
+    }
+
+    private suspend fun pauseTask(id: String, message: String? = null) {
+        val job = stateMutationLock.withLock {
+            if (id in removingIds) return
+            retryTimerJobs.remove(id)?.cancel()
+            updateIfLocked(id, predicate = { it.status in ACTIVE_STATUSES }) { task ->
+                task.copy(
+                    status = DownloadStatus.PAUSED,
+                    errorCategory = null,
+                    errorMessage = message,
+                    retryAtEpochMs = null,
+                    updatedAt = clockMs(),
+                )
+            }
+            activeJobs[id]?.also { it.cancel() }
         }
-        activeJobs[id]?.cancelAndJoin()
+        job?.join()
     }
 
     suspend fun resume(id: String): Boolean = withContext(dispatchers.io) {
@@ -210,17 +221,28 @@ class GalleryDownloadEngine(
 
     suspend fun remove(id: String, sourceRoot: String = "") = withContext(dispatchers.io + NonCancellable) {
         maintenanceLock.withLock {
-            val task = getTask(id) ?: return@withLock
-            retryTimerJobs.remove(id)?.cancel()
-            activeJobs[id]?.cancelAndJoin()
-            galleryPageRepository.removeDownload(
-                siteId = task.siteId,
-                mediaId = task.mediaId,
-                sourceRoot = sourceRoot,
-                knownRoot = task.localPath.orEmpty(),
-            )
-            downloadStateRepository.delete(id)
-            _changes.update { it + 1 }
+            val (task, job) = stateMutationLock.withLock {
+                val current = getTask(id)
+                if (current != null) {
+                    removingIds.add(id)
+                    retryTimerJobs.remove(id)?.cancel()
+                }
+                current to activeJobs[id]
+            }
+            if (task == null) return@withLock
+            try {
+                job?.cancelAndJoin()
+                galleryPageRepository.removeDownload(
+                    siteId = task.siteId,
+                    mediaId = task.mediaId,
+                    sourceRoot = sourceRoot,
+                    knownRoot = task.localPath.orEmpty(),
+                )
+                downloadStateRepository.delete(id)
+                _changes.update { it + 1 }
+            } finally {
+                stateMutationLock.withLock { removingIds.remove(id) }
+            }
         }
     }
 
@@ -350,30 +372,24 @@ class GalleryDownloadEngine(
     }
 
     suspend fun pauseForTimeout() = withContext(dispatchers.io + NonCancellable) {
-        val tasks = allTasks().filter { it.status in ACTIVE_STATUSES }
-        for (task in tasks) {
-            retryTimerJobs.remove(task.id)?.cancel()
-            activeJobs[task.id]?.cancel()
-            updateIf(task.id, predicate = { it.status in ACTIVE_STATUSES }) { current ->
-                current.copy(
-                    status = DownloadStatus.PAUSED,
-                    retryAtEpochMs = null,
-                    errorMessage = "系统后台下载时限已到，点击继续即可恢复",
-                    updatedAt = clockMs(),
-                )
-            }
+        allTasks().filter { it.status in ACTIVE_STATUSES }.forEach { task ->
+            pauseTask(task.id, message = "系统后台下载时限已到，点击继续即可恢复")
         }
     }
 
-    suspend fun hasPendingRunnable(): Boolean =
-        allTasks().any { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING }
+    suspend fun hasPendingRunnable(): Boolean = stateMutationLock.withLock {
+        allTasks().any { it.id !in removingIds && isRunnable(it) }
+    }
+
+    private fun isRunnable(task: DownloadItem): Boolean =
+        task.status == DownloadStatus.QUEUED || task.status == DownloadStatus.DOWNLOADING
 
     /**
      * Drains all active gallery writers while storage migration runs, restoring interrupted tasks
      * to `QUEUED` without touching user-paused tasks.
      */
     suspend fun <T> withWritersStopped(block: suspend () -> T): T = maintenanceLock.withLock {
-        val running = activeJobs.toMap()
+        val running = stateMutationLock.withLock { activeJobs.toMap() }
         for ((id, job) in running) {
             job.cancelAndJoin()
             updateIf(id, predicate = { it.status == DownloadStatus.DOWNLOADING }) {
@@ -389,10 +405,10 @@ class GalleryDownloadEngine(
      */
     suspend fun launchNext(workerScope: CoroutineScope): Job? {
         if (!canRun || activeJobs.isNotEmpty()) return null
-        val claimed = stateMutationLock.withLock {
+        val job = stateMutationLock.withLock {
             if (!canRun || activeJobs.isNotEmpty()) return@withLock null
             val candidate = allTasks()
-                .filter { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING }
+                .filter { it.id !in removingIds && isRunnable(it) }
                 .sortedWith(compareByDescending<DownloadItem> { it.priority }.thenBy { it.createdAt })
                 .firstOrNull() ?: return@withLock null
             val layout = galleryPageRepository.downloadLayout()
@@ -407,16 +423,14 @@ class GalleryDownloadEngine(
             )
             downloadStateRepository.upsert(started)
             _changes.update { it + 1 }
-            started to layout
-        } ?: return null
-
-        val (task, layout) = claimed
-        val job = workerScope.launch(start = CoroutineStart.LAZY) {
-            executeTask(task, layout)
+            val claimedJob = workerScope.launch(start = CoroutineStart.LAZY) {
+                executeTask(started, layout)
+            }
+            activeJobs[started.id] = claimedJob
+            claimedJob.invokeOnCompletion { activeJobs.remove(started.id, claimedJob) }
+            claimedJob
         }
-        activeJobs[task.id] = job
-        job.invokeOnCompletion { activeJobs.remove(task.id, job) }
-        job.start()
+        job?.start()
         return job
     }
 
@@ -426,6 +440,13 @@ class GalleryDownloadEngine(
         var stage = DownloadStage.PREPARING
         val mediaItem = task.toMediaItem()
         try {
+            val job = currentCoroutineContext()[Job]
+            val isCurrent = stateMutationLock.withLock {
+                canRun && task.id !in removingIds && activeJobs[task.id] === job &&
+                    getTask(task.id)?.status == DownloadStatus.DOWNLOADING
+            }
+            if (!isCurrent) return
+            currentCoroutineContext().ensureActive()
             val detail = retryTransient(task.id, stage) {
                 galleryPageRepository.prepareDownload(mediaItem, layout)
             }
@@ -437,7 +458,14 @@ class GalleryDownloadEngine(
             check(requestedPages.isNotEmpty() && requestedPages.all { it in 1..detail.pageCount }) {
                 "所选页码超出本图集范围 (1..${detail.pageCount})"
             }
-            val preferOriginal = runCatching { preferOriginalProvider(mediaItem) }.getOrDefault(false)
+            val preferOriginal = try {
+                preferOriginalProvider(mediaItem)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (error: Exception) {
+                RavenLog.w("GalleryDownloadEngine", "Unable to read image preference", error)
+                false
+            }
             val totalRequested = requestedPages.size
             var completedCount = 0
             var totalBytes = 0L
@@ -672,14 +700,23 @@ class GalleryDownloadEngine(
         predicate: (DownloadItem) -> Boolean,
         transform: (DownloadItem) -> DownloadItem,
     ): Boolean = stateMutationLock.withLock {
-        val current = getTask(id) ?: return@withLock false
-        if (!predicate(current)) return@withLock false
+        updateIfLocked(id, predicate, transform)
+    }
+
+    private suspend fun updateIfLocked(
+        id: String,
+        predicate: (DownloadItem) -> Boolean,
+        transform: (DownloadItem) -> DownloadItem,
+    ): Boolean {
+        if (id in removingIds) return false
+        val current = getTask(id) ?: return false
+        if (!predicate(current)) return false
         val updated = transform(current)
         if (updated != current) {
             downloadStateRepository.upsert(updated)
             _changes.update { it + 1 }
         }
-        true
+        return true
     }
 
     private fun writeCompletedSidecar(

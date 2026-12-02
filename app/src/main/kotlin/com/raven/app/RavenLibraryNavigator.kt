@@ -3,6 +3,7 @@ package com.raven.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.navigation.NavHostController
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.feature.library.LibraryNavigator
@@ -24,6 +25,18 @@ private class RavenLibraryNavigator(
     private val openSearchRoute: (String?, Boolean, SiteId?) -> Unit,
     private val navigateReaderRoute: (RavenRoute.Reader) -> Unit,
 ) : LibraryNavigator {
+    override suspend fun deliverQueueLaunch(item: MediaItem, offlineOnly: Boolean, queueToken: String): Boolean {
+        if (item.kind.isVideo) {
+            return hostActions.launchQueuedPlayer(
+                PlayerLaunchArgs.fromMediaItem(item, offlineOnly = offlineOnly || item.siteId.isLocal, queueToken = queueToken),
+            )
+        }
+        if (offlineOnly && item.kind.isAudio) return false
+        return hostActions.deliverQueuedMedia(item.siteId, item.id) {
+            openMedia(item, offlineOnly = offlineOnly, queueToken = queueToken)
+        }
+    }
+
     override fun openVideo(
         siteId: SiteId,
         mediaId: String,

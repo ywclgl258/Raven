@@ -13,6 +13,7 @@ import com.raven.app.feature.library.LibraryNavigator
 import com.raven.app.feature.player.PlayerLaunchArgs
 import com.raven.app.feature.reader.ReaderNavigator
 import com.raven.app.feature.reader.ReaderWindowSession
+import com.raven.app.feature.reader.openQueueItem
 
 internal class RavenReaderNavigator(
     private val navController: NavHostController,
@@ -81,6 +82,18 @@ internal class RavenReaderNavigator(
             ),
         ) {
             launchSingleTop = true
+        }
+    }
+
+    override suspend fun deliverQueueItem(item: MediaItem, queueToken: String, offlineOnly: Boolean): Boolean {
+        if (item.kind.isVideo) {
+            return hostActions.launchQueuedPlayer(
+                PlayerLaunchArgs.fromMediaItem(item, offlineOnly = offlineOnly, queueToken = queueToken),
+            )
+        }
+        if (offlineOnly && item.kind.isAudio) return false
+        return hostActions.deliverQueuedMedia(item.siteId, item.id) {
+            openQueueItem(item, queueToken = queueToken, offlineOnly = offlineOnly)
         }
     }
 

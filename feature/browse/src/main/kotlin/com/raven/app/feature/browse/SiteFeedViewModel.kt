@@ -114,6 +114,9 @@ class SiteFeedViewModel(
         .observe(
             preferencesRepository.settings, selectedSort, loader.state, blockedTermsRepository, historyRepository,
             shelfRepository, subscriptionRepository, mediaTagCacheRepository, tagDictionaryRepository,
+        ).observeFeedRequests(
+            combine(selectedSort, languageFlow, ::Pair).distinctUntilChanged(),
+            loader::loadIfNeeded, loader::stop,
         ).stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000L),
@@ -124,11 +127,6 @@ class SiteFeedViewModel(
         val targetSection = route.section?.trim()?.takeIf { it.isNotEmpty() && !it.equals("chapters", ignoreCase = true) }
         if (siteId != null && targetSection != null) {
             viewModelScope.launch { preferencesRepository.recordSectionOpen(siteId, targetSection) }
-        }
-        viewModelScope.launch {
-            combine(selectedSort, languageFlow) { sort, language -> sort to language }
-                .distinctUntilChanged()
-                .collect { (sort, language) -> loader.load(sort, language, isRefresh = false) }
         }
     }
 
@@ -162,7 +160,7 @@ class SiteFeedViewModel(
     fun createShelfAndAdd(name: String, item: MediaItem) = cards.shelves.createShelfAndAdd(name, item)
     fun toggleFavorite(item: MediaItem) { cards.media?.toggleFavorite(item) }
     fun downloadMedia(item: MediaItem) { cards.media?.download(item) }
-    fun clearActionMessage() { cards.media?.clearMessage() }
+    fun clearActionMessage(id: Long) { cards.media?.clearMessage(id) }
 
     /** Kept for signature compatibility; SiteFeed does not restore scroll anchors so disk writes are skipped. */
     @Suppress("UNUSED_PARAMETER")

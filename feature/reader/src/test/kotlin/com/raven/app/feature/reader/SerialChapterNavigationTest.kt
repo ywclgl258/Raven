@@ -65,7 +65,7 @@ class SerialChapterNavigationTest {
         )
         advanceUntilIdle()
 
-        viewModel.events.test {
+        viewModel.handledEvents().test {
             viewModel.onVisiblePagesChanged(anchorPage = 2, visiblePages = setOf(2))
             assertTrue(viewModel.navigateAdjacentPage(forward = true))
             assertTrue(viewModel.navigateAdjacentPage(forward = true))
@@ -105,7 +105,7 @@ class SerialChapterNavigationTest {
 
         assertEquals(chapters[0], viewModel.uiState.value.previousChapter)
         assertEquals(chapters[2], viewModel.uiState.value.nextChapter)
-        viewModel.events.test {
+        viewModel.handledEvents().test {
             viewModel.openPreviousChapter()
             advanceUntilIdle()
 
@@ -134,7 +134,7 @@ class SerialChapterNavigationTest {
         advanceUntilIdle()
         assertEquals(ReaderSheet.NONE, viewModel.uiState.value.activeSheet)
 
-        viewModel.events.test {
+        viewModel.handledEvents().test {
             viewModel.openSheet(ReaderSheet.CHAPTERS)
             viewModel.openChapter(chapters[2])
             advanceUntilIdle()
@@ -189,7 +189,7 @@ class SerialChapterNavigationTest {
         )
         advanceUntilIdle()
 
-        viewModel.events.test {
+        viewModel.handledEvents().test {
             viewModel.onVisiblePagesChanged(anchorPage = 1, visiblePages = setOf(1, 2))
             viewModel.onStripEndReached()
             advanceUntilIdle()
@@ -215,7 +215,7 @@ class SerialChapterNavigationTest {
         )
         advanceUntilIdle()
 
-        viewModel.events.test {
+        viewModel.handledEvents().test {
             viewModel.onVisiblePagesChanged(anchorPage = 1, visiblePages = setOf(1))
             assertTrue(viewModel.navigateAdjacentPage(forward = true))
             advanceUntilIdle()
@@ -327,7 +327,7 @@ class SerialChapterNavigationTest {
             assertTrue(viewModel.uiState.value.thumbnailPageBookmarks.isEmpty())
 
             val bookmark = bookmarks.single()
-            viewModel.events.test {
+            viewModel.handledEvents().test {
                 viewModel.jumpToPage(bookmark.page, bookmark.scrollOffsetPx, chapterId = bookmark.mediaId)
                 assertEquals(ReaderEvent.ScrollToPage(2, 320, chapters[1].id), awaitItem())
                 viewModel.jumpToPage(2)
@@ -365,19 +365,15 @@ class SerialChapterNavigationTest {
             )
             advanceUntilIdle()
 
-            viewModel.events.test {
-                viewModel.exportCurrentPage(ExportMode.SAVE_IMAGES)
-                advanceUntilIdle()
-                val event = awaitItem()
-                val prepared = when (event) {
-                    is ReaderEvent.RequestShareExport -> event.prepared
-                    is ReaderEvent.RequestSaveDocument -> event.prepared
-                    is ReaderEvent.RequestOpenDocumentTree -> event.prepared
-                    else -> error("unexpected event $event")
-                }
+            viewModel.exportCurrentPage(ExportMode.SAVE_IMAGES)
+            advanceUntilIdle()
+            val pending = viewModel.pendingCommands.value.single()
+            viewModel.handleCommand(pending.id) { event ->
+                val prepared = requireNotNull(event.preparedExport())
                 assertEquals(1, prepared.files.size)
-                cancelAndIgnoreRemainingEvents()
+                assertTrue(prepared.files.single().file.isFile)
             }
+            assertTrue(viewModel.pendingCommands.value.isEmpty())
         }
 
     @Test
@@ -664,7 +660,7 @@ class SerialChapterNavigationTest {
             assertEquals(parent.title, progress?.seriesTitle)
             assertEquals(parent.url, progress?.seriesUrl)
 
-            viewModel.events.test {
+            viewModel.handledEvents().test {
                 viewModel.openNextChapter()
                 advanceUntilIdle()
                 val event = awaitItem() as ReaderEvent.OpenChapter
@@ -722,7 +718,7 @@ class SerialChapterNavigationTest {
                 assertEquals(1, detailRequests.count { it == next.id })
                 assertTrue(reader.uiState.value.appendedChapters.isEmpty())
 
-                reader.events.test {
+                reader.handledEvents().test {
                     reader.onStripChapterPullReleased()
                     reader.onStripChapterPullReleased()
                     if (index == 0) {
@@ -753,7 +749,7 @@ class SerialChapterNavigationTest {
                 follow.copy(seenChapterIds = chapters.take(2).map { it.id }),
                 harness.seriesFollowDao.getOne(siteId.value, parent.seriesId),
             )
-            reader.events.test {
+            reader.handledEvents().test {
                 reader.onStripChapterPullReleased()
                 advanceUntilIdle()
                 expectNoEvents()
@@ -786,7 +782,7 @@ class SerialChapterNavigationTest {
         )
         advanceUntilIdle()
 
-        viewModel.events.test {
+        viewModel.handledEvents().test {
             val visible = mapOf(current.item.id to setOf(6))
             viewModel.onStripViewportProgress(current.item.id, 6, visible, 0, 2)
             advanceUntilIdle()
@@ -831,7 +827,7 @@ class SerialChapterNavigationTest {
         )
         advanceUntilIdle()
         viewModel.setReadingMode(ReaderMode.STRIP)
-        viewModel.events.test {
+        viewModel.handledEvents().test {
             viewModel.setSmoothStripScroll(true)
             viewModel.onStripEndReached()
             advanceUntilIdle()

@@ -89,7 +89,7 @@ internal fun WebDavAutoSync(uiState: BackupRestoreUiState, webDavActions: WebDav
     RavenGroupedSwitchRow(
         title = "自动上传加密备份",
         subtitle = if (uiState.webDavSaved && !uiState.webDavHasUnsavedChanges) {
-            "已保存配置下切换将即时生效；联网时定期备份本机变更，远端有未知版本时暂停上传。"
+            "切换将自动保存；联网时定期备份本机变更，远端有未知版本时暂停上传。"
         } else {
             "保存配置后，联网时定期备份本机变更。远端出现未知版本时暂停上传。"
         },

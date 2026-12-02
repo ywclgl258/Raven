@@ -11,6 +11,7 @@ import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReaderMode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 internal class ReaderSessionControllers(
@@ -19,14 +20,14 @@ internal class ReaderSessionControllers(
     route: RavenRoute.Reader,
     pageLoader: ReaderPageLoader,
     serialChapterLoader: SerialChapterLoader,
-    exportGateway: GalleryExportGateway,
+    private val exportGateway: GalleryExportGateway,
     historyRepository: HistoryRepository,
     bookmarkRepository: BookmarkRepository,
     preferencesRepository: PreferencesRepository,
     shelfRepository: ShelfRepository,
     playbackQueueStore: PlaybackQueueStore,
-    dispatchers: AppDispatchers,
-    persistenceScope: CoroutineScope?,
+    private val dispatchers: AppDispatchers,
+    private val persistenceScope: CoroutineScope?,
     random: Random,
     clock: () -> Long,
     resolveConcurrency: (Int) -> Int,
@@ -36,7 +37,7 @@ internal class ReaderSessionControllers(
 ) {
     val exporter = ReaderExportCoordinator(
         scope = scope, dispatchers = dispatchers, gateway = exportGateway, state = session.uiState,
-        update = session::update, emitEvent = { session.tryEmitEvent(it) }, notice = session::notice,
+        update = session::update, emitEvent = session::tryEmitEvent, notice = session::notice,
         mediaId = session.mediaId, supportsOriginalImages = session.supportsOriginalImages,
         pageLoader = pageLoader, offlineOnly = session.offlineOnly,
     )
@@ -69,7 +70,7 @@ internal class ReaderSessionControllers(
         siteId = session.siteId, mediaId = session.mediaId, routeUrl = route.url, isInvalidSiteId = session.isInvalidSiteId,
         historyRepository = historyRepository, subscriptionRepository = subscriptionRepository,
         dispatchers = dispatchers, viewModelScope = scope, persistenceScope = persistenceScope, clock = clock,
-        state = { session.state }, persistedIncognito = preferences::persistedIncognito, seriesFor = ::seriesForProgress,
+        state = { session.state }, preferencesRepository = preferencesRepository, seriesFor = ::seriesForProgress,
     )
     val chapters = ReaderSerialChapterController(
         scope = scope, dispatchers = dispatchers, route = route, siteId = session.siteId, mediaId = session.mediaId,
@@ -97,7 +98,7 @@ internal class ReaderSessionControllers(
         scope = scope, dispatchers = dispatchers, siteId = session.siteId, mediaId = session.mediaId,
         queueToken = route.queueToken, shelfRepository = shelfRepository, playbackQueueStore = playbackQueueStore,
         state = session.uiState, update = session::update, flushProgress = progress::flush,
-        emitEvent = { session.tryEmitEvent(it) },
+        emitEvent = session::tryEmitEvent, notice = session::notice,
     )
     val viewport = ReaderViewportController(session, pageBuffer, progress, queue, chapters)
     val navigation = ReaderPageNavigation(session, viewport, chapters)
@@ -165,6 +166,11 @@ internal class ReaderSessionControllers(
         autoPageLoop.cancel()
         chapters.cancel()
         exporter.cancel()
+        val abandoned = session.commands.close().mapNotNull(ReaderEvent::preparedExport)
+        val gateway = exportGateway
+        if (abandoned.isNotEmpty()) persistenceScope?.launch(dispatchers.io) {
+            abandoned.forEach { gateway.discard(it) }
+        }
         progress.cancel()
         scrubPreview.cancel()
         pageBuffer.close()

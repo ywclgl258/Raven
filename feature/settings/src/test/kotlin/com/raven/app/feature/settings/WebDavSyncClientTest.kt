@@ -8,6 +8,7 @@ import com.raven.app.core.database.entity.FavoriteEntity
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.network.ApplicationScope
 import com.raven.app.core.security.BackupCodec
 import com.raven.app.core.security.BackupValidator
 import com.raven.app.core.security.InMemoryVaultStorage
@@ -17,10 +18,15 @@ import com.raven.app.core.security.WebDavConfig
 import com.raven.app.core.security.WebDavCredentialStore
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
@@ -787,11 +793,74 @@ class WebDavSyncClientTest {
         assertFalse(vm.uiState.value.webDavAutoSyncConflict)
     }
 
+    @Test
+    fun `leaving the page while the sync lock is held still persists disabling auto upload`() = runTest {
+        val db = FakeDatabaseBundle()
+        val registry = createTestSiteRegistry()
+        val validator = BackupValidator(registry)
+        val codec = BackupCodec(validator, registry)
+        val store = WebDavCredentialStore(passthroughCipher(), InMemoryVaultStorage())
+        store.save(baseConfig.copy(autoSyncEnabled = true))
+        val remote = TestDavResource()
+        val application = ApplicationScope(mainDispatcherRule.appDispatchers)
+        val page = CoroutineScope(mainDispatcherRule.dispatcher)
+        try {
+            val webDav = newClient(db, codec, validator, remote.client, autoSyncScope = application)
+            val state = kotlinx.coroutines.flow.MutableStateFlow(BackupRestoreUiState())
+            val config = WebDavBackupConfigController(
+                page, state, mainDispatcherRule.appDispatchers, store, webDav, db.preferencesRepository, {},
+            )
+            config.load()
+            advanceUntilIdle()
+            assertTrue(state.value.webDavAutoSyncEnabled)
+
+            val unlock = CompletableDeferred<Unit>()
+            val hold = launch { webDav.withSyncLock { unlock.await() } }
+            runCurrent()
+            config.updateAutoSyncEnabled(false)
+            runCurrent()
+            assertTrue(state.value.isWebDavBusy)
+            assertTrue(state.value.webDavAutoSyncEnabled)
+            assertTrue(checkNotNull(store.load()).autoSyncEnabled)
+            page.cancel()
+            unlock.complete(Unit)
+            hold.join()
+
+            webDav.runAutoSync(store)
+            assertFalse(checkNotNull(store.load()).autoSyncEnabled)
+            assertEquals(0, remote.requests)
+        } finally {
+            page.cancel()
+            application.cancel()
+        }
+    }
+
+    @Test
+    fun `successful conditional PUT without a verifiable ETag keeps the persisted conflict visible`() = runTest {
+        val db = FakeDatabaseBundle()
+        val registry = createTestSiteRegistry()
+        val validator = BackupValidator(registry)
+        val codec = BackupCodec(validator, registry)
+        val store = WebDavCredentialStore(passthroughCipher(), InMemoryVaultStorage())
+        store.save(baseConfig.copy(autoSyncEnabled = true))
+        val remote = TestDavResource().apply { includeRevision = false }
+        val client = newClient(db, codec, validator, remote.client)
+        val vm = createViewModel(db, codec, validator, client, store)
+        advanceUntilIdle()
+        vm.pushWebDavBackup()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.webDavError)
+        assertNotNull(vm.uiState.value.webDavStatusMessage)
+        assertTrue(db.preferencesRepository.currentSettings().webDavAutoSync.hasConflict)
+        assertTrue(vm.uiState.value.webDavAutoSyncConflict)
+    }
+
     private inner class TestDavResource {
         private var bytes: ByteArray? = null
         var etag: String? = null
         var headStatus: Int? = null
         var putStatus: Int? = null
+        var includeRevision = true
         var requests = 0
             private set
         val preconditions = mutableListOf<String?>()
@@ -806,8 +875,9 @@ class WebDavSyncClientTest {
                         etag?.let { header("ETag", it) }
                     }.build()
                 }
-                "GET" -> bytesResponse(request, requireNotNull(bytes)).newBuilder()
-                    .header("ETag", requireNotNull(etag)).build()
+                "GET" -> bytesResponse(request, requireNotNull(bytes)).newBuilder().apply {
+                    if (includeRevision) header("ETag", requireNotNull(etag))
+                }.build()
                 "PUT" -> {
                     val ifNoneMatch = request.header("If-None-Match")
                     val ifMatch = request.header("If-Match")
@@ -821,7 +891,9 @@ class WebDavSyncClientTest {
                     bytes = body.readByteArray()
                     val nextEtag = "\"revision-${preconditions.size}\""
                     etag = nextEtag
-                    emptyResponse(request, 201, "Created").newBuilder().header("ETag", nextEtag).build()
+                    emptyResponse(request, 201, "Created").newBuilder().apply {
+                        if (includeRevision) header("ETag", nextEtag)
+                    }.build()
                 }
                 else -> error("Unexpected method ${request.method}")
             }
@@ -838,6 +910,7 @@ class WebDavSyncClientTest {
         validator: BackupValidator,
         http: OkHttpClient,
         clockMs: () -> Long = System::currentTimeMillis,
+        autoSyncScope: CoroutineScope? = null,
     ): WebDavSyncClient = WebDavSyncClient(
         apiClient = http,
         backupDataRepository = db.backupDataRepository,
@@ -847,6 +920,7 @@ class WebDavSyncClientTest {
         appInfo = testAppInfo,
         dispatchers = mainDispatcherRule.appDispatchers,
         clockMs = clockMs,
+        autoSyncScope = autoSyncScope,
     )
 
     private fun createViewModel(
@@ -854,6 +928,7 @@ class WebDavSyncClientTest {
         codec: BackupCodec,
         validator: BackupValidator,
         client: WebDavSyncClient,
+        store: WebDavCredentialStore? = null,
     ): BackupRestoreViewModel = BackupRestoreViewModel(
         backupDataRepository = db.backupDataRepository,
         backupCodec = codec,
@@ -862,6 +937,7 @@ class WebDavSyncClientTest {
         appInfo = testAppInfo,
         dispatchers = mainDispatcherRule.appDispatchers,
         webDavSyncClient = client,
+        webDavCredentialStore = store,
         preferencesRepository = db.preferencesRepository,
     )
 

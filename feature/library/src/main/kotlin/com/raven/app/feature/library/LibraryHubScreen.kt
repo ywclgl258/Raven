@@ -1,6 +1,7 @@
 package com.raven.app.feature.library
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -79,7 +80,11 @@ fun LibraryHubScreen(
         parameters = { parametersOf(FavoritesParams(siteId)) },
     ),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val cachedState by viewModel.uiState.collectAsStateWithLifecycle()
+    val visibility by viewModel.visibility.collectAsState(initial = viewModel.currentVisibility())
+    // The render guard is still active while the lifecycle-gated content collector is stopped.
+    val uiState = if (cachedState.visibility == visibility && visibility == viewModel.currentVisibility()) cachedState
+    else LibraryHubUiState(selectedTab = cachedState.selectedTab)
 
     LaunchedEffect(initialTab, siteId?.value) {
         val resolved = when (initialTab) {
@@ -169,18 +174,18 @@ fun LibraryHubScreenContent(
                 navigator = navigator,
                 onDismissMessage = onDismissMessage,
                 onCreateShelf = { controls.showCreateShelfSheet = true },
-                onEditShelf = { controls.editingShelf = it },
+                onEditShelf = { controls.editingShelfId = it.id },
                 onToggleShelfPinned = onToggleShelfPinned,
-                onDeleteShelf = { controls.deletingShelf = it },
+                onDeleteShelf = { controls.deletingShelfId = it.id },
                 onCreateSmartShelf = { controls.showCreateSmartShelfSheet = true },
-                onEditSmartShelf = { controls.editingSmartShelf = it },
-                onDeleteSmartShelf = { controls.deletingSmartShelf = it },
+                onEditSmartShelf = { controls.editingSmartShelfId = it.id },
+                onDeleteSmartShelf = { controls.deletingSmartShelfId = it.id },
             )
         },
     )
 
     // Create / Edit Custom Shelf Sheet
-    ShelfHubCustomDialogs(onCreateShelf, onUpdateShelf, onDeleteShelf, controls)
+    ShelfHubCustomDialogs(uiState, onCreateShelf, onUpdateShelf, onDeleteShelf, controls)
 
     // Create / Edit Smart Shelf Sheet (single-screen)
     ShelfHubSmartDialogs(uiState, onSaveSmartShelf, onDeleteSmartShelf, siteId, controls)

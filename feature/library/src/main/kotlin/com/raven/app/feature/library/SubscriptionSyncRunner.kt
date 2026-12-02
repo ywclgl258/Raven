@@ -24,12 +24,7 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -207,54 +202,34 @@ open class SubscriptionSyncRunner(
         }
         val unreadTagSources = unreadBySourceKind[InboxSourceKind.TAG_SUBSCRIPTION].orEmpty()
         val unreadSeriesSources = unreadBySourceKind[InboxSourceKind.SERIES_FOLLOW].orEmpty()
-        val semaphore = Semaphore(MAX_CONCURRENT_CHECKS)
-
-        val outcomes = coroutineScope {
-            val tagJobs = allSubs.map { sub ->
+        val checks = buildList<Pair<String, suspend () -> SourceCheckOutcome>> {
+            allSubs.forEach { sub ->
                 val sourceId = subscriptionSourceId(sub)
-                val hasUnread = sourceId in unreadTagSources
-                async(dispatchers.io) {
-                    semaphore.withPermit {
-                        onSourceStarted(sourceId)
-                        val outcome = if (shouldSkipTagSubscription(sub, hasUnread, clockMs(), forceRefresh)) {
-                            SourceCheckOutcome(sourceId = sourceId, skipped = true)
-                        } else {
-                            refreshTagSubscription(sub, settings, blockedBySite, cachedTags)
-                        }
-                        onSourceFinished(sourceId, outcome)
-                        outcome
+                add(sourceId to {
+                    if (shouldSkipTagSubscription(sub, sourceId in unreadTagSources, clockMs(), forceRefresh)) {
+                        SourceCheckOutcome(sourceId = sourceId, skipped = true)
+                    } else {
+                        checkTag(sub, settings, blockedBySite, cachedTags)
                     }
-                }
+                })
             }
-            val savedJobs = allSaved.map { saved ->
-                val sourceId = saved.id
-                async(dispatchers.io) {
-                    semaphore.withPermit {
-                        onSourceStarted(sourceId)
-                        val outcome = refreshSavedSearch(saved, settings, blockedBySite, cachedTags)
-                        onSourceFinished(sourceId, outcome)
-                        outcome
+            allSaved.forEach { saved ->
+                add(saved.id to {
+                    seriesFollowRunner.checks.run(InboxSourceKind.SAVED_SEARCH, saved.id) {
+                        refreshSavedSearch(saved, settings, blockedBySite, cachedTags)
                     }
-                }
+                })
             }
-            val seriesJobs = allSeries.map { follow ->
-                val sourceId = SeriesFollowSyncRunner.sourceId(follow)
+            allSeries.forEach { follow ->
                 val inboxSourceId = "${follow.siteId.value}:${follow.seriesId}"
-                val hasUnread = inboxSourceId in unreadSeriesSources
-                async(dispatchers.io) {
-                    semaphore.withPermit {
-                        onSourceStarted(sourceId)
-                        val outcome = seriesFollowRunner.syncFollow(
-                            follow = follow,
-                            forceRefresh = forceRefresh,
-                            hasUnread = hasUnread,
-                        )
-                        onSourceFinished(sourceId, outcome)
-                        outcome
-                    }
-                }
+                add(SeriesFollowSyncRunner.sourceId(follow) to {
+                    seriesFollowRunner.syncFollow(follow, forceRefresh, inboxSourceId in unreadSeriesSources)
+                })
             }
-            (tagJobs + savedJobs + seriesJobs).awaitAll()
+        }
+        val outcomes = checks.mapSubscriptionChecks { (sourceId, check) ->
+            onSourceStarted(sourceId)
+            check().also { onSourceFinished(sourceId, it) }
         }
 
         SubscriptionSyncSummary(
@@ -270,7 +245,7 @@ open class SubscriptionSyncRunner(
         val settings = preferencesRepository.currentSettings()
         val blockedBySite = blockedTermsRepository.observeAllGrouped().first()
         val cachedTags = mediaTagCacheRepository?.observeAllTags()?.first().orEmpty()
-        refreshTagSubscription(sub, settings, blockedBySite, cachedTags)
+        checkTag(sub, settings, blockedBySite, cachedTags)
     }
 
     /**
@@ -297,24 +272,16 @@ open class SubscriptionSyncRunner(
                 .map { it.sourceId }
                 .toHashSet()
         }
-        val semaphore = Semaphore(MAX_CONCURRENT_CHECKS)
-
-        val outcomes = coroutineScope {
-            subs.map { sub ->
-                val sourceId = subscriptionSourceId(sub)
-                async(dispatchers.io) {
-                    semaphore.withPermit {
-                        onSourceStarted(sourceId)
-                        val outcome = if (shouldSkipTagSubscription(sub, sourceId in unreadTagSources, clockMs(), forceRefresh)) {
-                            SourceCheckOutcome(sourceId = sourceId, skipped = true)
-                        } else {
-                            refreshTagSubscription(sub, settings, blockedBySite, cachedTags)
-                        }
-                        onSourceFinished(sourceId, outcome)
-                        outcome
-                    }
-                }
-            }.awaitAll()
+        val outcomes = subs.mapSubscriptionChecks { sub ->
+            val sourceId = subscriptionSourceId(sub)
+            onSourceStarted(sourceId)
+            val outcome = if (shouldSkipTagSubscription(sub, sourceId in unreadTagSources, clockMs(), forceRefresh)) {
+                SourceCheckOutcome(sourceId = sourceId, skipped = true)
+            } else {
+                checkTag(sub, settings, blockedBySite, cachedTags)
+            }
+            onSourceFinished(sourceId, outcome)
+            outcome
         }
 
         SubscriptionSyncSummary(
@@ -324,6 +291,15 @@ open class SubscriptionSyncRunner(
             failedSourceCount = outcomes.count { it.failed },
             skippedSourceCount = outcomes.count { it.skipped },
         )
+    }
+
+    private suspend fun checkTag(
+        sub: TagSubscription,
+        settings: AppSettings,
+        blockedBySite: Map<SiteId, List<String>>,
+        cachedTags: Map<String, List<TagRef>>,
+    ): SourceCheckOutcome = seriesFollowRunner.checks.run(InboxSourceKind.TAG_SUBSCRIPTION, subscriptionSourceId(sub)) {
+        refreshTagSubscription(sub, settings, blockedBySite, cachedTags)
     }
 
     private suspend fun refreshTagSubscription(

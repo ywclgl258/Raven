@@ -10,10 +10,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
@@ -25,7 +28,6 @@ import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.media.playback.AudioPlaybackController
-import com.raven.app.core.media.playback.AudioPlaybackState
 import com.raven.app.core.model.RavenRoute
 import org.koin.compose.koinInject
 
@@ -40,26 +42,35 @@ private const val AUDIO_MINI_BAR_MOTION_BOOST_MS = 420L
 fun AudioMiniBar(
     visible: Boolean,
     onOpen: (RavenRoute.AudioWork) -> Unit,
+    modifier: Modifier = Modifier,
     applyNavigationBarsPadding: Boolean = false,
 ) {
     val controller = koinInject<AudioPlaybackController>()
     val privateLibrary = koinInject<PrivateLibraryAccess>()
-    val snapshot by controller.state.collectAsStateWithLifecycle()
-    val visibility by remember(privateLibrary) { privateLibrary.observe() }
+    val playback = controller.state.collectAsStateWithLifecycle()
+    val visibility = remember(privateLibrary) { privateLibrary.observe() }
         .collectAsStateWithLifecycle(initialValue = privateLibrary.snapshot())
     val motionReduced = LocalMotionReduced.current
-    val allowedSnapshot = snapshot?.takeIf { state ->
-        visibility?.allowsMedia(state.siteId, state.mediaId) == true
+    val presentation by remember(playback, visibility) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val policy = visibility.value
+            playback.value?.takeIf { policy?.allowsMedia(it.siteId, it.mediaId) == true }
+                ?.toMiniBarPresentation()
+        }
     }
-    var lastVisibleSnapshot by remember { mutableStateOf<AudioPlaybackState?>(null) }
-    if (allowedSnapshot != null) {
-        lastVisibleSnapshot = allowedSnapshot
-    } else if (visibility != null && snapshot != null) {
-        // Privacy lock just engaged; drop cached metadata immediately so exit animation cannot expose it.
-        lastVisibleSnapshot = null
+    val playbackStopped by remember(playback) {
+        derivedStateOf(structuralEqualityPolicy()) { playback.value == null }
     }
-    val renderSnapshot = allowedSnapshot ?: lastVisibleSnapshot
-    val isShown = visible && allowedSnapshot != null
+    var lastVisiblePresentation by remember { mutableStateOf<AudioMiniBarPresentation?>(null) }
+    // Keep the exit animation after stopping, while still applying the current visibility policy.
+    val exitPresentation = if (presentation == null && playbackStopped) {
+        lastVisiblePresentation?.takeIf { visibility.value?.allowsMedia(it.siteId, it.mediaId) == true }
+    } else {
+        null
+    }
+    val renderPresentation = presentation ?: exitPresentation
+    SideEffect { lastVisiblePresentation = renderPresentation }
+    val isShown = visible && presentation != null
     val transitionBoost = rememberRavenMotionBoost(
         trigger = isShown,
         durationMillis = AUDIO_MINI_BAR_MOTION_BOOST_MS,
@@ -67,13 +78,13 @@ fun AudioMiniBar(
 
     AnimatedVisibility(
         visible = isShown,
-        modifier = Modifier.ravenMotionFrameRate(active = transitionBoost),
+        modifier = modifier.ravenMotionFrameRate(active = transitionBoost),
         enter = audioMiniBarEnterTransition(motionReduced),
         exit = audioMiniBarExitTransition(motionReduced),
     ) {
-        when (val playback = renderSnapshot) {
-            null -> Unit
-            else -> AudioMiniBarCapsule(
+        if (renderPresentation != null) {
+            AudioMiniBarCapsule(
+                presentation = renderPresentation,
                 playback = playback,
                 applyNavigationBarsPadding = applyNavigationBarsPadding,
                 onOpen = onOpen,

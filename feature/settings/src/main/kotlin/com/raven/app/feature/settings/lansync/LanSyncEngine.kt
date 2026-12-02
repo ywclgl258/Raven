@@ -11,16 +11,11 @@ import com.raven.app.core.security.LanSyncSessionKeys
 import com.raven.app.core.security.LanSyncTrustStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
-import java.io.IOException
 import java.net.InetSocketAddress
-import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
 
@@ -76,18 +71,13 @@ class LanSyncServer(
     private val media: LanMediaCatalog? = null,
 ) {
     private val stateLock = Any()
-    private var serverSocket: ServerSocket? = null
-    private var acceptJob: Job? = null
+    private val listener = LanSyncListener(dispatchers.io)
     private var activePin: String = LanSyncCrypto.generatePairingPin(random)
     private val failedPinAttemptTimestamps = ArrayDeque<Long>()
 
-    fun isRunning(): Boolean = synchronized(stateLock) {
-        serverSocket?.isClosed == false && acceptJob?.isActive == true
-    }
+    fun isRunning(): Boolean = listener.isRunning()
 
-    fun listeningPort(): Int = synchronized(stateLock) {
-        serverSocket?.localPort ?: 0
-    }
+    fun listeningPort(): Int = listener.listeningPort()
 
     fun currentPin(): String = synchronized(stateLock) { activePin }
 
@@ -102,55 +92,11 @@ class LanSyncServer(
         scope: CoroutineScope,
         onIncomingEvent: (LanSyncIncomingEvent) -> Unit = {},
         onPinRotated: (String) -> Unit = {},
-    ): Int {
-        stop()
-        val socket = withContext(dispatchers.io) {
-            try {
-                ServerSocket(LanSyncConstants.DEFAULT_TCP_PORT).apply {
-                    reuseAddress = true
-                }
-            } catch (_: IOException) {
-                ServerSocket(0).apply {
-                    reuseAddress = true
-                }
-            }
-        }
-        val port = socket.localPort
-        val job = scope.launch(dispatchers.io) {
-            while (isActive && !socket.isClosed) {
-                val clientSocket = try {
-                    socket.accept()
-                } catch (_: IOException) {
-                    break
-                }
-                launch(dispatchers.io) {
-                    handleConnection(
-                        socket = clientSocket,
-                        onIncomingEvent = onIncomingEvent,
-                        onPinRotated = onPinRotated,
-                    )
-                }
-            }
-        }
-        synchronized(stateLock) {
-            serverSocket = socket
-            acceptJob = job
-        }
-        return port
+    ): Int = listener.start(scope) { socket ->
+        handleConnection(socket, onIncomingEvent, onPinRotated)
     }
 
-    fun stop() {
-        val socketToClose: ServerSocket?
-        val jobToCancel: Job?
-        synchronized(stateLock) {
-            socketToClose = serverSocket
-            jobToCancel = acceptJob
-            serverSocket = null
-            acceptJob = null
-        }
-        runCatching { socketToClose?.close() }
-        jobToCancel?.cancel()
-    }
+    fun stop() = listener.stop()
 
     private suspend fun handleConnection(
         socket: Socket,

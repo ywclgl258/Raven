@@ -17,6 +17,9 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -568,19 +571,30 @@ class ReaderViewModelTest {
         val shelfItem = harness.shelfItemDao.getOne(Shelf.WATCH_LATER_ID, SiteId.NHENTAI.value, "q-1")
         assertTrue(shelfItem?.completed == true)
 
-        // Advancing emits OpenNextQueueItem and updates PlaybackQueueStore
-        viewModel.events.test {
-            assertTrue(viewModel.advanceQueue())
-            val event = awaitItem() as ReaderEvent.OpenNextQueueItem
-            assertEquals("q-2", event.nextItem.id)
-            assertEquals("q-2", harness.playbackQueueStore.snapshot()?.currentItem?.id)
-
-            // Rollback restores previous head cleanly if UI navigation fails
-            viewModel.rollbackQueueAdvance(event.previous, event.replacement)
-            assertEquals("q-1", harness.playbackQueueStore.snapshot()?.currentItem?.id)
-            assertTrue(viewModel.uiState.value.showQueueNextCard)
-            cancelAndIgnoreRemainingEvents()
+        assertTrue(viewModel.advanceQueue())
+        assertEquals("q-1", harness.playbackQueueStore.snapshot()?.currentItem?.id)
+        val pending = viewModel.pendingCommands.value.single()
+        val interruptedHost = launch {
+            viewModel.handleCommand(pending.id) { command ->
+                viewModel.openQueuedItem(command as ReaderEvent.OpenNextQueueItem) { awaitCancellation() }
+            }
         }
+        runCurrent()
+        assertEquals("q-2", harness.playbackQueueStore.snapshot()?.currentItem?.id)
+        interruptedHost.cancelAndJoin()
+        assertEquals("q-1", harness.playbackQueueStore.snapshot()?.currentItem?.id)
+        assertEquals(pending.id, viewModel.pendingCommands.value.single().id)
+        viewModel.handleCommand(pending.id) { command ->
+            val event = command as ReaderEvent.OpenNextQueueItem
+            assertEquals("q-2", event.nextItem.id)
+            viewModel.openQueuedItem(event) {
+                assertEquals("q-2", harness.playbackQueueStore.snapshot()?.currentItem?.id)
+                false
+            }
+        }
+        assertEquals("q-1", harness.playbackQueueStore.snapshot()?.currentItem?.id)
+        assertTrue(viewModel.uiState.value.showQueueNextCard)
+        assertTrue(viewModel.pendingCommands.value.isEmpty())
     }
 
     @Test

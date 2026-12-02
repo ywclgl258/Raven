@@ -42,11 +42,16 @@ private val preparedExportSaver = listSaver<PreparedExport?, String>(
     },
 )
 
+internal class ExportDocumentPicker(
+    val isBusy: () -> Boolean,
+    val launch: (PreparedExport, Boolean) -> Unit,
+)
+
 /** Registration belongs to the navigation entry so Android can redeliver its result after recreation. */
 @Composable
 internal fun rememberExportDocumentPicker(
     onResult: (PreparedExport, Uri?, Boolean) -> Unit,
-): (PreparedExport, Boolean) -> Unit {
+): ExportDocumentPicker {
     var pending by rememberSaveable(stateSaver = preparedExportSaver) { mutableStateOf<PreparedExport?>(null) }
     fun finish(uri: Uri?, tree: Boolean) {
         val export = pending ?: return
@@ -59,7 +64,7 @@ internal fun rememberExportDocumentPicker(
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         finish(uri, true)
     }
-    return { prepared, tree ->
+    return ExportDocumentPicker(isBusy = { pending != null }) { prepared, tree ->
         pending = prepared
         try {
             if (tree) {
@@ -78,6 +83,9 @@ internal fun rememberExportDocumentPicker(
             }
         } catch (_: ActivityNotFoundException) {
             finish(null, tree)
+        } catch (error: Exception) {
+            pending = null
+            throw error
         }
     }
 }

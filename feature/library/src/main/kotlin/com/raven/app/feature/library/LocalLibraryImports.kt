@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class LocalLibraryImports(
     private val scope: CoroutineScope,
@@ -41,12 +42,12 @@ internal class LocalLibraryImports(
         startMessage: String,
         action: suspend () -> MediaItem,
     ) {
-        if (state().isImporting) return
+        if (importJob?.isActive == true || state().isImporting) return
         retryImportAction = action
-        importJob = scope.launch(dispatchers.io) {
-            updateState { LocalImportState(isImporting = true, progressMessage = startMessage) }
+        updateState { LocalImportState(isImporting = true, progressMessage = startMessage) }
+        importJob = scope.launch {
             try {
-                val item = action()
+                val item = withContext(dispatchers.io) { action() }
                 retryImportAction = null
                 refreshStorageInfo()
                 updateState { LocalImportState(lastMessage = "已导入「${item.title}」") }
@@ -67,7 +68,6 @@ internal class LocalLibraryImports(
 
     fun cancelImport() {
         importJob?.cancel()
-        importJob = null
     }
 
     fun retryImport() {

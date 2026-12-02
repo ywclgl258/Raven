@@ -31,7 +31,7 @@ internal class DownloadsGroupActions(
     fun setGroup(id: String, groupName: String) {
         val trimmed = groupName.trim()
         scope.launch(dispatchers.io) {
-            runCatching { downloadGateway.setGroup(id, trimmed) }
+            libraryActionResult { downloadGateway.setGroup(id, trimmed) }
                 .onSuccess {
                     controls.update {
                         it.copy(message = if (trimmed.isEmpty()) "已清除下载分组" else "已归入分组「$trimmed」")
@@ -96,7 +96,7 @@ internal class DownloadsGroupActions(
         onCommitted: () -> Unit = {},
     ) {
         scope.launch(dispatchers.io) {
-            runCatching { downloadGateway.setGroupForItems(ids, groupName) }
+            libraryActionResult { downloadGateway.setGroupForItems(ids, groupName) }
                 .onSuccess {
                     onCommitted()
                     controls.update { it.copy(message = successMessage) }

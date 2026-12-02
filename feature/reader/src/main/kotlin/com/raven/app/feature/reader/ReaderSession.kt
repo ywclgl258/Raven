@@ -7,11 +7,20 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+
+internal inline fun <T> readerResult(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (error: Exception) {
+    Result.failure(error)
+}
 
 internal class ReaderSession(
     route: RavenRoute.Reader,
@@ -54,9 +63,14 @@ internal class ReaderSession(
     private val mutableEvents = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 8)
     val events = mutableEvents.asSharedFlow()
 
+    val commands = ReaderPendingCommands<ReaderEvent>()
+
     fun update(transform: (ReaderUiState) -> ReaderUiState) = mutableState.update(transform)
-    suspend fun emitEvent(event: ReaderEvent) = mutableEvents.emit(event)
-    fun tryEmitEvent(event: ReaderEvent) = mutableEvents.tryEmit(event)
+    suspend fun emitEvent(event: ReaderEvent) {
+        if (event is ReaderEvent.ScrollToPage) mutableEvents.emit(event) else commands.publish(event)
+    }
+    fun tryEmitEvent(event: ReaderEvent): Boolean =
+        if (event is ReaderEvent.ScrollToPage) mutableEvents.tryEmit(event) else commands.publish(event)
     fun notice(message: String) = update { it.copy(snackbarMessage = message) }
 
     fun protectOpenDownloads(activeReaderSessions: ActiveReaderSessions?): () -> Unit = activeReaderSessions?.register {

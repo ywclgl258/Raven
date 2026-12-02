@@ -125,7 +125,9 @@ class HistoryViewModel(
             var removed = 0
             var failed = 0
             for (entry in targets) {
-                runCatching { historyRepository.deleteEntry(entry) }.onSuccess { removed++ }.onFailure { failed++ }
+                libraryActionResult { historyRepository.deleteEntry(entry) }
+                    .onSuccess { removed++ }
+                    .onFailure { failed++ }
             }
             controls.update {
                 it.copy(
@@ -183,7 +185,7 @@ class HistoryViewModel(
     fun createShelfAndAddEntries(shelfName: String, entries: List<HistoryEntryUi>) {
         if (entries.isEmpty()) return
         viewModelScope.launch(dispatchers.io) {
-            runCatching {
+            libraryActionResult {
                 val created = shelfRepository.createShelf(name = shelfName)
                 val added = shelfRepository.addItems(
                     shelfId = created.id,

@@ -4,11 +4,15 @@ import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import com.raven.app.core.media.download.VideoDownloadService
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.player.PlayerLaunchArgs
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 
 internal class MainLaunchRequests {
@@ -58,6 +62,20 @@ internal class MainLaunchRequests {
 internal fun SiteRegistry.sharedLinkPrompt(text: String): SharedLinkPrompt {
     val matched = resolveLinkFromText(text)
     return SharedLinkPrompt(rawText = text, plugin = matched?.first, resolved = matched?.second)
+}
+
+internal suspend fun MainActivity.deliverMediaWhenResumed(
+    siteId: SiteId,
+    mediaId: String,
+    open: () -> Unit,
+): Boolean {
+    val visible = privateLibrary.current().allowsMedia(siteId, mediaId)
+    currentCoroutineContext().ensureActive()
+    if (!visible || isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return false
+    val lock = appLockCoordinator.state.value
+    if (!lock.lockInitialized || lock.isLocked) return false
+    open()
+    return true
 }
 
 internal suspend fun MainActivity.openLauncherShortcut(shortcut: LauncherShortcut) {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -13,13 +14,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelfFilterSpec
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -36,21 +40,13 @@ fun ShelfDetailScreen(
         parameters = { parametersOf(ShelfDetailTarget.Custom(shelfId)) },
     ),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState = visibleShelfDetailState(viewModel)
 
     LaunchedEffect(uiState.deleted) {
         if (uiState.deleted) navigator.navigateBack()
     }
 
-    LaunchedEffect(uiState.pendingLaunch) {
-        val launch = uiState.pendingLaunch ?: return@LaunchedEffect
-        viewModel.consumeLaunchEvent()
-        navigator.openMedia(
-            item = launch.firstItem,
-            offlineOnly = launch.offlineOnly,
-            queueToken = launch.queueToken,
-        )
-    }
+    ShelfQueueLaunchEffect(uiState.pendingLaunch, viewModel, navigator)
 
     ShelfDetailScreenBody(
         uiState = uiState,
@@ -145,4 +141,22 @@ internal fun ShelfDetailScreenBody(
     ShelfDetailEditSheets(
         uiState, onSaveCustomMetadata, onSaveSmartMetadata, onDeleteShelf, controls,
     )
+}
+
+@Composable
+internal fun visibleShelfDetailState(viewModel: ShelfDetailViewModel): ShelfDetailUiState {
+    val cached by viewModel.uiState.collectAsStateWithLifecycle()
+    val visibility by viewModel.visibility.collectAsState(initial = viewModel.currentVisibility())
+    return if (cached.visibility == visibility && visibility == viewModel.currentVisibility()) cached
+    else ShelfDetailUiState(isSmartShelf = cached.isSmartShelf, filterState = cached.filterState)
+}
+
+@Composable
+internal fun ShelfQueueLaunchEffect(event: ShelfQueueLaunchEvent?, viewModel: ShelfDetailViewModel, navigator: LibraryNavigator) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, viewModel, navigator, event) {
+        if (event != null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.deliverLaunch(event, navigator)
+        }
+    }
 }

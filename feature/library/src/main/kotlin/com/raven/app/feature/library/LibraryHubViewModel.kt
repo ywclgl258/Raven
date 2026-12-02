@@ -23,9 +23,12 @@ import com.raven.app.core.model.SmartShelfRule
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -62,20 +65,27 @@ class LibraryHubViewModel(
         presentSiteIds = emptyList(),
         includeAllRegistered = true,
     )
-    private val contentFlow = observeLibraryHubContent(
-        shelfRepository, siteRegistry, clockMs, preferencesRepository, privateLibrary,
-        allSiteOptions, importState, transientMessage,
-    ).flowOn(dispatchers.default)
+    internal val visibility = privateLibrary?.observe() ?: flowOf(null)
+    internal fun currentVisibility() = privateLibrary?.snapshot()
 
-    private val initialState = LibraryHubUiState(allSiteOptions = allSiteOptions)
+    private val initialState = LibraryHubUiState()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val contentFlow = visibility.flatMapLatest { policy ->
+        observeLibraryHubContent(
+            shelfRepository, siteRegistry, clockMs, preferencesRepository, policy,
+            allSiteOptions, importState, transientMessage,
+        ).onStart { emit(initialState.copy(visibility = policy)) }
+    }.flowOn(dispatchers.default)
+
     val uiState = combine(
-        contentFlow.onStart { emit(initialState) },
+        contentFlow,
         selectedTab,
     ) { content, tab ->
         content.copy(selectedTab = tab)
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
         initialValue = initialState,
     )
 
@@ -191,7 +201,7 @@ class LibraryHubViewModel(
 
     fun removeLocalBook(bookId: String) {
         viewModelScope.launch(dispatchers.io) {
-            runCatching {
+            libraryActionResult {
                 deleteLocalBookCompletely(
                     bookId = bookId,
                     localLibraryImporter = localLibraryImporter,

@@ -11,6 +11,7 @@ import androidx.core.net.toUri
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.network.awaitResponse
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -19,19 +20,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * Runtime application identity consumed by `:feature:settings` (Settings Hub, Backup export,
@@ -517,7 +512,7 @@ class RavenUpdater(
             .header("Cache-Control", "no-cache")
             .header("User-Agent", "Raven/${appInfo.versionName} (Android)")
             .build()
-        return executeCancellable(metadataClient.newCall(request)).use { response ->
+        return metadataClient.newCall(request).awaitResponse().use { response ->
             if (response.code == 403 || response.code == 429) {
                 throw IOException("${endpoint.label} 请求受限 (HTTP ${response.code})")
             }
@@ -568,7 +563,7 @@ class RavenUpdater(
                     "无法创建更新缓存目录"
                 }
 
-                val verifiedFile = executeCancellable(downloadClient.newCall(request)).use { response ->
+                val verifiedFile = downloadClient.newCall(request).awaitResponse().use { response ->
                     check(response.isSuccessful) { "更新下载失败：HTTP ${response.code}" }
                     val body = response.body ?: throw IOException("更新响应内容为空")
                     val tempFile = File.createTempFile("download-", ".apk", targetDir)
@@ -684,23 +679,6 @@ class RavenUpdater(
         }
     }
 
-    private suspend fun executeCancellable(call: Call): Response =
-        suspendCancellableCoroutine { cont ->
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (!cont.isCancelled) cont.resumeWithException(e)
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    if (cont.isCancelled) {
-                        response.close()
-                    } else {
-                        cont.resume(response)
-                    }
-                }
-            })
-        }
 
     companion object {
         private const val TAG: String = "RavenUpdater"

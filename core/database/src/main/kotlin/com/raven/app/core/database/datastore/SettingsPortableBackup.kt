@@ -72,10 +72,9 @@ internal object SettingsPortableBackup {
             .coerceIn(AppSettings.MIN_PLAYBACK_SPEED, AppSettings.MAX_PLAYBACK_SPEED)
 
         val incognito = prefs[SettingsDataStore.Keys.INCOGNITO_MODE] ?: false
-        val incognitoSites = prefs[SettingsDataStore.Keys.INCOGNITO_SITE_IDS]
-            .orEmpty()
-            .mapNotNull { raw -> raw.trim().takeIf(String::isNotEmpty)?.let { SiteId.of(it).value } }
-            .toSet()
+        val incognitoSites = SettingsDataStore.normalizeIncognitoSites(
+            prefs[SettingsDataStore.Keys.INCOGNITO_SITE_IDS].orEmpty(),
+        )
 
         return AppSettings(
             activeSiteId = activeSite,

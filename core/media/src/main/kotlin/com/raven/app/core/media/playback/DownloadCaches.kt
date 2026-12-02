@@ -31,8 +31,14 @@ import com.raven.app.core.model.StorageLocation
 import java.io.Closeable
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 
 /**
  * 4-tier isolated Media3 [SimpleCache] manager:
@@ -174,9 +180,11 @@ class DownloadCaches(
      * Copies private Media3 cache spans + metadata into the shared root cache without clobbering
      * an existing shared cache UID or existing entries.
      */
-    fun copyPrivateDownloadsToShared(
+    suspend fun copyPrivateDownloadsToShared(
         onProgress: (copiedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ) {
+        val migration = currentCoroutineContext()
+        migration.ensureActive()
         val source = existingDownloadCache(storageRootManager.layoutOf(StorageLocation.PRIVATE)) ?: return
         val target = downloadCache(storageRootManager.layoutOf(StorageLocation.SHARED).root.absolutePath)
         if (source === target) return
@@ -194,6 +202,7 @@ class DownloadCaches(
         fun copyableSpans(key: String) = source.getCachedSpans(key)
             .filter { span -> span.length > 0L && span.file?.isFile == true }
         val totalBytes = keys.sumOf { key ->
+            migration.ensureActive()
             copyableSpans(key).sumOf { span -> span.length }
         }
         var copiedBytes = 0L
@@ -201,7 +210,7 @@ class DownloadCaches(
         val verifyBuffer = ByteArray(SPAN_VERIFY_BUFFER_BYTES)
 
         for (key in keys) {
-            if (Thread.currentThread().isInterrupted) throw InterruptedException("Migration cancelled")
+            migration.ensureActive()
             val length = ContentMetadata.getContentLength(source.getContentMetadata(key))
             val previousLength = ContentMetadata.getContentLength(target.getContentMetadata(key))
             check(length <= 0L || previousLength <= 0L || length == previousLength) {
@@ -213,7 +222,7 @@ class DownloadCaches(
                 // Verify bytes, not just length: an equal-length but differing target must be
                 // replaced. Digests are streamed per span so nothing is materialized in memory.
                 for (span in sourceSpans) {
-                    if (Thread.currentThread().isInterrupted) throw InterruptedException("Migration cancelled")
+                    migration.ensureActive()
                     if (span.length <= 0L) continue
                     val sourceDigest = digestCachedSpan(source, key, span.position, span.length, verifyBuffer)
                     val targetDigest = digestCachedSpan(target, key, span.position, span.length, verifyBuffer)
@@ -230,47 +239,25 @@ class DownloadCaches(
                     copiedBytes += sourceSpans.sumOf { it.length.coerceAtLeast(0L) }
                     onProgress(copiedBytes, totalBytes)
                 } else {
+                    migration.ensureActive()
                     if (previousLength > 0L || target.getCachedSpans(key).isNotEmpty()) {
-                        runCatching { target.removeResource(key) }
+                        target.removeResource(key)
                     }
                     for (span in sourceSpans) {
-                        if (Thread.currentThread().isInterrupted) throw InterruptedException("Migration cancelled")
+                        migration.ensureActive()
                         val spec = DataSpec.Builder()
                             .setUri("https://raven.local/cache-copy")
                             .setKey(key)
                             .setPosition(span.position)
                             .setLength(span.length)
                             .build()
-                        var spanError: Throwable? = null
-                        val worker = Thread {
-                            try {
-                                CacheWriter(destination.createDataSource(), spec, null, null).cache()
-                            } catch (t: Throwable) {
-                                spanError = t
-                            }
-                        }
-                        worker.start()
-                        while (worker.isAlive) {
-                            if (Thread.currentThread().isInterrupted) {
-                                worker.interrupt()
-                                runCatching { worker.join(CANCEL_JOIN_TIMEOUT_MS) }
-                                throw InterruptedException("Migration cancelled")
-                            }
-                            try {
-                                worker.join(WORKER_JOIN_POLL_MS)
-                            } catch (e: InterruptedException) {
-                                worker.interrupt()
-                                runCatching { worker.join(CANCEL_JOIN_TIMEOUT_MS) }
-                                throw e
-                            }
-                        }
-                        worker.join()
-                        spanError?.let { throw it }
+                        copyCacheSpan(CacheWriter(destination.createDataSource(), spec, null, null))
                         copiedBytes += span.length.coerceAtLeast(0L)
                         onProgress(copiedBytes, totalBytes)
                     }
                 }
             }
+            migration.ensureActive()
             val metadata = source.getContentMetadata(key)
             val mutations = ContentMetadataMutations()
             if (length > 0L) {
@@ -289,7 +276,17 @@ class DownloadCaches(
         }
     }
 
-    private fun digestCachedSpan(
+    private suspend fun copyCacheSpan(writer: CacheWriter) = coroutineScope {
+        val copy = async(dispatchers.io) { runInterruptible { writer.cache() } }
+        try {
+            copy.await()
+        } finally {
+            // The scope waits for the writer to exit before migration unlocks.
+            if (!copy.isCompleted) writer.cancel()
+        }
+    }
+
+    private suspend fun digestCachedSpan(
         cache: SimpleCache,
         key: String,
         position: Long,
@@ -312,13 +309,17 @@ class DownloadCaches(
             source.open(spec)
             val digest = MessageDigest.getInstance("SHA-256")
             var remaining = length
+            val migration = currentCoroutineContext()
             while (remaining > 0L) {
+                migration.ensureActive()
                 val read = source.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                 if (read == C.RESULT_END_OF_INPUT || read <= 0) return null
                 digest.update(buffer, 0, read)
                 remaining -= read
             }
             digest.digest()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             null
         } finally {
@@ -628,7 +629,5 @@ class DownloadCaches(
         const val MP4_SEEK_CACHE_MAX_BYTES: Long = 64L * 1024L * 1024L
         const val HLS_SEEK_CACHE_MAX_BYTES: Long = 32L * 1024L * 1024L
         private const val SPAN_VERIFY_BUFFER_BYTES: Int = 64 * 1024
-        private const val WORKER_JOIN_POLL_MS: Long = 50L
-        private const val CANCEL_JOIN_TIMEOUT_MS: Long = 5_000L
     }
 }

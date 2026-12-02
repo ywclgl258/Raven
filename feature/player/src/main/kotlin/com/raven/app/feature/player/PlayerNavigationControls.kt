@@ -2,6 +2,7 @@ package com.raven.app.feature.player
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -44,6 +45,7 @@ internal fun playerNavigationActions(
             else -> {
                 scope.launch {
                     runCatching { viewModel.flushWatchProgress() }
+                        .onFailure { if (it is CancellationException) throw it }
                     navigator.onClose()
                 }
             }

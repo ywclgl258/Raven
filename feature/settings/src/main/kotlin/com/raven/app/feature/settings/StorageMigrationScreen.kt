@@ -81,7 +81,7 @@ fun StorageMigrationScreen(
     val context = LocalContext.current
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        viewModel.refreshStatus()
+        viewModel.onScreenResumed()
     }
 
     StorageMigrationScreenContent(

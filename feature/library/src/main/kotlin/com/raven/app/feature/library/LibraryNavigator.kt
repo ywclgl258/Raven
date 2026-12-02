@@ -135,4 +135,9 @@ interface LibraryNavigator {
             MediaDestination.GALLERY -> openGallery(item.siteId, item.id, item.url)
         }
     }
+    /** Returns true after the destination accepts this queue item. */
+    suspend fun deliverQueueLaunch(item: MediaItem, offlineOnly: Boolean, queueToken: String): Boolean {
+        openMedia(item = item, offlineOnly = offlineOnly, queueToken = queueToken)
+        return true
+    }
 }

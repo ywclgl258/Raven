@@ -165,9 +165,11 @@ internal class GalleryDownloadAudit(
         siteId: SiteId,
         folder: File,
         sourceRoot: String,
+        checkActive: () -> Unit,
     ): DiskSidecarRecord? {
+        checkActive()
         val diskBook = readDiskBook(folder, siteId, null) ?: return null
-        return recoveryRecord(diskBook, diskBook.audit(), sourceRoot)
+        return recoveryRecord(diskBook, diskBook.audit(checkActive), sourceRoot)
     }
 
     private fun recoveryRecord(diskBook: DiskBook, audit: GalleryAudit, sourceRoot: String): DiskSidecarRecord {

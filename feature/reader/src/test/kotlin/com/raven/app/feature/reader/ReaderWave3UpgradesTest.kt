@@ -228,7 +228,7 @@ class ReaderWave3UpgradesTest {
             assertTrue(vm.uiState.value.isCurrentPageRenderReady)
 
             // Volume Down advances to chap-3 page 2 (must NOT jump back to chap-1!)
-            vm.events.test {
+            vm.handledEvents().test {
                 assertTrue(vm.handleVolumeKey(up = false, isLongPress = false))
                 val scrollEvent = awaitItem() as ReaderEvent.ScrollToPage
                 assertEquals("chap-3", scrollEvent.chapterId)

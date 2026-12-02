@@ -14,7 +14,9 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.ThemeMode
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
@@ -25,6 +27,36 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsDataStoreTest {
+
+    @Test
+    fun `incognito fails closed on unknown settings and rereads after an interrupted edit`() = runTest {
+        val inner = InMemoryPreferencesDataStore()
+        var readFailure: Exception? = IOException("preferences unavailable")
+        var cancelAfterCommit = false
+        val interruptedStore = object : DataStore<Preferences> {
+            override val data: Flow<Preferences> = flow {
+                readFailure?.let { throw it }
+                emitAll(inner.data)
+            }
+
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                val committed = inner.updateData(transform)
+                if (cancelAfterCommit) throw CancellationException("cancelled after commit")
+                return committed
+            }
+        }
+        val settings = SettingsDataStore(interruptedStore)
+        assertTrue(settings.isIncognitoForSiteAsync(SiteId.NHENTAI.value))
+        readFailure = CancellationException("cancelled initial read")
+        assertTrue(runCatching { settings.isIncognitoForSiteAsync() }.exceptionOrNull() is CancellationException)
+        readFailure = null
+        settings.setIncognitoMode(true)
+        cancelAfterCommit = true
+        assertTrue(runCatching { settings.setIncognitoMode(false) }.exceptionOrNull() is CancellationException)
+        assertTrue(settings.isIncognitoForSite())
+        assertFalse(settings.isIncognitoForSiteAsync())
+        assertFalse(settings.isIncognitoForSite())
+    }
 
     @Test
     fun `exposes exact defaults and reacts to every setting setter`() = runTest {

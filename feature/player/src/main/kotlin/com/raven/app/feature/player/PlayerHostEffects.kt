@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 private const val CONTROLS_AUTO_HIDE_MS: Long = 4_500L
@@ -33,6 +34,20 @@ internal fun PlayerHostEffects(
     LaunchedEffect(lifecycleOwner, viewModel) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.runForegroundTicker()
+        }
+    }
+
+    LaunchedEffect(lifecycleOwner, viewModel, navigator) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.pendingQueueNavigation.collect { request ->
+                if (request != null) viewModel.deliverQueueNavigation(request.id, navigator::openQueuedMedia)
+            }
+        }
+    }
+
+    LaunchedEffect(lifecycleOwner, viewModel, navigator) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.activeLaunchArgs.filterNotNull().collect(navigator::onActiveMediaChanged)
         }
     }
 
@@ -57,24 +72,25 @@ internal fun PlayerHostEffects(
                         navigator.requestFullscreen(landscape = effect.landscape)
                     }
                 }
-                is PlayerSideEffect.OpenAudioFromQueue -> navigator.openAudioFromQueue(effect.item, effect.queueToken)
-                is PlayerSideEffect.OpenGalleryFromQueue -> {
-                    navigator.openGallery(
-                        siteId = effect.item.siteId,
-                        mediaId = effect.item.id,
-                        url = effect.item.url,
-                        offlineOnly = effect.offlineOnly,
-                        queueToken = effect.queueToken,
-                    )
-                }
-                is PlayerSideEffect.ActiveMediaChanged -> {
-                    navigator.onActiveMediaChanged(effect.args)
-                }
+                is PlayerSideEffect.QueueNavigation -> Unit
                 PlayerSideEffect.SuppressAutoPipOnce -> {
                     navigator.suppressAutoPipAndBackgroundOnce()
                 }
             }
         }
+    }
+}
+
+private fun PlayerNavigator.openQueuedMedia(effect: PlayerSideEffect.QueueNavigation) {
+    when (effect) {
+        is PlayerSideEffect.OpenAudioFromQueue -> openAudioFromQueue(effect.item, effect.queueToken)
+        is PlayerSideEffect.OpenGalleryFromQueue -> openGallery(
+            siteId = effect.item.siteId,
+            mediaId = effect.item.id,
+            url = effect.item.url,
+            offlineOnly = effect.offlineOnly,
+            queueToken = effect.queueToken,
+        )
     }
 }
 

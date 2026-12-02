@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,11 +47,13 @@ private const val AUDIO_MINI_BAR_BREATHE_SPEED = 1.4f
 
 @Composable
 internal fun AudioMiniBarCapsule(
-    playback: AudioPlaybackState,
+    presentation: AudioMiniBarPresentation,
+    playback: State<AudioPlaybackState?>,
     applyNavigationBarsPadding: Boolean,
     onOpen: (RavenRoute.AudioWork) -> Unit,
     onTogglePlayPause: () -> Unit,
     onStop: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
@@ -59,14 +62,14 @@ internal fun AudioMiniBarCapsule(
     val isExpandedLayout = windowClass != RavenWindowClass.COMPACT
     val containerShape = if (isExpandedLayout) RavenShapes.ButtonShape else RavenShapes.CardShape
     val capsuleInteraction = remember { MutableInteractionSource() }
-    val route = remember(playback.siteId, playback.mediaId, playback.workUrl, playback.title, playback.coverUrl, playback.queueToken) {
+    val route = remember(presentation) {
         RavenRoute.AudioWork(
-            siteId = playback.siteId.value,
-            mediaId = playback.mediaId,
-            url = playback.workUrl,
-            title = playback.title,
-            coverUrl = playback.coverUrl,
-            queueToken = playback.queueToken,
+            siteId = presentation.siteId.value,
+            mediaId = presentation.mediaId,
+            url = presentation.workUrl,
+            title = presentation.title,
+            coverUrl = presentation.coverUrl,
+            queueToken = presentation.queueToken,
         )
     }
     val horizontalInset = if (isExpandedLayout) 16.dp else 10.dp
@@ -76,7 +79,7 @@ internal fun AudioMiniBarCapsule(
         else -> 6.dp
     }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .then(if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier)
             .padding(start = horizontalInset, end = horizontalInset, top = 4.dp, bottom = bottomInset),
@@ -84,8 +87,8 @@ internal fun AudioMiniBarCapsule(
     ) {
         RavenFrostedBox(
             modifier = Modifier
-                .fillMaxWidth()
                 .then(if (isExpandedLayout) Modifier.widthIn(max = AUDIO_MINI_BAR_MAX_WIDTH) else Modifier)
+                .fillMaxWidth()
                 .ravenSpringPress(
                     interactionSource = capsuleInteraction,
                     pressedScale = AUDIO_MINI_BAR_PRESSED_SCALE,
@@ -108,18 +111,15 @@ internal fun AudioMiniBarCapsule(
             borderColor = colors.hairline,
             tier = RavenMaterialTier.THICK,
         ) {
-            if (!reduceTransparency) MiniBarGlow(playback.isPlaying)
+            if (!reduceTransparency) MiniBarGlow(presentation.isPlaying)
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (!reduceTransparency) MiniBarHighlight()
                 AudioMiniBarContentRow(
-                    playback = playback,
+                    presentation = presentation,
                     onTogglePlayPause = onTogglePlayPause,
                     onStop = onStop,
                 )
-                AudioMiniBarProgressStrip(
-                    positionMs = playback.positionMs,
-                    durationMs = playback.durationMs,
-                )
+                AudioMiniBarProgressStrip(playback)
             }
         }
     }

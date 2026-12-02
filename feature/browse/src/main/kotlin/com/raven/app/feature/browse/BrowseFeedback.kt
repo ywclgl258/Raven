@@ -26,6 +26,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCompactBanner
 import com.raven.app.core.designsystem.component.RavenIconButton
@@ -44,20 +47,25 @@ import kotlinx.coroutines.delay
  */
 internal const val BROWSE_MESSAGE_TIMEOUT_MS: Long = 3_200L
 
+data class BrowseActionMessage(val id: Long, val text: String)
+
 @Composable
 internal fun BrowseActionMessageBanner(
-    message: String?,
-    onDismiss: () -> Unit,
+    message: BrowseActionMessage?,
+    onDismiss: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (message.isNullOrBlank()) return
-    // 收藏/下载这类结果只是一次性确认：看完就收起，避免长期占住列表顶部。
-    LaunchedEffect(message) {
-        delay(BROWSE_MESSAGE_TIMEOUT_MS)
-        onDismiss()
+    if (message == null || message.text.isBlank()) return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val dismiss by rememberUpdatedState(onDismiss)
+    LaunchedEffect(lifecycle, message.id) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            delay(BROWSE_MESSAGE_TIMEOUT_MS)
+            dismiss(message.id)
+        }
     }
     RavenCompactBanner(
-        message = message,
+        message = message.text,
         tone = RavenStatusTone.NEUTRAL,
         icon = RavenIcons.Outlined.Info,
         modifier = modifier
@@ -65,7 +73,7 @@ internal fun BrowseActionMessageBanner(
             .testTag("browse_action_message"),
         trailing = {
             RavenIconButton(
-                onClick = onDismiss,
+                onClick = { onDismiss(message.id) },
                 modifier = Modifier.size(36.dp),
                 contentDescription = "关闭提示",
             ) {

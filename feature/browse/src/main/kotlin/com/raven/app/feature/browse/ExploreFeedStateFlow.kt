@@ -16,6 +16,7 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
@@ -46,10 +47,10 @@ internal class ExploreFeedStateFlow(
     ): Flow<ExploreUiState> {
         val revision = dictionary?.observeRevision() ?: flowOf(0L)
         val local = loadKey.map { it.siteId }.distinctUntilChanged().flatMapLatest { siteId ->
-            val reading = combine(history.observeReadingProgressBySite(siteId), history.observeReadingHistoryBySite(siteId)) { raw, grouped ->
+            val reading = history.observeReadingProgressBySite(siteId).map { raw ->
                 buildMap {
                     raw.forEach { put(it.mediaId, it.progressFraction) }
-                    grouped.forEach { put(it.workId, it.progressFraction) }
+                    raw.latestReadingByWork().forEach { put(it.workId, it.progressFraction) }
                 }
             }
             val base = combine(

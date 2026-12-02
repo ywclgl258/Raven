@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.model.RavenRoute
-import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
@@ -13,56 +12,13 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.settings.auth.SiteAuthPolicy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-data class SiteAccountUiState(
-    val siteId: SiteId,
-    val site: SiteDescriptor? = null,
-    val logoutSiteNames: String = site?.displayName.orEmpty(),
-    val authMode: AuthMode = AuthMode.None,
-    val requiresAuthGate: Boolean = false,
-    /** Plugin implements credential POST even though its primary mode is WebView-based. */
-    val credentialFallbackSupported: Boolean = false,
-    val authState: AuthState = AuthState(isAuthenticated = false),
-    val usernameInput: String = "",
-    val passwordInput: String = "",
-    val cookieInput: String = "",
-    val isLoading: Boolean = false,
-    val isSubmitting: Boolean = false,
-    val errorMessage: String? = null,
-    val successMessage: String? = null,
-) {
-    val supportsCredentialForm: Boolean
-        get() = authMode is AuthMode.FormCredentials ||
-            authMode is AuthMode.JwtBearer ||
-            // WebView-first sites may still expose a working credential fast path (e.g. Hanime1).
-            credentialFallbackSupported
-
-    val supportsWebViewLogin: Boolean
-        get() = authMode is AuthMode.WebViewCookie
-
-    val supportsCookieImport: Boolean
-        get() = authMode is AuthMode.WebViewCookie || authMode is AuthMode.CookieImport
-
-    val requiredCookieNames: Set<String>
-        get() = when (val mode = authMode) {
-            is AuthMode.WebViewCookie -> mode.requiredCookies
-            is AuthMode.CookieImport -> mode.requiredCookies
-            else -> emptySet()
-        }
-
-    val optionalCookieNames: Set<String>
-        get() = when (val mode = authMode) {
-            is AuthMode.WebViewCookie -> mode.optionalCookies
-            is AuthMode.CookieImport -> mode.optionalCookies
-            else -> emptySet()
-        }
-}
 
 /**
  * Per-site account ViewModel adapting purely to [SitePlugin.authProvider] (`AuthMode`).
@@ -91,19 +47,30 @@ class SiteAccountViewModel(
     )
     val uiState: StateFlow<SiteAccountUiState> = _uiState.asStateFlow()
 
-    init {
-        refreshAuthState()
+    private var firstResume = true
+    private var refreshJob: Job? = null
+
+    init { refreshAuthState() }
+
+    internal fun onScreenResumed() {
+        if (firstResume) firstResume = false else refreshAuthState()
     }
 
     fun refreshAuthState() {
         val targetPlugin = plugin ?: return
-        viewModelScope.launch {
+        if (_uiState.value.isSubmitting) return
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val state = runCatching {
+            val state = try {
                 withContext(dispatchers.io) {
                     targetPlugin.authProvider.currentAuthState()
                 }
-            }.getOrDefault(AuthState(isAuthenticated = false))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                AuthState(isAuthenticated = false)
+            }
             _uiState.update { current ->
                 current.copy(
                     authState = state,
@@ -143,7 +110,8 @@ class SiteAccountViewModel(
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isSubmitting = true, errorMessage = null, successMessage = null) }
+            refreshJob?.cancel()
+            _uiState.update { it.copy(isLoading = false, isSubmitting = true, errorMessage = null, successMessage = null) }
             try {
                 val state = withContext(dispatchers.io) {
                     targetPlugin.authProvider.loginWithCredentials(username, password)
@@ -197,7 +165,8 @@ class SiteAccountViewModel(
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isSubmitting = true, errorMessage = null, successMessage = null) }
+            refreshJob?.cancel()
+            _uiState.update { it.copy(isLoading = false, isSubmitting = true, errorMessage = null, successMessage = null) }
             try {
                 val verifiedState = withContext(dispatchers.io) {
                     targetPlugin.authProvider.importCookies(parsed)
@@ -237,7 +206,8 @@ class SiteAccountViewModel(
         val targetPlugin = plugin ?: return
         if (_uiState.value.isSubmitting) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isSubmitting = true, errorMessage = null, successMessage = null) }
+            refreshJob?.cancel()
+            _uiState.update { it.copy(isLoading = false, isSubmitting = true, errorMessage = null, successMessage = null) }
             try {
                 val updatedState = withContext(dispatchers.io) {
                     targetPlugin.authProvider.logout()

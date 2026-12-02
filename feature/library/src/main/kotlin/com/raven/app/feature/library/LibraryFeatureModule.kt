@@ -110,6 +110,7 @@ val libraryFeatureModule: Module = module {
             siteRegistry = get(),
             dispatchers = get(),
             initialSiteId = routeParams?.initialSiteId,
+            privateLibrary = getOrNull(),
         )
     }
 

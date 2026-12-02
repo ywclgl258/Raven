@@ -30,11 +30,10 @@ import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.network.NetworkMonitor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 internal data class SeriesFollowRow(
@@ -52,15 +51,15 @@ internal class SeriesFollowWorkbenchViewModel(
     private val network: NetworkMonitor,
     private val dispatchers: AppDispatchers,
 ) : ViewModel() {
-    val rows = combine(subscriptions.observeSeriesFollows(), subscriptions.observeInbox()) { follows, inbox ->
-        val unreadBySource = inbox.asSequence()
+    fun observeRows(inbox: Flow<List<UpdateInboxItem>>) = combine(subscriptions.observeSeriesFollows(), inbox) { follows, items ->
+        val unreadBySource = items.asSequence()
             .filter { it.sourceKind == InboxSourceKind.SERIES_FOLLOW && !it.isRead }
             .groupBy { it.sourceId }
         follows.map { follow ->
             val unread = unreadBySource["${follow.siteId.value}:${follow.seriesId}"].orEmpty()
             SeriesFollowRow(follow, unread.sortedBy { it.discoveredAt })
         }.sortedWith(compareByDescending<SeriesFollowRow> { it.unread.size }.thenByDescending { it.updatedAt })
-    }.flowOn(dispatchers.default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(dispatchers.default)
 
     val message = MutableStateFlow<String?>(null)
 

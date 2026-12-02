@@ -1,11 +1,13 @@
 package com.raven.app.core.media.playback
 
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WatchProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -15,21 +17,30 @@ internal class AudioProgressRecorder(
     io: CoroutineDispatcher,
     private val save: suspend (WatchProgress) -> Unit,
 ) {
-    private val pending = Channel<WatchProgress>(Channel.UNLIMITED)
+    private val pending = linkedMapOf<Pair<SiteId, String>, WatchProgress>()
+    private val pendingChanged = Channel<Unit>(Channel.CONFLATED)
     private var last: AudioPlaybackState? = null
 
     init {
         scope.launch(io) {
-            for (progress in pending) {
-                try {
-                    save(progress)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    RavenLog.w("AudioProgressRecorder", "Unable to save listening progress")
+            for (signal in pendingChanged) {
+                while (isActive) {
+                    val progress = takeNextProgress() ?: break
+                    try {
+                        save(progress)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        RavenLog.w("AudioProgressRecorder", "Unable to save listening progress")
+                    }
                 }
             }
         }
+    }
+
+    private fun takeNextProgress(): WatchProgress? = synchronized(pending) {
+        val iterator = pending.values.iterator()
+        if (iterator.hasNext()) iterator.next().also { iterator.remove() } else null
     }
 
     fun record(state: AudioPlaybackState, force: Boolean = false) {
@@ -44,20 +55,21 @@ internal class AudioProgressRecorder(
         }
         val completed = state.currentTrackIndex >= state.trackLabels.lastIndex && state.durationMs > 0L &&
             state.positionMs >= (state.durationMs * 0.95).toLong()
-        pending.trySend(
-            WatchProgress(
-                siteId = state.siteId,
-                mediaId = state.mediaId,
-                url = state.workUrl,
-                title = state.title,
-                coverUrl = state.coverUrl,
-                positionMs = state.positionMs,
-                durationMs = state.durationMs,
-                completed = completed,
-                quality = "track:${state.currentTrackIndex}",
-                updatedAt = System.currentTimeMillis(),
-            ),
+        val progress = WatchProgress(
+            siteId = state.siteId,
+            mediaId = state.mediaId,
+            url = state.workUrl,
+            title = state.title,
+            coverUrl = state.coverUrl,
+            positionMs = state.positionMs,
+            durationMs = state.durationMs,
+            completed = completed,
+            quality = "track:${state.currentTrackIndex}",
+            updatedAt = System.currentTimeMillis(),
         )
+        // History stores one resume position per work. Keep only the newest pending position for it.
+        synchronized(pending) { pending[state.siteId to state.mediaId] = progress }
+        pendingChanged.trySend(Unit)
         last = state
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -27,13 +28,13 @@ fun RavenAppShell(
     onConsumeNavigationRoute: () -> Unit,
     pendingSharedLink: SharedLinkPrompt?,
     onDismissSharedLink: () -> Unit,
+    privateLibrary: PrivateLibraryAccess,
     modifier: Modifier = Modifier,
     isIncognito: Boolean = false,
     onExitIncognito: (() -> Unit)? = null,
     safeCoverMode: Boolean = false,
     onToggleSafeCoverMode: (() -> Unit)? = null,
     navController: NavHostController = rememberNavController(),
-    privateLibrary: PrivateLibraryAccess,
     hostSnackbarState: SnackbarHostState? = null,
 ) {
     val visibilityState = remember(privateLibrary) { privateLibrary.observe() }
@@ -46,12 +47,15 @@ fun RavenAppShell(
         navController, visibility, navigateReaderRoute, pendingNavigationRoute,
         onConsumeNavigationRoute, pendingSharedLink, onDismissSharedLink,
     )
+    // Destinations read these states without replacing the navigation graph builder.
+    val latestSafeCoverMode = rememberUpdatedState(safeCoverMode)
+    val latestToggleSafeCoverMode = rememberUpdatedState(onToggleSafeCoverMode)
     val browseNavigator = rememberRavenBrowseNavigator(
         navController = navController,
         hostActions = hostActions,
         openSearchRoute = openSearchRoute,
         navigateReaderRoute = navigateReaderRoute,
-        onToggleSafeCoverMode = onToggleSafeCoverMode,
+        onToggleSafeCoverMode = latestToggleSafeCoverMode,
     )
 
     val libraryNavigator = rememberRavenLibraryNavigator(navController, hostActions, openSearchRoute, navigateReaderRoute)
@@ -61,10 +65,18 @@ fun RavenAppShell(
     val settingsNavigator = rememberSettingsNavigator(navController, hostActions)
 
     RavenShellScaffold(
-        navController, selectTopDestination, unreadInboxCount, isIncognito, onExitIncognito, modifier, hostSnackbarState,
+        navController = navController,
+        selectTopDestination = selectTopDestination,
+        unreadInboxCount = unreadInboxCount,
+        isIncognito = isIncognito,
+        onExitIncognito = onExitIncognito,
+        hostSnackbarState = hostSnackbarState,
+        modifier = modifier,
     ) { routeKey ->
         RavenRouteHost(navController, routeKey) {
-            browseDestinations(navController, visibilityState, safeCoverMode, onToggleSafeCoverMode, browseNavigator, libraryNavigator)
+            browseDestinations(
+                navController, visibilityState, latestSafeCoverMode, latestToggleSafeCoverMode, browseNavigator, libraryNavigator,
+            )
             mediaDestinations(navController, visibilityState, hostActions, openSearchRoute, browseNavigator, libraryNavigator, readerNavigator)
             libraryDestinations(navController, visibilityState, libraryNavigator)
             settingsDestinations(navController, visibilityState, settingsNavigator)

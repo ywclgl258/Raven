@@ -491,9 +491,9 @@ class StatsViewModelTest {
         )
 
         vm.uiState.test {
-            awaitItem()
-            advanceUntilIdle()
-            val locked = expectMostRecentItem()
+            var locked = awaitItem()
+            // The visibility owner runs in backgroundScope, which advanceUntilIdle can leave idle.
+            while (locked.isLoading) locked = awaitItem()
             assertEquals(1, locked.totalWatchedCount)
             assertEquals(0, locked.totalReadCount)
             assertEquals(0, locked.totalReadPages)
@@ -502,8 +502,7 @@ class StatsViewModelTest {
             assertFalse(locked.topTags.any { it.slug == "secret_tag" })
 
             privateAccess.unlock()
-            advanceUntilIdle()
-            val unlocked = expectMostRecentItem()
+            val unlocked = awaitItem()
             assertEquals(1, unlocked.totalReadCount)
             assertEquals(42, unlocked.totalReadPages)
             assertTrue(unlocked.topTags.any { it.slug == "secret_tag" })

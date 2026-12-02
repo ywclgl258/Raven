@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -74,10 +75,12 @@ class SubscriptionsViewModel(
     )
 
     private val cachedTagsFlow = mediaTagCacheRepository?.observeAllTags() ?: flowOf(emptyMap())
+    internal val inbox = subscriptionRepository.observeInbox()
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
     private val repoDataFlow = combine(
         subscriptionRepository.observeAllSubscriptions(),
         subscriptionRepository.observeSavedSearches(),
-        subscriptionRepository.observeInbox(),
+        inbox,
         blockedTermsRepository.observeAllGrouped(),
         cachedTagsFlow,
         ::SubscriptionsRepoSnapshot,
@@ -174,7 +177,7 @@ class SubscriptionsViewModel(
 
     fun deleteInboxItem(entry: UpdateInboxItem) {
         viewModelScope.launch(dispatchers.io) {
-            runCatching { subscriptionRepository.dismissInboxItem(entry) }
+            libraryActionResult { subscriptionRepository.dismissInboxItem(entry) }
                 .onFailure { error ->
                     controls.update { it.copy(message = "删除动态失败：${error.message ?: "请重试"}") }
                 }
@@ -199,7 +202,7 @@ class SubscriptionsViewModel(
 
     fun deleteSavedSearch(saved: SavedSearch) {
         viewModelScope.launch(dispatchers.io) {
-            runCatching { subscriptionRepository.deleteSavedSearch(saved.id) }
+            libraryActionResult { subscriptionRepository.deleteSavedSearch(saved.id) }
                 .onSuccess { controls.update { it.copy(message = "已删除保存的搜索「${saved.name}」") } }
                 .onFailure { error ->
                     controls.update { it.copy(message = "删除保存的搜索失败：${error.message ?: "请重试"}") }

@@ -302,3 +302,10 @@ sealed interface ReaderEvent {
         val parent: RavenRoute.ReaderParent? = null,
     ) : ReaderEvent
 }
+
+internal fun ReaderEvent.preparedExport(): PreparedExport? = when (this) {
+    is ReaderEvent.RequestSaveDocument -> prepared
+    is ReaderEvent.RequestOpenDocumentTree -> prepared
+    is ReaderEvent.RequestShareExport -> prepared
+    else -> null
+}

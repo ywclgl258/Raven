@@ -3,17 +3,23 @@ package com.raven.app.feature.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -33,15 +39,29 @@ class FavoritesViewModel(
     private val siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
     initialSiteId: SiteId? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
 
     private val controls = MutableStateFlow(FavoritesControls(siteFilter = initialSiteId))
 
-    val uiState: StateFlow<FavoritesUiState> = combine(
+    internal val visibility = privateLibrary?.observe() ?: flowOf(null)
+    internal fun currentVisibility() = privateLibrary?.snapshot()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<FavoritesUiState> = visibility.flatMapLatest { policy ->
+        observeFavorites(policy).onStart { emit(FavoritesUiState(visibility = policy)) }
+    }.flowOn(dispatchers.default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
+        initialValue = FavoritesUiState(),
+    )
+
+    private fun observeFavorites(policy: PrivateLibraryVisibility?) = combine(
         favoriteRepository.observeMediaFavorites(),
         shelfRepository.observeShelvesWithSummary(),
         controls,
-    ) { allFavorites, shelves, ctrl ->
+    ) { favorites, shelves, ctrl ->
+        val allFavorites = favorites.filter { policy?.allowsMedia(it.siteId, it.targetId) != false }
         val query = ctrl.searchQuery.trim().lowercase()
         val filtered = allFavorites.filter { fav ->
             val siteLabel = siteRegistry.displayNameFor(fav.siteId)
@@ -67,12 +87,9 @@ class FavoritesViewModel(
             selectionMode = ctrl.selectionMode,
             selectedKeys = ctrl.selectedKeys.intersect(validKeys),
             message = ctrl.message,
+            visibility = policy,
         )
-    }.flowOn(dispatchers.default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = FavoritesUiState(),
-    )
+    }
 
     fun pluginFor(siteId: SiteId): SitePlugin? = siteRegistry.get(siteId)
 
@@ -193,7 +210,7 @@ class FavoritesViewModel(
             return
         }
         viewModelScope.launch(dispatchers.io) {
-            runCatching {
+            libraryActionResult {
                 val created = shelfRepository.createShelf(name = shelfName)
                 val added = shelfRepository.addItems(created.id, shelfItems)
                 created.name to added

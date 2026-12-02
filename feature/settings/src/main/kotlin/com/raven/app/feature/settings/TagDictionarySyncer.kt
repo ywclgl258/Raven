@@ -3,6 +3,7 @@ package com.raven.app.feature.settings
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.network.awaitResponse
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.model.TagTranslationEntry
@@ -16,18 +17,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 sealed interface TagSyncResult {
     data class Updated(
@@ -152,9 +147,7 @@ class EhTagTranslationSyncer(
 
                 var metadataEtag = ""
                 var fallbackDirectAsset = false
-                val releaseDto: GitHubReleaseDto? = executeCancellable(
-                    apiClient.newCall(metadataRequestBuilder.build()),
-                ).use { response ->
+                val releaseDto: GitHubReleaseDto? = apiClient.newCall(metadataRequestBuilder.build()).awaitResponse().use { response ->
                     if (response.code == 304) {
                         preferencesRepository.setTagDictUpdatedAt(nowMs)
                         return@withContext TagSyncResult.NotModified(
@@ -230,9 +223,7 @@ class EhTagTranslationSyncer(
                 }
 
                 var assetEtag = ""
-                val rawBytes: ByteArray = executeCancellable(
-                    apiClient.newCall(assetRequestBuilder.build()),
-                ).use { response ->
+                val rawBytes: ByteArray = apiClient.newCall(assetRequestBuilder.build()).awaitResponse().use { response ->
                     if (response.code == 304) {
                         preferencesRepository.setTagDictUpdatedAt(nowMs)
                         return@withContext TagSyncResult.NotModified(
@@ -314,23 +305,6 @@ class EhTagTranslationSyncer(
         return out.toByteArray()
     }
 
-    private suspend fun executeCancellable(call: Call): Response =
-        suspendCancellableCoroutine { cont ->
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (!cont.isCancelled) cont.resumeWithException(e)
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    if (cont.isCancelled) {
-                        response.close()
-                    } else {
-                        cont.resume(response)
-                    }
-                }
-            })
-        }
 
     companion object {
         const val DEFAULT_RELEASES_API_BASE_URL: String =
