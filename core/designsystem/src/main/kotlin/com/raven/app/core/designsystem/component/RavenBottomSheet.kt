@@ -2,6 +2,7 @@ package com.raven.app.core.designsystem.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -149,7 +150,6 @@ private fun RavenAnchoredSheet(
             (latestDismissOnScrimClick || target != SheetValue.Hidden) && latestConfirmValueChange(target)
         },
     )
-    val windowBlurActive = rememberCrossWindowBlurAvailable()
     val frosted = !LocalReduceTransparency.current
     val scope = rememberCoroutineScope()
     val latestOnDismiss by rememberUpdatedState(onDismissRequest)
@@ -171,44 +171,43 @@ private fun RavenAnchoredSheet(
         sheetState = resolvedSheetState,
         sheetMaxWidth = maxWidth,
         shape = RavenShapes.SheetShape,
-        // THIN optical frost lets the cross-window blur show through; solid fallback under
-        // reduced transparency keeps the WCAG surface contract.
         containerColor = if (frosted) Color.Transparent else colors.surface2,
         contentColor = colors.inkPrimary,
         tonalElevation = 0.dp,
-        scrimColor = colors.canvas.copy(alpha = resolveSheetScrimAlpha(blurActive = windowBlurActive)),
+        // Avoid FLAG_BLUR_BEHIND on draggable sheets to prevent per-frame compositor blur jank.
+        scrimColor = colors.canvas.copy(alpha = resolveSheetScrimAlpha(blurActive = false)),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         properties = ModalBottomSheetProperties(
             shouldDismissOnBackPress = dismissOnBackPress,
             shouldDismissOnClickOutside = dismissOnScrimClick,
         ),
-        dragHandle = { RavenSheetDragHandle() },
+        dragHandle = null,
     ) {
         LaunchedEffect(Unit) {
             feedback.perform(RavenFeedbackEffect.SHEET_OPEN)
             runCatching { focusRequester.requestFocus() }
         }
-        RavenWindowBlurEffect(config = RavenWindowBlurConfig.BottomSheet)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (frosted) {
-                        Modifier.ravenFrostedBackdropLayer(
-                            shape = RavenShapes.SheetShape,
-                            tier = RavenMaterialTier.THIN,
-                        )
-                    } else {
-                        Modifier
-                    },
-                ),
-        )
         val detentModifier = when (detent) {
             is RavenSheetDetent.Fixed -> Modifier.height(detent.height)
             RavenSheetDetent.Large -> Modifier.fillMaxHeight()
             else -> Modifier
         }
-        content(detentModifier)
+        val sheetBackdropModifier = if (frosted) {
+            Modifier.ravenFrostedBackdropLayer(
+                shape = RavenShapes.SheetShape,
+                tier = RavenMaterialTier.THICK,
+            )
+        } else {
+            Modifier
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(sheetBackdropModifier),
+        ) {
+            RavenSheetDragHandle()
+            content(detentModifier)
+        }
     }
 }
 

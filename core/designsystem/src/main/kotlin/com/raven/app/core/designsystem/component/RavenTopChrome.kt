@@ -36,7 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -191,6 +191,8 @@ fun RavenTopBar(
     ambientGlowAlpha: Float = 0.12f,
     titleAlpha: Float = 1f,
     exposeTitleSemantics: Boolean = !titleAlpha.isFinite() || titleAlpha >= 0.5f,
+    frostedFractionProvider: (() -> Float)? = null,
+    titleAlphaProvider: (() -> Float)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
@@ -210,6 +212,7 @@ fun RavenTopBar(
         modifier = modifier,
         frosted = frosted,
         frostedFraction = frostedFraction,
+        frostedFractionProvider = frostedFractionProvider,
         showBottomHairline = showBottomHairline,
         applyStatusBarsPadding = applyStatusBarsPadding,
         ambientTint = ambientTint,
@@ -239,7 +242,10 @@ fun RavenTopBar(
                         Column(
                             verticalArrangement = Arrangement.spacedBy(1.dp),
                             modifier = Modifier
-                                .graphicsLayer { alpha = clampedTitleAlpha }
+                                .graphicsLayer {
+                                    val rawAlpha = titleAlphaProvider?.invoke() ?: clampedTitleAlpha
+                                    alpha = if (rawAlpha.isFinite()) rawAlpha.coerceIn(0f, 1f) else 1f
+                                }
                                 .then(if (!exposeTitleSemantics) Modifier.clearAndSetSemantics {} else Modifier),
                         ) {
                             Text(
@@ -287,6 +293,7 @@ internal fun RavenTopBarContainer(
     modifier: Modifier = Modifier,
     frosted: Boolean = false,
     frostedFraction: Float? = null,
+    frostedFractionProvider: (() -> Float)? = null,
     showBottomHairline: Boolean = true,
     applyStatusBarsPadding: Boolean = true,
     ambientTint: Color? = null,
@@ -295,23 +302,19 @@ internal fun RavenTopBarContainer(
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
-    val effectiveAmbientAlpha = resolveTopBarAmbientAlpha(
-        ambientTintPresent = ambientTint != null,
-        ambientGlowAlpha = ambientGlowAlpha,
-        frostedFraction = frostedFraction,
-        frosted = frosted,
-    )
 
-    if (frostedFraction != null) {
-        val resolvedFraction = resolveTopBarFrostedFraction(
-            frosted = frosted,
-            frostedFraction = frostedFraction,
-        )
+    if (frostedFraction != null || frostedFractionProvider != null) {
+        val readFraction: () -> Float = frostedFractionProvider ?: { frostedFraction ?: 0f }
         val spec = RavenMotion.materialSpec(RavenMaterialTier.THIN)
         val showFeather = shouldRenderEdgeToEdgeFeather(
             reduceTransparency = reduceTransparency,
             enabled = true,
         )
+        val clampedAmbientMax = if (ambientTint != null) {
+            RavenMotion.clampAmbientGlowAlpha(ambientGlowAlpha)
+        } else {
+            0f
+        }
         val bottomSpecularHairline = remember(colors.hairline, colors.lightRimTop) {
             Brush.horizontalGradient(
                 colors = listOf(colors.hairline, colors.lightRimTop, colors.hairline),
@@ -320,77 +323,98 @@ internal fun RavenTopBarContainer(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .drawBehind {
-                    if (resolvedFraction > 0.001f) {
-                        if (reduceTransparency) {
-                            drawRect(
-                                color = colors.frostedFallbackScrim.copy(
-                                    alpha = colors.frostedFallbackScrim.alpha * resolvedFraction,
-                                ),
-                            )
-                        } else {
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        colors.surface2.copy(alpha = spec.topAlpha * resolvedFraction),
-                                        colors.surface1.copy(alpha = spec.bottomAlpha * resolvedFraction),
-                                    ),
-                                ),
-                            )
-                        }
-                        if (showFeather && applyStatusBarsPadding) {
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        colors.canvas.copy(alpha = 0.44f * resolvedFraction),
-                                        Color.Transparent,
-                                    ),
-                                ),
-                            )
-                        }
-                    }
-                    if (ambientTint != null && effectiveAmbientAlpha > 0.001f) {
-                        val glowRadius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.85f
-                        val glowCenter = Offset(x = size.width * 0.68f, y = size.height * 0.18f)
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    ambientTint.copy(alpha = effectiveAmbientAlpha),
-                                    ambientTint.copy(alpha = effectiveAmbientAlpha * 0.35f),
-                                    Color.Transparent,
-                                ),
-                                center = glowCenter,
-                                radius = glowRadius,
+                .drawWithCache {
+                    val frostedBrush = if (reduceTransparency) {
+                        null
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                colors.surface2.copy(alpha = spec.topAlpha),
+                                colors.surface1.copy(alpha = spec.bottomAlpha),
                             ),
                         )
+                    }
+                    val featherBrush = if (showFeather && applyStatusBarsPadding) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                colors.canvas.copy(alpha = 0.44f),
+                                Color.Transparent,
+                            ),
+                        )
+                    } else {
+                        null
+                    }
+                    val ambientBrush = if (ambientTint != null && clampedAmbientMax > 0.001f) {
+                        val glowRadius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.85f
+                        val glowCenter = Offset(x = size.width * 0.68f, y = size.height * 0.18f)
+                        Brush.radialGradient(
+                            colors = listOf(
+                                ambientTint.copy(alpha = clampedAmbientMax),
+                                ambientTint.copy(alpha = clampedAmbientMax * 0.35f),
+                                Color.Transparent,
+                            ),
+                            center = glowCenter,
+                            radius = glowRadius,
+                        )
+                    } else {
+                        null
+                    }
+                    onDrawBehind {
+                        val resolvedFraction = resolveTopBarFrostedFraction(
+                            frosted = frosted,
+                            frostedFraction = readFraction(),
+                        )
+                        if (resolvedFraction > 0.001f) {
+                            if (reduceTransparency) {
+                                drawRect(
+                                    color = colors.frostedFallbackScrim,
+                                    alpha = resolvedFraction,
+                                )
+                            } else if (frostedBrush != null) {
+                                drawRect(brush = frostedBrush, alpha = resolvedFraction)
+                            }
+                            if (featherBrush != null) {
+                                drawRect(brush = featherBrush, alpha = resolvedFraction)
+                            }
+                            if (ambientBrush != null) {
+                                drawRect(brush = ambientBrush, alpha = resolvedFraction)
+                            }
+                        }
                     }
                 },
         ) {
             content()
-            if (showBottomHairline && resolvedFraction > 0.001f) {
-                if (showFeather) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(0.5.dp)
-                            .graphicsLayer { alpha = resolvedFraction }
-                            .background(bottomSpecularHairline),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(0.5.dp)
-                            .graphicsLayer { alpha = resolvedFraction }
-                            .background(colors.hairline),
-                    )
-                }
+            if (showBottomHairline) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .graphicsLayer {
+                            alpha = resolveTopBarFrostedFraction(
+                                frosted = frosted,
+                                frostedFraction = readFraction(),
+                            )
+                        }
+                        .then(
+                            if (showFeather) {
+                                Modifier.background(bottomSpecularHairline)
+                            } else {
+                                Modifier.background(colors.hairline)
+                            },
+                        ),
+                )
             }
         }
         return
     }
+
+    val effectiveAmbientAlpha = resolveTopBarAmbientAlpha(
+        ambientTintPresent = ambientTint != null,
+        ambientGlowAlpha = ambientGlowAlpha,
+        frostedFraction = null,
+        frosted = frosted,
+    )
 
     val showFeather = shouldRenderEdgeToEdgeFeather(reduceTransparency = reduceTransparency, enabled = frosted)
     val topStatusScrim = remember(colors.canvas) {

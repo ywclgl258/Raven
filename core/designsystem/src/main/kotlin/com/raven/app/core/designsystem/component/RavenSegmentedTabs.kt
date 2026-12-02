@@ -1,7 +1,5 @@
 package com.raven.app.core.designsystem.component
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -35,12 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
@@ -61,33 +54,11 @@ import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 import com.raven.app.core.designsystem.theme.ravenSpringPress
-import com.raven.app.core.designsystem.theme.rememberRavenEmphasisTextStyle
 import com.raven.app.core.designsystem.theme.tabular
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 
 private val SegmentInset = 3.dp
 private val SegmentInnerShape = RoundedCornerShape(9.dp)
-private val UnderlineBaseWidth = 18.dp
-private val UnderlineHeight = 2.5.dp
-private val UnderlineBottomOffset = 7.dp
-private val UnderlineGlowExtraHorizontal = 5.dp
-private val UnderlineGlowHeight = 6.dp
-private val UnderlineGlowBottomOffset = 5.dp
-
-private val LeadingUnderlineSpring = spring(
-    dampingRatio = 0.72f,
-    stiffness = 620f,
-    visibilityThreshold = 0.001f,
-)
-
-private val TrailingUnderlineSpring = spring(
-    dampingRatio = 0.88f,
-    stiffness = 320f,
-    visibilityThreshold = 0.001f,
-)
 
 internal fun segmentIndicatorTranslation(animatedIndex: Float, count: Int, segmentWidthPx: Float): Float {
     if (count <= 0 || !segmentWidthPx.isFinite() || segmentWidthPx <= 0f || !animatedIndex.isFinite()) return 0f
@@ -186,27 +157,6 @@ fun <T> RavenSegmentedTabs(
         },
         label = "ravenSegmentedTabsIndicator",
     )
-    val underlineStartAnim = remember { Animatable(selectedIndex.toFloat()) }
-    val underlineEndAnim = remember { Animatable(selectedIndex.toFloat()) }
-    LaunchedEffect(selectedIndex, motionReduced) {
-        val target = selectedIndex.toFloat()
-        if (motionReduced) {
-            underlineStartAnim.snapTo(target)
-            underlineEndAnim.snapTo(target)
-            return@LaunchedEffect
-        }
-        if (underlineStartAnim.value == target && underlineEndAnim.value == target) {
-            return@LaunchedEffect
-        }
-        val currentMidpoint = (underlineStartAnim.value + underlineEndAnim.value) * 0.5f
-        val movingForward = target >= currentMidpoint
-        val startSpec = if (movingForward) TrailingUnderlineSpring else LeadingUnderlineSpring
-        val endSpec = if (movingForward) LeadingUnderlineSpring else TrailingUnderlineSpring
-        coroutineScope {
-            launch { underlineStartAnim.animateTo(targetValue = target, animationSpec = startSpec) }
-            launch { underlineEndAnim.animateTo(targetValue = target, animationSpec = endSpec) }
-        }
-    }
     val scroll = rememberScrollState()
 
     val trackBorderBrush = remember(colors.hairline, colors.lightRimTop, colors.lightRimBottom, reduceTransparency) {
@@ -256,14 +206,6 @@ fun <T> RavenSegmentedTabs(
                         reduceTransparency = reduceTransparency,
                         tabMotionBoost = tabMotionBoost,
                         indicatorIndexState = indicatorIndexState,
-                    )
-                    RavenSegmentedTabUnderline(
-                        itemCount = items.size,
-                        selectedIndex = selectedIndex,
-                        motionReduced = motionReduced,
-                        reduceTransparency = reduceTransparency,
-                        startEdgeAnim = underlineStartAnim,
-                        endEdgeAnim = underlineEndAnim,
                     )
                 }
                 Row(modifier = Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
@@ -330,72 +272,6 @@ private fun BoxScope.RavenSegmentedTabIndicator(
 }
 
 @Composable
-private fun BoxScope.RavenSegmentedTabUnderline(
-    itemCount: Int,
-    selectedIndex: Int,
-    motionReduced: Boolean,
-    reduceTransparency: Boolean,
-    startEdgeAnim: Animatable<Float, AnimationVector1D>,
-    endEdgeAnim: Animatable<Float, AnimationVector1D>,
-) {
-    val colors = LocalRavenColors.current
-    // Isolated in this leaf composable so start/stop transitions never recompose tab labels.
-    val isUnderlineAnimating = !motionReduced && (startEdgeAnim.isRunning || endEdgeAnim.isRunning)
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .ravenMotionFrameRate(active = isUnderlineAnimating)
-            .drawBehind {
-                if (itemCount <= 0 || size.width <= 0f || size.height <= 0f) return@drawBehind
-                val segmentWidthPx = size.width / itemCount.toFloat()
-                val leadingIndex = if (motionReduced) selectedIndex.toFloat() else endEdgeAnim.value
-                val trailingIndex = if (motionReduced) selectedIndex.toFloat() else startEdgeAnim.value
-                val bounds = resolveSpringUnderlineBounds(
-                    leadingIndex = leadingIndex,
-                    trailingIndex = trailingIndex,
-                    count = itemCount,
-                    segmentWidthPx = segmentWidthPx,
-                    baseBarWidthPx = UnderlineBaseWidth.toPx(),
-                    isRtl = layoutDirection == LayoutDirection.Rtl,
-                )
-                if (!bounds.isValid) return@drawBehind
-
-                if (!reduceTransparency) {
-                    val glowExtraPx = UnderlineGlowExtraHorizontal.toPx()
-                    val glowHeightPx = UnderlineGlowHeight.toPx()
-                    val glowLeft = (bounds.leftPx - glowExtraPx).coerceAtLeast(0f)
-                    val glowRight = (bounds.rightPx + glowExtraPx).coerceAtMost(size.width)
-                    val glowWidth = (glowRight - glowLeft).coerceAtLeast(0f)
-                    if (glowWidth > 0f) {
-                        val glowTop = (size.height - UnderlineGlowBottomOffset.toPx() - glowHeightPx).coerceAtLeast(0f)
-                        val glowRadius = CornerRadius(glowHeightPx * 0.5f, glowHeightPx * 0.5f)
-                        drawRoundRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(Color.Transparent, colors.accentGlow, Color.Transparent),
-                                startX = glowLeft,
-                                endX = glowRight,
-                            ),
-                            topLeft = Offset(x = glowLeft, y = glowTop),
-                            size = Size(width = glowWidth, height = glowHeightPx),
-                            cornerRadius = glowRadius,
-                        )
-                    }
-                }
-
-                val barHeightPx = UnderlineHeight.toPx()
-                val barTop = (size.height - UnderlineBottomOffset.toPx() - barHeightPx).coerceAtLeast(0f)
-                val barRadius = CornerRadius(barHeightPx * 0.5f, barHeightPx * 0.5f)
-                drawRoundRect(
-                    color = colors.crimson,
-                    topLeft = Offset(x = bounds.leftPx, y = barTop),
-                    size = Size(width = bounds.widthPx, height = barHeightPx),
-                    cornerRadius = barRadius,
-                )
-            },
-    )
-}
-
-@Composable
 private fun RavenSegmentedTabItem(
     label: String,
     selected: Boolean,
@@ -418,14 +294,9 @@ private fun RavenSegmentedTabItem(
         },
         label = "ravenSegmentLabel",
     )
-    val baseLabelStyle = MaterialTheme.typography.labelLarge.tabular().copy(
+    val labelStyle = MaterialTheme.typography.labelLarge.tabular().copy(
         textAlign = TextAlign.Center,
-    )
-    val resolvedLabelStyle = rememberRavenEmphasisTextStyle(
-        baseStyle = baseLabelStyle,
-        emphasisProvider = { emphasisState.value },
-        restWeight = FontWeight.Medium,
-        emphasizedWeight = FontWeight.SemiBold,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
     )
 
     Box(
@@ -441,11 +312,6 @@ private fun RavenSegmentedTabItem(
                     Modifier
                 },
             )
-            .ravenInteractiveLight(
-                interactionSource = interactionSource,
-                shape = SegmentInnerShape,
-                glowColor = colors.interactiveGlow,
-            )
             .ravenSpringPress(interactionSource = interactionSource)
             .selectable(
                 selected = selected,
@@ -454,12 +320,12 @@ private fun RavenSegmentedTabItem(
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .padding(start = 4.dp, end = 4.dp, top = 7.dp, bottom = 10.dp),
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
             text = label,
-            style = resolvedLabelStyle,
+            style = labelStyle,
             color = { lerp(colors.inkSecondary, colors.inkPrimary, emphasisState.value) },
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

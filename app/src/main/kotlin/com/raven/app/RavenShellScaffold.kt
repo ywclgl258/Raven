@@ -50,10 +50,19 @@ internal fun RavenShellScaffold(
         }
 
     var lastTopDestination by rememberSaveable { mutableStateOf(RavenTopDestination.HOME) }
-    LaunchedEffect(activeTopDestination) {
+    var lastTransitionKey by remember { mutableStateOf<String?>(null) }
+    var wasOnTopLevel by remember { mutableStateOf(true) }
+    LaunchedEffect(activeTopDestination, navBackStackEntry?.id) {
+        val isTopLevel = activeTopDestination != null
         if (activeTopDestination != null) {
             lastTopDestination = activeTopDestination
         }
+        // Top-level tab switches use EnterTransition.None/ExitTransition.None; only boost refresh
+        // rate on actual push/pop route fades involving non-top-level destinations.
+        if (!isTopLevel || !wasOnTopLevel) {
+            lastTransitionKey = navBackStackEntry?.id
+        }
+        wasOnTopLevel = isTopLevel
     }
     val badges = remember(unreadInboxCount) {
         if (unreadInboxCount > 0) mapOf(RavenTopDestination.PROFILE to unreadInboxCount) else emptyMap()
@@ -81,7 +90,7 @@ internal fun RavenShellScaffold(
         modifier = modifier.fillMaxSize(),
     ) {
         Box(Modifier.fillMaxSize()) {
-            content(navBackStackEntry?.id)
+            content(lastTransitionKey)
             if (hostSnackbarState != null) {
                 RavenHostSnackbarHost(hostSnackbarState, Modifier.align(Alignment.BottomCenter))
             }
@@ -123,7 +132,8 @@ internal fun RavenRouteHost(
 @Composable
 private fun RouteTransitionFrameRateHost(routeKey: Any?, content: @Composable () -> Unit) {
     val boosting = rememberRavenMotionBoost(trigger = routeKey)
-    Box(modifier = Modifier.fillMaxSize().ravenMotionFrameRate(active = boosting)) {
+    // RavenAdaptiveScaffold's root Surface already hosts a graphics layer on API 35+.
+    Box(modifier = Modifier.fillMaxSize().ravenMotionFrameRate(active = boosting, withLayer = false)) {
         content()
     }
 }

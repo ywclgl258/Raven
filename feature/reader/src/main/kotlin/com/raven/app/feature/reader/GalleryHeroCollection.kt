@@ -48,9 +48,8 @@ internal fun RowScope.GalleryCollectionActions(
         active = uiState.isFavorite,
         feedbackEffect = if (uiState.isFavorite) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
         onClick = onToggleFavorite,
-        modifier = Modifier
-            .weight(1f)
-            .ravenBurstFeedback(trigger = uiState.isFavorite),
+        celebrateActivation = true,
+        modifier = Modifier.weight(1f),
     ) { tint, iconModifier ->
         RavenMorphIcon(
             glyph = if (uiState.isFavorite) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,
@@ -108,9 +107,9 @@ internal fun RowScope.GalleryFollowActions(
         active = uiState.isLiked,
         feedbackEffect = if (uiState.isLiked) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
         onClick = onToggleLike,
+        celebrateActivation = true,
         modifier = Modifier
             .weight(1f)
-            .ravenBurstFeedback(trigger = uiState.isLiked)
             .testTag("gallery_action_like"),
     )
 }

@@ -77,8 +77,10 @@ internal fun GalleryMasonryHome(
     val chrome = rememberGalleryChrome(uiState, activeSite)
 
     val galleryStage = uiState.homeStreamStage(uiState.primaryItems.isEmpty())
-    val scrollFraction by rememberRavenTopBarScrollFraction(gridState, thresholdDp = 56.dp)
-    val effectiveScrollFraction = if (galleryStage == HomeStreamStage.CONTENT) scrollFraction else 0f
+    val scrollFractionState = rememberRavenTopBarScrollFraction(gridState, thresholdDp = 56.dp)
+    val effectiveScrollFractionProvider: () -> Float = remember(scrollFractionState, galleryStage) {
+        { if (galleryStage == HomeStreamStage.CONTENT) scrollFractionState.value else 0f }
+    }
 
     Box(
         modifier = Modifier
@@ -94,7 +96,7 @@ internal fun GalleryMasonryHome(
         // Floating frosted top bar and collapsible language strip overlaying the masonry grid
         GalleryTopBar(
             actions, uiState, activeSite, navigator, safeCoverMode, onToggleSafeCoverMode,
-            showQuickPrefsSheet, chrome, languageBarVisible, effectiveScrollFraction,
+            showQuickPrefsSheet, chrome, languageBarVisible, effectiveScrollFractionProvider,
         )
     }
 
@@ -153,7 +155,7 @@ internal fun BoxScope.GalleryTopBar(
     showQuickPrefsSheet: MutableState<Boolean>,
     chrome: GalleryChromeState,
     languageBarVisible: Boolean,
-    effectiveScrollFraction: Float,
+    effectiveScrollFractionProvider: () -> Float,
 ) {
     Column(
         modifier = Modifier
@@ -161,7 +163,7 @@ internal fun BoxScope.GalleryTopBar(
             .align(Alignment.TopCenter),
     ) {
         RavenTopBar(
-            frostedFraction = effectiveScrollFraction,
+            frostedFractionProvider = effectiveScrollFractionProvider,
             showBottomHairline = !uiState.supportsLanguageFilter || !languageBarVisible,
             titleContent = {
                 Box(modifier = Modifier.testTag("site_switcher_pill")) {

@@ -52,9 +52,7 @@ import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
-import com.raven.app.core.designsystem.theme.ravenPressSurfaceHighlight
 import com.raven.app.core.designsystem.theme.ravenSpringPress
-import com.raven.app.core.designsystem.theme.ravenSpringTilt
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -89,7 +87,6 @@ fun RavenVideoCard(
     Column(
         modifier = modifier
             .ravenSpringPress(interactionSource = interactionSource)
-            .ravenSpringTilt(interactionSource = interactionSource, maxTiltDegrees = 2.6f)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -114,11 +111,7 @@ fun RavenVideoCard(
                 .fillMaxWidth()
                 .aspectRatio(RavenFormatters.VIDEO_ASPECT_RATIO)
                 .clip(RavenShapes.CardShape)
-                .background(colors.surface1)
-                .ravenPressSurfaceHighlight(
-                    interactionSource = interactionSource,
-                    shape = RavenShapes.CardShape,
-                ),
+                .background(colors.surface1),
         ) {
             RavenImage(
                 url = item.coverUrl,
@@ -303,7 +296,6 @@ fun RavenGalleryCard(
     Column(
         modifier = modifier
             .ravenSpringPress(interactionSource = interactionSource)
-            .ravenSpringTilt(interactionSource = interactionSource, maxTiltDegrees = 2.6f)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -328,11 +320,7 @@ fun RavenGalleryCard(
                 .fillMaxWidth()
                 .aspectRatio(effectiveRatio)
                 .clip(RavenShapes.CardShape)
-                .background(colors.surface1)
-                .ravenPressSurfaceHighlight(
-                    interactionSource = interactionSource,
-                    shape = RavenShapes.CardShape,
-                ),
+                .background(colors.surface1),
         ) {
             RavenImage(
                 url = item.coverUrl,
@@ -451,10 +439,6 @@ fun RavenCompactMediaRow(
             .ravenSpringPress(interactionSource = interactionSource)
             .clip(RavenShapes.CardShape)
             .background(colors.surface1)
-            .ravenPressSurfaceHighlight(
-                interactionSource = interactionSource,
-                shape = RavenShapes.CardShape,
-            )
             .border(
                 width = 0.5.dp,
                 brush = cardGlassRim,

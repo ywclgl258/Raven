@@ -46,9 +46,8 @@ internal fun LazyListScope.playerPersonalActions(
             active = uiState.isFavorite,
             feedbackEffect = if (uiState.isFavorite) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
             onClick = onToggleFavorite,
-            modifier = itemModifier
-                .ravenBurstFeedback(trigger = uiState.isFavorite)
-                .testTag(PlayerTestTags.PLAYER_ACTION_FAVORITE),
+            celebrateActivation = true,
+            modifier = itemModifier.testTag(PlayerTestTags.PLAYER_ACTION_FAVORITE),
         ) { tint, iconModifier ->
             RavenMorphIcon(
                 glyph = if (uiState.isFavorite) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,

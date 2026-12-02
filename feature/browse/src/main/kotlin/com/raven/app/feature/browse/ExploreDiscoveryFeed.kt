@@ -55,7 +55,10 @@ internal fun ExploreDiscoveryFeed(
     val filterListState = rememberLazyListState()
     val summaryListState = rememberLazyListState()
 
-    val topBarScrollFraction = rememberExploreScrollFraction(exploreStage, videoGridState, galleryGridState)
+    val topBarScrollFractionState = rememberExploreScrollFraction(exploreStage, videoGridState, galleryGridState)
+    val topBarScrollFractionProvider: () -> Float = remember(topBarScrollFractionState) {
+        { topBarScrollFractionState.value }
+    }
 
     val filterBarVisible = rememberExploreFilterBarVisible(uiState, activeSite, exploreStage, videoGridState, galleryGridState)
 
@@ -79,7 +82,7 @@ internal fun ExploreDiscoveryFeed(
         scrollResetKey, videoGridState, galleryGridState, filterListState, summaryListState,
     )
     val chrome = ExploreFeedChromeState(
-        topBarScrollFraction, filterBarVisible, measuredTopBarHeightPx,
+        topBarScrollFractionProvider, filterBarVisible, measuredTopBarHeightPx,
         measuredFilterRowHeightPx, measuredSummaryRowHeightPx, topChromeReservedHeightDp,
     )
     ExploreFeedLayout(
@@ -137,10 +140,10 @@ internal fun rememberExploreScrollFraction(
     exploreStage: String,
     videoGridState: LazyGridState,
     galleryGridState: LazyStaggeredGridState,
-): Float {
+): androidx.compose.runtime.State<Float> {
     val density = LocalDensity.current
     val scrollThresholdPx = with(density) { 56.dp.toPx() }
-    val topBarScrollFraction by remember(
+    return remember(
         videoGridState,
         galleryGridState,
         exploreStage,
@@ -162,7 +165,6 @@ internal fun rememberExploreScrollFraction(
             }
         }
     }
-    return topBarScrollFraction
 }
 
 internal class ExploreFeedScroll(
@@ -174,7 +176,7 @@ internal class ExploreFeedScroll(
 )
 
 internal class ExploreFeedChromeState(
-    val topBarScrollFraction: Float,
+    val topBarScrollFraction: () -> Float,
     val filterBarVisible: Boolean,
     val measuredTopBarHeightPx: MutableIntState,
     val measuredFilterRowHeightPx: MutableIntState,

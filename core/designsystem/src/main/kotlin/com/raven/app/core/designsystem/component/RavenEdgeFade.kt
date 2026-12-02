@@ -5,6 +5,9 @@ import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -142,6 +145,10 @@ fun Modifier.ravenHorizontalEdgeFade(
     enabled: Boolean = true,
 ): Modifier {
     if (!enabled || maxFadeWidth <= 0.dp || LocalReduceTransparency.current) return this
+    val hasOverflow by remember(scrollState) {
+        derivedStateOf { scrollState.maxValue in 1 until Int.MAX_VALUE }
+    }
+    if (!hasOverflow) return this
     return this.ravenHorizontalEdgeFadeMask(maxFadeWidth = maxFadeWidth) { maxFadePx, layoutDirection ->
         resolveScrollStateEdgeFadeFractions(
             scrollValue = scrollState.value,
@@ -167,6 +174,10 @@ fun Modifier.ravenHorizontalEdgeFade(
     enabled: Boolean = true,
 ): Modifier {
     if (!enabled || maxFadeWidth <= 0.dp || LocalReduceTransparency.current) return this
+    val hasOverflow by remember(listState) {
+        derivedStateOf { listState.canScrollBackward || listState.canScrollForward }
+    }
+    if (!hasOverflow) return this
     return this.ravenHorizontalEdgeFadeMask(maxFadeWidth = maxFadeWidth) { maxFadePx, layoutDirection ->
         resolveLazyListEdgeFadeFractions(
             layoutInfo = listState.layoutInfo,

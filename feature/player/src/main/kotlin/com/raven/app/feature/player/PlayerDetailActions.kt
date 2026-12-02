@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.ravenLikeBurst
+import com.raven.app.core.designsystem.component.rememberRavenLikeBurst
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -105,6 +107,7 @@ internal fun DetailActionButton(
     active: Boolean = false,
     enabled: Boolean = true,
     feedbackEffect: RavenFeedbackEffect = RavenFeedbackEffect.TAP,
+    celebrateActivation: Boolean = false,
 ) {
     DetailActionButton(
         label = label,
@@ -113,6 +116,7 @@ internal fun DetailActionButton(
         active = active,
         enabled = enabled,
         feedbackEffect = feedbackEffect,
+        celebrateActivation = celebrateActivation,
     ) { tint, iconModifier ->
         Icon(
             imageVector = icon,
@@ -131,13 +135,15 @@ internal fun DetailActionButton(
     active: Boolean = false,
     enabled: Boolean = true,
     feedbackEffect: RavenFeedbackEffect = RavenFeedbackEffect.TAP,
+    celebrateActivation: Boolean = false,
     iconContent: @Composable (tint: Color, modifier: Modifier) -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val feedback = LocalRavenFeedback.current
+    val burst = rememberRavenLikeBurst(celebrateActivation && enabled)
     val iconScaleState = animateFloatAsState(
-        targetValue = if (active) 1.12f else 1.0f,
+        targetValue = if (active && !celebrateActivation) 1.12f else 1.0f,
         animationSpec = if (motionReduced) {
             snap()
         } else {
@@ -168,6 +174,7 @@ internal fun DetailActionButton(
                         .ravenSpringPress()
                         .clickable(role = Role.Button) {
                             feedback.perform(feedbackEffect)
+                            if (!active) burst?.play()
                             onClick()
                         }
                 } else {
@@ -180,7 +187,7 @@ internal fun DetailActionButton(
     ) {
         iconContent(
             tint,
-            Modifier.graphicsLayer {
+            Modifier.ravenLikeBurst(burst, colors.crimson).graphicsLayer {
                 val s = iconScaleState.value
                 scaleX = s
                 scaleY = s

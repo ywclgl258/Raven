@@ -11,6 +11,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,7 +64,8 @@ internal fun CinemaVideoHome(
 
     // Keyed on `listState` so switching sites (which rebuilds the state via `key(activeSite.id)`)
     // never leaves the top bar bound to the previous site's scroll position.
-    val scrollFraction by rememberRavenTopBarScrollFraction(listState, thresholdDp = 80.dp)
+    val scrollFractionState = rememberRavenTopBarScrollFraction(listState, thresholdDp = 80.dp)
+    val readScrollFraction: () -> Float = remember(scrollFractionState) { { scrollFractionState.value } }
 
     // Infinite scroll trigger when approaching bottom of primary stream.
     // Suppressed while a pagination error is showing so a failed page cannot be re-requested on
@@ -88,7 +90,7 @@ internal fun CinemaVideoHome(
         // Floating frosted top bar overlaying the full-bleed Hero Banner cleanly
         CinemaTopBar(
             actions, uiState, activeSite, navigator, safeCoverMode, onToggleSafeCoverMode,
-            showQuickPrefsSheet, heroAmbientTint, scrollFraction,
+            showQuickPrefsSheet, heroAmbientTint, readScrollFraction,
         )
 
         RavenScrollToTopButton(
@@ -118,18 +120,25 @@ internal fun BoxScope.CinemaTopBar(
     onToggleSafeCoverMode: (() -> Unit)?,
     showQuickPrefsSheet: MutableState<Boolean>,
     heroAmbientTint: Color,
-    scrollFraction: Float,
+    scrollFractionProvider: () -> Float,
 ) {
+    val hasHero = uiState.heroItems.isNotEmpty()
+    val showBottomHairline by remember(scrollFractionProvider) {
+        derivedStateOf { scrollFractionProvider() > 0.08f }
+    }
+    val pillFrosted by remember(scrollFractionProvider, hasHero) {
+        derivedStateOf { hasHero && scrollFractionProvider() < 0.35f }
+    }
     RavenTopBar(
-        frostedFraction = if (uiState.heroItems.isEmpty()) 1f else scrollFraction,
-        showBottomHairline = scrollFraction > 0.08f,
+        frostedFractionProvider = if (hasHero) scrollFractionProvider else { { 1f } },
+        showBottomHairline = showBottomHairline,
         ambientTint = heroAmbientTint,
         ambientGlowAlpha = RavenMotion.clampAmbientGlowAlpha(0.14f),
         titleContent = {
             Box(modifier = Modifier.testTag("site_switcher_pill")) {
                 RavenSiteSwitcherPill(
                     site = activeSite,
-                    frosted = scrollFraction < 0.35f && uiState.heroItems.isNotEmpty(),
+                    frosted = pillFrosted,
                     onClick = actions.onOpenSiteSwitcher,
                 )
             }

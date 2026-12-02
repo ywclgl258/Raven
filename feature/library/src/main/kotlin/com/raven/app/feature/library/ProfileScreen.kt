@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -48,7 +49,8 @@ fun ProfileScreenContent(
 ) {
     val colors = LocalRavenColors.current
     val listState = rememberLazyListState()
-    val collapseFraction by rememberRavenLargeTitleCollapseFraction(listState)
+    val collapseFractionState = rememberRavenLargeTitleCollapseFraction(listState)
+    val readCollapseFraction: () -> Float = remember(collapseFractionState) { { collapseFractionState.value } }
     val profileSubtitle = if (uiState.isIncognito) "无痕模式 · 个人消费动态" else "续看、历史、订阅与统计"
 
     Box(
@@ -69,7 +71,7 @@ fun ProfileScreenContent(
                 RavenLargeTitleHeader(
                     title = "我的",
                     subtitle = profileSubtitle,
-                    collapseFraction = collapseFraction,
+                    collapseFractionProvider = readCollapseFraction,
                 )
             }
 
@@ -79,7 +81,7 @@ fun ProfileScreenContent(
         RavenCollapsingLargeTitleTopBar(
             title = "我的",
             subtitle = profileSubtitle,
-            collapseFraction = collapseFraction,
+            collapseFractionProvider = readCollapseFraction,
             ambientTint = if (uiState.isIncognito) null else colors.crimson,
             ambientGlowAlpha = 0.10f,
             actions = {

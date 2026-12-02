@@ -205,12 +205,19 @@ fun RavenLargeTitleHeader(
     collapseFraction: Float = 0f,
     topSpacerHeight: Dp = 56.dp,
     applyStatusBarsPadding: Boolean = true,
+    collapseFractionProvider: (() -> Float)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val layoutDirection = LocalLayoutDirection.current
-    val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+    val readCollapse: () -> Float = {
+        val raw = collapseFractionProvider?.invoke() ?: collapseFraction
+        if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0f
+    }
+    val collapsedOwnsSemantics by remember(collapseFractionProvider, collapseFraction) {
+        derivedStateOf { shouldCollapsedTopBarOwnTitleSemantics(readCollapse()) }
+    }
 
     Row(
         modifier = modifier
@@ -223,6 +230,7 @@ fun RavenLargeTitleHeader(
                 bottom = 8.dp,
             )
             .graphicsLayer {
+                val clampedCollapse = readCollapse()
                 alpha = computeLargeTitleHeaderAlpha(clampedCollapse)
                 if (!motionReduced) {
                     val pivotX = if (layoutDirection == LayoutDirection.Rtl) 1f else 0f
@@ -234,7 +242,7 @@ fun RavenLargeTitleHeader(
                 }
             }
             .then(
-                if (shouldCollapsedTopBarOwnTitleSemantics(clampedCollapse)) {
+                if (collapsedOwnsSemantics) {
                     Modifier.clearAndSetSemantics {}
                 } else {
                     Modifier
@@ -279,28 +287,44 @@ fun RavenLargeTitleHeader(
 @Composable
 fun RavenCollapsingLargeTitleTopBar(
     title: String,
-    collapseFraction: Float,
+    collapseFraction: Float = 0f,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     applyStatusBarsPadding: Boolean = true,
     ambientTint: Color? = null,
     ambientGlowAlpha: Float = 0.12f,
+    collapseFractionProvider: (() -> Float)? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val clamped = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+    val readCollapse: () -> Float = {
+        val raw = collapseFractionProvider?.invoke() ?: collapseFraction
+        if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0f
+    }
+    val showHairline by remember(collapseFractionProvider, collapseFraction) {
+        derivedStateOf { readCollapse() > 0.05f }
+    }
+    val exposeTitleSemantics by remember(collapseFractionProvider, collapseFraction) {
+        derivedStateOf { shouldCollapsedTopBarOwnTitleSemantics(readCollapse()) }
+    }
     RavenTopBar(
         modifier = modifier,
         title = title,
         subtitle = subtitle,
-        collapseFraction = clamped,
-        frostedFraction = clamped,
-        showBottomHairline = clamped > 0.05f,
+        collapseFraction = if (collapseFractionProvider != null) 1f else readCollapse(),
+        frostedFraction = if (collapseFractionProvider != null) null else readCollapse(),
+        frostedFractionProvider = if (collapseFractionProvider != null) readCollapse else null,
+        showBottomHairline = showHairline,
         applyStatusBarsPadding = applyStatusBarsPadding,
         ambientTint = ambientTint,
         ambientGlowAlpha = ambientGlowAlpha,
-        titleAlpha = computeCollapsedTopBarTitleAlpha(clamped),
-        exposeTitleSemantics = shouldCollapsedTopBarOwnTitleSemantics(clamped),
+        titleAlpha = if (collapseFractionProvider != null) 1f else computeCollapsedTopBarTitleAlpha(readCollapse()),
+        titleAlphaProvider = if (collapseFractionProvider != null) {
+            { computeCollapsedTopBarTitleAlpha(readCollapse()) }
+        } else {
+            null
+        },
+        exposeTitleSemantics = exposeTitleSemantics,
         navigationIcon = navigationIcon,
         actions = actions,
     )
@@ -350,7 +374,7 @@ fun RavenExpandableSearchTopBar(
     var wasExpanded by remember { mutableStateOf(searchExpanded) }
 
     val targetProgress = if (searchExpanded) 1f else 0f
-    val expandProgress by animateFloatAsState(
+    val expandProgressState = animateFloatAsState(
         targetValue = targetProgress,
         animationSpec = if (motionReduced) {
             snap()
@@ -359,7 +383,16 @@ fun RavenExpandableSearchTopBar(
         },
         label = "ravenExpandableSearchProgress",
     )
-    val isAnimating = !motionReduced && abs(expandProgress - targetProgress) > 0.001f
+    val isAnimating by remember(motionReduced, targetProgress) {
+        derivedStateOf { !motionReduced && abs(expandProgressState.value - targetProgress) > 0.001f }
+    }
+    val showRestingRow by remember(searchExpanded) {
+        derivedStateOf { !searchExpanded || expandProgressState.value < 0.99f }
+    }
+    val showActiveRow by remember(searchExpanded) {
+        derivedStateOf { searchExpanded || expandProgressState.value > 0.01f }
+    }
+    val readExpandProgress: () -> Float = { expandProgressState.value }
 
     val collapseSearch = {
         focusManager.clearFocus()
@@ -417,9 +450,9 @@ fun RavenExpandableSearchTopBar(
                 .ravenMotionFrameRate(active = isAnimating),
             contentAlignment = Alignment.Center,
         ) {
-            if (!searchExpanded || expandProgress < 0.99f) {
+            if (showRestingRow) {
                 ExpandableSearchRestingRow(
-                    expandProgress = expandProgress,
+                    expandProgress = readExpandProgress,
                     searchExpanded = searchExpanded,
                     searchQuery = searchQuery,
                     onSearchExpandedChange = onSearchExpandedChange,
@@ -438,9 +471,9 @@ fun RavenExpandableSearchTopBar(
                 )
             }
 
-            if (searchExpanded || expandProgress > 0.01f) {
+            if (showActiveRow) {
                 ExpandableSearchActiveRow(
-                    expandProgress = expandProgress,
+                    expandProgress = readExpandProgress,
                     searchExpanded = searchExpanded,
                     searchQuery = searchQuery,
                     onSearchQueryChange = onSearchQueryChange,
@@ -457,7 +490,7 @@ fun RavenExpandableSearchTopBar(
 /** Resting chrome of [RavenExpandableSearchTopBar]: navigation icon, title slot, actions and search trigger. */
 @Composable
 private fun ExpandableSearchRestingRow(
-    expandProgress: Float,
+    expandProgress: () -> Float,
     searchExpanded: Boolean,
     searchQuery: String,
     onSearchExpandedChange: (Boolean) -> Unit,
@@ -474,10 +507,11 @@ private fun ExpandableSearchRestingRow(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                alpha = (1f - expandProgress * 2.2f).coerceIn(0f, 1f)
+                val p = expandProgress()
+                alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
                 if (!motionReduced) {
                     val sign = if (layoutDirection == LayoutDirection.Rtl) 1f else -1f
-                    translationX = sign * expandProgress * 12.dp.toPx()
+                    translationX = sign * p * 12.dp.toPx()
                 }
             }
             .then(if (searchExpanded) Modifier.clearAndSetSemantics {} else Modifier),
@@ -506,7 +540,6 @@ private fun ExpandableSearchRestingRow(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .ravenSquashPress(enabled = !searchExpanded)
                     .testTag(searchButtonTestTag),
                 contentDescription = "搜索",
             ) {
@@ -584,7 +617,7 @@ private fun ExpandableSearchTitleSlot(
 /** Expanded chrome of [RavenExpandableSearchTopBar]: right-anchored search pill plus the 「取消」 action. */
 @Composable
 private fun ExpandableSearchActiveRow(
-    expandProgress: Float,
+    expandProgress: () -> Float,
     searchExpanded: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -598,7 +631,6 @@ private fun ExpandableSearchActiveRow(
     val layoutDirection = LocalLayoutDirection.current
     val feedback = LocalRavenFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val cancelFraction = ((expandProgress - 0.15f) / 0.85f).coerceIn(0f, 1f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -612,7 +644,7 @@ private fun ExpandableSearchActiveRow(
                 .layout { measurable, constraints ->
                     val collapsedPx = 48.dp.roundToPx().coerceAtMost(constraints.maxWidth)
                     val widthPx = computeExpandingSearchWidthPx(
-                        progress = expandProgress,
+                        progress = expandProgress(),
                         collapsedWidthPx = collapsedPx,
                         expandedWidthPx = constraints.maxWidth,
                     )
@@ -659,6 +691,7 @@ private fun ExpandableSearchActiveRow(
                 .minimumInteractiveComponentSize()
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .graphicsLayer {
+                    val cancelFraction = ((expandProgress() - 0.15f) / 0.85f).coerceIn(0f, 1f)
                     alpha = cancelFraction
                     if (!motionReduced) {
                         val sign = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f

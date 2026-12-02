@@ -41,7 +41,6 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.computeExpandingSearchWidthPx
-import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -196,7 +195,6 @@ internal fun InlineSearchToggleButton(
                     Modifier
                 },
             )
-            .ravenSquashPress(enabled = enabled)
             .testTag(searchButtonTestTag),
         contentDescription = "搜索",
     ) {

@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.ravenLikeBurst
+import com.raven.app.core.designsystem.component.rememberRavenLikeBurst
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
@@ -119,8 +121,12 @@ private fun AudioWorkTopBarActions(
     onOpenPlaylist: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val favoriteBurst = rememberRavenLikeBurst()
     RavenIconButton(
-        onClick = onToggleFavorite,
+        onClick = {
+            if (!ui.isFavorite) favoriteBurst?.play()
+            onToggleFavorite()
+        },
         contentDescription = if (ui.isFavorite) "取消收藏" else "收藏",
     ) {
         RavenMorphIcon(
@@ -129,6 +135,7 @@ private fun AudioWorkTopBarActions(
             tint = if (ui.isFavorite) colors.crimson else colors.inkPrimary,
             size = 20.dp,
             springPreset = MorphSpringPreset.BOUNCY,
+            modifier = Modifier.ravenLikeBurst(favoriteBurst, colors.crimson),
         )
     }
     RavenIconButton(onClick = onOpenShelfPicker, contentDescription = "加入片单") {

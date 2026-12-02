@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -31,9 +34,14 @@ internal fun ExploreToolbar(
     chrome: ExploreFeedChromeState,
 ) {
     val colors = LocalRavenColors.current
+    val showBottomHairline by remember(activeSite, chrome.filterBarVisible, chrome.topBarScrollFraction) {
+        derivedStateOf {
+            (activeSite == null || !chrome.filterBarVisible) && chrome.topBarScrollFraction() > 0.08f
+        }
+    }
     RavenTopBar(
-        frostedFraction = chrome.topBarScrollFraction,
-        showBottomHairline = (activeSite == null || !chrome.filterBarVisible) && chrome.topBarScrollFraction > 0.08f,
+        frostedFractionProvider = chrome.topBarScrollFraction,
+        showBottomHairline = showBottomHairline,
         applyStatusBarsPadding = false,
         titleContent = {
             if (activeSite != null) {

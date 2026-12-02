@@ -19,7 +19,8 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
 import com.raven.app.core.designsystem.component.RavenTopBar
-import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.component.ravenLikeBurst
+import com.raven.app.core.designsystem.component.rememberRavenLikeBurst
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -71,14 +72,15 @@ internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewMo
             )
         }
 
+        val favoriteBurst = rememberRavenLikeBurst()
         RavenIconButton(
             onClick = {
+                if (!uiState.isCurrentPageImageFavorited) favoriteBurst?.play()
                 feedback.perform(
                     if (uiState.isCurrentPageImageFavorited) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
                 )
                 viewModel.toggleCurrentPageImageFavorite()
             },
-            modifier = Modifier.ravenBurstFeedback(trigger = uiState.isCurrentPageImageFavorited),
             contentDescription = if (uiState.isCurrentPageImageFavorited) "取消收藏单图" else "收藏单图",
         ) {
             RavenMorphToggleIcon(
@@ -89,6 +91,7 @@ internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewMo
                 inactiveTint = colors.inkPrimary,
                 size = 24.dp,
                 springPreset = MorphSpringPreset.BOUNCY,
+                modifier = Modifier.ravenLikeBurst(favoriteBurst, colors.crimson),
                 contentDescription = null,
             )
         }

@@ -1,11 +1,6 @@
 package com.raven.app.core.designsystem.component
 
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -201,19 +196,17 @@ fun RavenImage(
             }
         }
 
-        AnimatedVisibility(
-            visible = showErrorIcon &&
-                safeVisualMode == RavenSafeCoverVisualMode.NONE &&
-                (url.isBlank() || isError),
-            enter = fadeIn(if (motionReduced) snap() else tween(durationMillis = 160)),
-            exit = fadeOut(if (motionReduced) snap() else tween(durationMillis = 100)),
-            modifier = Modifier.align(Alignment.Center),
+        if (
+            showErrorIcon &&
+            safeVisualMode == RavenSafeCoverVisualMode.NONE &&
+            (url.isBlank() || isError)
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.BrokenImage,
                 contentDescription = null,
                 tint = colors.inkTertiary,
                 modifier = Modifier
+                    .align(Alignment.Center)
                     .size(22.dp)
                     .testTag("raven_image_error"),
             )

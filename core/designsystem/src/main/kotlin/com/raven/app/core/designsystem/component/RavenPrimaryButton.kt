@@ -32,7 +32,6 @@ import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 
 /** Primary action button with press feedback and inline loading and result indicators. */
@@ -82,8 +81,7 @@ fun RavenPrimaryButton(
             .widthIn(max = RavenLayout.ButtonMaxWidth)
             .heightIn(min = size.minHeight)
             .semantics { if (loading) contentDescription = "$text，加载中" }
-            .ravenSpringPress(interactionSource = interactionSource, enabled = interactive)
-            .ravenInteractiveLight(interactionSource, RavenShapes.ButtonShape, interactive, colors.interactiveGlow),
+            .ravenSpringPress(interactionSource = interactionSource, enabled = interactive),
     ) {
         if (content == null) {
             RavenButtonContent(

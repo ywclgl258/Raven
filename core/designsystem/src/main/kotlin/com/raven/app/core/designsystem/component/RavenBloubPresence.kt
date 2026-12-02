@@ -523,21 +523,24 @@ fun RavenLivingBrandDot(
     val motionReduced = LocalMotionReduced.current
     val resolvedColor = if (color == Color.Unspecified) colors.crimson else color
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     val pulsePhase = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(motionReduced) {
+    LaunchedEffect(motionReduced, lifecycleOwner) {
         if (motionReduced) {
             pulsePhase.floatValue = 0f
             return@LaunchedEffect
         }
-        var elapsed = 0f
-        // A few-dp dot breathing over 2.2s reads identically at 30fps; no reason to wake 120Hz.
-        runAmbientFrameLoop(targetFps = RAVEN_AMBIENT_MICRO_TARGET_FPS) { dt ->
-            elapsed = (elapsed + dt) % (BRAND_DOT_HALF_PERIOD_SEC * 2f)
-            pulsePhase.floatValue = ambientPingPong(
-                elapsedSeconds = elapsed,
-                halfPeriodSeconds = BRAND_DOT_HALF_PERIOD_SEC,
-                easing = FastOutSlowInEasing::transform,
-            )
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var elapsed = 0f
+            // A few-dp dot breathing over 2.2s reads identically at 30fps; no reason to wake 120Hz.
+            runAmbientFrameLoop(targetFps = RAVEN_AMBIENT_MICRO_TARGET_FPS) { dt ->
+                elapsed = (elapsed + dt) % (BRAND_DOT_HALF_PERIOD_SEC * 2f)
+                pulsePhase.floatValue = ambientPingPong(
+                    elapsedSeconds = elapsed,
+                    halfPeriodSeconds = BRAND_DOT_HALF_PERIOD_SEC,
+                    easing = FastOutSlowInEasing::transform,
+                )
+            }
         }
     }
 

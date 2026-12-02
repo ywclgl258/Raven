@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.ravenLikeBurst
+import com.raven.app.core.designsystem.component.rememberRavenLikeBurst
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -49,6 +51,7 @@ internal fun FrostedHeroActionButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     feedbackEffect: RavenFeedbackEffect = RavenFeedbackEffect.TAP,
+    celebrateActivation: Boolean = false,
 ) {
     FrostedHeroActionButton(
         label = label,
@@ -57,6 +60,7 @@ internal fun FrostedHeroActionButton(
         modifier = modifier,
         enabled = enabled,
         feedbackEffect = feedbackEffect,
+        celebrateActivation = celebrateActivation,
     ) { tint, iconModifier ->
         Icon(
             imageVector = icon,
@@ -75,15 +79,17 @@ internal fun FrostedHeroActionButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     feedbackEffect: RavenFeedbackEffect = RavenFeedbackEffect.TAP,
+    celebrateActivation: Boolean = false,
     iconContent: @Composable (tint: Color, modifier: Modifier) -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
     val feedback = LocalRavenFeedback.current
+    val burst = rememberRavenLikeBurst(celebrateActivation && enabled)
     val interactionSource = remember { MutableInteractionSource() }
     val iconScale by animateFloatAsState(
-        targetValue = if (active) 1.12f else 1.0f,
+        targetValue = if (active && !celebrateActivation) 1.12f else 1.0f,
         animationSpec = if (motionReduced) {
             snap()
         } else {
@@ -116,6 +122,7 @@ internal fun FrostedHeroActionButton(
                 role = Role.Button,
                 onClick = {
                     feedback.perform(feedbackEffect)
+                    if (!active) burst?.play()
                     onClick()
                 },
             )
@@ -125,7 +132,7 @@ internal fun FrostedHeroActionButton(
     ) {
         iconContent(
             tint,
-            Modifier.graphicsLayer {
+            Modifier.ravenLikeBurst(burst, colors.crimson).graphicsLayer {
                 scaleX = iconScale
                 scaleY = iconScale
             },

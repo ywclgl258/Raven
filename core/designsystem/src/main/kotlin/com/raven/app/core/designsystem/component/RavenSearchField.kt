@@ -378,7 +378,6 @@ private fun RavenSearchClearButton(
             onClick = onClick,
             modifier = Modifier
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .ravenSquashPress()
                 .testTag("raven_search_clear"),
             contentDescription = "清除搜索内容",
         ) {

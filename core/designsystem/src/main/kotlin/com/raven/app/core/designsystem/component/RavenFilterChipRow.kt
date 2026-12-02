@@ -1,10 +1,8 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,9 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -50,7 +48,7 @@ import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.ravenInteractiveLight
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 
 /**
  * Obsidian filter pill chip with HarmonyOS gravity spring response, pointer-origin interactive
@@ -108,7 +106,7 @@ private fun RavenFilterChipImpl(
         )
     }
 
-    val containerColor by animateColorAsState(
+    val containerColorState = animateColorAsState(
         targetValue = resolveFilterChipContainerColor(colors, enabled, selected, usesSharedHighlight),
         animationSpec = colorSpec,
         label = "ravenChipContainerColor",
@@ -122,11 +120,6 @@ private fun RavenFilterChipImpl(
         targetValue = resolveFilterChipBorderColor(colors, enabled, selected),
         animationSpec = colorSpec,
         label = "ravenChipBorderColor",
-    )
-    val elevation by animateDpAsState(
-        targetValue = if (selected && enabled && !usesSharedHighlight) 4.dp else 0.dp,
-        animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
-        label = "ravenChipElevation",
     )
 
     val clickModifier = filterChipClickModifier(
@@ -145,8 +138,7 @@ private fun RavenFilterChipImpl(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .ravenSquashPress(interactionSource = interactionSource, enabled = enabled)
-            .ravenBurstFeedback(trigger = selected, burstColor = colors.crimson, enabled = enabled)
+            .ravenSpringPress(interactionSource = interactionSource, enabled = enabled)
             .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {
@@ -165,19 +157,11 @@ private fun RavenFilterChipImpl(
                     state = if (usesSharedHighlight) highlightState else null,
                     key = if (usesSharedHighlight) highlightKey else null,
                 )
-                .graphicsLayer {
-                    shadowElevation = elevation.toPx()
-                    shape = RavenShapes.PillShape
-                    clip = true
-                }
                 .clip(RavenShapes.PillShape)
-                .background(containerColor)
-                .ravenInteractiveLight(
-                    interactionSource = interactionSource,
-                    shape = RavenShapes.PillShape,
-                    enabled = enabled && !selected,
-                    glowColor = colors.interactiveGlow,
-                )
+                .drawBehind {
+                    val bg = containerColorState.value
+                    if (bg != Color.Transparent) drawRect(bg)
+                }
                 .then(chipRimModifier)
                 .padding(horizontal = 14.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,

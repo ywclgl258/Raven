@@ -62,20 +62,22 @@ internal fun GalleryHeroHeader(
                 top = topContentInset + 16.dp,
                 bottom = 16.dp,
             ),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        val canReadImages = (detail.pageCount > 0 || detail.pages.isNotEmpty())
-        GalleryTitleAndCover(
-            uiState, detail, onOpenReader, onOpenResumeTarget, onOpenAuthor, onLongPressAuthor,
-            item, primaryAuthor, coverAspect, ratingVal, dateLabelVal, languageVal,
-            sizeLabelVal, downloadVal, progressVal, canReadImages,
-        )
+        val canReadImages = detail.pageCount > 0 || detail.pages.isNotEmpty()
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            GalleryTitleAndCover(
+                uiState, detail, onOpenReader, onOpenResumeTarget, onOpenAuthor, onLongPressAuthor,
+                item, primaryAuthor, coverAspect, ratingVal, dateLabelVal, languageVal,
+                sizeLabelVal, downloadVal, progressVal, canReadImages,
+            )
+            GalleryReadActions(uiState, detail, onOpenReader, onOpenResumeTarget)
+        }
 
-        // Additional co-authors if present
         if (detail.authors.size > 1) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 detail.authors.drop(1).forEach { author ->
                     RavenFilterChip(
@@ -88,9 +90,6 @@ internal fun GalleryHeroHeader(
                 }
             }
         }
-
-        // Solid White Netflix-style Primary CTA + Optional Offline Read CTA
-        GalleryReadActions(uiState, detail, onOpenReader, onOpenResumeTarget)
 
         GalleryLibraryActions(
             uiState, detail, onToggleWatchLater, onToggleFavorite, onToggleLike,

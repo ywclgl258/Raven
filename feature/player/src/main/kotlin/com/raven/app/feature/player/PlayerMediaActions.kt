@@ -6,7 +6,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenMorphIcon
-import com.raven.app.core.designsystem.component.ravenBurstFeedback
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -27,9 +26,8 @@ internal fun LazyListScope.playerMediaActions(
             active = uiState.isLiked,
             feedbackEffect = if (uiState.isLiked) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
             onClick = onToggleLike,
-            modifier = itemModifier
-                .ravenBurstFeedback(trigger = uiState.isLiked)
-                .testTag("player_action_like"),
+            celebrateActivation = true,
+            modifier = itemModifier.testTag("player_action_like"),
         )
     }
     item(key = "download") {

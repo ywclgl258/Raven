@@ -40,7 +40,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
 import com.raven.app.core.designsystem.component.RavenSwitch
-import com.raven.app.core.designsystem.component.ravenBurstFeedback
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -200,17 +199,10 @@ internal fun LibraryMorphPinSwitchRow(
         Spacer(modifier = Modifier.width(12.dp))
         PinSwitchLabels(title, subtitle)
         Spacer(modifier = Modifier.width(10.dp))
-        Box(
-            modifier = Modifier.ravenBurstFeedback(
-                trigger = checked,
-                burstColor = colors.crimson,
-            ),
-        ) {
-            RavenSwitch(
-                checked = checked,
-                onCheckedChange = null,
-                interactionSource = interactionSource,
-            )
-        }
+        RavenSwitch(
+            checked = checked,
+            onCheckedChange = null,
+            interactionSource = interactionSource,
+        )
     }
 }

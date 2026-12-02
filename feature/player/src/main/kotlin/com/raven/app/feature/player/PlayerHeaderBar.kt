@@ -22,7 +22,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
-import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -64,9 +63,7 @@ internal fun RowScope.PlayerHeaderActions(
 
     RavenIconButton(
         onClick = onToggleLock,
-        modifier = Modifier
-            .ravenSquashPress()
-            .testTag(PlayerTestTags.PLAYER_LOCK_BUTTON),
+        modifier = Modifier.testTag(PlayerTestTags.PLAYER_LOCK_BUTTON),
         contentDescription = "锁屏",
     ) {
         RavenMorphIcon(
@@ -81,9 +78,7 @@ internal fun RowScope.PlayerHeaderActions(
     if (supportsPip) {
         RavenIconButton(
             onClick = onRequestPip,
-            modifier = Modifier
-                .ravenSquashPress()
-                .testTag(PlayerTestTags.PLAYER_PIP_BUTTON),
+            modifier = Modifier.testTag(PlayerTestTags.PLAYER_PIP_BUTTON),
             contentDescription = "画中画",
         ) {
             Icon(
@@ -97,9 +92,7 @@ internal fun RowScope.PlayerHeaderActions(
 
     RavenIconButton(
         onClick = onOpenSettingsSheet,
-        modifier = Modifier
-            .ravenSquashPress()
-            .testTag(PlayerTestTags.PLAYER_MORE_BUTTON),
+        modifier = Modifier.testTag(PlayerTestTags.PLAYER_MORE_BUTTON),
         contentDescription = "播放设置",
     ) {
         Icon(
@@ -152,7 +145,6 @@ internal fun PlayerTopBar(
     ) {
         RavenIconButton(
             onClick = onBackClick,
-            modifier = Modifier.ravenSquashPress(),
             contentDescription = "返回",
         ) {
             Icon(

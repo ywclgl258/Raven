@@ -19,14 +19,13 @@ import org.junit.Test
 class RavenControlsTest {
 
     @Test
-    fun `switch thumb bounds stay within track inset across rest and press stretch`() {
+    fun `switch thumb bounds stay within track inset across travel and spring recoil`() {
         val uncheckedRest = computeRavenSwitchThumbBounds(
             trackWidthPx = 100f,
             trackHeightPx = 56f,
             insetPx = 6f,
             checkedProgress = 0f,
-            pressStretchFraction = 0f,
-            maxExtraWidthPx = 9f,
+            stretchFraction = 0f,
         )
         assertEquals(6f, uncheckedRest.leftPx, 0.001f)
         assertEquals(44f, uncheckedRest.widthPx, 0.001f)
@@ -38,37 +37,41 @@ class RavenControlsTest {
             trackHeightPx = 56f,
             insetPx = 6f,
             checkedProgress = 1f,
-            pressStretchFraction = 0f,
-            maxExtraWidthPx = 9f,
+            stretchFraction = 0f,
         )
         assertEquals(50f, checkedRest.leftPx, 0.001f)
         assertEquals(94f, checkedRest.leftPx + checkedRest.widthPx, 0.001f)
 
-        // Pressed at unchecked side expands rightward while keeping left anchored at inset
-        val uncheckedPressed = computeRavenSwitchThumbBounds(
+        // At the start of travel, the thumb can expand without crossing the track inset.
+        val uncheckedStretched = computeRavenSwitchThumbBounds(
             trackWidthPx = 100f,
             trackHeightPx = 56f,
             insetPx = 6f,
             checkedProgress = 0f,
-            pressStretchFraction = 1f,
-            maxExtraWidthPx = 9f,
+            stretchFraction = 1f,
         )
-        assertEquals(6f, uncheckedPressed.leftPx, 0.001f)
-        assertTrue(uncheckedPressed.widthPx > uncheckedRest.widthPx)
-        assertTrue(uncheckedPressed.leftPx + uncheckedPressed.widthPx <= 94f)
+        assertEquals(6f, uncheckedStretched.leftPx, 0.001f)
+        assertEquals(1.35f, uncheckedStretched.widthPx / uncheckedRest.widthPx, 0.001f)
+        assertTrue(uncheckedStretched.leftPx + uncheckedStretched.widthPx <= 94f)
 
-        // Pressed at checked side expands leftward while right edge stays anchored at trackWidth - inset
-        val checkedPressed = computeRavenSwitchThumbBounds(
+        // At arrival, the outer edge stays anchored while the spring settles.
+        val checkedStretched = computeRavenSwitchThumbBounds(
             trackWidthPx = 100f,
             trackHeightPx = 56f,
             insetPx = 6f,
             checkedProgress = 1f,
-            pressStretchFraction = 1f,
-            maxExtraWidthPx = 9f,
+            stretchFraction = 1f,
         )
-        assertTrue(checkedPressed.widthPx > checkedRest.widthPx)
-        assertEquals(94f, checkedPressed.leftPx + checkedPressed.widthPx, 0.001f)
-        assertTrue(checkedPressed.leftPx >= 6f)
+        assertEquals(1.35f, checkedStretched.widthPx / checkedRest.widthPx, 0.001f)
+        assertEquals(94f, checkedStretched.leftPx + checkedStretched.widthPx, 0.001f)
+        assertTrue(checkedStretched.leftPx >= 6f)
+
+        val midTravel = computeRavenSwitchThumbBounds(100f, 56f, 6f, 0.5f, 1f)
+        assertEquals(50f, midTravel.leftPx + midTravel.widthPx / 2f, 0.001f)
+        assertEquals(44f, midTravel.heightPx, 0.001f)
+        val recoil = computeRavenSwitchThumbBounds(100f, 56f, 6f, 1f, -0.2f)
+        assertTrue(recoil.widthPx < checkedRest.widthPx)
+        assertEquals(94f, recoil.leftPx + recoil.widthPx, 0.001f)
 
         // Degenerate / non-finite dimensions never produce NaN
         val degenerate = computeRavenSwitchThumbBounds(
@@ -76,8 +79,7 @@ class RavenControlsTest {
             trackHeightPx = -10f,
             insetPx = Float.POSITIVE_INFINITY,
             checkedProgress = Float.NaN,
-            pressStretchFraction = Float.NaN,
-            maxExtraWidthPx = 8f,
+            stretchFraction = Float.NaN,
         )
         assertEquals(0f, degenerate.widthPx, 0.001f)
     }

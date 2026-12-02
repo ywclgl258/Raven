@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
-import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -49,9 +48,7 @@ private fun PlayerTimelineModeActions(
 
     RavenIconButton(
         onClick = onToggleFullscreen,
-        modifier = Modifier
-            .ravenSquashPress()
-            .testTag(PlayerTestTags.PLAYER_FULLSCREEN_BUTTON),
+        modifier = Modifier.testTag(PlayerTestTags.PLAYER_FULLSCREEN_BUTTON),
         contentDescription = if (uiState.isFullscreen) "退出全屏" else "全屏",
     ) {
         RavenMorphIcon(
@@ -89,9 +86,7 @@ internal fun PlayerTimelineActions(
     ) {
         RavenIconButton(
             onClick = onTogglePlayPause,
-            modifier = Modifier
-                .ravenSquashPress()
-                .testTag(PlayerTestTags.PLAYER_PLAY_PAUSE),
+            modifier = Modifier.testTag(PlayerTestTags.PLAYER_PLAY_PAUSE),
             contentDescription = when {
                 uiState.isEnded -> "重新播放"
                 uiState.isPlaying -> "暂停"

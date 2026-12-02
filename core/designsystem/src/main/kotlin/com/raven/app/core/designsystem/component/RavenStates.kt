@@ -67,6 +67,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.BloubMood
 import com.raven.app.core.designsystem.motion.runAmbientFrameLoop
@@ -258,16 +261,6 @@ fun RavenEmptyState(
             .testTag("raven_empty_state"),
         contentAlignment = Alignment.Center,
     ) {
-        RavenAmbientBackdrop(
-            modifier = Modifier.matchParentSize(),
-            style = RavenAmbientBackdropStyle(
-                starDensity = 0.65f,
-                glowCenter = Offset(0.5f, 0.32f),
-                glowRadiusFraction = 0.56f,
-                glowAlpha = 0.11f,
-                seed = 31L,
-            ),
-        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -305,7 +298,7 @@ fun RavenEmptyState(
                 }
             }
 
-            RavenTextReveal(
+            Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.inkPrimary,
@@ -365,7 +358,7 @@ fun RavenErrorState(
             interactive = false,
         )
 
-        RavenTextReveal(
+        Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
             color = colors.inkPrimary,
@@ -408,17 +401,20 @@ fun RavenErrorState(
 @Composable
 fun rememberRavenShimmerProgress(): State<Float> {
     val motionReduced = LocalMotionReduced.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val progress = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(motionReduced) {
+    LaunchedEffect(motionReduced, lifecycleOwner) {
         if (motionReduced) {
             progress.floatValue = 0f
             return@LaunchedEffect
         }
-        var elapsed = 0f
-        // Linear 1.25s sweep, paced at ~60fps: a loading placeholder never needs 120Hz.
-        runAmbientFrameLoop { dt ->
-            elapsed = (elapsed + dt) % SHIMMER_PERIOD_SEC
-            progress.floatValue = elapsed / SHIMMER_PERIOD_SEC
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var elapsed = 0f
+            // Linear 1.25s sweep, paced at ~60fps: a loading placeholder never needs 120Hz.
+            runAmbientFrameLoop { dt ->
+                elapsed = (elapsed + dt) % SHIMMER_PERIOD_SEC
+                progress.floatValue = elapsed / SHIMMER_PERIOD_SEC
+            }
         }
     }
     return progress

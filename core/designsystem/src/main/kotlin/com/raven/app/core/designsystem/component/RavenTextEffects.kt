@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -107,9 +108,12 @@ fun RavenShimmerText(
 ) {
     val phase = rememberShimmerSweepPhase(enabled = enabled, periodMillis = periodMillis)
     val sweeping = enabled && !LocalMotionReduced.current
+    val activeSweep by remember(sweeping, phase) {
+        derivedStateOf { sweeping && phase.value >= 0f }
+    }
     Text(
         text = text,
-        modifier = if (sweeping) modifier.ravenShimmerSweep(phase, highlightColor) else modifier,
+        modifier = if (activeSweep) modifier.ravenShimmerSweep(phase, highlightColor) else modifier,
         style = style,
         color = color,
         maxLines = maxLines,

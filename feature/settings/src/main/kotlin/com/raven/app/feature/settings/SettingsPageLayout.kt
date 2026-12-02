@@ -63,10 +63,10 @@ private fun SettingsDetailList(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(
-                top = if (expanded) topBarClearance + 14.dp else topBarClearance,
+                top = if (expanded) topBarClearance + 16.dp else topBarClearance,
                 bottom = 24.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("settings_list"),
@@ -103,7 +103,7 @@ internal fun SettingsCategoryList(
             top = topBarClearance + 12.dp,
             bottom = 12.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(SettingsGroup.entries, key = { it.key }) { group ->
             RavenListDetailItem(

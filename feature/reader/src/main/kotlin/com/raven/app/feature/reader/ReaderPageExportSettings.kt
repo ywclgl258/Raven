@@ -22,7 +22,8 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenMorphIcon
-import com.raven.app.core.designsystem.component.ravenBurstFeedback
+import com.raven.app.core.designsystem.component.ravenLikeBurst
+import com.raven.app.core.designsystem.component.rememberRavenLikeBurst
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -55,17 +56,21 @@ internal fun ReaderCurrentPageActions(
         },
     )
     RavenGroupedDivider(insetWithIcon = true)
+    val favoriteBurst = rememberRavenLikeBurst()
     ReaderMorphGroupedRow(
         title = if (uiState.isCurrentPageImageFavorited) "取消收藏当前单图" else "收藏当前单图",
         subtitle = "将第 $activePageNum 页加入单图收藏库",
-        onClick = onToggleImageFavorite,
-        iconBadgeModifier = Modifier.ravenBurstFeedback(trigger = uiState.isCurrentPageImageFavorited),
+        onClick = {
+            if (!uiState.isCurrentPageImageFavorited) favoriteBurst?.play()
+            onToggleImageFavorite()
+        },
         leadingIcon = {
             RavenMorphIcon(
                 glyph = if (uiState.isCurrentPageImageFavorited) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,
                 tint = if (uiState.isCurrentPageImageFavorited) colors.crimson else colors.inkPrimary,
                 size = 18.dp,
                 springPreset = MorphSpringPreset.BOUNCY,
+                modifier = Modifier.ravenLikeBurst(favoriteBurst, colors.crimson),
             )
         },
     )

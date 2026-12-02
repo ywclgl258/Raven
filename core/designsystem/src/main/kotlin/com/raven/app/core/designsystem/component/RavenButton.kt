@@ -202,13 +202,7 @@ fun RavenSecondaryButton(
                     contentDescription = "$text，加载中"
                 }
             }
-            .ravenSpringPress(interactionSource = interactionSource, enabled = interactive)
-            .ravenInteractiveLight(
-                interactionSource = interactionSource,
-                shape = shape,
-                enabled = interactive,
-                glowColor = colors.interactiveGlow,
-            ),
+            .ravenSpringPress(interactionSource = interactionSource, enabled = interactive),
     ) {
         if (content == null) {
             RavenButtonContent(
@@ -375,13 +369,7 @@ fun RavenTextButton(
                     contentDescription = "$text，加载中"
                 }
             }
-            .ravenSpringPress(interactionSource = interactionSource, enabled = interactive)
-            .ravenInteractiveLight(
-                interactionSource = interactionSource,
-                shape = RavenShapes.ButtonShape,
-                enabled = interactive,
-                glowColor = colors.interactiveGlow,
-            ),
+            .ravenSpringPress(interactionSource = interactionSource, enabled = interactive),
     ) {
         if (content == null) {
             RavenButtonContent(
@@ -446,12 +434,6 @@ fun RavenDangerButton(
             }
         }
         .ravenSpringPress(interactionSource = interactionSource, enabled = interactive)
-        .ravenInteractiveLight(
-            interactionSource = interactionSource,
-            shape = RavenShapes.ButtonShape,
-            enabled = interactive,
-            glowColor = colors.interactiveGlow,
-        )
 
     if (outlined) {
         val borderColor by animateColorAsState(
