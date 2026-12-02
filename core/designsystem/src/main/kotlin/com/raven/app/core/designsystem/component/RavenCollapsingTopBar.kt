@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -470,7 +469,7 @@ private fun ExpandableSearchRestingRow(
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val layoutDirection = LocalLayoutDirection.current
-    val feedback = LocalRavenFeedback.current
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -501,19 +500,15 @@ private fun ExpandableSearchRestingRow(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             actions()
-            val searchBtnInteraction = remember { MutableInteractionSource() }
-            IconButton(
-                onClick = {
-                    feedback.perform(RavenFeedbackEffect.TAP)
-                    onSearchExpandedChange(true)
-                },
+            RavenIconButton(
+                onClick = { onSearchExpandedChange(true) },
                 enabled = !searchExpanded,
-                interactionSource = searchBtnInteraction,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .ravenSquashPress(interactionSource = searchBtnInteraction)
+                    .ravenSquashPress(enabled = !searchExpanded)
                     .testTag(searchButtonTestTag),
+                contentDescription = "搜索",
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     RavenMorphIcon(
@@ -522,7 +517,7 @@ private fun ExpandableSearchRestingRow(
                         size = 21.dp,
                         strokeWidth = 1.9.dp,
                         springPreset = MorphSpringPreset.SNAPPY,
-                        contentDescription = "搜索",
+                        contentDescription = null,
                     )
                     if (searchQuery.isNotBlank()) {
                         Box(

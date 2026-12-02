@@ -10,7 +10,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,7 +24,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -376,14 +374,13 @@ private fun RavenSearchClearButton(
             )
         },
     ) {
-        val clearInteraction = remember { MutableInteractionSource() }
-        IconButton(
+        RavenIconButton(
             onClick = onClick,
-            interactionSource = clearInteraction,
             modifier = Modifier
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .ravenSquashPress(interactionSource = clearInteraction)
+                .ravenSquashPress()
                 .testTag("raven_search_clear"),
+            contentDescription = "清除搜索内容",
         ) {
             Box(
                 modifier = Modifier
@@ -395,7 +392,7 @@ private fun RavenSearchClearButton(
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.Close,
-                    contentDescription = "清除搜索内容",
+                    contentDescription = null,
                     tint = colors.inkSecondary,
                     modifier = Modifier.size(14.dp),
                 )

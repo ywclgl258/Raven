@@ -28,15 +28,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenLayout
+import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
+import com.raven.app.core.designsystem.theme.ravenFrostedBackdropLayer
 import kotlinx.coroutines.launch
 
 /**
@@ -146,6 +150,7 @@ private fun RavenAnchoredSheet(
         },
     )
     val windowBlurActive = rememberCrossWindowBlurAvailable()
+    val frosted = !LocalReduceTransparency.current
     val scope = rememberCoroutineScope()
     val latestOnDismiss by rememberUpdatedState(onDismissRequest)
 
@@ -166,7 +171,9 @@ private fun RavenAnchoredSheet(
         sheetState = resolvedSheetState,
         sheetMaxWidth = maxWidth,
         shape = RavenShapes.SheetShape,
-        containerColor = colors.surface2,
+        // THIN optical frost lets the cross-window blur show through; solid fallback under
+        // reduced transparency keeps the WCAG surface contract.
+        containerColor = if (frosted) Color.Transparent else colors.surface2,
         contentColor = colors.inkPrimary,
         tonalElevation = 0.dp,
         scrimColor = colors.canvas.copy(alpha = resolveSheetScrimAlpha(blurActive = windowBlurActive)),
@@ -182,6 +189,20 @@ private fun RavenAnchoredSheet(
             runCatching { focusRequester.requestFocus() }
         }
         RavenWindowBlurEffect(config = RavenWindowBlurConfig.BottomSheet)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (frosted) {
+                        Modifier.ravenFrostedBackdropLayer(
+                            shape = RavenShapes.SheetShape,
+                            tier = RavenMaterialTier.THIN,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
+        )
         val detentModifier = when (detent) {
             is RavenSheetDetent.Fixed -> Modifier.height(detent.height)
             RavenSheetDetent.Large -> Modifier.fillMaxHeight()

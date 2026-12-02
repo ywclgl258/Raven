@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -490,21 +489,12 @@ private fun HeroPauseToggle(
     onTogglePause: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
-    val pauseInteraction = remember { MutableInteractionSource() }
-    IconButton(
-        onClick = {
-            feedback.perform(RavenFeedbackEffect.TAP)
-            onTogglePause()
-        },
-        interactionSource = pauseInteraction,
+    RavenIconButton(
+        onClick = onTogglePause,
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .ravenSpringPress(interactionSource = pauseInteraction)
-            .semantics {
-                contentDescription = if (paused) "恢复轮播" else "暂停轮播"
-            }
             .testTag("hero_pause_toggle"),
+        contentDescription = if (paused) "恢复轮播" else "暂停轮播",
     ) {
         Box(
             modifier = Modifier

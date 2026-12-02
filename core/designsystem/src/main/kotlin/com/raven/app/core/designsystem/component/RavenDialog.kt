@@ -39,7 +39,9 @@ import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenLayout
+import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenFrostedBackdropLayer
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 
 /** Centered modal with adaptive width, a viewport height cap, and optional Escape dismissal. */
@@ -78,11 +80,18 @@ fun RavenDialog(
                 .then(border)
                 .testTag("raven_dialog"),
             shape = RavenShapes.DialogShape,
-            color = colors.surface2,
+            color = Color.Transparent,
             contentColor = colors.inkPrimary,
             tonalElevation = 0.dp,
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .ravenFrostedBackdropLayer(
+                        shape = RavenShapes.DialogShape,
+                        tier = RavenMaterialTier.THIN,
+                    ),
+            ) {
                 RavenPanelRim()
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 22.dp),
