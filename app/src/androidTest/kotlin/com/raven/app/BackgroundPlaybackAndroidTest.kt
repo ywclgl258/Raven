@@ -56,8 +56,13 @@ class BackgroundPlaybackAndroidTest {
         lockScreen()
         val start = positionMs()
         await("Playback must advance with the screen off", 8_000L) { positionMs() >= start + 2_000L }
-        assertFalse(power.isInteractive)
-        assertPrivateNotification()
+        // Android can update the active media notification asynchronously during screen-off.
+        await("Private background playback notification must remain available with the screen off", 8_000L) {
+            assertFalse(power.isInteractive)
+            val notification = playbackNotification() ?: return@await false
+            assertPrivateNotification(notification)
+            true
+        }
 
         runBlocking { preferences.setBackgroundAudioPlayback(false) }
         await("Disabling background playback must pause the engine and clear its notification", 10_000L) {
@@ -153,8 +158,9 @@ class BackgroundPlaybackAndroidTest {
     private fun playbackNotification(): Notification? = notifications.activeNotifications
         .firstOrNull { it.notification.channelId == "raven-playback" }?.notification
 
-    private fun assertPrivateNotification() {
-        val notification = checkNotNull(playbackNotification()) { "Background playback notification disappeared" }
+    private fun assertPrivateNotification(
+        notification: Notification = checkNotNull(playbackNotification()) { "Background playback notification disappeared" },
+    ) {
         assertEquals(privateTitle, notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
         assertFalse(notification.extras.keySet().any { key ->
             notification.extras.getCharSequence(key)?.contains(title) == true
