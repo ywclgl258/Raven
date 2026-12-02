@@ -3,11 +3,16 @@ package com.raven.app
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -60,8 +65,7 @@ class ReaderViewportAndroidTest {
             ActivityScenario.launch<MainActivity>(intent).use { scenario ->
                 awaitPage(1)
                 awaitChrome(visible = true)
-                deviceShell("input keyevent KEYCODE_PAGE_DOWN")
-                awaitPage(2)
+                selectPage(2)
 
                 tapCenter()
                 awaitChrome(visible = false)
@@ -73,8 +77,8 @@ class ReaderViewportAndroidTest {
                     app.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                 }
                 awaitPage(2)
-                deviceShell("input keyevent KEYCODE_PAGE_DOWN")
-                awaitPage(3)
+                awaitChrome(visible = true)
+                selectPage(3)
             }
         } finally {
             runBlocking {
@@ -88,6 +92,16 @@ class ReaderViewportAndroidTest {
                 importer.removeBook(book.id)
             }
         }
+    }
+
+    private fun selectPage(page: Int) {
+        val slider = SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress) and
+            hasAnyAncestor(hasTestTag(ReaderTestTags.READER_BOTTOM_BAR))
+        compose.onNode(slider, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
+                check(setProgress((page - 1).toFloat())) { "Reader rejected page $page" }
+            }
+        awaitPage(page)
     }
 
     private fun awaitPage(page: Int) = compose.waitUntil(15_000L) {

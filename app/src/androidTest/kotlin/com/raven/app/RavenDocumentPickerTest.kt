@@ -7,14 +7,16 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -45,7 +47,11 @@ class RavenDocumentPickerTest {
             compose.onNodeWithTag("backup_export_confirm_field").performScrollTo().performTextInput("test-backup-123")
             var original: MainActivity? = null
             scenario.onActivity { original = it }
-            compose.onNodeWithTag("backup_export_submit_button").performScrollTo().performClick()
+            // Launch through the button action even if the password IME is still covering it.
+            compose.onNodeWithTag("backup_export_submit_button")
+                .performScrollTo()
+                .assertIsEnabled()
+                .performSemanticsAction(SemanticsActions.OnClick)
             waitForSystemSaveButton()
             scenario.onActivity { it.recreate() }
             waitForSystemSaveButton().performAction(AccessibilityNodeInfo.ACTION_CLICK)
