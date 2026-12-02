@@ -283,7 +283,7 @@
 
 | 新增检查项 | 目的 | 触发频率 | 安全约束 |
 |---|---|---|---|
-| **R8 Release Shrink 预检** | 运行 `:app:minifyReleaseWithR8`（使用临时空配置或验证任务，不碰正式 Keystore），提前拦截 R8 误删 `kotlinx.serialization` 序列化器或反射类 | 每次 PR / Push `main` | **严禁在普通 PR CI 中注入真实 Release 密钥或签名** |
+| **R8 Release Shrink 与设备冒烟** | 空签名目录下执行 `:app:minifyReleaseWithR8`，并用 `-Praven.r8Smoke=true` 启用 Debug 混淆，验证导航、备份与网络图片 | 相关源码、构建或规则变更及手动触发 | **严禁在普通 PR CI 中注入真实 Release 密钥或签名** |
 | **文档与基线校验** | 运行 `scripts/audit-stats.ps1` 比对模块数/表数/站点数，并检查 `AGENTS.md` / `README.md` 版本漂移 | 每次 PR | 只读校验 |
 | **Compose 截图回归（Roborazzi/Paparazzi）** | 覆盖 Compact（360dp）、Medium（600dp）、Expanded（840dp）、Large（1200dp）与 200% 大字体状态 | PR 触发（Phase 4） | 纯 JVM 渲染，无需启动模拟器 |
 | **24 站 Canary 巡检** | 独立工作流对 24 个 Pure JVM 站点运行轻量协议探活，异常汇报至 `deploy/qqbot-bridge` / `feedback-server` | 每日定时 / 手动触发 | 不依赖用户账号与真机，失败不卡死代码合入 |

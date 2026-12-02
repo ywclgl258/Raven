@@ -24,6 +24,7 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.state.nullableEnumStateSaver
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.sitespi.AuthMode
@@ -101,7 +102,7 @@ fun SiteAccountScreenContent(
 ) {
     val colors = LocalRavenColors.current
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    var dialog by rememberSaveable { mutableStateOf<AccountDialog?>(null) }
+    var dialog by rememberSaveable(saver = nullableEnumStateSaver(AccountDialog.entries)) { mutableStateOf(null) }
     val onTogglePassword = { passwordVisible = !passwordVisible }
     val onImport = { dialog = AccountDialog.COOKIES }
     val onAskLogout = { dialog = AccountDialog.LOGOUT }

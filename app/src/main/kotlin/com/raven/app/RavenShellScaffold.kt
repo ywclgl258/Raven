@@ -23,6 +23,7 @@ import com.raven.app.core.designsystem.component.RavenAdaptiveScaffold
 import com.raven.app.core.designsystem.component.RavenTopDestination
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
+import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.RavenRoute
@@ -49,7 +50,9 @@ internal fun RavenShellScaffold(
             navBackStackEntry?.resolveTopLevelDestination()
         }
 
-    var lastTopDestination by rememberSaveable { mutableStateOf(RavenTopDestination.HOME) }
+    var lastTopDestination by rememberSaveable(saver = enumStateSaver(RavenTopDestination.entries)) {
+        mutableStateOf(RavenTopDestination.HOME)
+    }
     var lastTransitionKey by remember { mutableStateOf<String?>(null) }
     var wasOnTopLevel by remember { mutableStateOf(true) }
     LaunchedEffect(activeTopDestination, navBackStackEntry?.id) {

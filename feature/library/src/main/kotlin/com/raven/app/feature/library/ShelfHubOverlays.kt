@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
@@ -47,7 +48,7 @@ internal fun rememberShelfHubControls(
     val editingSmartShelfState = remember { mutableStateOf<SmartShelf?>(null) }
     val deletingSmartShelfState = remember { mutableStateOf<SmartShelf?>(null) }
 
-    val shelvesPaneState = rememberSaveable(openFavorites, siteId?.value) {
+    val shelvesPaneState = rememberSaveable(openFavorites, siteId?.value, saver = enumStateSaver(ShelvesPane.entries)) {
         mutableStateOf(if (openFavorites) ShelvesPane.ALL_FAVORITES else ShelvesPane.SHELF_MANAGER)
     }
     val controls = ShelfHubControls(

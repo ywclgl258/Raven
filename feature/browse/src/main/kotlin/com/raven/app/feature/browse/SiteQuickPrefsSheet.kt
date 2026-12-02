@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.displayLabel
+import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.RavenRoute
@@ -92,7 +93,9 @@ fun SiteQuickPrefsSheet(
 ) {
     val site = uiState.site ?: return
     val colors = LocalRavenColors.current
-    var activeSheet by rememberSaveable { mutableStateOf(SiteQuickPrefsSheetKind.NONE) }
+    var activeSheet by rememberSaveable(saver = enumStateSaver(SiteQuickPrefsSheetKind.entries)) {
+        mutableStateOf(SiteQuickPrefsSheetKind.NONE)
+    }
 
     if (activeSheet == SiteQuickPrefsSheetKind.NONE) RavenBottomSheet(
         onDismissRequest = onDismiss,

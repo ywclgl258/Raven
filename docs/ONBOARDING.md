@@ -313,7 +313,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 |---|---|---|
 | `static-gates` | 每次 `push` / `pull_request` / `workflow_dispatch` | `audit-stats.ps1 -Verify`、Detekt 基线、`check-redlines.ps1` |
 | `verify` | 每次 `push` / `pull_request` / `workflow_dispatch` | 19 模块 JVM 单测（含 `:sites:audio:test`）、`lintDebug`、Debug APK 与 `androidTest` 编译 |
-| `r8-preflight` | `changes` 命中 `proguard*` / `*.pro` / `gradle/libs.versions.toml` / `*build.gradle.kts` / `settings.gradle.kts` / `release.properties` / `app/src/main/AndroidManifest.xml`（全 0 SHA / 强推 / diff 失败兜底触发），或手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 临时空签名目录执行 `:app:minifyReleaseWithR8` 无签名预检 |
+| `r8-preflight` | 混淆规则、构建配置、生产 Kotlin 或 Manifest、应用测试等路径变更（全 0 SHA / 强推 / diff 失败兜底触发），或手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 用空签名目录运行 `:app:minifyReleaseWithR8`，再运行启用 `-Praven.r8Smoke=true` 的 Debug 设备测试，覆盖导航、备份与网络图片 |
 | `device-tests` | `changes` 命中 `core/database/**` / `app/src/androidTest/**` / `app/src/main/AndroidManifest.xml` / `release.properties`（同上安全兜底），或手动 `workflow_dispatch`（`run_device_tests`，默认 `true`） | Android 14 模拟器 Compose 冒烟与 Room 迁移测试 |
 | `screenshot-verify` | 仅手动 `workflow_dispatch` 且 `run_screenshots` 为 `true`（默认 `true`） | Ubuntu 24.04 下 `verifyRoborazziDebug` 截图回归 |
 

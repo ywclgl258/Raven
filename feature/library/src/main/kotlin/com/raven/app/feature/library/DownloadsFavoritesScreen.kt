@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.SiteId
 import org.koin.androidx.compose.koinViewModel
@@ -41,10 +42,15 @@ fun DownloadsFavoritesScreen(
     val colors = LocalRavenColors.current
     val downloadsState by downloadsViewModel.uiState.collectAsStateWithLifecycle()
     val favoritesState by favoritesViewModel.uiState.collectAsStateWithLifecycle()
-    val selectedTabState = rememberSaveable(siteId?.value, initialTab) {
+    val selectedTabState = rememberSaveable(
+        siteId?.value, initialTab,
+        saver = enumStateSaver(CollectionTab.entries, CollectionTab::tabKey),
+    ) {
         mutableStateOf(CollectionTab.fromKey(initialTab))
     }
-    val collectionLayoutState = rememberSaveable { mutableStateOf(defaultCollectionLayout()) }
+    val collectionLayoutState = rememberSaveable(saver = LibraryCollectionLayoutSaver) {
+        mutableStateOf(defaultCollectionLayout())
+    }
     val showClearSiteConfirmState = rememberSaveable { mutableStateOf(false) }
     val controls = CollectionControls(selectedTabState, collectionLayoutState, showClearSiteConfirmState)
     val tabStateHolder = rememberSaveableStateHolder()

@@ -135,7 +135,9 @@ internal fun LibraryHubLayout(
     favoritesViewModel: FavoritesViewModel?,
     shelvesContent: @Composable () -> Unit,
 ) {
-    val collectionLayout = rememberSaveable { mutableStateOf(defaultCollectionLayout()) }
+    val collectionLayout = rememberSaveable(saver = LibraryCollectionLayoutSaver) {
+        mutableStateOf(defaultCollectionLayout())
+    }
     var activeScrollFraction by remember(selectedTab, favoritesSelected) { mutableFloatStateOf(0f) }
     val scrollSink: (Float) -> Unit = remember(selectedTab, favoritesSelected) {
         { fraction -> activeScrollFraction = fraction }

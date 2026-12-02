@@ -12,6 +12,7 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
@@ -35,7 +36,9 @@ internal class ExploreOverlays(switcher: MutableState<Boolean>, sheet: MutableSt
 @Composable
 internal fun rememberExploreOverlays(): ExploreOverlays {
     val switcher = rememberSaveable { mutableStateOf(false) }
-    val sheet = rememberSaveable { mutableStateOf(ExploreSheetKind.NONE) }
+    val sheet = rememberSaveable(saver = enumStateSaver(ExploreSheetKind.entries)) {
+        mutableStateOf(ExploreSheetKind.NONE)
+    }
     return remember { ExploreOverlays(switcher, sheet) }
 }
 

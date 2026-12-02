@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.raven.app.core.designsystem.component.RavenLargeTitleHeader
+import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
@@ -27,14 +28,19 @@ internal fun SettingsPage(
     val showAccounts = route.section == "accounts"
     val showPrivacy = route.section == "privacy"
     val requestedDiagnostics = route.diagnosticsSiteId?.takeIf(String::isNotBlank)?.let(SiteId::of)
-    var selectedGroup by rememberSaveable(route.section, route.diagnosticsSiteId) {
+    var selectedGroup by rememberSaveable(
+        route.section, route.diagnosticsSiteId,
+        saver = enumStateSaver(SettingsGroup.entries, SettingsGroup::key),
+    ) {
         mutableStateOf(when {
             showPrivacy -> SettingsGroup.PRIVACY
             showAccounts || requestedDiagnostics != null -> SettingsGroup.SITES
             else -> SettingsGroup.GENERAL
         })
     }
-    var activeSheet by rememberSaveable { mutableStateOf(SettingsSheetKind.NONE) }
+    var activeSheet by rememberSaveable(saver = enumStateSaver(SettingsSheetKind.entries)) {
+        mutableStateOf(SettingsSheetKind.NONE)
+    }
     var accountsExpanded by rememberSaveable(route.section) { mutableStateOf(showAccounts) }
     LaunchedEffect(route) {
         // Item 0 in compact single-pane mode is RavenLargeTitleHeader.

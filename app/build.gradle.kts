@@ -116,18 +116,32 @@ android {
         buildConfig = true
     }
 
+    val r8Smoke = providers.gradleProperty("raven.r8Smoke").orNull == "true"
+    if (r8Smoke) {
+        sourceSets.named("debug") {
+            manifest.srcFile("src/r8Smoke/AndroidManifest.xml")
+            kotlin.directories.add("src/r8Smoke/kotlin")
+        }
+    }
+
     buildTypes {
+        configureEach {
+            if (name == "release" || (name == "debug" && r8Smoke)) {
+                isMinifyEnabled = true
+                isShrinkResources = true
+                proguardFiles(
+                    getDefaultProguardFile("proguard-android-optimize.txt"),
+                    "proguard-rules.pro",
+                )
+            }
+        }
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            // Give R8 the same optimization conditions as Release in the smoke build.
+            if (r8Smoke) isDebuggable = false
         }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro",
-            )
             signingConfigs.findByName("release")?.let { releaseSigning ->
                 signingConfig = releaseSigning
             }

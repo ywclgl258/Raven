@@ -8,6 +8,7 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
+import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 
 /** Shared presentation mode for subscription updates, downloads and favorites. */
@@ -15,6 +16,8 @@ enum class LibraryCollectionLayout(val label: String) {
     WATERFALL("瀑布流"),
     LIST("列表"),
 }
+
+internal val LibraryCollectionLayoutSaver = enumStateSaver(LibraryCollectionLayout.entries)
 
 @Composable
 internal fun LibraryCollectionLayoutButton(

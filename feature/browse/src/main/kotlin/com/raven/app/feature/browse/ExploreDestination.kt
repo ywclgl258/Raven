@@ -22,6 +22,7 @@ import com.raven.app.core.designsystem.component.RavenListDetailItem
 import com.raven.app.core.designsystem.component.RavenListDetailLayout
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
+import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.model.SiteDescriptor
 
 /** 发现页顶部双分栏：站点发现（筛选浏览）与猜你喜欢（端侧口味画像推荐）。 */
@@ -29,6 +30,8 @@ private enum class ExplorePane(val label: String) {
     DISCOVERY("站点发现"),
     FOR_YOU("猜你喜欢"),
 }
+
+private val ExplorePaneSaver = enumStateSaver(ExplorePane.entries)
 
 @Composable
 internal fun ExploreDestination(
@@ -47,7 +50,7 @@ internal fun ExploreDestination(
     onToggleSafeCoverMode: (() -> Unit)?,
 ) {
     val overlays = rememberExploreOverlays()
-    var explorePane by rememberSaveable { mutableStateOf(ExplorePane.DISCOVERY) }
+    var explorePane by rememberSaveable(saver = ExplorePaneSaver) { mutableStateOf(ExplorePane.DISCOVERY) }
 
     androidx.compose.runtime.DisposableEffect(explorePane) {
         forYou.onRecommendationPaneVisibility(explorePane == ExplorePane.FOR_YOU)

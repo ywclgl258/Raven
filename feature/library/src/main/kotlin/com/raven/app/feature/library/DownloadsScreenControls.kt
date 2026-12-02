@@ -62,7 +62,9 @@ internal fun rememberDownloadScreenControls(
     val showGroupCreatorState = rememberSaveable { mutableStateOf(false) }
     val renameGroupTargetState = remember { mutableStateOf<DownloadGroupSummary?>(null) }
     val clearGroupTargetState = remember { mutableStateOf<DownloadGroupSummary?>(null) }
-    val standaloneLayoutState = rememberSaveable(collectionLayout) { mutableStateOf(collectionLayout) }
+    val standaloneLayoutState = rememberSaveable(collectionLayout, saver = LibraryCollectionLayoutSaver) {
+        mutableStateOf(collectionLayout)
+    }
     val searchExpandedState = rememberSaveable { mutableStateOf(false) }
     val controls = DownloadsScreenControls(
         activeMenuTargetState, groupEditTargetState, deleteConfirmTargetState,

@@ -25,6 +25,7 @@ import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.state.nullableEnumStateSaver
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.StorageLocation
 import org.koin.androidx.compose.koinViewModel
@@ -119,7 +120,9 @@ fun StorageMigrationScreenContent(
     val status = uiState.status
     val activeLocation = status?.activeLocation ?: StorageLocation.PRIVATE
     val pendingLocation = uiState.effectivePendingLocation
-    var confirmation by rememberSaveable { mutableStateOf<StorageLocation?>(null) }
+    var confirmation by rememberSaveable(saver = nullableEnumStateSaver(StorageLocation.entries)) {
+        mutableStateOf(null)
+    }
 
     Column(
         modifier = modifier

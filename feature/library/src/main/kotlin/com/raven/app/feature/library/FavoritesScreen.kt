@@ -50,7 +50,7 @@ fun FavoritesScreen(
     var shelfPickerTargets by remember { mutableStateOf<List<FavoriteItem>?>(null) }
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     var showBulkRemoveConfirm by rememberSaveable { mutableStateOf(false) }
-    var standaloneLayout by rememberSaveable(collectionLayout) { mutableStateOf(collectionLayout) }
+    var standaloneLayout by rememberSaveable(collectionLayout, saver = LibraryCollectionLayoutSaver) { mutableStateOf(collectionLayout) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val effectiveSearchExpanded = searchExpanded || uiState.searchQuery.isNotEmpty()
     val activeLayout = if (embedded) collectionLayout else standaloneLayout

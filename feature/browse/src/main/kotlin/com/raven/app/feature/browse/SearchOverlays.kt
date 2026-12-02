@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
 import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.state.enumListStateSaver
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
@@ -27,7 +28,7 @@ internal class SearchOverlays(private val shown: MutableState<List<SearchOverlay
 
 @Composable
 internal fun rememberSearchOverlays(): SearchOverlays {
-    val shown = rememberSaveable { mutableStateOf(emptyList<SearchOverlay>()) }
+    val shown = rememberSaveable(saver = enumListStateSaver(SearchOverlay.entries)) { mutableStateOf(emptyList()) }
     return remember { SearchOverlays(shown) }
 }
 

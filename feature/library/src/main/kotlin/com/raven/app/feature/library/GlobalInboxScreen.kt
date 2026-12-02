@@ -103,7 +103,9 @@ fun GlobalInboxScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
-    var layout by rememberSaveable { mutableStateOf(LibraryCollectionLayout.WATERFALL) }
+    var layout by rememberSaveable(saver = LibraryCollectionLayoutSaver) {
+        mutableStateOf(LibraryCollectionLayout.WATERFALL)
+    }
     var actionTarget by remember { mutableStateOf<UpdateInboxItem?>(null) }
     val actions = InboxActions(
         onClearMessage = viewModel::clearMessage,

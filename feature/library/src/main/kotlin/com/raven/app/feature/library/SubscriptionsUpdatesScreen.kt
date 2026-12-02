@@ -18,6 +18,7 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.SiteId
 import org.koin.androidx.compose.koinViewModel
@@ -49,7 +50,9 @@ fun SubscriptionsUpdatesScreen(
     subscriptionsViewModel: SubscriptionsViewModel = sharedViewModel,
 ) {
     val colors = LocalRavenColors.current
-    var pane by rememberSaveable(initialPane) { mutableStateOf(initialPane) }
+    var pane by rememberSaveable(initialPane, saver = enumStateSaver(SubscriptionsUpdatesPane.entries)) {
+        mutableStateOf(initialPane)
+    }
     val inboxState by inboxViewModel.uiState.collectAsStateWithLifecycle()
 
     Column(

@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.state.enumStateSaver
+import com.raven.app.core.designsystem.state.nullableEnumStateSaver
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
@@ -113,10 +115,10 @@ internal fun SmartShelfEditorBottomSheet(
     onDelete: (() -> Unit)? = null,
 ) {
     val nameState = rememberSaveable(editingShelf?.id) { mutableStateOf(editingShelf?.name.orEmpty()) }
-    val selectedRuleState = rememberSaveable(editingShelf?.id) {
+    val selectedRuleState = rememberSaveable(editingShelf?.id, saver = enumStateSaver(SmartShelfRule.entries)) {
         mutableStateOf(editingShelf?.rule ?: SmartShelfRule.UNFINISHED)
     }
-    val selectedKindState = rememberSaveable(editingShelf?.id) {
+    val selectedKindState = rememberSaveable(editingShelf?.id, saver = nullableEnumStateSaver(MediaKind.entries)) {
         mutableStateOf(editingShelf?.mediaKindFilter)
     }
     val selectedSiteIdRawState = rememberSaveable(editingShelf?.id) {

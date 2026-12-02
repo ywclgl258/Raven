@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.state.nullableEnumStateSaver
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.feature.settings.SecureWindowEffect
 import com.raven.app.feature.settings.SettingsNavigator
@@ -86,7 +87,7 @@ fun LanSyncScreenContent(
 ) {
     SecureWindowEffect(enabled = true)
     val colors = LocalRavenColors.current
-    var localDialog by rememberSaveable { mutableStateOf<LanSyncDialog?>(null) }
+    var localDialog by rememberSaveable(saver = nullableEnumStateSaver(LanSyncDialog.entries)) { mutableStateOf(null) }
     var peerId by rememberSaveable { mutableStateOf<String?>(null) }
     var removalId by rememberSaveable { mutableStateOf<String?>(null) }
     val target = uiState.trustedPeers.firstOrNull { it.deviceId == removalId }

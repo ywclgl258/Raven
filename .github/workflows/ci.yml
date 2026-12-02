@@ -12,7 +12,7 @@ on:
         type: boolean
         default: true
       run_r8:
-        description: 'Run unsigned R8 release shrink preflight'
+        description: 'Run unsigned Release shrinking and minified Android smoke tests'
         type: boolean
         default: true
       run_device_tests:
@@ -112,7 +112,7 @@ jobs:
               continue
             fi
             case "$file" in
-              proguard*|*/proguard*|*.pro|gradle/libs.versions.toml|*build.gradle.kts|settings.gradle.kts|release.properties|app/src/main/AndroidManifest.xml)
+              proguard*|*/proguard*|*.pro|gradle/libs.versions.toml|*build.gradle.kts|settings.gradle.kts|gradle.properties|release.properties|.github/workflows/ci.yml|app/src/*|*/src/main/*.kt|*/src/main/AndroidManifest.xml)
                 r8_sensitive="true"
                 ;;
             esac
@@ -222,7 +222,7 @@ jobs:
         run: ./scripts/check-redlines.ps1
 
   r8-preflight:
-    name: R8 Release Shrink Preflight (Unsigned)
+    name: R8 Release Shrink and Device Smoke
     needs: changes
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.run_r8 == true) ||
@@ -251,6 +251,42 @@ jobs:
           set -euo pipefail
           export RAVEN_SIGNING_HOME="$(mktemp -d "$RUNNER_TEMP/raven-r8-signing.XXXXXX")"
           ./gradlew :app:minifyReleaseWithR8 --no-daemon
+
+      - name: Build minified smoke APK with debug signing
+        run: ./gradlew :app:assembleDebug -Praven.r8Smoke=true --no-daemon --max-workers=2
+
+      - name: Enable KVM access for the emulator
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+
+      - name: Verify minified app behavior on Android 14
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-build: 16740729
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 3072
+          script: |
+            adb shell wm size 720x1600
+            adb shell wm density 280
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+            adb shell am instrument -w -r com.raven.app.debug/com.raven.app.RavenR8SmokeInstrumentation > "$RUNNER_TEMP/r8-smoke.txt"
+            cat "$RUNNER_TEMP/r8-smoke.txt"
+            grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$RUNNER_TEMP/r8-smoke.txt"
+            grep -Eq '^INSTRUMENTATION_RESULT: smoke_count=[1-9][0-9]*[[:space:]]*$' "$RUNNER_TEMP/r8-smoke.txt"
+
+      - name: Upload R8 smoke test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r8-smoke-test-report
+          path: ${{ runner.temp }}/r8-smoke.txt
 
   device-tests:
     name: Android 14 Tests (${{ matrix.suite }}, core ${{ matrix.core }})
