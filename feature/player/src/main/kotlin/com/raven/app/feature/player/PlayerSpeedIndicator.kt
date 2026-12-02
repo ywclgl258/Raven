@@ -7,7 +7,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -27,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -40,6 +46,7 @@ internal fun BoxScope.PlayerTemporarySpeedOverlay(
     showChrome: Boolean,
 ) {
     val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
     val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
     // 3. Long-press temporary playback speed pill (supports upward-lock & click-to-cancel)
@@ -62,6 +69,8 @@ internal fun BoxScope.PlayerTemporarySpeedOverlay(
             .padding(top = if (showChrome) 64.dp else 14.dp, start = 16.dp, end = 16.dp),
     ) {
         val isLockedSpeed = uiState.isTemporarySpeedLocked
+        val interactionSource = remember { MutableInteractionSource() }
+        val indication = LocalIndication.current
         RavenFrostedBox(
             shape = RavenShapes.PillShape,
             reduceTransparency = reduceTransparency,
@@ -69,7 +78,12 @@ internal fun BoxScope.PlayerTemporarySpeedOverlay(
             modifier = Modifier
                 .then(
                     if (isLockedSpeed) {
-                        Modifier.clickable(role = Role.Button, onClick = onUnlockTempSpeed)
+                        Modifier
+                            .ravenSpringPress(interactionSource = interactionSource)
+                            .clickable(interactionSource = interactionSource, indication = indication, role = Role.Button) {
+                                feedback.perform(RavenFeedbackEffect.TAP)
+                                onUnlockTempSpeed()
+                            }
                     } else {
                         Modifier
                     },

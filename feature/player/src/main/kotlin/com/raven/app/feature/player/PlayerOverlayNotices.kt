@@ -6,7 +6,9 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,10 +31,13 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 
 @Composable
 internal fun BoxScope.PlayerNoticeOverlay(
@@ -85,6 +91,8 @@ internal fun BoxScope.PlayerCastOverlay(
     activeError: String?,
     showChrome: Boolean,
 ) {
+    val feedback = LocalRavenFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
@@ -130,7 +138,11 @@ internal fun BoxScope.PlayerCastOverlay(
                         color = colors.crimson,
                         modifier = Modifier
                             .clip(RavenShapes.PillShape)
-                            .clickable(role = Role.Button, onClick = onStopCast)
+                            .ravenSpringPress(interactionSource = interactionSource)
+                            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
+                                feedback.perform(RavenFeedbackEffect.TAP)
+                                onStopCast()
+                            }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }

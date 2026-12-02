@@ -21,8 +21,10 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItemCo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,7 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.rememberRavenEmphasisTextStyle
 import com.raven.app.core.designsystem.theme.ravenFrostedBackdropLayer
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 
 @Composable
 internal fun RavenAdaptiveNavigation(
@@ -190,6 +193,16 @@ private fun RavenNavDestinationIcon(
         animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
         label = "ravenNavIndicatorAlpha",
     )
+    // Match the favorite/like buttons: selected icons pop with a medium-bouncy spring so the
+    // tab switch reads as a deliberate confirmation instead of a flat swap.
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.12f else 1f,
+        animationSpec = if (motionReduced) snap() else spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "ravenNavIconPop",
+    )
     val glyph = when (destination) {
         RavenTopDestination.HOME -> if (selected) RavenMorphIcons.HomeActive else RavenMorphIcons.HomeOutline
         RavenTopDestination.EXPLORE -> if (selected) RavenMorphIcons.ExploreActive else RavenMorphIcons.ExploreOutline
@@ -219,9 +232,16 @@ private fun RavenNavDestinationIcon(
             glyph = glyph,
             size = 24.dp,
             strokeWidth = 2.dp,
-            springPreset = MorphSpringPreset.SNAPPY,
+            // BOUNCY overshoot matches the favorite/like morph icons' tactile feel.
+            springPreset = MorphSpringPreset.BOUNCY,
             contentDescription = null,
-            modifier = Modifier.ravenMotionFrameRate(active = scaleBoost, withLayer = false),
+            modifier = Modifier
+                .ravenMotionFrameRate(active = scaleBoost, withLayer = false)
+                .graphicsLayer {
+                    val scale = iconScale
+                    scaleX = scale
+                    scaleY = scale
+                },
         )
     }
 }

@@ -62,6 +62,7 @@ import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.rememberRavenEmphasisTextStyle
 import com.raven.app.core.designsystem.theme.tabular
 import kotlinx.coroutines.coroutineScope
@@ -445,6 +446,7 @@ private fun RavenSegmentedTabItem(
                 shape = SegmentInnerShape,
                 glowColor = colors.interactiveGlow,
             )
+            .ravenSpringPress(interactionSource = interactionSource)
             .selectable(
                 selected = selected,
                 interactionSource = interactionSource,

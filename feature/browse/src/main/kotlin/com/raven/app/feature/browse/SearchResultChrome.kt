@@ -1,8 +1,10 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,7 +29,10 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.SiteId
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -79,11 +85,13 @@ internal fun SourcePaginationActions(
     onLoadMoreSite: (SiteId) -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         buckets.forEach { bucket ->
+            val interactionSource = remember(bucket.site.id) { MutableInteractionSource() }
             val hasPaginationError = bucket.errorMessage != null
             val canLoadMore = bucket.hasMore && !bucket.isLoadingMore
             Row(
@@ -96,7 +104,9 @@ internal fun SourcePaginationActions(
                         color = if (hasPaginationError) colors.error.copy(alpha = 0.35f) else colors.hairline,
                         shape = RavenShapes.PillShape,
                     )
-                    .clickable(enabled = canLoadMore, role = Role.Button) {
+                    .ravenSpringPress(interactionSource = interactionSource, enabled = canLoadMore)
+                    .clickable(interactionSource = interactionSource, indication = LocalIndication.current, enabled = canLoadMore, role = Role.Button) {
+                        feedback.perform(RavenFeedbackEffect.TAP)
                         onLoadMoreSite(bucket.site.id)
                     }
                     .padding(horizontal = 12.dp, vertical = 6.dp)

@@ -1,8 +1,10 @@
 package com.raven.app.feature.reader
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,7 +27,10 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.GalleryDetail
@@ -42,6 +48,9 @@ internal fun GalleryCover(
     canReadImages: Boolean,
 ) {
     val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val indication = LocalIndication.current
     Box(
         modifier = Modifier
             .width(122.dp)
@@ -51,14 +60,17 @@ internal fun GalleryCover(
             .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
             .let { base ->
                 if (canReadImages) {
-                    base.clickable(role = Role.Button) {
-                        val resume = uiState.resumeTarget
-                        if (resume != null) {
-                            onOpenResumeTarget(resume)
-                        } else {
-                            onOpenReader(uiState.resumeStartPage, uiState.isLocal)
+                    base
+                        .ravenSpringPress(interactionSource = interactionSource)
+                        .clickable(interactionSource = interactionSource, indication = indication, role = Role.Button) {
+                            feedback.perform(RavenFeedbackEffect.TAP)
+                            val resume = uiState.resumeTarget
+                            if (resume != null) {
+                                onOpenResumeTarget(resume)
+                            } else {
+                                onOpenReader(uiState.resumeStartPage, uiState.isLocal)
+                            }
                         }
-                    }
                 } else {
                     base
                 }

@@ -1,8 +1,10 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,7 +29,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.SavedSearch
 
@@ -38,11 +44,14 @@ internal fun SavedSearchChips(
     onDeleteSavedSearch: (String) -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         savedSearches.forEach { saved ->
+            val applyInteractionSource = remember(saved.id) { MutableInteractionSource() }
+            val deleteInteractionSource = remember(saved.id) { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
@@ -55,7 +64,11 @@ internal fun SavedSearchChips(
                 Row(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button) { onApplySavedSearch(saved) }
+                        .ravenSpringPress(interactionSource = applyInteractionSource)
+                        .clickable(interactionSource = applyInteractionSource, indication = LocalIndication.current, role = Role.Button) {
+                            feedback.perform(RavenFeedbackEffect.TAP)
+                            onApplySavedSearch(saved)
+                        }
                         .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -78,7 +91,11 @@ internal fun SavedSearchChips(
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clickable(role = Role.Button) { onDeleteSavedSearch(saved.id) }
+                        .ravenSpringPress(interactionSource = deleteInteractionSource)
+                        .clickable(interactionSource = deleteInteractionSource, indication = LocalIndication.current, role = Role.Button) {
+                            feedback.perform(RavenFeedbackEffect.TAP)
+                            onDeleteSavedSearch(saved.id)
+                        }
                         .testTag("saved_search_delete_${saved.id}"),
                     contentAlignment = Alignment.Center,
                 ) {

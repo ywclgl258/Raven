@@ -4,7 +4,9 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,13 +29,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.CommentItem
 
 @Composable
 internal fun AudioWorkDescription(description: String) {
+    val feedback = LocalRavenFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     var expanded by remember { mutableStateOf(false) }
@@ -48,7 +55,11 @@ internal fun AudioWorkDescription(description: String) {
             .animateContentSize(
                 animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
             )
-            .clickable(role = Role.Button) { expanded = !expanded },
+            .ravenSpringPress(interactionSource = interactionSource)
+            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
+                feedback.perform(RavenFeedbackEffect.TAP)
+                expanded = !expanded
+            },
     )
 }
 

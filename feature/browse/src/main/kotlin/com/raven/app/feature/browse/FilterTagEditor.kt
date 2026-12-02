@@ -1,8 +1,10 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -28,7 +30,10 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 
 @Composable
 internal fun TagInput(
@@ -158,13 +163,19 @@ private fun TagEditorChip(
     trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clip(RavenShapes.PillShape)
             .background(container)
             .border(0.5.dp, border, RavenShapes.PillShape)
-            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick)
+            .ravenSpringPress(interactionSource = interactionSource)
+            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button, onClickLabel = actionLabel) {
+                feedback.perform(RavenFeedbackEffect.TAP)
+                onClick()
+            }
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),

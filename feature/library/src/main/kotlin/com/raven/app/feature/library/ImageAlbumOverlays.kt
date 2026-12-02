@@ -2,7 +2,9 @@ package com.raven.app.feature.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +29,10 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCheckbox
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.ImageFavorite
 
 @Stable
@@ -133,6 +138,7 @@ internal fun ImageAlbumClearDialog(
     controls: ImageAlbumControls,
 ) {
     val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
     if (controls.showClearConfirm) {
         val clearingAll = controls.clearAllInsteadOfFiltered || !hasActiveFilter
         val targetCount = if (clearingAll) uiState.totalCount else uiState.items.size
@@ -153,13 +159,16 @@ internal fun ImageAlbumClearDialog(
             },
             extraContent = if (hasActiveFilter) {
                 {
+                    val interactionSource = remember { MutableInteractionSource() }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RavenShapes.ControlShape)
                             .background(colors.surface1)
                             .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
-                            .clickable(role = Role.Checkbox) {
+                            .ravenSpringPress(interactionSource = interactionSource)
+                            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Checkbox) {
+                                feedback.perform(RavenFeedbackEffect.TAP)
                                 controls.clearAllInsteadOfFiltered = !controls.clearAllInsteadOfFiltered
                             }
                             .padding(horizontal = 12.dp, vertical = 12.dp),

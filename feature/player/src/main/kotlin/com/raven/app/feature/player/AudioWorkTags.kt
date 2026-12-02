@@ -4,7 +4,9 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -24,8 +26,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.TagRef
 
@@ -49,6 +54,7 @@ internal fun ExpandableTagChips(
     onTagClick: (TagRef) -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
     val motionReduced = LocalMotionReduced.current
     var expanded by remember(tags) { mutableStateOf(false) }
     val visibleTags = if (expanded || tags.size <= COLLAPSED_TAG_COUNT) tags else tags.take(COLLAPSED_TAG_COUNT)
@@ -63,6 +69,7 @@ internal fun ExpandableTagChips(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         visibleTags.forEach { tag ->
+            val interactionSource = remember(tag) { MutableInteractionSource() }
             Text(
                 text = tag.label,
                 style = MaterialTheme.typography.labelSmall,
@@ -72,11 +79,16 @@ internal fun ExpandableTagChips(
                     .clip(RavenShapes.PillShape)
                     .background(colors.crimson.copy(alpha = 0.10f))
                     .border(0.5.dp, colors.crimson.copy(alpha = 0.28f), RavenShapes.PillShape)
-                    .clickable(role = Role.Button) { onTagClick(tag) }
+                    .ravenSpringPress(interactionSource = interactionSource)
+                    .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
+                        feedback.perform(RavenFeedbackEffect.TAP)
+                        onTagClick(tag)
+                    }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }
         if (tags.size > COLLAPSED_TAG_COUNT) {
+            val interactionSource = remember { MutableInteractionSource() }
             Text(
                 text = if (expanded) "收起标签" else "+${tags.size - COLLAPSED_TAG_COUNT} 更多",
                 style = MaterialTheme.typography.labelSmall.tabular(),
@@ -85,7 +97,11 @@ internal fun ExpandableTagChips(
                     .clip(RavenShapes.PillShape)
                     .background(colors.surface2)
                     .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
-                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .ravenSpringPress(interactionSource = interactionSource)
+                    .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
+                        feedback.perform(RavenFeedbackEffect.TAP)
+                        expanded = !expanded
+                    }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }

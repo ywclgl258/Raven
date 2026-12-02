@@ -2,7 +2,9 @@ package com.raven.app.feature.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +41,10 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.playback.AudioRepeatMode
 import com.raven.app.core.media.playback.AudioSleepTimerState
@@ -196,6 +201,8 @@ private fun AudioUtilityPill(
     onClick: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
     val contentColor = if (highlighted) colors.crimson else colors.inkSecondary
     Row(
         modifier = Modifier
@@ -206,7 +213,11 @@ private fun AudioUtilityPill(
                 color = if (highlighted) colors.crimson.copy(alpha = 0.35f) else colors.hairline,
                 shape = RavenShapes.PillShape,
             )
-            .clickable(role = Role.Button, onClickLabel = onClickLabel) { onClick() }
+            .ravenSpringPress(interactionSource = interactionSource)
+            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button, onClickLabel = onClickLabel) {
+                feedback.perform(RavenFeedbackEffect.TAP)
+                onClick()
+            }
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -223,23 +234,6 @@ private fun AudioUtilityPill(
             color = if (highlighted) colors.crimson else colors.inkPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-internal fun AudioControlIcon(
-    imageVector: ImageVector,
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    RavenIconButton(onClick = onClick, enabled = enabled, contentDescription = label) {
-        Icon(
-            imageVector = imageVector,
-            contentDescription = null,
-            tint = if (enabled) colors.inkSecondary else colors.inkTertiary,
         )
     }
 }
