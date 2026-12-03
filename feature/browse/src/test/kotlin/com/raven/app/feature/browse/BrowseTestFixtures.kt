@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.emptyPreferences
 import com.raven.app.core.common.CustomAppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.DatabaseTransactionRunner
-import com.raven.app.core.database.dao.BlockedTermDao
 import com.raven.app.core.database.dao.BrowsePositionDao
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.FavoriteDao
@@ -24,7 +23,6 @@ import com.raven.app.core.database.dao.TagTranslationDao
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.dao.WatchProgressDao
 import com.raven.app.core.database.datastore.SettingsDataStore
-import com.raven.app.core.database.entity.BlockedTermEntity
 import com.raven.app.core.database.entity.BrowsePositionEntity
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.entity.FavoriteEntity
@@ -41,7 +39,6 @@ import com.raven.app.core.database.entity.TagSubscriptionEntity
 import com.raven.app.core.database.entity.TagTranslationEntity
 import com.raven.app.core.database.entity.UpdateInboxEntity
 import com.raven.app.core.database.entity.WatchProgressEntity
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
@@ -143,7 +140,6 @@ internal class BrowseTestHarness(
     val shelfItemDao = InMemoryShelfItemDao()
     val shelfDao = InMemoryShelfDao()
     val smartShelfDao = InMemorySmartShelfDao()
-    val blockedTermDao = InMemoryBlockedTermDao()
     val downloadDao = InMemoryDownloadItemDao()
     val playbackPrefsDao = InMemoryPlaybackPreferencesDao()
     val readerPrefsDao = InMemoryReaderPreferencesDao()
@@ -166,7 +162,6 @@ internal class BrowseTestHarness(
 
     val settingsDataStore = SettingsDataStore(InMemoryPreferencesDataStore())
     val preferencesRepository = PreferencesRepository(settingsDataStore, playbackPrefsDao, readerPrefsDao)
-    val blockedTermsRepository = BlockedTermsRepository(blockedTermDao, transactionRunner, clock)
     val historyRepository = HistoryRepository(watchDao, readingDao, transactionRunner)
     val favoriteRepository = FavoriteRepository(favoriteDao, transactionRunner, clock)
     val shelfRepository = ShelfRepository(
@@ -177,7 +172,6 @@ internal class BrowseTestHarness(
         readingProgressDao = readingDao,
         favoriteDao = favoriteDao,
         downloadItemDao = downloadDao,
-        blockedTermDao = blockedTermDao,
         transactionRunner = transactionRunner,
         clock = clock,
     )
@@ -207,7 +201,6 @@ internal class BrowseTestHarness(
 internal class FakeSitePlugin(
     override val descriptor: SiteDescriptor,
     private val homeHandler: (suspend (ComicLanguage) -> HomeFeed)? = null,
-    private val homeWithExcludeHandler: (suspend (ComicLanguage, List<String>) -> HomeFeed)? = null,
     private val feedHandler: (suspend (FeedRequest) -> FeedPage)? = null,
     private val searchHandler: (suspend (FeedRequest) -> FeedPage)? = null,
     private val directoryHandler: (suspend (section: String, page: Int, query: String?) -> List<DirectoryEntry>)? = null,
@@ -225,26 +218,15 @@ internal class FakeSitePlugin(
 ) : SitePlugin {
 
     val homeRequests = mutableListOf<ComicLanguage>()
-    val homeExcludeRequests = mutableListOf<Pair<ComicLanguage, List<String>>>()
     val feedRequests = mutableListOf<FeedRequest>()
     val searchRequests = mutableListOf<FeedRequest>()
 
-    override val feedSource: FeedSource? = if (homeHandler != null || homeWithExcludeHandler != null || feedHandler != null) {
+    override val feedSource: FeedSource? = if (homeHandler != null || feedHandler != null) {
         object : FeedSource {
             override suspend fun loadHome(language: ComicLanguage): HomeFeed {
                 homeRequests.add(language)
                 return homeHandler?.invoke(language)
-                    ?: homeWithExcludeHandler?.invoke(language, emptyList())
                     ?: HomeFeed(siteId = descriptor.id)
-            }
-
-            override suspend fun loadHome(language: ComicLanguage, excludeTags: List<String>): HomeFeed {
-                homeExcludeRequests.add(language to excludeTags)
-                if (homeWithExcludeHandler != null) {
-                    homeRequests.add(language)
-                    return homeWithExcludeHandler.invoke(language, excludeTags)
-                }
-                return loadHome(language)
             }
 
             override suspend fun loadFeed(request: FeedRequest): FeedPage {
@@ -529,27 +511,6 @@ internal class InMemorySmartShelfDao : SmartShelfDao {
     }
     override suspend fun upsertAll(entities: List<SmartShelfEntity>) = entities.forEach { upsert(it) }
     override suspend fun deleteById(id: String) { rows.update { list -> list.filterNot { it.id == id } } }
-    override suspend fun deleteAll() { rows.value = emptyList() }
-}
-
-internal class InMemoryBlockedTermDao : BlockedTermDao {
-    private val rows = MutableStateFlow<List<BlockedTermEntity>>(emptyList())
-    override fun observeAll(): Flow<List<BlockedTermEntity>> = rows
-    override fun observeBySite(siteId: String): Flow<List<BlockedTermEntity>> =
-        rows.map { it.filter { e -> e.siteId == siteId } }
-    override suspend fun exists(siteId: String, term: String): Boolean =
-        rows.value.any { it.siteId == siteId && it.term == term }
-    override suspend fun getAll(): List<BlockedTermEntity> = rows.value
-    override suspend fun upsert(entity: BlockedTermEntity) {
-        rows.update { list -> list.filterNot { it.siteId == entity.siteId && it.term == entity.term } + entity }
-    }
-    override suspend fun upsertAll(entities: List<BlockedTermEntity>) = entities.forEach { upsert(it) }
-    override suspend fun delete(siteId: String, term: String) {
-        rows.update { list -> list.filterNot { it.siteId == siteId && it.term == term } }
-    }
-    override suspend fun deleteBySite(siteId: String) {
-        rows.update { list -> list.filterNot { it.siteId == siteId } }
-    }
     override suspend fun deleteAll() { rows.value = emptyList() }
 }
 

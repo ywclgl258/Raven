@@ -40,7 +40,7 @@ class SavedSearchBaselineTest {
         val h = LibraryTestHarness(mainRule.dispatcher, temp.newFolder(), plugins = plugins)
         h.subscriptionRepository.saveSavedSearch(SavedSearch("search", "test", query = "test", siteIds = listOf(a, b)))
         fun runner() = SubscriptionSyncRunner(
-            subscriptionRepository = h.subscriptionRepository, blockedTermsRepository = h.blockedTermsRepository,
+            subscriptionRepository = h.subscriptionRepository,
             preferencesRepository = h.preferencesRepository, siteRegistry = h.siteRegistry,
             dispatchers = h.dispatchers, clockMs = h.clock,
         )

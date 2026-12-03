@@ -225,7 +225,6 @@ class StorageHealthRepositoryTest {
             readingProgressDao = db.readingProgressDao,
             favoriteDao = db.favoriteDao,
             downloadItemDao = downloadDao,
-            blockedTermDao = db.blockedTermDao,
             transactionRunner = ImmediateTransactionRunner,
         )
         val registry = createTestSiteRegistry()
@@ -367,7 +366,6 @@ class StorageHealthRepositoryTest {
             readingProgressDao = db.readingProgressDao,
             favoriteDao = db.favoriteDao,
             downloadItemDao = downloadDao,
-            blockedTermDao = db.blockedTermDao,
             transactionRunner = ImmediateTransactionRunner,
         )
         val registry = createTestSiteRegistry()

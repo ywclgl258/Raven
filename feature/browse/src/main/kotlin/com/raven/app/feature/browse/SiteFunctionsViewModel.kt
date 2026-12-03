@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -46,7 +45,6 @@ data class SiteFunctionsUiState(
     val favoriteCount: Int = 0,
     val downloadCount: Int = 0,
     val subscriptionCount: Int = 0,
-    val blockedTermCount: Int = 0,
     val feedSections: List<SiteSectionSpec> = emptyList(),
     val directorySections: List<SiteSectionSpec> = emptyList(),
 )
@@ -55,7 +53,6 @@ internal data class SiteCounts(
     val favorites: Int,
     val downloads: Int,
     val subscriptions: Int,
-    val blockedTerms: Int,
 )
 
 class SiteFunctionsViewModel(
@@ -65,7 +62,6 @@ class SiteFunctionsViewModel(
     private val favoriteRepository: FavoriteRepository,
     private val downloadStateRepository: DownloadStateRepository,
     private val subscriptionRepository: SubscriptionRepository,
-    private val blockedTermsRepository: BlockedTermsRepository,
     private val dispatchers: AppDispatchers,
 ) : ViewModel() {
 
@@ -78,17 +74,15 @@ class SiteFunctionsViewModel(
             favoriteRepository.observeBySite(siteId),
             downloadStateRepository.observeBySite(siteId),
             subscriptionRepository.observeSubscriptions(siteId),
-            blockedTermsRepository.observeEffectiveTermsBySite(siteId),
-        ) { favs, dls, subs, blocked ->
+        ) { favs, dls, subs ->
             SiteCounts(
                 favorites = favs.size,
                 downloads = dls.size,
                 subscriptions = subs.size,
-                blockedTerms = blocked.size,
             )
         }
     } else {
-        flowOf(SiteCounts(favorites = 0, downloads = 0, subscriptions = 0, blockedTerms = 0))
+        flowOf(SiteCounts(favorites = 0, downloads = 0, subscriptions = 0))
     }
 
     private val readerPrefsFlow = if (siteId != null) {
@@ -146,7 +140,6 @@ class SiteFunctionsViewModel(
             favoriteCount = counts.favorites,
             downloadCount = counts.downloads,
             subscriptionCount = counts.subscriptions,
-            blockedTermCount = counts.blockedTerms,
             feedSections = feedSections,
             directorySections = directorySections,
         )

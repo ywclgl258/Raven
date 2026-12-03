@@ -1,14 +1,12 @@
 package com.raven.app.core.database
 
 import com.raven.app.core.common.CustomAppDispatchers
-import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.dao.LibraryFtsDao
 import com.raven.app.core.database.dao.LibrarySearchHit
 import com.raven.app.core.database.dao.PrivateLibraryDao
 import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.dao.SeriesSkipRuleDao
 import com.raven.app.core.database.datastore.SettingsDataStore
-import com.raven.app.core.database.domain.SmartShelfEvaluator
 import com.raven.app.core.database.entity.SeriesSkipRuleEntity
 import com.raven.app.core.database.entity.SmartShelfEntity
 import com.raven.app.core.database.mapper.toEntity
@@ -25,7 +23,6 @@ import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.database.repository.SeriesSkipRuleRepository
 import com.raven.app.core.database.repository.ShelfRepository
-import com.raven.app.core.model.BlockedTerm
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -295,7 +292,7 @@ class CoreDataWave1FixesTest {
         val source = SettingsDataStore(InMemoryPreferencesDataStore())
         source.setOfflineCleanup(OfflineAutoCleanupPolicy.TWO_WEEKS)
         source.setSeriesAutoCacheCount(4)
-        source.setBlockedTermsEnabled(false)
+        source.applyBackupSettings(mapOf(SettingsDataStore.KEY_BLOCKED_TERMS_ENABLED to "false"), emptyMap())
         source.setSubtitleFontScale(1.4f)
         source.setSubtitleBottomMarginFraction(0.15f)
         source.setSubtitleStrokeAlpha(0.5f)
@@ -329,49 +326,6 @@ class CoreDataWave1FixesTest {
     }
 
     @Test
-    fun `SmartShelfEvaluator blocks cached entry tags using tagDictionary synonyms and respects blockedTermsEnabled`() {
-        val dict = TagDictionary(mapOf("tentacles" to "触手", "futanari" to "扶她", "futa" to "扶她"))
-        val fav = FavoriteItem(
-            siteId = SiteId.EHENTAI,
-            targetId = "g1",
-            kind = FavoriteKind.COMIC,
-            title = "Innocent Title",
-            url = "https://e-hentai.org/g/1/abc/",
-            addedAt = 1_000L,
-        )
-        val cachedTags = mapOf(
-            "ehentai:g1" to listOf(TagRef(slug = "tentacle", label = "tentacle", namespace = "female")),
-        )
-        val blocked = listOf(BlockedTerm(SiteId.GLOBAL, "触手"))
-
-        val filtered = SmartShelfEvaluator.buildCatalog(
-            watchProgress = emptyList(),
-            readingProgress = emptyList(),
-            favorites = listOf(fav),
-            shelfItems = emptyList(),
-            downloads = emptyList(),
-            blockedTerms = blocked,
-            cachedTags = cachedTags,
-            tagDictionary = dict,
-            blockedTermsEnabled = true,
-        )
-        assertTrue(filtered.isEmpty())
-
-        val unfiltered = SmartShelfEvaluator.buildCatalog(
-            watchProgress = emptyList(),
-            readingProgress = emptyList(),
-            favorites = listOf(fav),
-            shelfItems = emptyList(),
-            downloads = emptyList(),
-            blockedTerms = blocked,
-            cachedTags = cachedTags,
-            tagDictionary = dict,
-            blockedTermsEnabled = false,
-        )
-        assertEquals(listOf("g1"), unfiltered.map { it.mediaId })
-    }
-
-    @Test
     fun `ShelfRepository observeCatalog debounces bursts and suppresses download progress ticks`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val db = FakeRavenDb()
@@ -383,7 +337,6 @@ class CoreDataWave1FixesTest {
             readingProgressDao = db.readingProgress,
             favoriteDao = db.favorites,
             downloadItemDao = db.downloadItems,
-            blockedTermDao = db.blockedTerms,
             transactionRunner = db.transactionRunner,
             dispatchers = CustomAppDispatchers(dispatcher),
             catalogScope = backgroundScope,
@@ -449,7 +402,7 @@ class CoreDataWave1FixesTest {
         val repo = ShelfRepository(
             shelfDao = db.shelves, shelfItemDao = db.shelfItems, smartShelfDao = db.smartShelves,
             watchProgressDao = db.watchProgress, readingProgressDao = db.readingProgress,
-            favoriteDao = db.favorites, downloadItemDao = db.downloadItems, blockedTermDao = db.blockedTerms,
+            favoriteDao = db.favorites, downloadItemDao = db.downloadItems,
             transactionRunner = db.transactionRunner, privateLibrary = access,
             dispatchers = CustomAppDispatchers(dispatcher), catalogScope = backgroundScope, catalogDebounceMs = 150L,
         )

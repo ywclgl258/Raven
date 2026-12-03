@@ -68,7 +68,7 @@ internal fun AudioCoverAndMetadata(
         Spacer(modifier = Modifier.height(14.dp))
         AudioCommentsSection(comments = comments)
     }
-    ui.filteredRelated.takeIf { it.isNotEmpty() }?.let { related ->
+    ui.detail?.related?.takeIf { it.isNotEmpty() }?.let { related ->
         Spacer(modifier = Modifier.height(16.dp))
         AudioRelatedRow(items = related, onOpen = onOpenMedia)
     }

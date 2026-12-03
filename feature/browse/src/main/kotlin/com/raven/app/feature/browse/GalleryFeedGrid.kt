@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -13,7 +12,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -69,9 +67,7 @@ internal fun GalleryFeedGrid(
     uiState: HomeUiState,
     navigator: BrowseNavigator,
     gridState: LazyStaggeredGridState,
-    dismissedLimitedNotice: MutableState<Boolean>,
     showSiteSwitchCard: Boolean,
-    showLimitedNotice: Boolean,
     aspectRatioCache: MutableMap<String, Float>,
     chrome: GalleryChromeState,
     onRestore: (BrowsePosition, Int) -> Unit,
@@ -94,9 +90,7 @@ internal fun GalleryFeedGrid(
                     .fillMaxSize()
                     .testTag("gallery_masonry_grid"),
             ) {
-                galleryNotices(
-                    actions, uiState, dismissedLimitedNotice, showSiteSwitchCard, showLimitedNotice,
-                )
+                galleryNotices(actions, uiState, showSiteSwitchCard)
                 resumeReadingCard(uiState, navigator)
 
                 continueReadingShelf(actions, uiState, navigator)
@@ -118,9 +112,7 @@ internal fun GalleryFeedGrid(
 internal fun LazyStaggeredGridScope.galleryNotices(
     actions: HomeFeedActions,
     uiState: HomeUiState,
-    dismissedLimitedNotice: MutableState<Boolean>,
     showSiteSwitchCard: Boolean,
-    showLimitedNotice: Boolean,
 ) {
     if (showSiteSwitchCard) {
         item(
@@ -131,17 +123,6 @@ internal fun LazyStaggeredGridScope.galleryNotices(
                 siteCount = uiState.allSites.size,
                 onOpenSwitcher = actions.onOpenSiteSwitcher,
                 onDismiss = actions.onDismissTutorial,
-            )
-        }
-    }
-
-    if (showLimitedNotice) {
-        item(
-            key = "gallery_limited_tag_notice",
-            span = StaggeredGridItemSpan.FullLine,
-        ) {
-            LimitedTagBlockNoticeBanner(
-                onDismiss = { dismissedLimitedNotice.value = true },
             )
         }
     }

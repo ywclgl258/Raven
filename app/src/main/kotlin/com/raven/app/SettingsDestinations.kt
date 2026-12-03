@@ -1,7 +1,9 @@
 package com.raven.app
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
@@ -9,7 +11,6 @@ import androidx.navigation.toRoute
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.feature.settings.BackupRestoreScreen
-import com.raven.app.feature.settings.BlockedTermsScreen
 import com.raven.app.feature.settings.DuplicateScannerScreen
 import com.raven.app.feature.settings.FeedbackScreen
 import com.raven.app.feature.settings.SettingsNavigator
@@ -19,6 +20,7 @@ import com.raven.app.feature.settings.StorageHealthScreen
 import com.raven.app.feature.settings.StorageMigrationScreen
 import com.raven.app.feature.settings.TagDictionaryScreen
 import com.raven.app.feature.settings.lansync.LanSyncScreen
+import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 internal fun NavGraphBuilder.settingsDestinations(
@@ -38,8 +40,17 @@ internal fun NavGraphBuilder.settingsDestinations(
     privateDestination<RavenRoute.SiteAccount>(navController, visibilityState) { route ->
         SiteAccountScreen(route = route, navigator = settingsNavigator)
     }
-    privateDestination<RavenRoute.BlockedTerms>(navController, visibilityState) { route ->
-        BlockedTermsScreen(route = route, navigator = settingsNavigator)
+    composable<RavenRoute.BlockedTerms> { entry ->
+        LaunchedEffect(navController, entry) {
+            navController.currentBackStackEntryFlow.first { it == entry }
+            if (navController.previousBackStackEntry?.destination?.hasRoute<RavenRoute.Settings>() == true) {
+                navController.popBackStack()
+            } else {
+                navController.navigate(RavenRoute.Settings()) {
+                    popUpTo(entry.destination.id) { inclusive = true }
+                }
+            }
+        }
     }
     composable<RavenRoute.TagDictionary> {
         TagDictionaryScreen(navigator = settingsNavigator)

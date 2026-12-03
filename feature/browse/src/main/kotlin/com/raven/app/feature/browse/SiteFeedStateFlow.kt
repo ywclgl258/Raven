@@ -1,11 +1,8 @@
 package com.raven.app.feature.browse
 
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.model.AppSettings
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.HistoryRepository
-import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
@@ -16,7 +13,6 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SitePlugin
@@ -40,11 +36,9 @@ internal class SiteFeedStateFlow(
         settings: Flow<AppSettings>,
         sort: Flow<FeedSort>,
         network: Flow<SiteFeedNetworkState>,
-        blockedTerms: BlockedTermsRepository,
         history: HistoryRepository,
         shelves: ShelfRepository,
         subscriptions: SubscriptionRepository,
-        cache: MediaTagCacheRepository?,
         dictionary: TagDictionaryRepository?,
     ): Flow<SiteFeedUiState> {
         val subscribed = if (canSubscribe && querySlug != null && siteId != null) {
@@ -52,7 +46,6 @@ internal class SiteFeedStateFlow(
         } else {
             flowOf(false)
         }
-        val tags = siteId?.let { cache?.observeTagsBySite(it) } ?: flowOf(emptyMap())
         val reading = if (siteId != null) {
             history.observeReadingProgressBySite(siteId).map { raw ->
                 buildMap {
@@ -63,24 +56,20 @@ internal class SiteFeedStateFlow(
         } else {
             flowOf(emptyMap())
         }
-        val base = combine(
-            siteId?.let { blockedTerms.observeEffectiveTermsBySite(it) } ?: flowOf(emptyList()),
-            tags,
+        val local = combine(
             siteId?.let { history.observeWatchProgressBySite(it) } ?: flowOf(emptyList()),
             reading,
             shelves.observeShelfItemKeys(Shelf.WATCH_LATER_ID),
-        ) { blocked, cachedTags, watches, readingMap, watchLater ->
-            LocalData(blocked, cachedTags, watches.associate { it.mediaId to it.progressFraction }, readingMap, watchLater)
-        }
-        val local = combine(base, subscribed, dictionary?.observeRevision() ?: flowOf(0L)) { data, isSubscribed, revision ->
-            data.copy(isSubscribed = isSubscribed, dictRevision = revision)
+            subscribed,
+            dictionary?.observeRevision() ?: flowOf(0L),
+        ) { watches, readingMap, watchLater, isSubscribed, revision ->
+            LocalData(watches.associate { it.mediaId to it.progressFraction }, readingMap, watchLater, isSubscribed, revision)
         }
         return combine(settings, sort, local, network, ::build)
     }
 
     private fun build(settings: AppSettings, sort: FeedSort, local: LocalData, net: SiteFeedNetworkState): SiteFeedUiState {
         val descriptor = plugin?.descriptor
-        val blockedEnabled = settings.blockedTermsEnabled
         val language = if (supportsLanguage && siteId != null) settings.languageFor(siteId) else ComicLanguage.ALL
         val baseRequest = requests.build(sort, language, page = 1, cursor = null)
         val availableSorts = plugin?.feedSource?.supportedSorts(baseRequest)
@@ -89,9 +78,7 @@ internal class SiteFeedStateFlow(
             (!route.section.isNullOrBlank() && spec.id == route.section) ||
                 (!route.category.isNullOrBlank() && spec.category == route.category)
         }
-        val items = net.rawItems.filter { item ->
-            ContentFilter.isAllowed(item, local.blockedTerms, tagDictionary, local.cachedTagsByKey[item.compositeKey].orEmpty(), enabled = blockedEnabled)
-        }.withLocalizedTags(tagDictionary, settings.translateTags)
+        val items = net.rawItems.withLocalizedTags(tagDictionary, settings.translateTags)
         val title = requests.displayTitle(
             explicitTitle = route.title,
             serverTitle = net.serverTitle,
@@ -126,14 +113,10 @@ internal class SiteFeedStateFlow(
             paginationErrorMessage = net.paginationErrorMessage,
             hasMore = net.hasMore,
             currentPage = net.currentPage,
-            filteredOutCount = (net.rawItems.size - items.size).coerceAtLeast(0),
-            showLimitedTagBlockNotice = shouldShowLimitedTagBlockNotice(descriptor, blockedEnabled, local.blockedTerms),
         )
     }
 
     private data class LocalData(
-        val blockedTerms: List<String>,
-        val cachedTagsByKey: Map<String, List<TagRef>>,
         val watchProgressMap: Map<String, Float>,
         val readingProgressMap: Map<String, Float>,
         val watchLaterKeys: Set<String>,

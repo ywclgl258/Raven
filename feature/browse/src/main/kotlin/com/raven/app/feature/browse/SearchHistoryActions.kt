@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
@@ -59,27 +60,40 @@ internal class SearchHistoryActions(
         scope.launch {
             val settings = preferences.currentSettings()
             val activeSiteId = sites.resolve(settings)
-            val activeSite = registry.get(activeSiteId)?.descriptor
+            val plugin = registry.get(activeSiteId)
+            val activeSite = plugin?.descriptor
             val selectedCross = sites.selection(settings, sites.visibleSearchable())
             val targetSites = when (snapshot.mode) {
                 SearchMode.SINGLE_SITE -> listOfNotNull(activeSite?.id)
                 SearchMode.CROSS_SITE -> selectedCross
             }
             if (targetSites.isEmpty()) return@launch
-            val fallbackName = snapshot.query.trim().ifBlank {
+            val searchSource = plugin?.searchSource
+            val searchScope = if (snapshot.mode == SearchMode.SINGLE_SITE) {
+                searchSource.resolveSearchScope(snapshot.scope)
+            } else {
+                snapshot.scope
+            }
+            val supportsExcludeTags = snapshot.mode == SearchMode.SINGLE_SITE &&
+                searchSource?.supportsExcludeTags(searchScope) == true
+            val rawQuery = snapshot.query.trim()
+            val query = if (supportsExcludeTags) rawQuery else parseSearchTagExclusions(rawQuery).query
+            val filters = snapshot.advancedFilters.withExcludeTagSupport(supportsExcludeTags)
+            if (query.isBlank() && filters.isEmpty) return@launch
+            val fallbackName = query.ifBlank {
                 activeSite?.shortName?.let { "$it 筛选搜索" } ?: "已保存搜索"
             }
             val name = rawName.trim().ifBlank { fallbackName }.take(SubscriptionRepository.MAX_SAVED_SEARCH_NAME_LENGTH)
             val sort = when {
                 snapshot.sort != FeedSort.DEFAULT -> snapshot.sort
                 snapshot.mode == SearchMode.CROSS_SITE -> FeedSort.RELEVANCE
-                else -> nativeSearchSorts(registry.get(activeSiteId), snapshot.scope).first()
+                else -> nativeSearchSorts(plugin, searchScope).first()
             }
             val language = snapshot.languageOverride ?: settings.languageFor(activeSiteId)
             val saved = subscriptions.saveSavedSearch(
                 SavedSearch(
-                    id = "", name = name, query = snapshot.query.trim(), scope = snapshot.scope, siteIds = targetSites,
-                    sort = sort, language = language, filters = snapshot.advancedFilters,
+                    id = "", name = name, query = query, scope = searchScope, siteIds = targetSites,
+                    sort = sort, language = language, filters = filters,
                 ),
             )
             input.update { it.copy(lastSavedNotice = "已保存搜索「${saved.name}」") }
@@ -93,7 +107,13 @@ internal class SearchHistoryActions(
     fun applySavedSearch(savedSearch: SavedSearch) {
         val allowedIds = sites.visibleSearchable().mapTo(HashSet()) { it.id }
         val validSites = savedSearch.siteIds.filter { it in allowedIds }
-        val targetMode = if (validSites.size > 1) SearchMode.CROSS_SITE else SearchMode.SINGLE_SITE
+        if (savedSearch.siteIds.isNotEmpty() && validSites.isEmpty()) return
+        val targetMode = if (savedSearch.siteIds.size > 1) SearchMode.CROSS_SITE else SearchMode.SINGLE_SITE
+        val source = validSites.singleOrNull()?.let { registry.get(it)?.searchSource }
+        val supportsExcludeTags = targetMode == SearchMode.SINGLE_SITE &&
+            source?.supportsExcludeTags(savedSearch.scope) == true
+        val query = if (supportsExcludeTags) savedSearch.query else parseSearchTagExclusions(savedSearch.query).query
+        val filters = savedSearch.filters.withExcludeTagSupport(supportsExcludeTags)
         session.resetResults(targetMode, validSites.firstOrNull())
         scope.launch {
             if (targetMode == SearchMode.SINGLE_SITE && validSites.size == 1) {
@@ -105,13 +125,13 @@ internal class SearchHistoryActions(
             input.update {
                 it.copy(
                     mode = targetMode,
-                    query = savedSearch.query,
+                    query = query,
                     scope = savedSearch.scope,
                     sort = savedSearch.sort,
                     languageOverride = savedSearch.language.takeUnless {
                         it == ComicLanguage.ALL && savedSearch.filters.siteLanguages.isNotEmpty()
                     },
-                    advancedFilters = savedSearch.filters,
+                    advancedFilters = filters,
                     crossSiteFilterSiteId = null,
                 )
             }

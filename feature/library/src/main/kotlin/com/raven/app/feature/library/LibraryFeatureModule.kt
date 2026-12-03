@@ -33,12 +33,9 @@ val libraryFeatureModule: Module = module {
     single {
         SubscriptionSyncRunner(
             subscriptionRepository = get(),
-            blockedTermsRepository = get(),
             preferencesRepository = get(),
             siteRegistry = get(),
             dispatchers = get(),
-            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
-            mediaTagCacheRepository = get(),
             seriesFollowRunner = get(),
         )
     }
@@ -162,12 +159,9 @@ val libraryFeatureModule: Module = module {
         SubscriptionsViewModel(
             initialSiteId = routeParams?.initialSiteId,
             subscriptionRepository = get(),
-            blockedTermsRepository = get(),
             preferencesRepository = get(),
             siteRegistry = get(),
             dispatchers = get(),
-            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
-            mediaTagCacheRepository = get(),
             syncRunner = get(),
             privateLibrary = getOrNull(),
         )

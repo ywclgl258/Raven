@@ -5,10 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.domain.LikeRecommendationEngine
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
@@ -71,7 +69,6 @@ class GalleryDetailViewModel(
     private val favoriteRepository: FavoriteRepository,
     private val shelfRepository: ShelfRepository,
     private val bookmarkRepository: BookmarkRepository,
-    private val blockedTermsRepository: BlockedTermsRepository,
     private val subscriptionRepository: SubscriptionRepository,
     private val preferencesRepository: PreferencesRepository,
     private val dispatchers: AppDispatchers,
@@ -94,7 +91,6 @@ class GalleryDetailViewModel(
         favoriteRepository: FavoriteRepository,
         shelfRepository: ShelfRepository,
         bookmarkRepository: BookmarkRepository,
-        blockedTermsRepository: BlockedTermsRepository,
         subscriptionRepository: SubscriptionRepository,
         preferencesRepository: PreferencesRepository,
         dispatchers: AppDispatchers,
@@ -115,7 +111,6 @@ class GalleryDetailViewModel(
         favoriteRepository = favoriteRepository,
         shelfRepository = shelfRepository,
         bookmarkRepository = bookmarkRepository,
-        blockedTermsRepository = blockedTermsRepository,
         subscriptionRepository = subscriptionRepository,
         preferencesRepository = preferencesRepository,
         dispatchers = dispatchers,
@@ -180,7 +175,7 @@ class GalleryDetailViewModel(
     )
 
 
-    /** Tag/author long-press sheet state + subscriptions/blocks (see [GalleryTagActionController]). */
+    /** Tag and author actions for the detail sheet. */
     private val tagActions = GalleryTagActionController(
         siteId = siteId,
         scope = viewModelScope,
@@ -188,10 +183,7 @@ class GalleryDetailViewModel(
         clock = clock,
         favorites = favoriteRepository,
         subscriptions = subscriptionRepository,
-        preferences = preferencesRepository,
-        blockedTerms = blockedTermsRepository,
         tagDictionaryRepository = tagDictionaryRepository,
-        dictionary = tagDictionary,
         state = { _uiState.value },
         update = { transform -> _uiState.update(transform) },
         snackbar = ::emitSnackbar,
@@ -209,7 +201,6 @@ class GalleryDetailViewModel(
         dispatchers = dispatchers,
         siteId = siteId,
         plugin = { plugin },
-        dictionary = tagDictionary,
         state = { _uiState.value },
         update = { transform -> _uiState.update(transform) },
     )
@@ -225,9 +216,7 @@ class GalleryDetailViewModel(
         history = historyRepository,
         favorites = favoriteRepository,
         subscriptions = subscriptionRepository,
-        dictionary = tagDictionary,
         plugin = { plugin },
-        cachedTagsByKey = { similar.cachedTags() },
         state = { _uiState.value },
         update = { transform -> _uiState.update(transform) },
         snackbar = ::emitSnackbar,
@@ -293,7 +282,6 @@ class GalleryDetailViewModel(
                         containingShelfIds = shelfIds.toSet(),
                         activeDownload = downloads.maxByOrNull { it.updatedAt },
                         translateTags = settings.translateTags,
-                        blockTagsGlobally = settings.blockTagsGlobally,
                     )
                 }
             }.collectLatest { snapshot ->
@@ -305,7 +293,6 @@ class GalleryDetailViewModel(
                         isInWatchLater = Shelf.WATCH_LATER_ID in snapshot.containingShelfIds,
                         activeDownload = snapshot.activeDownload,
                         translateTags = snapshot.translateTags,
-                        blockTagsGlobally = snapshot.blockTagsGlobally,
                     )
                 }
             }
@@ -334,7 +321,7 @@ class GalleryDetailViewModel(
                     val candidates = similar.candidates(detail)
                     if (candidates.isNotEmpty()) {
                         _uiState.update { state ->
-                            state.copy(filteredRelated = similar.rank(detail, candidates, state.blockedTerms))
+                            state.copy(relatedItems = similar.rank(detail, candidates))
                         }
                     }
                 }
@@ -364,7 +351,6 @@ class GalleryDetailViewModel(
                 }
         }
 
-        // Combine site favorites, tag subscriptions, effective blocked terms, cached tags, and dictionary revision.
         val cachedTagsFlow = mediaTagCacheRepository?.observeTagsBySite(siteId) ?: flowOf(emptyMap())
         val dictRevisionFlow = tagDictionaryRepository?.observeRevision() ?: flowOf(0L)
         viewModelScope.launch(dispatchers.main) {
@@ -372,14 +358,12 @@ class GalleryDetailViewModel(
                 combine(
                     favoriteRepository.observeBySite(siteId),
                     subscriptionRepository.observeSubscriptions(siteId),
-                    blockedTermsRepository.observeEffectiveTermsBySite(siteId),
                     cachedTagsFlow,
                     dictRevisionFlow,
-                ) { favorites, subscriptions, blocked, cachedTags, dictRevision ->
+                ) { favorites, subscriptions, cachedTags, dictRevision ->
                     SitePersonalSnapshot(
                         favorites = favorites,
                         subscribedSlugs = subscriptions.mapTo(linkedSetOf()) { it.slug.lowercase() },
-                        blockedTerms = blocked.mapTo(linkedSetOf()) { ContentFilter.normalizeTerm(it) },
                         cachedTagsByKey = cachedTags,
                         dictRevision = dictRevision,
                     )
@@ -407,19 +391,17 @@ class GalleryDetailViewModel(
                             translatedLabel = formatTagLabelInternal(action.tag, state.translateTags),
                             isFavorited = normSlug in favTagSlugs,
                             isSubscribed = normSlug in snapshot.subscribedSlugs,
-                            isBlocked = matchesBlockedTerms(action.tag, snapshot.blockedTerms),
                         )
                     }
-                    val filteredRelated = state.detail?.let { detail ->
-                        similar.rank(detail, similar.candidates(detail), snapshot.blockedTerms, snapshot.cachedTagsByKey)
-                    } ?: emptyList()
+                    val relatedItems = state.detail?.let { detail ->
+                        similar.rank(detail, similar.candidates(detail))
+                    }.orEmpty()
                     state.copy(
                         isFavorite = isWorkFav,
                         favoritedTagSlugs = favTagSlugs,
                         subscribedTagSlugs = snapshot.subscribedSlugs,
-                        blockedTerms = snapshot.blockedTerms,
                         tagDictionaryRevision = snapshot.dictRevision,
-                        filteredRelated = filteredRelated,
+                        relatedItems = relatedItems,
                         tagAction = updatedTagAction,
                     )
                 }
@@ -505,7 +487,7 @@ class GalleryDetailViewModel(
                             isLoading = false,
                             detail = snapshot.detail,
                             workSeriesId = chapters.resolveWorkSeriesId(snapshot.detail),
-                            filteredRelated = similar.rank(snapshot.detail, snapshot.detail.related, it.blockedTerms),
+                            relatedItems = similar.rank(snapshot.detail, snapshot.detail.related),
                             downloadedPages = snapshot.downloadedPages,
                             isOfflineComplete = snapshot.isComplete,
                             sourceRoot = snapshot.sourceRoot,
@@ -556,9 +538,6 @@ class GalleryDetailViewModel(
 
     fun formatTagLabel(tag: TagRef): String =
         formatTagLabelInternal(tag, _uiState.value.translateTags)
-
-    fun isTagBlocked(tag: TagRef): Boolean =
-        matchesBlockedTerms(tag, _uiState.value.blockedTerms)
 
     private fun formatTagLabelInternal(tag: TagRef, translateTags: Boolean): String =
         tagDisplayLabel(tag, translateTags, tagDictionary)
@@ -758,8 +737,6 @@ class GalleryDetailViewModel(
 
     fun toggleTagSubscription(tag: TagRef) = tagActions.toggleSubscription(tag)
 
-    fun toggleTagBlocked(tag: TagRef) = tagActions.toggleBlocked(tag)
-
     fun saveCustomTagTranslation(tag: TagRef, chineseName: String) =
         tagActions.saveCustomTranslation(tag, chineseName)
 
@@ -795,9 +772,6 @@ class GalleryDetailViewModel(
         }
     }
 
-    private fun matchesBlockedTerms(tag: TagRef, blockedTerms: Set<String>): Boolean =
-        tagMatchesBlockedTerms(tag, blockedTerms, tagDictionary)
-
     private fun favoriteKindFor(kind: MediaKind): FavoriteKind = favoriteKindOf(kind)
 
     private data class PersonalBaseSnapshot(
@@ -806,13 +780,11 @@ class GalleryDetailViewModel(
         val containingShelfIds: Set<String>,
         val activeDownload: DownloadItem?,
         val translateTags: Boolean,
-        val blockTagsGlobally: Boolean,
     )
 
     private data class SitePersonalSnapshot(
         val favorites: List<FavoriteItem>,
         val subscribedSlugs: Set<String>,
-        val blockedTerms: Set<String>,
         val cachedTagsByKey: Map<String, List<TagRef>>,
         val dictRevision: Long,
     )

@@ -2,13 +2,11 @@ package com.raven.app.core.database.repository
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
-import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.withLibraryVisibility
-import com.raven.app.core.database.dao.BlockedTermDao
 import com.raven.app.core.database.dao.DownloadCatalogRow
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.FavoriteDao
@@ -19,7 +17,6 @@ import com.raven.app.core.database.dao.ShelfItemDao
 import com.raven.app.core.database.dao.SmartShelfDao
 import com.raven.app.core.database.dao.WatchProgressDao
 import com.raven.app.core.database.dao.isSmartShelfVisibleForHiddenSites
-import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.domain.SmartShelfEvaluator
 import com.raven.app.core.database.entity.ShelfEntity
 import com.raven.app.core.database.mapper.sanitized
@@ -60,14 +57,11 @@ class ShelfRepository(
     private val readingProgressDao: ReadingProgressDao,
     private val favoriteDao: FavoriteDao,
     private val downloadItemDao: DownloadItemDao,
-    private val blockedTermDao: BlockedTermDao,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long = System::currentTimeMillis,
     private val mediaTagCacheRepository: MediaTagCacheRepository? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
     private val libraryQueryDao: LibraryQueryDao? = null,
-    private val settingsDataStore: SettingsDataStore? = null,
-    private val tagDictionary: TagDictionary = TagDictionary.default,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val catalogScope: CoroutineScope? = null,
     private val catalogDebounceMs: Long = 0L,
@@ -483,33 +477,25 @@ class ShelfRepository(
             ).distinctUntilChanged()
             .map { rows -> rows.map(DownloadCatalogRow::toCatalogDownloadItem) }
 
-        val shelvesDownloadsBlocked = combine(
+        val shelvesAndDownloads = combine(
             shelfItemDao.observeAll().map { rows -> rows.map { it.toDomain() } },
             catalogDownloads,
-            blockedTermDao.observeAll().map { rows -> rows.map { it.toDomain() } },
-        ) { shelfItems, downloads, blocked -> Triple(shelfItems, downloads, blocked) }
+        ) { shelfItems, downloads -> shelfItems to downloads }
 
         val cachedTags = mediaTagCacheRepository?.observeAllTags() ?: flowOf(emptyMap())
-        val blockedEnabled = settingsDataStore?.settings
-            ?.map { it.blockedTermsEnabled }
-            ?.distinctUntilChanged()
-            ?: flowOf(true)
 
         val rawCombined = combine(
             progressAndFavs,
-            shelvesDownloadsBlocked,
+            shelvesAndDownloads,
             cachedTags,
-            blockedEnabled,
-        ) { left, right, tags, enabled ->
+        ) { progress, saved, tags ->
             CatalogInputs(
-                watches = left.first,
-                readings = left.second,
-                favorites = left.third,
-                shelfItems = right.first,
-                downloads = right.second,
-                blockedTerms = right.third,
+                watches = progress.first,
+                readings = progress.second,
+                favorites = progress.third,
+                shelfItems = saved.first,
+                downloads = saved.second,
                 cachedTags = tags,
-                blockedTermsEnabled = enabled,
             )
         }
         val debounced = if (catalogDebounceMs > 0L) rawCombined.debounce(catalogDebounceMs) else rawCombined
@@ -521,10 +507,7 @@ class ShelfRepository(
                     favorites = input.favorites,
                     shelfItems = input.shelfItems,
                     downloads = input.downloads,
-                    blockedTerms = input.blockedTerms,
                     cachedTags = input.cachedTags,
-                    tagDictionary = tagDictionary,
-                    blockedTermsEnabled = input.blockedTermsEnabled,
                 )
             }
             .distinctUntilChanged()
@@ -550,9 +533,7 @@ class ShelfRepository(
         val favorites: List<com.raven.app.core.model.FavoriteItem>,
         val shelfItems: List<ShelfItem>,
         val downloads: List<com.raven.app.core.model.DownloadItem>,
-        val blockedTerms: List<com.raven.app.core.model.BlockedTerm>,
         val cachedTags: Map<String, List<com.raven.app.core.model.TagRef>>,
-        val blockedTermsEnabled: Boolean,
     )
 
     fun observeSmartShelfEntries(

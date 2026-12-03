@@ -1,8 +1,6 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.model.AdvancedFilterField
-import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -33,7 +31,6 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.StreamSlice
 import com.raven.app.sites.comic.HitomiProtocol.MAX_INDEX_BYTES
-import com.raven.app.sites.comic.HitomiProtocol.QUERY_TERM_REGEX
 import com.raven.app.sites.comic.HitomiProtocol.VALID_FACET_FIELDS
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -78,24 +75,13 @@ class HitomiSitePlugin(
     )
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
-
-        override suspend fun loadHome(
-            language: ComicLanguage,
-            excludeTags: List<String>,
-        ): HomeFeed {
-            val filters = if (excludeTags.isEmpty()) {
-                AdvancedSearchFilters()
-            } else {
-                AdvancedSearchFilters(excludeTags = excludeTags)
-            }
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed {
             val page = loadFeed(
                 FeedRequest(
                     siteId = SiteId.HITOMI,
                     section = "latest",
                     language = language,
                     page = 1,
-                    advancedFilters = filters,
                 ),
             )
             val popular = runCatching {
@@ -106,7 +92,6 @@ class HitomiSitePlugin(
                         sort = FeedSort.POPULAR,
                         language = language,
                         page = 1,
-                        advancedFilters = filters,
                     ),
                 )
             }.onFailure { if (it is CancellationException) throw it }.getOrNull()
@@ -119,7 +104,6 @@ class HitomiSitePlugin(
                             sort = FeedSort.POPULAR,
                             language = language,
                             page = 1,
-                            advancedFilters = filters,
                         ),
                     )
                 }.onFailure { if (it is CancellationException) throw it }.getOrNull()
@@ -158,7 +142,10 @@ class HitomiSitePlugin(
     }
 
     override val searchSource: SearchSource = object : SearchSource {
-        override suspend fun search(request: FeedRequest): FeedPage = executeFeed(request)
+        override suspend fun search(request: FeedRequest): FeedPage {
+            val excludeTags = if (supportsExcludeTags(request.scope)) request.advancedFilters.excludeTags else emptyList()
+            return executeFeed(request, excludeTags)
+        }
 
         override val supportedScopes: Set<SearchScope> = setOf(
             SearchScope.ALL,
@@ -286,20 +273,17 @@ class HitomiSitePlugin(
     // Core Feed, Range Paging & B-Tree Search
     // -------------------------------------------------------------------------
 
-    private suspend fun executeFeed(request: FeedRequest): FeedPage = coroutineScope {
+    private suspend fun executeFeed(request: FeedRequest, excludeTags: List<String> = emptyList()): FeedPage = coroutineScope {
         if (request.page !in 1..MAX_PAGE) {
             throw SiteException.ParseError("页码无效：${request.page}", siteId = SiteId.HITOMI)
         }
-        val query = buildQuery(request)
+        val query = buildQuery(request, excludeTags)
         val popular = isPopularRequest(request)
         val popularPeriod = resolvePopularPeriod(request)
         val oldest = !popular && request.sort == FeedSort.OLDEST
         val languages = request.language.languageKeys()
-        val singlePositiveFacet = if (query.isBlank()) {
-            null
-        } else {
-            parseTerms(query).singleOrNull()?.takeIf { !it.excluded && it.value.contains(':') }?.value
-        }
+        val terms = if (query.isBlank()) emptyList() else parseTerms(query)
+        val singlePositiveFacet = terms.singleOrNull()?.takeIf { !it.excluded && it.value.contains(':') }?.value
 
         val pageIds: List<Int>
         val totalPages: Int?
@@ -348,7 +332,7 @@ class HitomiSitePlugin(
                 hasMore = request.page < computedTotalPages && pageIds.isNotEmpty()
             }
         } else {
-            val allIds = executeSearch(query, popular, request.language, oldest = oldest, popularPeriod = popularPeriod)
+            val allIds = executeSearch(query, terms, popular, request.language, oldest, popularPeriod)
             val start = (request.page - 1) * PAGE_SIZE
             pageIds = if (start < allIds.size) allIds.subList(start, minOf(start + PAGE_SIZE, allIds.size)) else emptyList()
             val computedTotalPages = ((allIds.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
@@ -372,15 +356,8 @@ class HitomiSitePlugin(
             }
         }.awaitAll().filterNotNull()
 
-        val excludes = request.advancedFilters.excludeTags
-        val filteredCards = if (excludes.isEmpty()) {
-            cards
-        } else {
-            cards.filter { card -> ContentFilter.isAllowed(card, excludes) }
-        }
-
         FeedPage(
-            items = filteredCards,
+            items = cards,
             nextPage = if (hasMore) request.page + 1 else null,
             nextCursor = nextCursor,
             hasMore = hasMore,
@@ -420,17 +397,17 @@ class HitomiSitePlugin(
         )
     }
 
-    internal suspend fun executeSearch(
+    private suspend fun executeSearch(
         query: String,
+        terms: List<SearchTerm>,
         popular: Boolean,
         language: ComicLanguage,
-        oldest: Boolean = false,
-        popularPeriod: String = "year",
+        oldest: Boolean,
+        popularPeriod: String,
     ): List<Int> {
         val cacheKey = "$query|$popular|$popularPeriod|$oldest|${language.name}"
         searchCache.get(cacheKey)?.let { return it }
 
-        val terms = if (query.isBlank()) emptyList() else parseTerms(query)
         var included: Set<Int>? = null
         val excluded = HashSet<Int>()
 
@@ -466,17 +443,17 @@ class HitomiSitePlugin(
             if (included.isEmpty()) return emptyList()
         }
 
-        val matchedSet = included.orEmpty()
-        val ordered = when {
-            popular -> {
-                val popBytes = fetchBinary(HitomiProtocol.nozomiUrl("", popular = true, period = popularPeriod)).bytes
-                orderedMatches(popBytes, matchedSet)
-            }
-            oldest -> matchedSet.sorted()
-            else -> matchedSet.sortedDescending()
+        val candidates = included
+        val finalIds = if (popular || candidates == null) {
+            // Hitomi starts a negative-only query from the global Nozomi index.
+            val bytes = fetchBinary(HitomiProtocol.nozomiUrl("", popular, popularPeriod)).bytes
+            val matches = HitomiProtocol.orderedMatches(bytes, candidates, excluded)
+            if (oldest) matches.asReversed() else matches
+        } else {
+            val matches = candidates.filterNotTo(ArrayList(), excluded::contains)
+            if (oldest) matches.sort() else matches.sortDescending()
+            matches
         }
-
-        val finalIds = ordered.filter { it !in excluded }
         if (finalIds.size <= MAX_CACHED_SEARCH_RESULTS) {
             searchCache.put(cacheKey, finalIds)
         }
@@ -682,7 +659,7 @@ class HitomiSitePlugin(
     internal fun parsePageImage(obj: JsonObject, page: Int, routing: RoutingConfig): GalleryPage =
         parser.parsePageImage(obj, page, routing)
 
-    internal fun buildQuery(request: FeedRequest): String {
+    internal fun buildQuery(request: FeedRequest, excludeTags: List<String>): String {
         val raw = request.query?.trim().orEmpty()
         val categoryValue = request.category?.trim()?.takeIf { it.isNotEmpty() }
             ?: request.section?.takeIf { it in CATEGORIES }
@@ -704,25 +681,8 @@ class HitomiSitePlugin(
             .mapNotNull { formatHitomiTerm(it, exclude = false) }
             .forEach(parts::add)
 
-        // Hitomi B-Tree search requires >=1 positive term and <=6 total terms.
-        // Append server-side -tag terms only when a positive anchor exists, respecting the 6-term cap
-        // (any remaining excludeTags are still enforced locally on loaded cards).
-        val baseQuery = parts.joinToString(" ")
-        val existingTerms = if (baseQuery.isBlank()) emptyList() else QUERY_TERM_REGEX.findAll(baseQuery.lowercase()).map { it.value }.toList()
-        val hasPositiveAnchor = existingTerms.any { !it.startsWith('-') }
-        if (hasPositiveAnchor && request.advancedFilters.excludeTags.isNotEmpty()) {
-            val existingSet = existingTerms.toMutableSet()
-            var budget = (MAX_QUERY_TERMS - existingTerms.size).coerceAtLeast(0)
-            for (rawExclude in request.advancedFilters.excludeTags) {
-                if (budget <= 0) break
-                val formatted = formatHitomiTerm(rawExclude, exclude = true) ?: continue
-                if (existingSet.add(formatted.lowercase())) {
-                    parts.add(formatted)
-                    budget--
-                }
-            }
-        }
-        return parts.joinToString(" ")
+        excludeTags.mapNotNull { formatHitomiTerm(it, exclude = true) }.forEach(parts::add)
+        return parts.distinct().joinToString(" ")
     }
 
     private fun formatHitomiTerm(raw: String, exclude: Boolean): String? {
@@ -799,7 +759,6 @@ class HitomiSitePlugin(
         private const val MAX_CACHED_SEARCH_RESULTS = 50_000
         private const val MAX_RANGE_OFFSET = 1_000_000_000_000L
         private const val MAX_BTREE_DEPTH = 16
-        private const val MAX_QUERY_TERMS = 6
         private const val MAX_PAGE = 1_000_000
         private const val CONCURRENT_METADATA_PERMITS = 3
         private const val MAX_RELATED_ITEMS = 6

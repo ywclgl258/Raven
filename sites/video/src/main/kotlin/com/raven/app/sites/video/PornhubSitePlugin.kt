@@ -50,24 +50,16 @@ class PornhubSitePlugin(
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
-
-        override suspend fun loadHome(
-            language: ComicLanguage,
-            excludeTags: List<String>,
-        ): HomeFeed = coroutineScope {
-            val filters = VideoSiteSupport.filtersWithExcludeTags(excludeTags)
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
             val newestRequest = FeedRequest(
                 siteId = SiteId.PORNHUB,
                 section = "newest",
                 sort = FeedSort.NEWEST,
-                advancedFilters = filters,
             )
             val viewedRequest = FeedRequest(
                 siteId = SiteId.PORNHUB,
                 section = "mostviewed",
                 sort = FeedSort.VIEWS,
-                advancedFilters = filters,
             )
             val newestDeferred = async { loadFeed(newestRequest) }
             val viewedDeferred = async { suspendRunCatching { loadFeed(viewedRequest) }.getOrNull() }
@@ -107,7 +99,6 @@ class PornhubSitePlugin(
                 filters = request.advancedFilters,
                 filterDuration = true,
                 filterRating = true,
-                filterExcludeTags = true,
                 filterDateRange = true,
             )
             val total = totalPages(doc, current)
@@ -148,7 +139,6 @@ class PornhubSitePlugin(
                         filters = request.advancedFilters,
                         filterDuration = true,
                         filterRating = true,
-                        filterExcludeTags = true,
                         filterDateRange = true,
                     )
                     return numberedFeedPage(

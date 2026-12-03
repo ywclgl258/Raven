@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.map
 
 /**
  * Caches detail-page tags seen for `(siteId, mediaId)` (bounded to the 5,000 most recent items)
- * so [com.raven.app.core.common.ContentFilter] can block works whose listing cards omit tags.
+ * for library tag filters and recommendation scoring.
  */
 class MediaTagCacheRepository(
     private val mediaTagCacheDao: MediaTagCacheDao,
@@ -56,7 +56,6 @@ class MediaTagCacheRepository(
 
     /**
      * Batch-loads cached tags for arbitrary `(siteId, mediaId)` pairs, keyed by `MediaItem.compositeKey`
-     * for direct use as `extraTagsByMediaKey` in [com.raven.app.core.common.ContentFilter.filterAllowed].
      */
     suspend fun getTagsForMediaKeys(
         keys: Collection<Pair<SiteId, String>>,

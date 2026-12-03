@@ -18,13 +18,13 @@ internal class EhFeedQuery(
     private val descriptor: SiteDescriptor,
     private val siteId: SiteId,
 ) {
-    fun resolveFeedUrl(request: FeedRequest): String {
+    fun resolveFeedUrl(request: FeedRequest, allowTagExclusions: Boolean = false): String {
         val cursorRaw = request.cursor?.trim().orEmpty()
         if (cursorRaw.isNotEmpty()) {
             val cursor = ComicUrl.parseStrictHttps(cursorRaw)
                 ?.takeIf { descriptor.matchesHost(it.host) && it.encodedPath in VALID_CURSOR_PATHS }
                 ?: throw SiteException.ParseError("原站翻页地址无效，请刷新列表", siteId = siteId)
-            return applyFiltersAndLanguage(cursor, request, fromCursor = true)
+            return applyFiltersAndLanguage(cursor, request, fromCursor = true, allowTagExclusions = allowTagExclusions)
         }
 
         var builder = ComicUrl.requireParse(descriptor.baseUrl, siteId)
@@ -52,7 +52,7 @@ internal class EhFeedQuery(
             builder = builder.setQueryParameter("f_search", initialSearch)
         }
 
-        return applyFiltersAndLanguage(builder, request, fromCursor = false)
+        return applyFiltersAndLanguage(builder, request, fromCursor = false, allowTagExclusions = allowTagExclusions)
     }
 
     fun isPopularRequest(request: FeedRequest): Boolean =
@@ -79,9 +79,16 @@ internal class EhFeedQuery(
         initialUrl: ComicUrl,
         request: FeedRequest,
         fromCursor: Boolean,
+        allowTagExclusions: Boolean,
     ): String {
         var url = initialUrl
-        val filters = request.advancedFilters
+        val requestedFilters = request.advancedFilters
+        val acceptsExclusions = allowTagExclusions && initialUrl.encodedPath == "/"
+        val filters = if (!acceptsExclusions && requestedFilters.excludeTags.isNotEmpty()) {
+            requestedFilters.copy(excludeTags = emptyList())
+        } else {
+            requestedFilters
+        }
         validateFilters(filters)
 
         val primaryQuery = buildPrimaryQuery(request)
@@ -147,13 +154,13 @@ internal class EhFeedQuery(
         val cleaned = raw.trim().let { if (exclude) it.removePrefix("-").trim() else it }
         if (cleaned.isEmpty()) return null
         val prefix = if (exclude) "-" else ""
-        if (cleaned.contains('"')) return "$prefix$cleaned"
+        if (!exclude && cleaned.contains('"')) return cleaned
 
         val colonIdx = cleaned.indexOf(':')
         val hasNs = colonIdx > 0 && colonIdx < cleaned.lastIndex
         val ns = if (hasNs) cleaned.substring(0, colonIdx).trim().lowercase() else ""
         val rawValue = if (hasNs) cleaned.substring(colonIdx + 1).trim() else cleaned
-        val normalized = if (exclude) normalizeTagValue(rawValue) else rawValue
+        val normalized = if (exclude) normalizeTagValue(rawValue.removeSurrounding("\"")) else rawValue
         if (normalized.isEmpty()) return null
 
         val suffix = if (exclude && !normalized.endsWith('$')) "$" else ""

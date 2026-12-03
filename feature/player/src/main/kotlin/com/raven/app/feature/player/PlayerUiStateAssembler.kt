@@ -13,7 +13,7 @@ import com.raven.app.core.model.TagRef
 /**
  * Pure UI-state assembly extracted from [PlayerViewModel]: merges the player engine snapshot,
  * session-local state, personal-library bindings and app settings into one immutable [PlayerUiState]
- * (including tag translation/block filtering and related-video ranking).
+ * (including tag translation and related-video ranking).
  */
 internal fun buildPlayerUiState(
     target: PlayerLaunchArgs?,
@@ -23,7 +23,6 @@ internal fun buildPlayerUiState(
     engine: PlayerEngineState,
     queueSession: PlaybackQueueSession?,
     tagDictionary: TagDictionary,
-    matchesBlockedTerm: (TagRef, String) -> Boolean,
 ): PlayerUiState {
     val detail = local.detail
     val detailItem = detail?.item
@@ -46,8 +45,6 @@ internal fun buildPlayerUiState(
         }
     }
 
-    val effectiveBlockedTerms = if (appSettings.blockedTermsEnabled) personal.blockedTerms else emptySet()
-
     val mapTags: (List<TagRef>) -> List<PlayerTagDisplay> = { source ->
         source.map { tag ->
             val slug = tag.slug.trim().lowercase()
@@ -63,7 +60,6 @@ internal fun buildPlayerUiState(
                 displayLabel = translated ?: fallback,
                 translatedLabel = translated,
                 isSubscribed = slug in personal.subscribedTagSlugs,
-                isBlocked = effectiveBlockedTerms.any { matchesBlockedTerm(tag, it) },
             )
         }
     }
@@ -98,12 +94,10 @@ internal fun buildPlayerUiState(
         null
     }
 
-    val filteredRelated = rankPlayerRelatedVideos(
+    val relatedItems = rankPlayerRelatedVideos(
         detail = detail,
         title = title,
         authors = authors,
-        blockedTerms = effectiveBlockedTerms,
-        tagDictionary = tagDictionary,
         cachedTagsByKey = personal.cachedTagsByKey,
         likedTagWeights = personal.likedTagWeights,
     )
@@ -152,8 +146,6 @@ internal fun buildPlayerUiState(
         isTemporarySpeedLocked = local.isTemporarySpeedLocked,
         temporarySpeedValue = local.temporarySpeedValue,
         translateTags = appSettings.translateTags,
-        blockTagsGlobally = appSettings.blockTagsGlobally,
-        blockedTermsEnabled = appSettings.blockedTermsEnabled,
         reduceTransparency = appSettings.reduceTransparency,
         backgroundAudioPlayback = appSettings.backgroundAudioPlayback,
         subtitleFontScale = appSettings.subtitleFontScale,
@@ -197,7 +189,7 @@ internal fun buildPlayerUiState(
         categories = mapTags(detail?.categories.orEmpty()),
         comments = detail?.comments.orEmpty(),
         timeBookmarks = personal.timeBookmarks,
-        relatedItems = filteredRelated,
+        relatedItems = relatedItems,
         externalPlayers = detail?.externalPlayers.orEmpty(),
         queue = activeQueue,
     )

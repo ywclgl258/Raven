@@ -31,8 +31,7 @@ internal fun LazyListScope.galleryRelatedItems(
         }
     }
 
-    // Similar recommendations (respecting global/per-site blocked terms)
-    val relatedItems = uiState.filteredRelated
+    val relatedItems = uiState.relatedItems
     if (relatedItems.isNotEmpty()) {
         item(key = "related") {
             RavenHorizontalShelf(

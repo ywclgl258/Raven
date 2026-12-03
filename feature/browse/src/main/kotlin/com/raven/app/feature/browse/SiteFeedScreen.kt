@@ -9,7 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,7 +94,6 @@ fun SiteFeedScreenContent(
     val colors = LocalRavenColors.current
     val showSortSheet = rememberSaveable { mutableStateOf(false) }
     val actionTargetItem = remember { mutableStateOf<MediaItem?>(null) }
-    val dismissedLimitedNotice = rememberSaveable(uiState.site?.id?.value.orEmpty()) { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -111,7 +109,7 @@ fun SiteFeedScreenContent(
         }
         SiteFeedTopBar(uiState, navigator, onToggleSubscribe, showSortSheet)
 
-        SiteFeedFilters(uiState, onSelectSort, onSelectLanguage, dismissedLimitedNotice)
+        SiteFeedFilters(uiState, onSelectSort, onSelectLanguage)
 
         SiteFeedStream(
             uiState, plugin, navigator, onRefresh, onLoadNextPage, onSaveBrowsePosition,

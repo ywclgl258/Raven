@@ -46,6 +46,7 @@ data class SiteDescriptor(
     val searchScopes: List<SearchScope> = listOf(SearchScope.ALL),
     val supportedFilters: Set<AdvancedFilterField> = emptySet(),
     val networkProfile: SiteNetworkProfile = SiteNetworkProfile(),
+    val nativeTagSettingsUrl: String? = null,
 ) {
     val baseUrl: String get() = if (defaultHost.isBlank()) "" else "https://$defaultHost"
 

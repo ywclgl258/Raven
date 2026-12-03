@@ -1,21 +1,16 @@
 package com.raven.app.feature.browse
 
-import com.raven.app.core.common.ContentFilter
-import com.raven.app.core.common.MediaDateParser
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.AppSettings
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.HistoryRepository
-import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
-import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SitePlugin
@@ -39,10 +34,8 @@ internal class ExploreFeedStateFlow(
         settings: Flow<AppSettings>,
         loadKey: Flow<ExploreLoadKey>,
         loadState: Flow<ExploreLoadState>,
-        blockedTerms: BlockedTermsRepository,
         history: HistoryRepository,
         shelves: ShelfRepository,
-        cache: MediaTagCacheRepository?,
         dictionary: TagDictionaryRepository?,
     ): Flow<ExploreUiState> {
         val revision = dictionary?.observeRevision() ?: flowOf(0L)
@@ -53,16 +46,14 @@ internal class ExploreFeedStateFlow(
                     raw.latestReadingByWork().forEach { put(it.workId, it.progressFraction) }
                 }
             }
-            val base = combine(
-                blockedTerms.observeEffectiveTermsBySite(siteId),
-                cache?.observeTagsBySite(siteId) ?: flowOf(emptyMap()),
+            combine(
                 history.observeWatchProgressBySite(siteId),
                 reading,
                 shelves.observeShelfItemKeys(Shelf.WATCH_LATER_ID),
-            ) { blocked, tags, watches, readingMap, watchLater ->
-                LocalContext(blocked, tags, watches.associate { it.mediaId to it.progressFraction }, readingMap, watchLater)
+                revision,
+            ) { watches, readingMap, watchLater, rev ->
+                LocalContext(watches.associate { it.mediaId to it.progressFraction }, readingMap, watchLater, rev)
             }
-            combine(base, revision) { context, rev -> context.copy(dictRevision = rev) }
         }
         return combine(settings, sites.visibility, loadKey, local, loadState, ::build)
     }
@@ -84,20 +75,22 @@ internal class ExploreFeedStateFlow(
         val directories = settings.sortSectionsByUsage(key.siteId, directorySections(plugin)) { it.id }
         val requestedSection = declared.firstOrNull { !key.filter.section.isNullOrBlank() && it.id == key.filter.section }
             ?: declared.firstOrNull()
-        val request = requests.build(plugin, key.siteId, key.filter, page = 1, cursor = null, effectiveBlockedTerms = emptyList())
-        val sorts = plugin?.feedSource?.supportedSorts(request)?.takeIf { it.isNotEmpty() }
-            ?: descriptor?.feedSorts?.takeIf { it.isNotEmpty() } ?: listOf(FeedSort.NEWEST)
+        val sorts = requests.supportedSorts(plugin, key.siteId, key.filter)
+        val declaredFilters = descriptor?.supportedFilters.orEmpty()
+        val supportedFilters = if (AdvancedFilterField.EXCLUDE_TAGS in declaredFilters) {
+            declaredFilters - AdvancedFilterField.EXCLUDE_TAGS
+        } else {
+            declaredFilters
+        }
         val selectedSpec = sections.firstOrNull { spec ->
             (!key.filter.section.isNullOrBlank() && spec.id == key.filter.section) ||
                 (!key.filter.category.isNullOrBlank() && spec.category == key.filter.category)
         }
         val aligned = network.loadedKey == key
+        val advanced = key.filter.advancedFilters
         val items = if (aligned) {
-            val advanced = key.filter.advancedFilters
-            network.rawItems.filter { item ->
-                ContentFilter.isAllowed(item, local.blockedTerms, tagDictionary, local.cachedTagsByKey[item.compositeKey].orEmpty(), enabled = settings.blockedTermsEnabled) &&
-                    MediaDateParser.matchesDateRange(item.dateLabel, advanced.publishedFrom, advanced.publishedTo)
-            }.withLocalizedTags(tagDictionary, settings.translateTags)
+            val visible = if (advanced.hasDateFilter) network.rawItems.filter { advanced.matchesPublishedDate(it) } else network.rawItems
+            visible.withLocalizedTags(tagDictionary, settings.translateTags)
         } else {
             emptyList()
         }
@@ -112,10 +105,11 @@ internal class ExploreFeedStateFlow(
             requestedSectionSpec = requestedSection,
             availableSections = sections,
             availableSorts = sorts,
-            supportedFilters = descriptor?.supportedFilters.orEmpty(),
+            supportedFilters = supportedFilters,
             directorySections = directories,
             supportsLanguageFilter = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true,
-            supportsAdvancedFilters = descriptor?.hasCapability(SiteCapability.ADVANCED_SEARCH) == true || descriptor?.supportedFilters.orEmpty().isNotEmpty(),
+            supportsAdvancedFilters = supportedFilters.isNotEmpty() ||
+                (declaredFilters.isEmpty() && descriptor?.hasCapability(SiteCapability.ADVANCED_SEARCH) == true),
             effectiveMediaKind = selectedSpec?.mediaKind ?: descriptor?.primaryKind ?: MediaKind.VIDEO,
             items = items,
             watchProgressMap = local.watchProgressMap,
@@ -131,7 +125,6 @@ internal class ExploreFeedStateFlow(
             currentPage = if (aligned) network.currentPage else 1,
             pageTitle = if (aligned) network.pageTitle else null,
             filteredOutCount = if (aligned) (network.rawItems.size - items.size).coerceAtLeast(0) else 0,
-            showLimitedTagBlockNotice = shouldShowLimitedTagBlockNotice(descriptor, settings.blockedTermsEnabled, local.blockedTerms),
         )
     }
 
@@ -142,8 +135,6 @@ internal class ExploreFeedStateFlow(
     }
 
     private data class LocalContext(
-        val blockedTerms: List<String>,
-        val cachedTagsByKey: Map<String, List<TagRef>>,
         val watchProgressMap: Map<String, Float>,
         val readingProgressMap: Map<String, Float>,
         val watchLaterKeys: Set<String>,

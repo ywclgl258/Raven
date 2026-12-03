@@ -28,9 +28,7 @@ internal fun ExploreFeedLayout(
     exploreStage: String,
     motionReduced: Boolean,
     reduceTransparency: Boolean,
-    showLimitedNotice: Boolean,
     hasActiveSummary: Boolean,
-    onDismissLimited: () -> Unit,
     scroll: ExploreFeedScroll,
     chrome: ExploreFeedChromeState,
     filterLabels: ExploreFilterLabels,
@@ -46,12 +44,6 @@ internal fun ExploreFeedLayout(
             BrowseActionMessageBanner(
                 message = actionMessage,
                 onDismiss = onDismissActionMessage,
-            )
-        }
-
-        if (showLimitedNotice) {
-            LimitedTagBlockNoticeBanner(
-                onDismiss = onDismissLimited,
             )
         }
 

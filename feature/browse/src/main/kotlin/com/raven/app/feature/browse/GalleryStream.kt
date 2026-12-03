@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -22,9 +21,7 @@ internal fun GalleryStream(
     activeSite: SiteDescriptor,
     navigator: BrowseNavigator,
     gridState: LazyStaggeredGridState,
-    dismissedLimitedNotice: MutableState<Boolean>,
     showSiteSwitchCard: Boolean,
-    showLimitedNotice: Boolean,
     galleryStage: HomeStreamStage,
     aspectRatioCache: MutableMap<String, Float>,
     chrome: GalleryChromeState,
@@ -64,12 +61,11 @@ internal fun GalleryStream(
                     }
                 }
                 HomeStreamStage.EMPTY -> {
-                    GalleryEmptyState(actions, uiState, activeSite, navigator, chrome)
+                    GalleryEmptyState(actions, uiState, chrome)
                 }
                 HomeStreamStage.CONTENT -> {
                     GalleryFeedGrid(
-                        actions, uiState, navigator, gridState, dismissedLimitedNotice, showSiteSwitchCard,
-                        showLimitedNotice, aspectRatioCache, chrome, onRestore,
+                        actions, uiState, navigator, gridState, showSiteSwitchCard, aspectRatioCache, chrome, onRestore,
                     )
                 }
             }
@@ -91,29 +87,18 @@ internal fun BrowseFeedStateFrame(top: Dp, content: @Composable () -> Unit) {
 internal fun GalleryEmptyState(
     actions: HomeFeedActions,
     uiState: HomeUiState,
-    activeSite: SiteDescriptor,
-    navigator: BrowseNavigator,
     chrome: GalleryChromeState,
 ) {
     BrowseFeedStateFrame(chrome.reservedHeight) {
-        if (uiState.filteredOutCount > 0 && uiState.hasMore) {
-            FilteredEmptyWithMoreState(
-                filteredOutCount = uiState.filteredOutCount,
-                isLoadingMore = uiState.isLoadingMore,
-                onLoadNextPage = actions.onLoadNextPage,
-                onManageBlockedTerms = { navigator.openBlockedTerms(activeSite.id) },
-            )
-        } else {
-            RavenEmptyState(
-                title = "暂无作品",
-                message = if (uiState.supportsLanguageFilter) {
-                    "当前语言或屏蔽词条件下暂无内容，可切换语言或下拉刷新。"
-                } else {
-                    "当前筛选或屏蔽词条件下暂无内容，可下拉刷新。"
-                },
-                actionLabel = "重新加载",
-                onActionClick = actions.onRefresh,
-            )
-        }
+        RavenEmptyState(
+            title = "暂无作品",
+            message = if (uiState.supportsLanguageFilter) {
+                "当前语言下暂无内容，可切换语言或下拉刷新。"
+            } else {
+                "下拉可重新刷新。"
+            },
+            actionLabel = "重新加载",
+            onActionClick = actions.onRefresh,
+        )
     }
 }

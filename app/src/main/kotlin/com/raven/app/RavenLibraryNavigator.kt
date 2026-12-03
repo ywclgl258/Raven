@@ -135,12 +135,6 @@ private class RavenLibraryNavigator(
         hostActions.launchChallengeVerification(siteId, targetUrl)
     }
 
-    override fun openBlockedTerms(siteId: SiteId) {
-        navController.navigate(RavenRoute.BlockedTerms(siteId = siteId.value)) {
-            launchSingleTop = true
-        }
-    }
-
     override fun openSearch(initialQuery: String?, crossSite: Boolean, sourceSiteId: SiteId?) {
         openSearchRoute(initialQuery, crossSite, sourceSiteId)
     }

@@ -77,7 +77,6 @@ internal fun SiteAccessPreferences(
     uiState: SiteFunctionsUiState,
     onToggleTranslateTags: (Boolean) -> Unit,
     onOpenSiteAccount: () -> Unit,
-    onOpenBlockedTerms: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onToggleSiteIncognito: (Boolean) -> Unit,
 ) {
@@ -118,15 +117,6 @@ internal fun SiteAccessPreferences(
             modifier = Modifier.testTag("site_quick_prefs_account"),
         )
     }
-    RavenGroupedDivider(insetWithIcon = true)
-    RavenGroupedRow(
-        title = "本站屏蔽词",
-        value = "${uiState.blockedTermCount} 条",
-        icon = RavenIcons.Outlined.Block,
-        showChevron = true,
-        onClick = onOpenBlockedTerms,
-        modifier = Modifier.testTag("site_quick_prefs_blocked_terms"),
-    )
     RavenGroupedDivider(insetWithIcon = true)
     RavenGroupedRow(
         title = "网络诊断与镜像状态",

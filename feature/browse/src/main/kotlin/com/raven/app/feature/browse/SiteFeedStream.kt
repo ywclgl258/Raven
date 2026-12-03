@@ -64,7 +64,7 @@ internal fun ColumnScope.SiteFeedStream(
                     SiteFeedError(uiState, navigator, onRefresh, site)
                 }
                 "empty" -> {
-                    SiteFeedEmpty(uiState, navigator, onRefresh, onLoadNextPage, site)
+                    SiteFeedEmpty(onRefresh)
                 }
                 "directory" -> {
                     val activeSite = site ?: return@RavenContentCrossfade

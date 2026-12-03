@@ -1,8 +1,11 @@
 package com.raven.app.sites.audio
 
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
@@ -14,6 +17,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -352,7 +356,7 @@ class Asmr100SitePluginTest {
     }
 
     @Test
-    fun `parses i18n zh en ja tag names filters loadHome excludeTags and rethrows cancellation`() = runBlocking {
+    fun `home parses localized tags and search preserves native negative keyword results`() = runBlocking {
         val http = FakeHttpClientAdapter()
         val taggedWork = buildJsonObject {
             put("id", 50001)
@@ -386,35 +390,35 @@ class Asmr100SitePluginTest {
         http.onMatching(
             predicate = { request ->
                 request.url == "${Asmr100SitePlugin.API_BASE}/api/search/" &&
-                    request.body?.toString(Charsets.UTF_8).orEmpty().contains("\$-tag:舔耳\$")
+                    request.body?.toString(Charsets.UTF_8).orEmpty().contains("\"keyword\":\"\$-tag:舔耳\$\"")
             },
             responder = { request ->
                 com.raven.app.core.sitespi.SiteHttpResponse(
                     code = 200,
                     finalUrl = request.url,
-                    // Intentionally return both works to verify local ContentFilter defense-in-depth too.
                     body = worksPayload(taggedWork, cleanWork).toByteArray(),
                 )
             },
         )
         val plugin = pluginFor(http)
-        assertTrue(plugin.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.LISTING_TAGS))
-        assertTrue(plugin.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.SERVER_EXCLUDE_TAGS))
-        assertTrue(plugin.searchSource.supportsExcludeTags)
+        assertTrue(plugin.descriptor.hasCapability(SiteCapability.LISTING_TAGS))
+        assertTrue(plugin.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
+        assertTrue(listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR).all { plugin.searchSource.supportsExcludeTags(it) })
+        assertFalse(plugin.searchSource.supportsExcludeTags(SearchScope.CHARACTER))
 
         val homeAll = plugin.feedSource.loadHome()
         val parsedTags = homeAll.primaryFeedPage!!.items.first { it.id == "RJ50001" }.tags
         assertTrue(parsedTags.any { it.slug == "耳舐め" && it.label == "舔耳" })
         assertTrue(parsedTags.any { it.slug == "Ear Licking" })
 
-        val homeFiltered = plugin.feedSource.loadHome(excludeTags = listOf("舔耳"))
-        assertEquals(listOf("RJ50002"), homeFiltered.primaryFeedPage!!.items.map { it.id })
-        assertTrue(
-            http.requests.any {
-                it.url == "${Asmr100SitePlugin.API_BASE}/api/search/" &&
-                    it.body?.toString(Charsets.UTF_8).orEmpty().contains("\$-tag:舔耳\$")
-            },
+        val request = FeedRequest(
+            siteId = SiteId.ASMR100,
+            advancedFilters = AdvancedSearchFilters(excludeTags = listOf("舔耳")),
         )
+        val search = plugin.searchSource.search(request)
+        assertEquals(listOf("RJ50001", "RJ50002"), search.items.map { it.id })
+        val unsupportedScope = plugin.searchSource.search(request.copy(scope = SearchScope.CHARACTER))
+        assertEquals(listOf("RJ50001", "RJ50002"), unsupportedScope.items.map { it.id })
 
         // CancellationException thrown in popular branch must propagate instead of being swallowed
         val cancelHttp = FakeHttpClientAdapter()

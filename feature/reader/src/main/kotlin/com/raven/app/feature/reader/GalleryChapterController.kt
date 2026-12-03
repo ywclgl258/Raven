@@ -1,7 +1,6 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
@@ -10,7 +9,6 @@ import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
@@ -37,9 +35,7 @@ internal class GalleryChapterController(
     private val history: HistoryRepository,
     private val favorites: FavoriteRepository,
     private val subscriptions: SubscriptionRepository,
-    private val dictionary: TagDictionary,
     private val plugin: () -> SitePlugin?,
-    private val cachedTagsByKey: () -> Map<String, List<TagRef>>,
     private val state: () -> GalleryDetailUiState,
     private val update: ((GalleryDetailUiState) -> GalleryDetailUiState) -> Unit,
     private val snackbar: (String) -> Unit,
@@ -113,12 +109,7 @@ internal class GalleryChapterController(
                         workSeriesId = resolveWorkSeriesId(snapshot.detail),
                         readingProgress = it.readingProgressByMediaId[chapter.id],
                         localSizeLabel = snapshot.detail.fileSizeLabel,
-                        filteredRelated = filterRelatedCandidates(
-                            raw = snapshot.detail.related,
-                            blockedTerms = it.blockedTerms,
-                            cachedTagsByKey = cachedTagsByKey(),
-                            tagDictionary = dictionary,
-                        ),
+                        relatedItems = snapshot.detail.related,
                     )
                 }
                 onChapterResumed(snapshot.detail, resumedId)

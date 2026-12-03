@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -19,7 +18,6 @@ import com.raven.app.core.model.TagRef
 internal fun GalleryTagBlock(
     uiState: GalleryDetailUiState,
     formatTagLabel: (TagRef) -> String,
-    isTagBlocked: (TagRef) -> Boolean,
     onOpenTag: (TagRef) -> Unit,
     onLongPressTag: (TagRef) -> Unit,
     allTags: List<TagRef>,
@@ -33,7 +31,7 @@ internal fun GalleryTagBlock(
         ) {
             RavenSectionHeader(
                 title = if (compact && allTags.size > visibleTags.size) "标签摘要 (${allTags.size})" else "标签",
-                subtitle = "轻点搜索 · 长按复制、订阅或屏蔽",
+                subtitle = "轻点搜索 · 长按复制、订阅或编辑译名",
             )
             FlowRow(
                 modifier = Modifier
@@ -47,13 +45,11 @@ internal fun GalleryTagBlock(
                     val label = remember(tag, uiState.translateTags, dictRevision) {
                         formatTagLabel(tag)
                     }
-                    val isBlocked = isTagBlocked(tag)
                     val isSubscribed = tagSubscriptionSlug(tag).lowercase() in uiState.subscribedTagSlugs
                     GalleryTagChip(
                         label = label,
                         namespace = tag.namespace,
                         isSubscribed = isSubscribed,
-                        isBlocked = isBlocked,
                         onClick = { onOpenTag(tag) },
                         onLongClick = { onLongPressTag(tag) },
                     )

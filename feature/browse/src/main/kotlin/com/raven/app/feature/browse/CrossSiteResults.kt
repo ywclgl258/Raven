@@ -8,13 +8,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -45,7 +43,6 @@ internal fun CrossSiteResultsBody(
     }
     val aspectRatioCache = remember { mutableStateMapOf<String, Float>() }
     val showEmptyBuckets = rememberSaveable(uiState.submittedQuery) { mutableStateOf(false) }
-    var crossTagNoticeDismissed by rememberSaveable(uiState.submittedQuery) { mutableStateOf(false) }
     CrossSiteGridScroll(onAtTopChange, gridState)
     val siteShortNames = remember(uiState.allSites) {
         uiState.allSites.associate { it.id to it.shortName }
@@ -74,12 +71,6 @@ internal fun CrossSiteResultsBody(
             onToggleFilterSite, onRetrySite, onLoadMoreSite, emptyBuckets, primaryBuckets,
             completedBuckets, totalBuckets, showEmptyBuckets,
         )
-        if (uiState.showLimitedTagBlockNotice && !crossTagNoticeDismissed) {
-            LimitedTagBlockNoticeBanner(
-                onDismiss = { crossTagNoticeDismissed = true },
-            )
-        }
-
         CrossSiteResultStage(
             uiState, pluginResolver, navigator, onLoadMoreSite, onRetryAll, onItemLongClick,
             gridState, aspectRatioCache, siteShortNames, completedBuckets, totalBuckets,

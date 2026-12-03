@@ -278,39 +278,17 @@ class HitomiSitePluginTest {
         )
         assertEquals(listOf("400"), res.items.map { it.id })
 
-        // AdvancedSearchFilters.excludeTags wires directly into Hitomi B-Tree negative term lookup
-        val filterExcludeRes = plugin.searchSource.search(
-            FeedRequest(
-                siteId = SiteId.HITOMI,
-                query = "cat dog",
-                scope = SearchScope.ALL,
-                advancedFilters = AdvancedSearchFilters(
-                    excludeTags = listOf("fox", "extra1", "extra2", "extra3", "extra4", "extra5"),
-                ),
+        val exclusionSearch = FeedRequest(
+            siteId = SiteId.HITOMI,
+            query = "cat dog",
+            advancedFilters = AdvancedSearchFilters(
+                excludeTags = listOf("extra1", "extra2", "extra3", "extra4", "fox"),
             ),
         )
-        assertEquals(listOf("400"), filterExcludeRes.items.map { it.id })
-        // Respects Hitomi 6-term limit (2 positive + at most 4 negative = 6)
-        val built = plugin.buildQuery(
-            FeedRequest(
-                siteId = SiteId.HITOMI,
-                query = "cat dog",
-                advancedFilters = AdvancedSearchFilters(
-                    excludeTags = listOf("fox", "a", "b", "c", "d", "e"),
-                ),
-            ),
-        )
-        assertEquals(6, HitomiSitePlugin.parseTerms(built).size)
-        // Blank query with excludeTags leaves B-Tree query blank instead of throwing
-        assertEquals(
-            "",
-            plugin.buildQuery(
-                FeedRequest(
-                    siteId = SiteId.HITOMI,
-                    advancedFilters = AdvancedSearchFilters(excludeTags = listOf("fox")),
-                ),
-            ),
-        )
+        val filtered = plugin.searchSource.search(exclusionSearch)
+        assertEquals(listOf("400"), filtered.items.map { it.id })
+        val catalog = plugin.feedSource.loadFeed(exclusionSearch)
+        assertEquals(listOf("400", "300"), catalog.items.map { it.id })
 
         // cat AND dog with popular sort -> preserves year-all.nozomi order [300, 400]
         val popRes = plugin.searchSource.search(
@@ -461,19 +439,53 @@ class HitomiSitePluginTest {
     }
 
     @Test
+    fun `hitomi negative-only search subtracts the namespaced index before ordering and pagination`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val cdn = HitomiSitePlugin.CDN_BASE
+        val index = listOf(710, 708, 709) + (707 downTo 696)
+        http.onUrlText("$cdn/gg.js", sampleGgJs)
+        http.onBinaryWithRange("$cdn/index-all.nozomi", packBigEndianInts(index))
+        http.onBinaryWithRange("$cdn/tag/female:sole%20female-all.nozomi", packBigEndianInts(listOf(710, 700)))
+        http.onBinaryWithRange("$cdn/popular/year-all.nozomi", packBigEndianInts(listOf(696, 700, 708, 710)))
+        http.onMatch({ req -> req.url.startsWith("$cdn/galleries/") }) { req ->
+            val id = req.url.substringAfterLast('/').removeSuffix(".js").toInt()
+            FakeHttpClientAdapter.htmlResponse(req.url, galleryJs(id))
+        }
+        val search = HitomiSitePlugin(http).searchSource
+        val request = FeedRequest(
+            siteId = SiteId.HITOMI,
+            advancedFilters = AdvancedSearchFilters(excludeTags = listOf("female:sole-female")),
+        )
+        val expected = (listOf(708, 709) + (707 downTo 701) + (699 downTo 696)).map(Int::toString)
+
+        val first = search.search(request)
+        assertEquals(expected.take(HitomiSitePlugin.PAGE_SIZE), first.items.map { it.id })
+        assertEquals(2, first.nextPage)
+        assertEquals(2, first.totalPages)
+        val second = search.search(request.copy(page = 2))
+        assertEquals(expected.drop(HitomiSitePlugin.PAGE_SIZE), second.items.map { it.id })
+        assertFalse(second.hasMore)
+
+        val popular = search.search(request.copy(sort = FeedSort.POPULAR))
+        assertEquals(listOf("696", "708"), popular.items.map { it.id })
+        val oldest = search.search(FeedRequest(SiteId.HITOMI, query = "-female:sole_female", sort = FeedSort.OLDEST))
+        assertEquals(expected.asReversed().take(HitomiSitePlugin.PAGE_SIZE), oldest.items.map { it.id })
+        assertFalse(http.recordedRequests.any { it.url.endsWith("/710.js") || it.url.endsWith("/700.js") })
+    }
+
+    @Test
     fun `hitomi formats multi-word and hyphenated excludeTags with underscores and declares capabilities`() {
         val plugin = HitomiSitePlugin(FakeHttpClientAdapter())
         assertTrue(plugin.descriptor.hasCapability(SiteCapability.LISTING_TAGS))
         assertTrue(plugin.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
+        assertTrue(SearchScope.entries.all { plugin.searchSource.supportsExcludeTags(it) })
 
         val built = plugin.buildQuery(
             FeedRequest(
                 siteId = SiteId.HITOMI,
                 query = "elf",
-                advancedFilters = AdvancedSearchFilters(
-                    excludeTags = listOf("big breasts", "dark-skin", "female:sole-female"),
-                ),
             ),
+            excludeTags = listOf("big breasts", "dark-skin", "female:sole-female"),
         )
         assertEquals("elf -big_breasts -dark_skin -female:sole_female", built)
         val parsed = HitomiSitePlugin.parseTerms(built)

@@ -406,10 +406,9 @@ class PlayerUpgradesAndAudioWorkTest {
     }
 
     @Test
-    fun perSiteIncognitoSkipsDetailTagCachingAndBlockedTermsToggleRespected() = runTest {
+    fun perSiteIncognitoSkipsDetailTagCaching() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         harness.preferencesRepository.setSiteIncognito(SiteId.R34V, true)
-        harness.blockedTermsRepository.addTerm(SiteId.GLOBAL, "spoiler")
 
         val plugin = FakeVideoSitePlugin(
             descriptor = sampleVideoDescriptor(SiteId.R34V),
@@ -418,9 +417,6 @@ class PlayerUpgradesAndAudioWorkTest {
                     item = sampleVideoItem(SiteId.R34V, "incog-1"),
                     streams = sampleStreams("incog"),
                     tags = listOf(TagRef(slug = "blonde", label = "blonde")),
-                    related = listOf(
-                        sampleVideoItem(SiteId.R34V, "rel-blocked", title = "Hidden", tags = listOf(TagRef(slug = "spoiler", label = "spoiler"))),
-                    ),
                 )
             },
         )
@@ -433,13 +429,6 @@ class PlayerUpgradesAndAudioWorkTest {
 
         // Per-site incognito must NOT write tags into MediaTagCacheRepository
         assertTrue(harness.mediaTagCacheRepository.getTags(SiteId.R34V, "incog-1").isEmpty())
-        // With blockedTermsEnabled = true (default), related item with "spoiler" is filtered
-        assertTrue(vm.uiState.value.relatedItems.isEmpty())
-
-        // Turning blockedTermsEnabled = false restores blocked related items
-        harness.preferencesRepository.setBlockedTermsEnabled(false)
-        advanceUntilIdle()
-        assertEquals(1, vm.uiState.value.relatedItems.size)
         collectUi.cancel()
     }
 
@@ -505,13 +494,12 @@ class PlayerUpgradesAndAudioWorkTest {
         collectUi.cancel()
     }
 
-    // ---- 7. RC-3: AudioWorkViewModel favorites, shelves, progress, blocked terms & tag cache ----
+    // ---- 7. RC-3: AudioWorkViewModel favorites, shelves, progress, and tag cache ----
 
     @Test
-    fun audioWorkViewModelSupportsFavoriteShelvesBlockedTermsProgressAndTagCache() = runTest {
+    fun audioWorkViewModelSupportsFavoritesShelvesProgressAndTagCache() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val fakeAudio = FakeAudioWorkPlaybackPort()
-        harness.blockedTermsRepository.addTerm(SiteId.GLOBAL, "spoiler")
 
         val audioSite = SiteId.of("asmr100")
         val detail = VideoDetail(
@@ -528,23 +516,6 @@ class PlayerUpgradesAndAudioWorkTest {
                 VideoStream(quality = "mp3", label = "Track 2", url = "https://asmr.example/t2.mp3"),
             ),
             tags = listOf(TagRef(slug = "ear_cleaning", label = "掏耳")),
-            related = listOf(
-                MediaItem(
-                    siteId = audioSite,
-                    id = "rj-clean",
-                    url = "https://asmr.example/work/rj-clean",
-                    kind = MediaKind.AUDIO,
-                    title = "Clean Work",
-                ),
-                MediaItem(
-                    siteId = audioSite,
-                    id = "rj-blocked",
-                    url = "https://asmr.example/work/rj-blocked",
-                    kind = MediaKind.AUDIO,
-                    title = "Blocked Work",
-                    tags = listOf(TagRef(slug = "spoiler", label = "spoiler")),
-                ),
-            ),
         )
         val plugin = FakeVideoSitePlugin(
             descriptor = sampleVideoDescriptor(audioSite, "ASMR100"),
@@ -564,10 +535,7 @@ class PlayerUpgradesAndAudioWorkTest {
             favoriteRepository = harness.favoriteRepository,
             shelfRepository = harness.shelfRepository,
             historyRepository = harness.historyRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
-            tagDictionaryRepository = harness.tagDictionaryRepository,
-            tagDictionary = harness.tagDictionary,
             preferencesRepository = harness.preferencesRepository,
             clockMs = harness.clock,
         )
@@ -579,20 +547,17 @@ class PlayerUpgradesAndAudioWorkTest {
         assertTrue(fakeAudio.playCalls.isEmpty())
         assertFalse(vm.uiState.value.isLoadedWorkActive)
 
-        // 1. Blocked related item filtered out
-        assertEquals(listOf("rj-clean"), vm.uiState.value.filteredRelated.map { it.id })
-
-        // 2. Detail tags cached when not incognito
+        // Detail tags are cached when the site is outside incognito mode.
         val cachedTags = harness.mediaTagCacheRepository.getTags(audioSite, "rj1001")
         assertEquals(listOf("ear_cleaning"), cachedTags.map { it.slug })
 
-        // 3. Favorite toggle uses FavoriteKind.AUDIO
+        // Favorites use FavoriteKind.AUDIO.
         vm.toggleFavorite()
         advanceUntilIdle()
         assertTrue(vm.uiState.value.isFavorite)
         assertTrue(harness.favoriteRepository.observeIsFavorite(audioSite, FavoriteKind.AUDIO, "rj1001").first())
 
-        // 4. Create shelf and add uses MediaKind.AUDIO
+        // Shelves use MediaKind.AUDIO.
         vm.createShelfAndAdd("助眠精选")
         advanceUntilIdle()
         assertTrue(vm.uiState.value.containingShelfIds.isNotEmpty())

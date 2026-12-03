@@ -1,6 +1,5 @@
 package com.raven.app.feature.settings
 
-import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
@@ -28,7 +27,7 @@ import org.koin.dsl.module
  * Koin DI module for `:feature:settings` per `ARCHITECTURE.md` §3.1.
  *
  * Registers [RavenUpdater], [BackupSafBridge], [StorageMigrationExecutor], [DuplicateCopyDeleter],
- * and Settings ViewModels for preferences, site accounts, terms, backup, storage and duplicate scanning.
+ * and Settings ViewModels for preferences, site accounts, backup, storage and duplicate scanning.
  */
 val settingsFeatureModule: Module = module {
     single { LauncherAppearance(androidContext()) }
@@ -169,7 +168,6 @@ val settingsFeatureModule: Module = module {
         val info = getOrNull<RavenAppInfo>() ?: RavenAppInfo.fromContext(androidContext())
         SettingsViewModel(
             preferencesRepository = get(),
-            blockedTermsRepository = get(),
             siteRegistry = get(),
             galleryPageRepository = get(),
             storageRootManager = get(),
@@ -201,18 +199,6 @@ val settingsFeatureModule: Module = module {
             route = params.get<RavenRoute.SiteAccount>(),
             siteRegistry = get(),
             dispatchers = get(),
-        )
-    }
-
-    viewModel { params ->
-        BlockedTermsViewModel(
-            route = params.get<RavenRoute.BlockedTerms>(),
-            siteRegistry = get(),
-            blockedTermsRepository = get(),
-            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
-            dispatchers = get(),
-            preferencesRepository = get(),
-            tagDictionaryRepository = get(),
         )
     }
 

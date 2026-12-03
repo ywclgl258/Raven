@@ -198,6 +198,9 @@ private fun SiteAccountSignInContent(
             onTogglePassword,
             onImport,
         )
+        site.nativeTagSettingsUrl?.let { url ->
+            item(key = "site_native_tag_settings") { SiteTagSettingsRow(url) }
+        }
         accountSessionControls(uiState, site, onAskLogout)
     }
 

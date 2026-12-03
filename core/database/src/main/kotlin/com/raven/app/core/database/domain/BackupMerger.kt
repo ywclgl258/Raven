@@ -1,6 +1,6 @@
 package com.raven.app.core.database.domain
 
-import com.raven.app.core.common.ContentFilter
+import com.raven.app.core.common.ChineseScriptNormalizer
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.dao.ImageFavoriteDao
@@ -791,13 +791,17 @@ object BackupMerger {
             }
     }
 
+    private val legacyBlockedTermWhitespace = Regex("\\s+")
+
     private fun mergeBlockedTerms(
         local: List<BlockedTerm>,
         incoming: List<BlockedTerm>,
     ): List<BlockedTerm> {
         val byKey = linkedMapOf<String, BlockedTerm>()
         fun accept(entry: BlockedTerm) {
-            val normalized = ContentFilter.normalizeTerm(entry.term)
+            val normalized = ChineseScriptNormalizer.toSimplified(entry.term.trim())
+                .replace(legacyBlockedTermWhitespace, " ")
+                .lowercase()
             if (normalized.isEmpty()) return
             val key = "${entry.siteId.value}:$normalized"
             val prev = byKey[key]

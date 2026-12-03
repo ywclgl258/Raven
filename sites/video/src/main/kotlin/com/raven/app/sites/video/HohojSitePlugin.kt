@@ -34,14 +34,8 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
-
-        override suspend fun loadHome(language: ComicLanguage, excludeTags: List<String>): HomeFeed {
-            val request = FeedRequest(
-                siteId = id,
-                section = HOME.id,
-                advancedFilters = VideoSiteSupport.filtersWithExcludeTags(excludeTags),
-            )
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+            val request = FeedRequest(siteId = id, section = HOME.id)
             return VideoSiteSupport.buildHomeFeed(id, HOME.title, loadFeed(request), request)
         }
 
@@ -55,14 +49,7 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
                 throw SiteException.ParseError("HohoJ 未返回可识别的影片列表", siteId = id)
             }
             return numberedFeedPage(
-                items = VideoSiteSupport.applyLocalFilters(
-                    items = items,
-                    filters = request.advancedFilters,
-                    filterDuration = false,
-                    filterRating = false,
-                    filterExcludeTags = true,
-                    filterDateRange = false,
-                ),
+                items = items,
                 page = request.page,
                 lastPage = HohojParser.lastPage(doc),
                 title = request.query?.trim()?.takeIf { it.isNotEmpty() }

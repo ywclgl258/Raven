@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.emptyPreferences
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.DatabaseTransactionRunner
-import com.raven.app.core.database.dao.BlockedTermDao
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.dao.ImageFavoriteDao
@@ -20,7 +19,6 @@ import com.raven.app.core.database.dao.SmartShelfDao
 import com.raven.app.core.database.dao.TimeBookmarkDao
 import com.raven.app.core.database.dao.WatchProgressDao
 import com.raven.app.core.database.datastore.SettingsDataStore
-import com.raven.app.core.database.entity.BlockedTermEntity
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.entity.FavoriteEntity
 import com.raven.app.core.database.entity.ImageFavoriteEntity
@@ -326,12 +324,6 @@ class CleanupAndStorageFixesTest {
             ) { _, method, _ ->
                 if (method.returnType == Flow::class.java) flowOf(emptyList<SmartShelfEntity>()) else emptyList<SmartShelfEntity>()
             } as SmartShelfDao
-            val blockedTermDao = Proxy.newProxyInstance(
-                BlockedTermDao::class.java.classLoader,
-                arrayOf(BlockedTermDao::class.java),
-            ) { _, method, _ ->
-                if (method.returnType == Flow::class.java) flowOf(emptyList<BlockedTermEntity>()) else emptyList<BlockedTermEntity>()
-            } as BlockedTermDao
             val watchDao = InMemoryWatchProgressDao()
             val readingDao = InMemoryReadingProgressDao()
             val favoriteDao = InMemoryFavoriteDao()
@@ -344,7 +336,6 @@ class CleanupAndStorageFixesTest {
                 readingProgressDao = readingDao,
                 favoriteDao = favoriteDao,
                 downloadItemDao = downloadDao,
-                blockedTermDao = blockedTermDao,
                 transactionRunner = tx,
             )
             val history = HistoryRepository(watchDao, readingDao, tx)

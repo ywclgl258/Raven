@@ -1,8 +1,6 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.model.AdvancedFilterField
-import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -199,50 +197,37 @@ class EhSharedEngine(
     // FeedSource & SearchSource
     // -------------------------------------------------------------------------
 
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
-
-    override suspend fun loadHome(
-        language: ComicLanguage,
-        excludeTags: List<String>,
-    ): HomeFeed {
-        val filters = if (excludeTags.isEmpty()) {
-            AdvancedSearchFilters()
-        } else {
-            AdvancedSearchFilters(excludeTags = excludeTags)
-        }
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
         val page = loadFeed(
             FeedRequest(
                 siteId = siteId,
                 section = "latest",
                 language = language,
                 page = 1,
-                advancedFilters = filters,
             ),
         )
         return HomeFeed(siteId = siteId, primaryFeedPage = page)
     }
 
-    override suspend fun loadFeed(request: FeedRequest): FeedPage {
+    override suspend fun loadFeed(request: FeedRequest): FeedPage = executeFeed(request)
+
+    override suspend fun search(request: FeedRequest): FeedPage =
+        executeFeed(request, allowTagExclusions = supportsExcludeTags(request.scope))
+
+    private suspend fun executeFeed(request: FeedRequest, allowTagExclusions: Boolean = false): FeedPage {
         requireAccess()
-        val url = resolveFeedUrl(request)
+        val url = feedQuery.resolveFeedUrl(request, allowTagExclusions)
         val html = fetchHtml(url)
         val isPopular = feedQuery.isPopularRequest(request)
         val clientLanguage = if (isPopular) request.language else ComicLanguage.ALL
-        val parsed = parseFeed(
+        return parseFeed(
             body = html,
             baseUrl = url,
             page = request.page.coerceAtLeast(1),
             clientLanguage = clientLanguage,
             heading = feedQuery.feedHeading(request),
         )
-        val excludes = request.advancedFilters.excludeTags
-        if (excludes.isEmpty()) return parsed
-        return parsed.copy(
-            items = parsed.items.filter { item -> ContentFilter.isAllowed(item, excludes) },
-        )
     }
-
-    override suspend fun search(request: FeedRequest): FeedPage = loadFeed(request)
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> = listOf(FeedSort.NEWEST)
 
@@ -643,6 +628,7 @@ class EhSharedEngine(
             defaultHost = defaultHost,
             capabilities = CAPABILITIES,
             accessNote = accessNote,
+            nativeTagSettingsUrl = "https://$defaultHost/mytags",
             feedSorts = listOf(FeedSort.NEWEST),
             sections = buildSections(),
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR, SearchScope.CHARACTER),

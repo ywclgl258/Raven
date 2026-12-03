@@ -246,7 +246,6 @@ class GalleryDetailSerialResumeTest {
             favoriteRepository = harness.favoriteRepository,
             shelfRepository = harness.shelfRepository,
             bookmarkRepository = harness.bookmarkRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             subscriptionRepository = harness.subscriptionRepository,
             preferencesRepository = harness.preferencesRepository,
             dispatchers = harness.dispatchers,

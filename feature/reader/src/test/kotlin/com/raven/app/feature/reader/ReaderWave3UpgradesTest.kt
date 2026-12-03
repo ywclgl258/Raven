@@ -570,7 +570,6 @@ class ReaderWave3UpgradesTest {
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
                 bookmarkRepository = harness.bookmarkRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 subscriptionRepository = harness.subscriptionRepository,
                 preferencesRepository = harness.preferencesRepository,
                 dispatchers = harness.dispatchers,
@@ -648,7 +647,6 @@ class ReaderWave3UpgradesTest {
                 dispatchers = harness.dispatchers,
                 siteId = SiteId.NHENTAI,
                 plugin = { plugin },
-                dictionary = harness.runtimeDictionary,
                 state = { state.value },
                 update = { transform -> state.value = transform(state.value) },
             )

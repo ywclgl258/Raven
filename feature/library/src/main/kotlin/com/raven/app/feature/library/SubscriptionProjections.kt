@@ -1,10 +1,7 @@
 package com.raven.app.feature.library
 
-import com.raven.app.core.common.ContentFilter
-import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.UpdateInboxItem
 
@@ -43,28 +40,4 @@ internal fun deriveSubscriptionGroups(
             .thenBy { it.scope.name }
             .thenBy { it.slug },
     )
-}
-
-internal fun filterInboxEntries(
-    entries: List<UpdateInboxItem>,
-    blockedBySite: Map<SiteId, List<String>>,
-    cachedTagsByKey: Map<String, List<TagRef>>,
-    tagDictionary: TagDictionary,
-): List<UpdateInboxItem> {
-    if (entries.isEmpty() || blockedBySite.isEmpty()) return entries
-    val globalTerms = blockedBySite[SiteId.GLOBAL].orEmpty()
-    return entries.filter { entry ->
-        val siteTerms = blockedBySite[entry.item.siteId].orEmpty()
-        val effectiveTerms = when {
-            globalTerms.isEmpty() -> siteTerms
-            siteTerms.isEmpty() -> globalTerms
-            else -> globalTerms + siteTerms
-        }
-        effectiveTerms.isEmpty() || ContentFilter.isAllowed(
-            item = entry.item,
-            blockedTerms = effectiveTerms,
-            tagDictionary = tagDictionary,
-            extraTags = cachedTagsByKey[entry.item.compositeKey].orEmpty(),
-        )
-    }
 }

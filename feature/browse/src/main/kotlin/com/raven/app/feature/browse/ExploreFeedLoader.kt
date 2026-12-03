@@ -3,11 +3,10 @@ package com.raven.app.feature.browse
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.MediaDateParser
 import com.raven.app.core.database.model.ExploreFilterState
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,8 +42,6 @@ internal class ExploreFeedLoader(
     private val sites: BrowseSiteSelection,
     private val requests: ExploreFeedRequests,
     private val preferences: PreferencesRepository,
-    private val blockedTerms: BlockedTermsRepository,
-    private val filtering: BrowseFeedFiltering,
 ) {
     val state = MutableStateFlow(ExploreLoadState())
     private var loadJob: Job? = null
@@ -98,17 +95,15 @@ internal class ExploreFeedLoader(
                     state.value = ExploreLoadState(loadedKey = key, isLoading = false, authGateRequired = true)
                     return@launch
                 }
-                val enabled = preferences.currentSettings().blockedTermsEnabled
-                val blocked = blockedTerms.feedBlockedTerms(key.siteId, enabled, dispatchers.io)
                 val paging = BrowseFeedPaging(emptyList(), 1, 1, null, false)
                 paging.loadFirstVisible(
                     fetch = { page, cursor ->
-                        val request = requests.build(plugin, key.siteId, key.filter, page, cursor, blocked, enabled)
+                        val request = requests.build(plugin, key.siteId, key.filter, page, cursor)
                         withContext(dispatchers.io) { feedSource.loadFeed(request) }
                     },
                     isVisible = { items ->
-                        val tags = filtering.loadCachedTags(key.siteId, items)
-                        countVisible(items, key.filter, blocked, enabled, tags) > 0
+                        val filters = key.filter.advancedFilters
+                        !filters.hasDateFilter || items.any { filters.matchesPublishedDate(it) }
                     },
                 )
                 ensureActive()
@@ -154,18 +149,12 @@ internal class ExploreFeedLoader(
             if (generation != requestGeneration) return@launch
             val paging = BrowseFeedPaging(snapshot.rawItems, snapshot.currentPage, snapshot.nextPage, snapshot.nextCursor, snapshot.hasMore)
             try {
-                val enabled = preferences.currentSettings().blockedTermsEnabled
-                val blocked = blockedTerms.feedBlockedTerms(key.siteId, enabled, dispatchers.io)
                 paging.append(
                     fetch = { page, cursor ->
-                        val request = requests.build(plugin, key.siteId, key.filter, page, cursor, blocked, enabled)
+                        val request = requests.build(plugin, key.siteId, key.filter, page, cursor)
                         withContext(dispatchers.io) { feedSource.loadFeed(request) }
                     },
-                    countVisible = { items, baseline ->
-                        val tags = filtering.loadCachedTags(key.siteId, items)
-                        val before = baseline?.let { countVisible(it, key.filter, blocked, enabled, tags) } ?: 0
-                        before to countVisible(items, key.filter, blocked, enabled, tags)
-                    },
+                    countVisible = { items -> countVisible(items, key.filter.advancedFilters) },
                 )
                 ensureActive()
                 if (generation == requestGeneration) publishAppend(key, paging, null)
@@ -185,7 +174,7 @@ internal class ExploreFeedLoader(
                 isLoadingMore = false,
                 rawItems = paging.items,
                 currentPage = paging.page,
-                nextPage = if (error == null) paging.nextPage else it.nextPage,
+                nextPage = paging.nextPage,
                 nextCursor = paging.cursor,
                 hasMore = paging.hasMore,
                 paginationErrorMessage = error?.toBrowseErrorMessage(),
@@ -193,13 +182,9 @@ internal class ExploreFeedLoader(
         }
     }
 
-    private fun countVisible(
-        items: List<MediaItem>,
-        filter: ExploreFilterState,
-        blockedTerms: Collection<String>,
-        blockedEnabled: Boolean,
-        cachedTags: Map<String, List<TagRef>>,
-    ): Int = filtering.countAllowed(items, blockedTerms, blockedEnabled, cachedTags) { item ->
-        MediaDateParser.matchesDateRange(item.dateLabel, filter.advancedFilters.publishedFrom, filter.advancedFilters.publishedTo)
-    }
+    private fun countVisible(items: List<MediaItem>, filters: AdvancedSearchFilters): Int =
+        if (filters.hasDateFilter) items.count { filters.matchesPublishedDate(it) } else items.size
 }
+
+internal fun AdvancedSearchFilters.matchesPublishedDate(item: MediaItem): Boolean =
+    MediaDateParser.matchesDateRange(item.dateLabel, publishedFrom, publishedTo)

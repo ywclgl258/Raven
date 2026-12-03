@@ -22,7 +22,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Rendered tag item with optional Chinese translation, subscription status, and block status.
+ * Rendered tag with optional Chinese translation and subscription status.
  */
 @Immutable
 data class PlayerTagDisplay(
@@ -30,7 +30,6 @@ data class PlayerTagDisplay(
     val displayLabel: String,
     val translatedLabel: String? = null,
     val isSubscribed: Boolean = false,
-    val isBlocked: Boolean = false,
 )
 
 /**
@@ -198,8 +197,6 @@ data class PlayerUiState(
     val isTemporarySpeedLocked: Boolean = false,
     val temporarySpeedValue: Float = 2.0f,
     val translateTags: Boolean = true,
-    val blockTagsGlobally: Boolean = true,
-    val blockedTermsEnabled: Boolean = true,
     val reduceTransparency: Boolean = false,
     val backgroundAudioPlayback: Boolean = false,
     val subtitleFontScale: Float = AppSettings.DEFAULT_SUBTITLE_FONT_SCALE,

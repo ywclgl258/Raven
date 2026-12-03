@@ -64,17 +64,13 @@ fun SiteQuickPrefsSheetHost(
             onDismiss()
             navigator.openNetworkDiagnostics(siteId)
         },
-        onOpenBlockedTerms = {
-            onDismiss()
-            navigator.openBlockedTerms(siteId)
-        },
         onDismiss = onDismiss,
     )
 }
 
 /**
  * 轻量站点快捷偏好弹窗（原 `SiteFunctionsScreen` 降级版）：
- * 语言筛选 / 默认阅读模式 / 标签翻译 / 按站点无痕 / 账号直达 / 屏蔽词直达 / 镜像与访问状态 / 设为启动默认站点。
+ * 语言筛选 / 默认阅读模式 / 标签翻译 / 按站点无痕 / 账号直达 / 镜像与访问状态 / 设为启动默认站点。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,7 +82,6 @@ fun SiteQuickPrefsSheet(
     onToggleTranslateTags: (Boolean) -> Unit,
     onSetStartupDefaultSite: () -> Unit,
     onOpenSiteAccount: () -> Unit,
-    onOpenBlockedTerms: () -> Unit,
     onOpenDiagnostics: () -> Unit = {},
     onToggleSiteIncognito: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
@@ -117,8 +112,7 @@ fun SiteQuickPrefsSheet(
                 SiteActivationPreferences(uiState, onActivateSite, onSetStartupDefaultSite, onDismiss)
                 SiteReaderPreferences(uiState, { activeSheet = it })
                 SiteAccessPreferences(
-                    uiState, onToggleTranslateTags, onOpenSiteAccount, onOpenBlockedTerms,
-                    onOpenDiagnostics, onToggleSiteIncognito,
+                    uiState, onToggleTranslateTags, onOpenSiteAccount, onOpenDiagnostics, onToggleSiteIncognito,
                 )
             }
         }

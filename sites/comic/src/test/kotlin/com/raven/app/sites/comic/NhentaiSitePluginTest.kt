@@ -5,6 +5,7 @@ import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
@@ -150,34 +151,30 @@ class NhentaiSitePluginTest {
         assertTrue(q.contains("pages:>=10"))
         assertTrue(q.contains("pages:<=80"))
 
-        // Multi-word & EH-namespaced excludeTags quote properly as -tag:"...", strip unsupported female: namespace,
-        // normalize hyphens/underscores to spaces, and anchor pure-exclude feed requests with pages:>0
-        val multiExcludeUrl = ComicUrl.requireParse(
-            plugin.resolveApiUrl(
-                FeedRequest(
-                    siteId = SiteId.NHENTAI,
-                    query = "elf",
-                    advancedFilters = AdvancedSearchFilters(
-                        excludeTags = listOf("big-breasts", "female:sole_female", "tag:dark skin"),
-                    ),
+        plugin.searchSource.search(
+            FeedRequest(
+                siteId = SiteId.NHENTAI,
+                query = "elf",
+                advancedFilters = AdvancedSearchFilters(
+                    excludeTags = listOf("big-breasts", "female:\"sole female\"", "tag:dark skin"),
                 ),
             ),
         )
+        val multiExcludeUrl = ComicUrl.requireParse(http.recordedRequests.last().url)
         val multiQ = multiExcludeUrl.queryParameter("query").orEmpty()
         assertTrue(multiQ.contains("elf"))
         assertTrue(multiQ.contains("-tag:\"big breasts\""))
         assertTrue(multiQ.contains("-tag:\"sole female\""))
         assertTrue(multiQ.contains("-tag:\"dark skin\""))
 
-        val pureExcludeUrl = ComicUrl.requireParse(
-            plugin.resolveApiUrl(
-                FeedRequest(
-                    siteId = SiteId.NHENTAI,
-                    advancedFilters = AdvancedSearchFilters(excludeTags = listOf("guro")),
-                ),
+        plugin.searchSource.search(
+            FeedRequest(
+                siteId = SiteId.NHENTAI,
+                advancedFilters = AdvancedSearchFilters(excludeTags = listOf("guro")),
             ),
         )
-        assertEquals("pages:>0 -tag:guro", pureExcludeUrl.queryParameter("query"))
+        val negativeOnlyUrl = ComicUrl.requireParse(http.recordedRequests.last().url)
+        assertEquals("-tag:guro", negativeOnlyUrl.queryParameter("query"))
 
         // Gallery detail deduplicates cover/page extensions and rotates image_servers
         val detail = plugin.gallerySource.loadGalleryDetail("https://nhentai.net/g/550001/")
@@ -197,7 +194,7 @@ class NhentaiSitePluginTest {
     }
 
     @Test
-    fun `dual language merger combines chinese and disjoint japanese streams across pages`() = runTest {
+    fun `dual language search sends native exclusions to both streams and resumes from its cursor`() = runTest {
         val http = FakeHttpClientAdapter()
         http.onUrlText("https://nhentai.net/api/v2/cdn", cdnJson)
 
@@ -217,26 +214,28 @@ class NhentaiSitePluginTest {
 
         val plugin = NhentaiSitePlugin(http)
 
-        // Page 1 returns 24 items sorted strictly descending by ID
-        val page1 = plugin.feedSource.loadFeed(
-            FeedRequest(SiteId.NHENTAI, language = ComicLanguage.CHINESE_AND_JAPANESE, page = 1),
+        val request = FeedRequest(
+            siteId = SiteId.NHENTAI,
+            language = ComicLanguage.CHINESE_AND_JAPANESE,
+            advancedFilters = AdvancedSearchFilters(excludeTags = listOf("guro")),
         )
+        val page1 = plugin.searchSource.search(request)
         assertEquals(24, page1.items.size)
         assertTrue(page1.hasMore)
         assertNotNull(page1.nextCursor)
         val ids1 = page1.items.map { it.id.toInt() }
         assertEquals((1000 downTo 977).toList(), ids1)
 
-        // Verify stream B appended -language:chinese
-        val streamBReq = http.recordedRequests.first { req ->
-            req.url.contains("search?") && ComicUrl.requireParse(req.url).queryParameter("query")?.contains("-language:chinese") == true
+        val streamQueries = http.recordedRequests.mapNotNull { req ->
+            ComicUrl.requireParse(req.url).queryParameter("query")
         }
-        assertTrue(ComicUrl.requireParse(streamBReq.url).queryParameter("query")!!.contains("language:japanese -language:chinese"))
+        assertEquals(
+            setOf("language:chinese -tag:guro", "language:japanese -tag:guro -language:chinese"),
+            streamQueries.toSet(),
+        )
 
         // Page 2 resumes from cursor and delivers remaining 6 items
-        val page2 = plugin.feedSource.loadFeed(
-            FeedRequest(SiteId.NHENTAI, language = ComicLanguage.CHINESE_AND_JAPANESE, page = 2, cursor = page1.nextCursor),
-        )
+        val page2 = plugin.searchSource.search(request.copy(page = 2, cursor = page1.nextCursor))
         assertEquals(6, page2.items.size)
         assertFalse(page2.hasMore)
         assertEquals((976 downTo 971).toList(), page2.items.map { it.id.toInt() })
@@ -353,19 +352,30 @@ class NhentaiSitePluginTest {
     }
 
     @Test
-    fun `nhentai loadHome routes excludeTags to search endpoint and declares server exclude capability`() = runTest {
+    fun `nhentai home and catalog retain their native listings when search exclusions are available`() = runTest {
         val http = FakeHttpClientAdapter()
         http.onUrlText("https://nhentai.net/api/v2/cdn", cdnJson)
-        http.onMatch({ req -> req.url.startsWith("https://nhentai.net/api/v2/search") }) { req ->
-            FakeHttpClientAdapter.htmlResponse(req.url, """{"num_pages": 1, "result": []}""")
-        }
+        http.onUrlText(
+            "https://nhentai.net/api/v2/galleries?page=1",
+            """{"num_pages": 1, "result": [${gallerySummaryJson(7001, 9001, "Latest Book")}]}""",
+        )
+        http.onUrlText(
+            "https://nhentai.net/api/v2/galleries/popular",
+            """[${gallerySummaryJson(7002, 9002, "Popular Book")}]""",
+        )
         val plugin = NhentaiSitePlugin(http)
-        assertTrue(plugin.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.SERVER_EXCLUDE_TAGS))
-        assertFalse(plugin.descriptor.hasCapability(com.raven.app.core.model.SiteCapability.LISTING_TAGS))
+        assertTrue(plugin.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
+        assertFalse(plugin.descriptor.hasCapability(SiteCapability.LISTING_TAGS))
+        assertTrue(SearchScope.entries.all { plugin.searchSource.supportsExcludeTags(it) })
 
-        plugin.feedSource.loadHome(ComicLanguage.ALL, listOf("big breasts", "guro"))
-        val searchReq = http.recordedRequests.first { it.url.contains("/api/v2/search") }
-        val qParam = ComicUrl.requireParse(searchReq.url).queryParameter("query")
-        assertEquals("""pages:>0 -tag:"big breasts" -tag:guro""", qParam)
+        val home = plugin.feedSource.loadHome()
+        assertEquals(listOf("7001"), home.primaryFeedPage!!.items.map { it.id })
+        assertEquals(listOf("7002"), home.heroItems.map { it.id })
+
+        val catalog = plugin.feedSource.loadFeed(
+            FeedRequest(SiteId.NHENTAI, advancedFilters = AdvancedSearchFilters(excludeTags = listOf("guro"))),
+        )
+        assertEquals(listOf("7001"), catalog.items.map { it.id })
+        assertEquals("https://nhentai.net/api/v2/galleries?page=1", http.recordedRequests.last().url)
     }
 }

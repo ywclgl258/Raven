@@ -163,7 +163,9 @@ internal fun SearchFilterSheets(
     overlays: SearchOverlays,
     activeSite: SiteDescriptor?,
 ) {
-    if (SearchOverlay.Advanced in overlays && activeSite != null) {
+    if (SearchOverlay.Advanced in overlays && uiState.mode == SearchMode.SINGLE_SITE &&
+        uiState.hasAdvancedFilterSupport && activeSite != null
+    ) {
         AdvancedSearchFilterSheet(
             site = activeSite,
             supportedFilters = uiState.supportedFilters,

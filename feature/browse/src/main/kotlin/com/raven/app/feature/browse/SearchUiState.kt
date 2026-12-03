@@ -1,7 +1,7 @@
 package com.raven.app.feature.browse
 
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.common.TagSuggestion
+import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
@@ -12,6 +12,7 @@ import com.raven.app.core.model.SearchHistoryEntry
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
 
 /** 搜索 UI 状态契约：热词、跨站分桶与含派生属性的 `SearchUiState`。从 `SearchViewModel.kt` 拆出。 */
 
@@ -33,7 +34,6 @@ data class CrossSiteBucketState(
     val hasMore: Boolean = false,
     val isLoadingMore: Boolean = false,
     val errorMessage: String? = null,
-    val filteredOutCount: Int = 0,
 )
 
 data class SearchUiState(
@@ -77,7 +77,6 @@ data class SearchUiState(
     val singleSitePaginationError: String? = null,
     val hasSearchedSingleSite: Boolean = false,
     val singleSiteFilteredOutCount: Int = 0,
-    val showLimitedTagBlockNotice: Boolean = false,
     // Cross-site search state
     val selectedCrossSiteIds: List<SiteId> = emptyList(),
     val crossSiteBuckets: List<CrossSiteBucketState> = emptyList(),
@@ -110,17 +109,14 @@ data class SearchUiState(
         get() = crossSiteBuckets.count { it.status == CrossSiteStatus.ERROR || it.status == CrossSiteStatus.AUTH_REQUIRED }
 
     val canSaveCurrentSearch: Boolean
-        get() = query.isNotBlank() || !advancedFilters.isEmpty
+        get() {
+            if (!advancedFilters.isEmpty) return true
+            val terms = parseSearchTagExclusions(query)
+            return terms.query.isNotBlank() || (supportsExcludeTags && terms.excludeTags.isNotEmpty())
+        }
 }
 
-/** Internal DB slices combined into `SearchUiState`; grouped here with the state contracts. */
-internal data class SearchTopDbSlice(
-    val history: List<SearchHistoryEntry>,
-    val savedSearches: List<SavedSearch>,
-    val blockedTermsBySite: Map<SiteId, List<String>>,
-    val activeSiteEffectiveBlocked: List<String>,
-)
-
+/** Internal DB slices combined into `SearchUiState`. */
 internal data class SearchBottomDbSlice(
     val watchProgressMap: Map<String, Float>,
     val readingProgressMap: Map<String, Float>,
@@ -132,8 +128,6 @@ internal data class SearchBottomDbSlice(
 internal data class SearchDbContext(
     val history: List<SearchHistoryEntry>,
     val savedSearches: List<SavedSearch>,
-    val blockedTermsBySite: Map<SiteId, List<String>>,
-    val activeSiteEffectiveBlocked: List<String>,
     val cachedTagsByKey: Map<String, List<TagRef>>,
     val watchProgressMap: Map<String, Float>,
     val readingProgressMap: Map<String, Float>,

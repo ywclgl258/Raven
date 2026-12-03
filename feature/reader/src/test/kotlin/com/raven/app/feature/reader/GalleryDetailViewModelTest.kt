@@ -106,7 +106,6 @@ class GalleryDetailViewModelTest {
             favoriteRepository = harness.favoriteRepository,
             shelfRepository = harness.shelfRepository,
             bookmarkRepository = harness.bookmarkRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             subscriptionRepository = harness.subscriptionRepository,
             preferencesRepository = harness.preferencesRepository,
             dispatchers = harness.dispatchers,
@@ -187,7 +186,6 @@ class GalleryDetailViewModelTest {
             favoriteRepository = harness.favoriteRepository,
             shelfRepository = harness.shelfRepository,
             bookmarkRepository = harness.bookmarkRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             subscriptionRepository = harness.subscriptionRepository,
             preferencesRepository = harness.preferencesRepository,
             dispatchers = harness.dispatchers,
@@ -213,15 +211,13 @@ class GalleryDetailViewModelTest {
         assertFalse(viewModel.uiState.value.isInWatchLater)
         assertTrue(viewModel.uiState.value.isFavorite)
 
-        // Tag long-press actions: favorite & block
+        // Tag favorites update the open long-press sheet.
         viewModel.openTagActions(tag)
         viewModel.toggleTagFavorite(tag)
-        viewModel.toggleTagBlocked(tag)
         advanceUntilIdle()
         val actionState = viewModel.uiState.value.tagAction
         assertNotNull(actionState)
         assertTrue(actionState!!.isFavorited)
-        assertTrue(actionState.isBlocked)
 
         // Subscription remains reactive inside the same long-press sheet, including label-only tags.
         viewModel.toggleTagSubscription(tag)
@@ -300,7 +296,6 @@ class GalleryDetailViewModelTest {
             favoriteRepository = harness.favoriteRepository,
             shelfRepository = harness.shelfRepository,
             bookmarkRepository = harness.bookmarkRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             subscriptionRepository = harness.subscriptionRepository,
             preferencesRepository = harness.preferencesRepository,
             dispatchers = harness.dispatchers,
@@ -342,7 +337,6 @@ class GalleryDetailViewModelTest {
             favoriteRepository = harness.favoriteRepository,
             shelfRepository = harness.shelfRepository,
             bookmarkRepository = harness.bookmarkRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             subscriptionRepository = harness.subscriptionRepository,
             preferencesRepository = harness.preferencesRepository,
             dispatchers = harness.dispatchers,
@@ -422,7 +416,6 @@ class GalleryDetailViewModelTest {
             favoriteRepository = harness.favoriteRepository,
             shelfRepository = harness.shelfRepository,
             bookmarkRepository = harness.bookmarkRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             subscriptionRepository = harness.subscriptionRepository,
             preferencesRepository = harness.preferencesRepository,
             dispatchers = harness.dispatchers,
@@ -457,7 +450,6 @@ class GalleryDetailViewModelTest {
             favoriteRepository = harness.favoriteRepository,
             shelfRepository = harness.shelfRepository,
             bookmarkRepository = harness.bookmarkRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             subscriptionRepository = harness.subscriptionRepository,
             preferencesRepository = harness.preferencesRepository,
             dispatchers = harness.dispatchers,
@@ -505,7 +497,6 @@ class GalleryDetailViewModelTest {
             favoriteRepository = harness.favoriteRepository,
             shelfRepository = harness.shelfRepository,
             bookmarkRepository = harness.bookmarkRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             subscriptionRepository = harness.subscriptionRepository,
             preferencesRepository = harness.preferencesRepository,
             dispatchers = harness.dispatchers,
@@ -553,7 +544,6 @@ class GalleryDetailViewModelTest {
             favoriteRepository = harness.favoriteRepository,
             shelfRepository = harness.shelfRepository,
             bookmarkRepository = harness.bookmarkRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             subscriptionRepository = harness.subscriptionRepository,
             preferencesRepository = harness.preferencesRepository,
             dispatchers = harness.dispatchers,
@@ -580,7 +570,7 @@ class GalleryDetailViewModelTest {
     }
 
     @Test
-    fun `caches detail tags saves custom tag translation live and respects blockTagsGlobally`() =
+    fun `caches gallery tags ranks related works and updates custom translations live`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
             val tag = TagRef(slug = "stockings", label = "stockings", namespace = "female")
@@ -593,17 +583,17 @@ class GalleryDetailViewModelTest {
                 related = listOf(
                     MediaItem(
                         siteId = SiteId.NHENTAI,
-                        id = "rel-safe",
-                        url = "https://nhentai.net/g/rel-safe/",
+                        id = "rel-other",
+                        url = "https://nhentai.net/g/rel-other/",
                         kind = MediaKind.COMIC,
-                        title = "Safe Comic",
+                        title = "Other Comic",
                     ),
                     MediaItem(
                         siteId = SiteId.NHENTAI,
-                        id = "rel-blocked",
-                        url = "https://nhentai.net/g/rel-blocked/",
+                        id = "rel-tagged",
+                        url = "https://nhentai.net/g/rel-tagged/",
                         kind = MediaKind.COMIC,
-                        title = "Blocked Comic",
+                        title = "Tagged Comic",
                         tags = listOf(tag),
                     ),
                 ),
@@ -625,7 +615,6 @@ class GalleryDetailViewModelTest {
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
                 bookmarkRepository = harness.bookmarkRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 subscriptionRepository = harness.subscriptionRepository,
                 preferencesRepository = harness.preferencesRepository,
                 dispatchers = harness.dispatchers,
@@ -649,12 +638,7 @@ class GalleryDetailViewModelTest {
             assertEquals("黑丝长袜", viewModel.uiState.value.tagAction?.translatedLabel)
             assertTrue(viewModel.uiState.value.tagDictionaryRevision > 0L)
 
-            // Default blockTagsGlobally = true -> blocking writes to SiteId.GLOBAL & filters related galleries
-            viewModel.toggleTagBlocked(tag)
-            advanceUntilIdle()
-            assertTrue(viewModel.isTagBlocked(tag))
-            assertTrue(harness.blockedTermDao.getAll().any { it.siteId == SiteId.GLOBAL.value && it.term == "stockings" })
-            assertEquals(listOf("rel-safe"), viewModel.uiState.value.filteredRelated.map { it.id })
+            assertEquals(listOf("rel-tagged", "rel-other"), viewModel.uiState.value.relatedItems.map { it.id })
         }
 
     @Test
@@ -671,7 +655,6 @@ class GalleryDetailViewModelTest {
             favoriteRepository = harness.favoriteRepository,
             shelfRepository = harness.shelfRepository,
             bookmarkRepository = harness.bookmarkRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             subscriptionRepository = harness.subscriptionRepository,
             preferencesRepository = harness.preferencesRepository,
             dispatchers = harness.dispatchers,
@@ -699,7 +682,6 @@ class GalleryDetailViewModelTest {
             favoriteRepository = harness.favoriteRepository,
             shelfRepository = harness.shelfRepository,
             bookmarkRepository = harness.bookmarkRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             subscriptionRepository = harness.subscriptionRepository,
             preferencesRepository = harness.preferencesRepository,
             dispatchers = harness.dispatchers,

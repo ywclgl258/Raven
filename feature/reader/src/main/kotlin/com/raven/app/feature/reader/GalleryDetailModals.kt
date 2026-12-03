@@ -20,7 +20,6 @@ internal fun GalleryTagAndAuthorSheets(
     if (activeTagAction != null) {
         TagActionBottomSheet(
             state = activeTagAction,
-            blockTagsGlobally = uiState.blockTagsGlobally,
             onDismiss = viewModel::dismissTagActions,
             onSearchTag = { crossSite ->
                 viewModel.dismissTagActions()
@@ -31,7 +30,6 @@ internal fun GalleryTagAndAuthorSheets(
                 copyToClipboard(text, "已复制标签名「$text」")
             },
             onToggleSubscription = { viewModel.toggleTagSubscription(activeTagAction.tag) },
-            onToggleBlocked = { viewModel.toggleTagBlocked(activeTagAction.tag) },
             onSaveCustomTranslation = { chineseName ->
                 viewModel.saveCustomTagTranslation(activeTagAction.tag, chineseName)
             },
@@ -112,8 +110,8 @@ internal fun GalleryDetailModals(
                 ),
                 RavenTutorialStep(
                     badge = "标签菜单",
-                    title = "轻点搜索 · 长按订阅或屏蔽",
-                    description = "轻点任意标签即可按标签检索；长按标签弹出菜单，可订阅该标签的更新动态、复制、编辑中文译名或全局屏蔽。",
+                    title = "轻点搜索 · 长按管理标签",
+                    description = "轻点标签即可搜索相关作品。长按可订阅标签更新、复制标签名或编辑中文译名。",
                     icon = RavenIcons.Outlined.Search,
                 ),
             ),

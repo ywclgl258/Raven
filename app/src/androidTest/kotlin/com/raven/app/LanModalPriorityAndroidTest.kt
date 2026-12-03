@@ -97,7 +97,6 @@ class LanModalPriorityAndroidTest {
     private object TestNavigator : SettingsNavigator {
         override fun openSiteFunctions(siteId: SiteId) = Unit
         override fun openSiteAccount(siteId: SiteId) = Unit
-        override fun openBlockedTerms(siteId: SiteId) = Unit
         override fun openTagDictionary() = Unit
         override fun openBackupRestore() = Unit
         override fun openLanSync() = Unit

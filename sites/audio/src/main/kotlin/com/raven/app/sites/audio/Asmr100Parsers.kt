@@ -1,6 +1,5 @@
 package com.raven.app.sites.audio
 
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.AuthorRef
@@ -423,15 +422,13 @@ internal object Asmr100Parsers {
         items: List<MediaItem>,
         filters: AdvancedSearchFilters,
     ): List<MediaItem> {
-        val excludes = filters.excludeTags
         val minDurSec = filters.minDurationMinutes?.takeIf { it > 0 }?.times(60)
         val maxDurSec = filters.maxDurationMinutes?.takeIf { it > 0 }?.times(60)
         val minRating = filters.minRating?.takeIf { it in 1..5 }?.toFloat()
-        if (excludes.isEmpty() && minDurSec == null && maxDurSec == null && minRating == null) {
+        if (minDurSec == null && maxDurSec == null && minRating == null) {
             return items
         }
         return items.filter { item ->
-            if (excludes.isNotEmpty() && !ContentFilter.isAllowed(item, excludes)) return@filter false
             val dur = item.durationSeconds
             if (minDurSec != null && dur != null && dur < minDurSec) return@filter false
             if (maxDurSec != null && dur != null && dur > maxDurSec) return@filter false

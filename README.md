@@ -54,13 +54,13 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 | | `:feature:library` | 我的（内容/订阅/本地/账号分组入口）、资料库总览与统计、资料库全文搜索（FTS4）、端侧口味画像与标签调权、订阅设置与订阅更新（单/多/全站点标签组、瀑布流/列表切换）、下载与收藏（统一瀑布流/列表切换）、自定义/智能片单、历史、单图收藏、本地导入与关联清理、标签订阅与全局更新收件箱 |
 | | `:feature:player` | Media3 视频详情与播放器界面、完整播放队列与任意切项、自动连播倒计时、可视化手势 HUD、拖动缩略图预览（本地帧 / WebVTT 雪碧图）、分组控制 Sheet、音轨字幕切换、局域网投屏（`LanCastManager` 本地中继）与 PiP 宿主 |
 | | `:feature:reader` | 图集详情（内嵌视频、片单、底部相似推荐、标签/作者长按菜单）与 4 模式沉浸阅读器（条漫 / 左到右 / 右到左 / 双页）、色彩滤镜与自动白边裁切、拖动页码缩略图浮窗、连载跨话连读、连载选话/已读标记/下一未读、三区翻页、宽图拆分、缩放裁边、缩略图总览、书签与 CBZ/图片导出 |
-| | `:feature:settings` | Apple HIG 分组设置、多站点账号管理、`SiteAuthActivity`、屏蔽词、存储迁移、存储空间体检、重复作品清理、加密备份恢复、WebDAV 云同步、网络诊断、局域网离线媒体快传、隐私锁与 GitHub Release 签名校验更新器 |
+| | `:feature:settings` | Apple HIG 分组设置、多站点账号管理、`SiteAuthActivity`、存储迁移、存储空间体检、重复作品清理、加密备份恢复、WebDAV 云同步、网络诊断、局域网离线媒体快传、隐私锁与 GitHub Release 签名校验更新器 |
 | **Site Plugins** | `:sites:video` | 7 个视频站点插件（独立多绑定 `SitePlugin`） |
 | | `:sites:comic` | 12 个漫画站点插件（普通漫画 6 + 连载漫画 6，独立多绑定 `SitePlugin`） |
 | | `:sites:gallery` | 6 个写真/图集站点插件（5 站共享 `WordPressPhotoEngine` + `CosersloveSitePlugin` Astro/C1 人工安全验证/AVIF） |
 | **Core Engine** | `:core:media` | Media3 播放控制器、4 级缓存、`RouPngDataSource`、局域网投屏、图集页缓存与 JMComic 反混淆渲染、统一视频/图集下载引擎、存储迁移与去重扫描 |
 | | `:core:designsystem` | Dark Obsidian × Apple HIG × Netflix Cinema 令牌、等宽数字排版、`RavenAdaptiveScaffold`（支持 `>= 1200dp` Drawer）、影院/图集卡片、分组列表与底部表单 |
-| | `:core:database` | Room 27 表数据库（Schema v12，含资料库 FTS4 搜索索引与片头跳过规则）、Preferences DataStore（57 个固定 Key + 2 类动态站点 Key）与 16 个领域仓储 |
+| | `:core:database` | Room 27 表数据库（Schema v12，含资料库 FTS4 搜索索引与片头跳过规则）、Preferences DataStore（57 个固定 Key + 2 类动态站点 Key）与 15 个领域仓储 |
 | | `:core:network` | 共享 OkHttp 连接池、IPv4 优先 DNS、系统代理监听、`HostPacer` 协程限速、302 媒体重定向缓存、加密 CookieJar、单实例分站 Coil 3 `ImageLoader` |
 | | `:core:security` | `SessionVault`、`PrivacyLockStore`、`WebDavCredentialStore`（AndroidKeyStore AES-256-GCM）、`BackupCodec`（`RVNBK01` + `R34VBK01` import）、`BackupValidator` |
 | **Pure JVM SPI** | `:core:site-spi` | 组合式 `SitePlugin` SPI、不可变 `SiteRegistry`、9 个站点协议工具（`Base62Packer`、`RouPngProtocol`、`CossoraAesProtocol`、`JmcomicStripMath`、`MirrorLeaseRouter` 等） |
@@ -81,6 +81,8 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 | **本地源（Local）** | 1 | 支持通过 SAF 导入本地 CBZ / ZIP 漫画包、图片目录与视频文件离线管理 |
 
 首页、发现和单站搜索的切站面板展示原生站点，支持按类型筛选、搜索站名或域名，以及长按置顶。
+
+排除标签仅在原站支持的单站搜索范围内提供，由站点按原生搜索规则处理。E-Hentai 和 ExHentai 的账号页面可打开原站 My Tags，管理隐藏标签。
 
 ---
 

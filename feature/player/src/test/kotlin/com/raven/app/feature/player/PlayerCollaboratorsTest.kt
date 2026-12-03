@@ -4,7 +4,6 @@ import com.raven.app.core.media.cast.LanCastDevice
 import com.raven.app.core.media.cast.LanCastManager
 import com.raven.app.core.media.cast.LanCastSource
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -96,7 +95,6 @@ class PlayerCollaboratorsTest {
             favorites = harness.favoriteRepository,
             shelves = harness.shelfRepository,
             bookmarks = harness.bookmarkRepository,
-            blockedTerms = harness.blockedTermsRepository,
             likes = harness.likeRepository,
             subscriptions = harness.subscriptionRepository,
             mediaTagCache = harness.mediaTagCacheRepository,
@@ -133,7 +131,7 @@ class PlayerCollaboratorsTest {
     }
 
     @Test
-    fun libraryCoordinatorOwnsTagMatchingAndPersonalBindings() = runTest {
+    fun libraryCoordinatorTracksFavoriteAndWatchLaterIndependently() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val session = harnessSession(harness)
         session.bindScope(this)
@@ -144,7 +142,6 @@ class PlayerCollaboratorsTest {
             favorites = harness.favoriteRepository,
             shelves = harness.shelfRepository,
             bookmarks = harness.bookmarkRepository,
-            blockedTerms = harness.blockedTermsRepository,
             likes = harness.likeRepository,
             subscriptions = harness.subscriptionRepository,
             mediaTagCache = harness.mediaTagCacheRepository,
@@ -152,9 +149,6 @@ class PlayerCollaboratorsTest {
             tagDictionary = harness.tagDictionary,
             preferences = harness.preferencesRepository,
         )
-
-        assertTrue(library.matchesBlockedTerm(TagRef(slug = "3d", label = "3D 动画"), "3d"))
-        assertFalse(library.matchesBlockedTerm(TagRef(slug = "3d", label = "3D 动画"), "完全无关"))
 
         session.activeTarget.value = PlayerLaunchArgs(
             siteId = SiteId.R34V,

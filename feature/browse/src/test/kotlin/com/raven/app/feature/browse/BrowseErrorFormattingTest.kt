@@ -69,7 +69,6 @@ class BrowseErrorFormattingTest {
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,

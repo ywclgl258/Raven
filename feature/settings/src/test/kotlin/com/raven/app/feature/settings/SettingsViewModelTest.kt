@@ -214,7 +214,6 @@ class SettingsViewModelTest {
 
         val vm = SettingsViewModel(
             preferencesRepository = db.preferencesRepository,
-            blockedTermsRepository = db.blockedTermsRepository,
             siteRegistry = siteRegistry,
             galleryPageRepository = galleryPageRepo,
             storageRootManager = storageRootManager,
@@ -465,7 +464,6 @@ class SettingsViewModelTest {
             vm.setReaderMemoryBudgetMb(48)
             vm.setReaderAutoSplitWidePages(true)
             vm.setBackgroundSubscriptionSync(false)
-            vm.setBlockTagsGlobally(false)
             advanceUntilIdle()
 
             val updated = expectMostRecentItem()
@@ -482,7 +480,6 @@ class SettingsViewModelTest {
             assertEquals(48, updated.settings.readerMemoryBudgetMb)
             assertTrue(updated.settings.readerAutoSplitWidePages)
             assertFalse(updated.settings.backgroundSubscriptionSync)
-            assertFalse(updated.settings.blockTagsGlobally)
             vm.assertAndAcknowledgeFeedback("已设置应用锁 PIN 并开启锁定保护")
 
             // Clearing without verifying current PIN must be rejected
@@ -595,13 +592,11 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `blockedTermsEnabled, per-site incognito, safe cover mode, and series retention persist independently`() = runTest {
+    fun `per-site incognito, safe cover mode, and series retention persist independently`() = runTest {
         val (vm, db) = buildFixture()
 
         vm.uiState.test {
             advanceUntilIdle()
-            vm.setBlockedTermsEnabled(false)
-            vm.setBlockTagsGlobally(true)
             vm.setSiteIncognito(SiteId.NHENTAI, true)
             vm.setSafeCoverMode(true)
             vm.setSeriesRetentionMaxChapters(10)
@@ -609,16 +604,12 @@ class SettingsViewModelTest {
             advanceUntilIdle()
 
             val state = expectMostRecentItem()
-            assertFalse(state.settings.blockedTermsEnabled)
-            assertTrue(state.settings.blockTagsGlobally)
             assertTrue(SiteId.NHENTAI.value in state.settings.incognitoSiteIds)
             assertTrue(state.safeCoverMode)
             assertEquals(10, state.settings.seriesRetentionMaxChapters)
             assertTrue(state.settings.autoDeleteReadChapters)
 
             val persisted = db.preferencesRepository.currentSettings()
-            assertFalse(persisted.blockedTermsEnabled)
-            assertTrue(persisted.blockTagsGlobally)
             assertTrue(SiteId.NHENTAI.value in persisted.incognitoSiteIds)
             assertEquals(10, persisted.seriesRetentionMaxChapters)
             assertTrue(persisted.autoDeleteReadChapters)

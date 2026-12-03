@@ -56,10 +56,8 @@ internal fun GalleryMasonryHome(
     val gridState = key(activeSite.id, uiState.comicLanguage) { rememberLazyStaggeredGridState() }
     val showQuickPrefsSheet = rememberSaveable { mutableStateOf(false) }
     val restoring = remember(activeSite.id, uiState.comicLanguage) { mutableStateOf(false) }
-    val dismissedLimitedNotice = rememberSaveable(activeSite.id.value) { mutableStateOf(false) }
     val aspectRatioCache = remember(activeSite.id) { mutableStateMapOf<String, Float>() }
     val showSiteSwitchCard = uiState.showSiteSwitchTutorial && !uiState.showHomeTutorial
-    val showLimitedNotice = uiState.showLimitedTagBlockNotice && !dismissedLimitedNotice.value
 
     // Collapsible language bar state driven by vertical scroll direction; reset when switching language
     val languageBarVisible = rememberGalleryLanguageBarVisible(uiState, activeSite, gridState)
@@ -71,7 +69,7 @@ internal fun GalleryMasonryHome(
     val onRestore = rememberHomePositionRestore(uiState, restoring, snackbarHostState, actions.onLoadNextPage,
         scrollTo = { if (motionReduced) gridState.scrollToItem(it) else gridState.animateScrollToItem(it) },
     ) { index, _ ->
-        index + listOf(showSiteSwitchCard, showLimitedNotice, uiState.resumeReading != null,
+        index + listOf(showSiteSwitchCard, uiState.resumeReading != null,
             uiState.continueReading.size > 1, uiState.restoredPosition != null).count { it }
     }
     val chrome = rememberGalleryChrome(uiState, activeSite)
@@ -88,9 +86,7 @@ internal fun GalleryMasonryHome(
             .background(colors.canvas),
     ) {
         GalleryStream(
-            actions, uiState, activeSite, navigator, gridState, dismissedLimitedNotice,
-            showSiteSwitchCard, showLimitedNotice, galleryStage, aspectRatioCache, chrome,
-            onRestore,
+            actions, uiState, activeSite, navigator, gridState, showSiteSwitchCard, galleryStage, aspectRatioCache, chrome, onRestore,
         )
 
         // Floating frosted top bar and collapsible language strip overlaying the masonry grid

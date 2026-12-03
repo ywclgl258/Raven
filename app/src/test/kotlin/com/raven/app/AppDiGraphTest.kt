@@ -272,7 +272,6 @@ class AppDiGraphTest {
             RavenRoute.Stats,
             RavenRoute.Settings(),
             RavenRoute.SiteAccount(siteId = SiteId.EXHENTAI.value),
-            RavenRoute.BlockedTerms(siteId = SiteId.R34V.value),
             RavenRoute.TagDictionary,
             RavenRoute.BackupRestore(),
             RavenRoute.LanSync,
@@ -282,7 +281,6 @@ class AppDiGraphTest {
             RavenRoute.DuplicateScanner,
         )
 
-        assertEquals(30, routes.size)
         val json = Json { encodeDefaults = true }
 
         routes.forEach { original ->

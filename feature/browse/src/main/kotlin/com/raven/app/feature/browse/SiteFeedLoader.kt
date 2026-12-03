@@ -1,7 +1,6 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
@@ -41,8 +40,6 @@ internal class SiteFeedLoader(
     private val plugin: SitePlugin?,
     private val requests: SiteFeedRequests,
     private val preferences: PreferencesRepository,
-    private val blockedTerms: BlockedTermsRepository,
-    private val filtering: BrowseFeedFiltering,
     private val supportsLanguage: Boolean,
     private val initialPage: Int,
     private val selectedSort: MutableStateFlow<FeedSort>,
@@ -100,17 +97,11 @@ internal class SiteFeedLoader(
                     state.value = SiteFeedNetworkState(loadedKey = sort to language, isLoading = false, authGateRequired = true)
                     return@launch
                 }
-                val enabled = preferences.currentSettings().blockedTermsEnabled
-                val blocked = blockedTerms.feedBlockedTerms(targetId, enabled, dispatchers.io)
                 val start = if (!isRefresh && !initialPageConsumed) initialPage else 1
                 val paging = BrowseFeedPaging(emptyList(), start, start, null, false)
                 paging.loadFirstVisible(
                     fetch = { page, cursor ->
-                        fetch(targetPlugin, sort, language, page, cursor, blocked, enabled)
-                    },
-                    isVisible = { items ->
-                        val tags = filtering.loadCachedTags(targetId, items)
-                        filtering.countAllowed(items, blocked, enabled, tags) > 0
+                        fetch(targetPlugin, sort, language, page, cursor)
                     },
                 )
                 ensureActive()
@@ -148,7 +139,6 @@ internal class SiteFeedLoader(
         val snap = state.value
         val (sort, language) = snap.loadedKey ?: return
         if (snap.isLoading || snap.isRefreshing || snap.isLoadingMore || snap.authGateRequired || !snap.hasMore) return
-        val targetId = siteId ?: return
         val targetPlugin = plugin ?: return
         val generation = requestGeneration
         state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
@@ -156,16 +146,8 @@ internal class SiteFeedLoader(
             if (generation != requestGeneration) return@launch
             val paging = BrowseFeedPaging(snap.rawItems, snap.currentPage, snap.nextPage, snap.nextCursor, snap.hasMore)
             try {
-                val settings = preferences.currentSettings()
-                val enabled = settings.blockedTermsEnabled
-                val blocked = blockedTerms.feedBlockedTerms(targetId, enabled, dispatchers.io)
                 paging.append(
-                    fetch = { page, cursor -> fetch(targetPlugin, sort, language, page, cursor, blocked, enabled) },
-                    countVisible = { items, baseline ->
-                        val tags = filtering.loadCachedTags(targetId, items)
-                        val before = baseline?.let { filtering.countAllowed(it, blocked, enabled, tags) } ?: 0
-                        before to filtering.countAllowed(items, blocked, enabled, tags)
-                    },
+                    fetch = { page, cursor -> fetch(targetPlugin, sort, language, page, cursor) },
                 )
                 ensureActive()
                 if (generation == requestGeneration) publishAppend(paging, null)
@@ -184,7 +166,7 @@ internal class SiteFeedLoader(
                 isLoadingMore = false,
                 rawItems = paging.items,
                 currentPage = paging.page,
-                nextPage = if (error == null) paging.nextPage else it.nextPage,
+                nextPage = paging.nextPage,
                 nextCursor = paging.cursor,
                 hasMore = paging.hasMore,
                 paginationErrorMessage = error?.toBrowseErrorMessage(),
@@ -198,9 +180,7 @@ internal class SiteFeedLoader(
         language: ComicLanguage,
         page: Int,
         cursor: String?,
-        blocked: List<String>,
-        enabled: Boolean,
-    ) = requests.build(sort, language, page, cursor, blocked, enabled).let { request ->
+    ) = requests.build(sort, language, page, cursor).let { request ->
         withContext(dispatchers.io) { executeFeedOrSearch(plugin, request) }
     }
 

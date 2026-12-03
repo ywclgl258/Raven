@@ -16,6 +16,8 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -72,7 +74,6 @@ class SearchViewModelTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -160,7 +161,6 @@ class SearchViewModelTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -168,7 +168,8 @@ class SearchViewModelTest {
 
             vm.uiState.test {
                 advanceUntilIdle()
-                vm.updateQuery("glasses")
+                vm.updateQuery("glasses -\"stale inline tag\"")
+                vm.applyAdvancedFilters(AdvancedSearchFilters(excludeTags = listOf("stale filter")), ComicLanguage.ALL)
                 vm.saveCurrentSearch("眼镜合集")
                 advanceUntilIdle()
 
@@ -177,6 +178,7 @@ class SearchViewModelTest {
                 val saved = afterSave.savedSearches.first()
                 assertEquals("眼镜合集", saved.name)
                 assertEquals("glasses", saved.query)
+                assertTrue(saved.filters.excludeTags.isEmpty())
                 assertEquals(listOf(SiteId.R34V, SiteId.NHENTAI), saved.siteIds)
 
                 // Clear query, switch to single-site, then apply saved search -> restores cross-site & runs
@@ -186,9 +188,13 @@ class SearchViewModelTest {
                 assertEquals(SearchMode.SINGLE_SITE, expectMostRecentItem().mode)
 
                 harness.preferencesRepository.setSiteLanguage(SiteId.R34V, ComicLanguage.JAPANESE)
-                vm.applySavedSearch(saved.copy(filters = saved.filters.copy(
-                    siteLanguages = mapOf(SiteId.NHENTAI to ComicLanguage.CHINESE),
-                )))
+                vm.applySavedSearch(saved.copy(
+                    query = "glasses -\"legacy inline tag\" \$-tag:legacy audio tag\$",
+                    filters = saved.filters.copy(
+                        excludeTags = listOf("legacy filter"),
+                        siteLanguages = mapOf(SiteId.NHENTAI to ComicLanguage.CHINESE),
+                    ),
+                ))
                 advanceUntilIdle()
                 val restored = expectMostRecentItem()
                 assertEquals(SearchMode.CROSS_SITE, restored.mode)
@@ -196,6 +202,8 @@ class SearchViewModelTest {
                 assertTrue(restored.hasSearchedCrossSite)
                 assertEquals(ComicLanguage.JAPANESE, p1.searchRequests.last().language)
                 assertEquals(ComicLanguage.CHINESE, p2.searchRequests.last().language)
+                assertTrue(p1.searchRequests.last().advancedFilters.excludeTags.isEmpty())
+                assertTrue(p2.searchRequests.last().advancedFilters.excludeTags.isEmpty())
                 assertEquals(setOf("r_glasses", "n_glasses"), restored.crossSiteMediaItems.map { it.id }.toSet())
 
                 cancelAndIgnoreRemainingEvents()
@@ -304,7 +312,6 @@ class SearchViewModelTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -405,7 +412,6 @@ class SearchViewModelTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -517,7 +523,6 @@ class SearchViewModelTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -600,106 +605,56 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun `auto-injects blocked terms into server excludeTags capped at 16 and filters global bilingual and cached-tag matches across single and cross-site search`() =
+    fun `explicit excludes reach only native single-site scopes and results follow the site response`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
-
-            // Seed Global Chinese blocked term ("触手" -> "tentacles") + per-site term + 18 extra ASCII terms to test 16-term cap
-            harness.blockedTermsRepository.addTerm(SiteId.GLOBAL, "触手")
-            harness.blockedTermsRepository.addTerm(SiteId.R34V, "netorare")
-            for (i in 1..18) {
-                harness.blockedTermsRepository.addTerm(SiteId.GLOBAL, "spam_tag_$i")
-            }
-
-            // Seed MediaTagCacheRepository for a card whose search listing omits tags!
-            harness.mediaTagCacheRepository.upsertTags(
-                siteId = SiteId.R34V,
-                mediaId = "cached-tentacle-card",
-                tags = listOf(TagRef(slug = "female:tentacles", label = "tentacles", namespace = "female")),
-            )
             harness.mediaTagCacheRepository.upsertTags(
                 siteId = SiteId.NHENTAI,
-                mediaId = "nh-cached-blocked",
-                tags = listOf(TagRef(slug = "tentacles", label = "tentacles")),
+                mediaId = "cached-tag",
+                tags = listOf(TagRef(slug = "shield")),
             )
 
-            val r34Plugin = FakeSitePlugin(
-                descriptor = SiteDescriptor(
-                    id = SiteId.R34V,
-                    displayName = "Rule34Video",
-                    shortName = "R34V",
-                    primaryKind = MediaKind.VIDEO,
-                    defaultHost = "rule34video.com",
-                    capabilities = setOf(SiteCapability.SEARCH, SiteCapability.ADVANCED_SEARCH),
-                    supportedFilters = setOf(AdvancedFilterField.EXCLUDE_TAGS),
-                ),
-                supportsExcludeTagsFlag = true,
-                searchHandler = {
-                    FeedPage(
-                        items = listOf(
-                            sampleMediaItem(
-                                siteId = SiteId.R34V,
-                                id = "clean-1",
-                                title = "Clean Anime",
-                                tags = listOf(TagRef(slug = "blonde", label = "blonde")),
-                            ),
-                            sampleMediaItem(
-                                siteId = SiteId.R34V,
-                                id = "blocked-direct-tag",
-                                title = "Direct Blocked",
-                                tags = listOf(TagRef(slug = "netorare", label = "netorare")),
-                            ),
-                            // Search card has NO tags, but MediaTagCacheRepository knows it has "female:tentacles"
-                            sampleMediaItem(
-                                siteId = SiteId.R34V,
-                                id = "cached-tentacle-card",
-                                title = "Innocent Looking Title",
-                                tags = emptyList(),
-                            ),
-                        ),
-                    )
-                },
-            )
-
-            val nhentaiPlugin = FakeSitePlugin(
+            val native = FakeSitePlugin(
                 descriptor = SiteDescriptor(
                     id = SiteId.NHENTAI,
                     displayName = "nHentai",
-                    shortName = "nHentai",
                     primaryKind = MediaKind.COMIC,
                     defaultHost = "nhentai.net",
-                    capabilities = setOf(SiteCapability.SEARCH),
+                    capabilities = setOf(SiteCapability.SEARCH, SiteCapability.SERVER_EXCLUDE_TAGS),
+                    searchScopes = listOf(SearchScope.ALL, SearchScope.AUTHOR),
+                    supportedFilters = setOf(AdvancedFilterField.INCLUDE_TAGS, AdvancedFilterField.EXCLUDE_TAGS),
                 ),
-                supportsExcludeTagsFlag = false,
-                searchHandler = {
-                    FeedPage(
-                        items = listOf(
-                            sampleMediaItem(
-                                siteId = SiteId.NHENTAI,
-                                id = "nh-clean",
-                                kind = MediaKind.COMIC,
-                                title = "Clean Comic",
-                                tags = listOf(TagRef(slug = "stockings", label = "stockings")),
+                supportsExcludeTagsFlag = true,
+                searchHandler = { request ->
+                    if (request.page == 1) {
+                        FeedPage(
+                            items = listOf(
+                                sampleMediaItem(SiteId.NHENTAI, "listed-tag", MediaKind.COMIC, tags = listOf(TagRef(slug = "shield"))),
+                                sampleMediaItem(SiteId.NHENTAI, "cached-tag", MediaKind.COMIC),
                             ),
-                            sampleMediaItem(
-                                siteId = SiteId.NHENTAI,
-                                id = "nh-cached-blocked",
-                                kind = MediaKind.COMIC,
-                                title = "Untagged Comic",
-                                tags = emptyList(),
-                            ),
-                        ),
-                    )
+                            nextPage = 2,
+                            hasMore = true,
+                        )
+                    } else {
+                        FeedPage(items = listOf(sampleMediaItem(SiteId.NHENTAI, "second-page", MediaKind.COMIC)))
+                    }
                 },
             )
-
+            val scopeLimited = object : SitePlugin by native {
+                override val searchSource = object : SearchSource by requireNotNull(native.searchSource) {
+                    override fun supportsExcludeTags(scope: SearchScope) = scope == SearchScope.ALL
+                }
+            }
+            val other = FakeSitePlugin(
+                descriptor = SiteDescriptor(SiteId.R34V, "Rule34Video", primaryKind = MediaKind.VIDEO, defaultHost = "rule34video.com"),
+                searchHandler = { FeedPage(items = listOf(sampleMediaItem(SiteId.R34V, "other-site", MediaKind.VIDEO))) },
+            )
+            harness.preferencesRepository.setActiveSiteId(SiteId.NHENTAI)
             val vm = SearchViewModel(
-                initialRoute = RavenRoute.Search(),
-                siteRegistry = SiteRegistry(listOf(r34Plugin, nhentaiPlugin)),
+                siteRegistry = SiteRegistry(listOf(scopeLimited, other)),
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -707,52 +662,75 @@ class SearchViewModelTest {
                 mediaTagCacheRepository = harness.mediaTagCacheRepository,
                 tagDictionaryRepository = harness.tagDictionaryRepository,
             )
+            val positiveQuery = "elf-mage \"phrase -literal\""
+            val query = "$positiveQuery -\"red armor\" -tag:\"eye mask\""
+            val filters = AdvancedSearchFilters(includeTags = listOf("forest"), excludeTags = listOf("shield"))
 
             vm.uiState.test {
                 advanceUntilIdle()
+                vm.updateQuery(query)
+                vm.applyAdvancedFilters(filters, ComicLanguage.ALL)
+                advanceUntilIdle()
 
-                // 1. Single-site search on R34V (supportsExcludeTags = true)
-                vm.updateQuery("elf")
+                val explicitRequest = native.searchRequests.last()
+                assertEquals(positiveQuery, explicitRequest.query)
+                assertEquals(
+                    filters.copy(excludeTags = listOf("shield", "red armor", "tag:\"eye mask\"")),
+                    explicitRequest.advancedFilters,
+                )
+                val single = expectMostRecentItem()
+                assertTrue(single.supportsExcludeTags)
+                assertEquals(listOf("listed-tag", "cached-tag"), single.singleSiteItems.map { it.id })
+
+                vm.applyAdvancedFilters(filters.copy(excludeTags = listOf("draft")), ComicLanguage.ALL, autoSubmit = false)
+                vm.updateQuery("unsubmitted draft")
+                vm.loadNextSingleSitePage()
+                advanceUntilIdle()
+                assertEquals(explicitRequest.copy(page = 2), native.searchRequests.last())
+                assertEquals(listOf("listed-tag", "cached-tag", "second-page"), expectMostRecentItem().singleSiteItems.map { it.id })
+
+                vm.updateQuery(query)
+                vm.selectScope(SearchScope.AUTHOR)
+                advanceUntilIdle()
+                val unsupported = expectMostRecentItem()
+                assertFalse(unsupported.supportsExcludeTags)
+                assertFalse(AdvancedFilterField.EXCLUDE_TAGS in unsupported.supportedFilters)
+                assertTrue(unsupported.advancedFilters.excludeTags.isEmpty())
+                assertEquals(positiveQuery, native.searchRequests.last().query)
+                assertEquals(filters.copy(excludeTags = emptyList()), native.searchRequests.last().advancedFilters)
+
+                val previousRequestCount = native.searchRequests.size
+                vm.applyAdvancedFilters(AdvancedSearchFilters(excludeTags = listOf("draft")), ComicLanguage.ALL, autoSubmit = false)
+                vm.updateQuery("-\"red armor\"")
                 vm.submitSearch()
                 advanceUntilIdle()
+                assertEquals(previousRequestCount, native.searchRequests.size)
 
-                val singleReq = r34Plugin.searchRequests.last()
-                assertEquals(
-                    SearchViewModel.MAX_SERVER_EXCLUDE_BLOCKED_TERMS,
-                    singleReq.advancedFilters.excludeTags.size,
-                )
-                assertTrue("tentacles" in singleReq.advancedFilters.excludeTags)
-
-                val singleState = expectMostRecentItem()
-                // Only clean-1 survives (blocked-direct-tag & cached-tentacle-card both filtered out!)
-                assertEquals(listOf("clean-1"), singleState.singleSiteItems.map { it.id })
-
-                // 2. Cross-site search injects excludeTags on R34V (supportsExcludeTags=true) only, not nhentai
+                vm.updateQuery(query)
                 vm.setMode(SearchMode.CROSS_SITE)
                 advanceUntilIdle()
+                val cross = expectMostRecentItem()
+                assertFalse(cross.supportsExcludeTags)
+                assertEquals(setOf("listed-tag", "cached-tag", "other-site"), cross.crossSiteMediaItems.map { it.id }.toSet())
+                assertEquals(positiveQuery, other.searchRequests.last().query)
+                assertTrue(other.searchRequests.last().advancedFilters.excludeTags.isEmpty())
+                assertEquals(positiveQuery, native.searchRequests.last().query)
+                assertTrue(native.searchRequests.last().advancedFilters.excludeTags.isEmpty())
 
-                val r34CrossReq = r34Plugin.searchRequests.last()
-                val nhCrossReq = nhentaiPlugin.searchRequests.last()
-                assertEquals(
-                    SearchViewModel.MAX_SERVER_EXCLUDE_BLOCKED_TERMS,
-                    r34CrossReq.advancedFilters.excludeTags.size,
-                )
-                assertTrue("tentacles" in r34CrossReq.advancedFilters.excludeTags)
-                assertTrue(nhCrossReq.advancedFilters.excludeTags.isEmpty())
+                vm.retryCrossSite(SiteId.NHENTAI)
+                advanceUntilIdle()
+                assertEquals(positiveQuery, native.searchRequests.last().query)
+                assertTrue(native.searchRequests.last().advancedFilters.excludeTags.isEmpty())
+                vm.loadMoreCrossSite(SiteId.NHENTAI)
+                advanceUntilIdle()
+                assertEquals(2, native.searchRequests.last().page)
+                assertEquals(positiveQuery, native.searchRequests.last().query)
+                assertTrue(native.searchRequests.last().advancedFilters.excludeTags.isEmpty())
 
-                // Client-side cross-site filter removes cached-tag & global blocked works on BOTH sites
-                val crossState = expectMostRecentItem()
-                assertEquals(
-                    setOf("clean-1", "nh-clean"),
-                    crossState.crossSiteMediaItems.map { it.id }.toSet(),
-                )
-
-                // 3. Updating custom TagDictionary refreshes suggestions & localized tags reactively
                 harness.tagDictionaryRepository.upsertCustomTranslation("elven_archer", "精灵弓箭手")
                 vm.updateQuery("精灵弓")
                 advanceUntilIdle()
-                val afterDictUpdate = expectMostRecentItem()
-                assertTrue(afterDictUpdate.tagSuggestions.any { it.slug == "elven archer" && it.localizedName == "精灵弓箭手" })
+                assertTrue(expectMostRecentItem().tagSuggestions.any { it.slug == "elven archer" && it.localizedName == "精灵弓箭手" })
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -771,7 +749,6 @@ class SearchViewModelTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -822,7 +799,6 @@ class SearchViewModelTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,

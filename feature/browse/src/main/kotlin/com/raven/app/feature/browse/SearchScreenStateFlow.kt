@@ -2,7 +2,6 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -17,12 +16,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -34,7 +30,6 @@ internal class SearchScreenStateFlow(
     preferences: PreferencesRepository,
     searchHistory: SearchHistoryRepository,
     subscriptions: SubscriptionRepository,
-    blockedTerms: BlockedTermsRepository,
     history: HistoryRepository,
     shelves: ShelfRepository,
     tagDictionary: TagDictionary,
@@ -44,15 +39,8 @@ internal class SearchScreenStateFlow(
     session: SearchSession,
     hasPrivateLibrary: Boolean,
 ) {
-    private val effectiveBlocked = sites.activeSiteId.flatMapLatest { blockedTerms.observeEffectiveTermsBySite(it) }
-        .shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
-    private val discoveryBlocked = combine(
-        preferences.settings.map { it.blockedTermsEnabled }.distinctUntilChanged(),
-        effectiveBlocked,
-    ) { enabled, terms -> if (enabled) terms else emptyList() }.distinctUntilChanged()
-
     val discovery = SearchDiscoveryController(
-        dispatchers, registry, sites.activeSiteId, sites.browse.visibility, discoveryBlocked, tagDictionary,
+        dispatchers, registry, sites.activeSiteId, sites.browse.visibility,
     )
 
     private val mergedHistory = searchHistory.observeAll(limit = SearchViewModel.MAX_HISTORY_CHIPS)
@@ -61,7 +49,6 @@ internal class SearchScreenStateFlow(
         .map { entries -> entries.associate { it.compositeKey to it.progressFraction } }
     private val readingProgress = history.observeAllReadingProgress()
         .map { entries -> entries.associate { it.compositeKey to it.progressFraction } }
-    private val topDb = combine(mergedHistory, subscriptions.observeSavedSearches(), blockedTerms.observeAllGrouped(), ::Triple)
     private val bottomDb = combine(
         watchProgress,
         readingProgress,
@@ -70,12 +57,10 @@ internal class SearchScreenStateFlow(
         dictionary?.observeRevision() ?: flowOf(0L),
         ::SearchBottomDbSlice,
     )
-    private val db = combine(topDb, effectiveBlocked, bottomDb) { (recent, saved, grouped), blocked, progress ->
+    private val db = combine(mergedHistory, subscriptions.observeSavedSearches(), bottomDb) { recent, saved, progress ->
         SearchDbContext(
             history = recent,
             savedSearches = saved,
-            blockedTermsBySite = grouped,
-            activeSiteEffectiveBlocked = blocked,
             cachedTagsByKey = progress.cachedTagsByKey,
             watchProgressMap = progress.watchProgressMap,
             readingProgressMap = progress.readingProgressMap,

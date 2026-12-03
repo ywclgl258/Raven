@@ -5,7 +5,6 @@ import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.PrivateLibraryDao
 import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.model.BrowsePosition
-import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedSection
@@ -101,7 +100,6 @@ class BrowseWave3FixesTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -141,7 +139,6 @@ class BrowseWave3FixesTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -218,7 +215,6 @@ class BrowseWave3FixesTest {
             val homeVm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -229,10 +225,8 @@ class BrowseWave3FixesTest {
             val exploreVm = ExploreViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
-                browsePositionRepository = harness.browsePositionRepository,
                 dispatchers = harness.dispatchers,
                 privateLibrary = privateLibrary,
             )
@@ -241,7 +235,6 @@ class BrowseWave3FixesTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -334,103 +327,6 @@ class BrowseWave3FixesTest {
         }
 
     @Test
-    fun `RC-5 blockedTermsEnabled toggle controls loadHome excludeTags, client filter, auto-skip pagination, and limited notice`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
-            harness.blockedTermsRepository.addTerm(SiteId.GLOBAL, "guro")
-
-            val siteNoTags = FakeSitePlugin(
-                descriptor = SiteDescriptor(
-                    id = SiteId.R34V,
-                    displayName = "R34V",
-                    shortName = "R34V",
-                    primaryKind = MediaKind.COMIC,
-                    defaultHost = "r34.example",
-                    capabilities = setOf(SiteCapability.FEED), // Neither LISTING_TAGS nor SERVER_EXCLUDE_TAGS
-                ),
-                homeWithExcludeHandler = { _, _ ->
-                    // Page 1 all blocked -> triggers bounded auto-skip to page 2!
-                    HomeFeed(
-                        siteId = SiteId.R34V,
-                        primaryFeedPage = FeedPage(
-                            items = listOf(
-                                sampleMediaItem(
-                                    SiteId.R34V,
-                                    "p1_blocked",
-                                    kind = MediaKind.COMIC,
-                                    tags = listOf(TagRef("guro", "guro")),
-                                ),
-                            ),
-                            hasMore = true,
-                            nextPage = 2,
-                        ),
-                    )
-                },
-                feedHandler = { req ->
-                    when (req.page) {
-                        2 -> FeedPage(
-                            items = listOf(
-                                sampleMediaItem(
-                                    SiteId.R34V,
-                                    "p2_blocked",
-                                    kind = MediaKind.COMIC,
-                                    tags = listOf(TagRef("guro", "guro")),
-                                ),
-                            ),
-                            hasMore = true,
-                            nextPage = 3,
-                        )
-                        else -> FeedPage(
-                            items = listOf(
-                                sampleMediaItem(
-                                    SiteId.R34V,
-                                    "p3_clean",
-                                    kind = MediaKind.COMIC,
-                                    tags = listOf(TagRef("blonde", "blonde")),
-                                ),
-                            ),
-                            hasMore = false,
-                        )
-                    }
-                },
-            )
-
-            val vm = HomeViewModel(
-                siteRegistry = SiteRegistry(listOf(siteNoTags)),
-                preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
-                historyRepository = harness.historyRepository,
-                favoriteRepository = harness.favoriteRepository,
-                shelfRepository = harness.shelfRepository,
-                browsePositionRepository = harness.browsePositionRepository,
-                dispatchers = harness.dispatchers,
-            )
-
-            vm.uiState.test {
-                advanceUntilIdle()
-                val filtered = expectMostRecentItem()
-                // Page 1 passed excludeTags to loadHome(language, excludeTags)
-                assertTrue(siteNoTags.homeExcludeRequests.isNotEmpty())
-                assertTrue("guro" in siteNoTags.homeExcludeRequests.first().second)
-                // Auto-skipped pages 1 & 2 and surfaced page 3 clean item
-                assertEquals(listOf("p3_clean"), filtered.primaryItems.map { it.id })
-                assertTrue(filtered.filteredOutCount >= 2)
-                assertTrue(filtered.showLimitedTagBlockNotice)
-
-                // Disable blockedTermsEnabled -> skips excludeTags AND client filter AND hides limited notice
-                harness.preferencesRepository.setBlockedTermsEnabled(false)
-                vm.refresh()
-                advanceUntilIdle()
-
-                val unfiltered = expectMostRecentItem()
-                assertTrue(siteNoTags.homeExcludeRequests.last().second.isEmpty())
-                assertEquals(listOf("p1_blocked"), unfiltered.primaryItems.map { it.id })
-                assertFalse(unfiltered.showLimitedTagBlockNotice)
-                cancelAndIgnoreRemainingEvents()
-            }
-        }
-
-    @Test
     fun `B-P0-5 resolveDirectoryResults splits directory scope from photo scope on mixed plugin`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
@@ -476,7 +372,6 @@ class BrowseWave3FixesTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -529,7 +424,6 @@ class BrowseWave3FixesTest {
             val vm = HomeViewModel(
                 siteRegistry = SiteRegistry(listOf(audioSite)),
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -586,7 +480,6 @@ class BrowseWave3FixesTest {
             val vm = HomeViewModel(
                 siteRegistry = SiteRegistry(listOf(site)),
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -648,10 +541,8 @@ class BrowseWave3FixesTest {
             val exploreVm = ExploreViewModel(
                 siteRegistry = SiteRegistry(listOf(plugin)),
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
-                browsePositionRepository = harness.browsePositionRepository,
                 dispatchers = harness.dispatchers,
             )
 
@@ -677,7 +568,6 @@ class BrowseWave3FixesTest {
                 favoriteRepository = harness.favoriteRepository,
                 downloadStateRepository = harness.downloadStateRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 dispatchers = harness.dispatchers,
             )
             functionsVm.setSiteIncognito(true)
@@ -689,7 +579,6 @@ class BrowseWave3FixesTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,

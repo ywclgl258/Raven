@@ -46,7 +46,7 @@ flowchart LR
 | 10 | `tag_subscriptions` | `TagSubscriptionEntity` | `(site_id, slug, scope)` | 无 | `(site_id ASC, sort_order ASC)` | 支持手动拖拽排序 `sort_order` 与智能周期预测列（`last_checked_at`, `avg_update_interval_ms`, `next_check_after_ms`） |
 | 11 | `saved_searches` | `SavedSearchEntity` | `id` | 无 | `(created_at DESC)` | 跨站/单站保存搜索（含 `AdvancedSearchFilters` JSON） |
 | 12 | `update_inbox` | `UpdateInboxEntity` | `id` | 无 | `(is_read ASC, discovered_at DESC)`, `(source_kind, source_id)`, `(site_id ASC, discovered_at DESC)` | 订阅与保存搜索更新通知；覆盖写入时保留已读态 `is_read = true` |
-| 13 | `blocked_terms` | `BlockedTermEntity` | `(site_id, term)` | 无 | `(site_id)` | 支持按站与全局 `*`；写入前统一经 `ContentFilter.normalizeTerm` 归一化 |
+| 13 | `blocked_terms` | `BlockedTermEntity` | `(site_id, term)` | 无 | `(site_id)` | 保留旧版记录，供备份导出与恢复 |
 | 14 | `search_history` | `SearchHistoryEntity` | `(site_id, query, scope)` | 无 | `(site_id ASC, searched_at DESC)` | 每站点上限 **30** 条 (`SearchHistoryDao.MAX_PER_SITE`) |
 | 15 | `download_items` | `DownloadItemEntity` | `id` | 无 | `(status ASC, priority DESC, updated_at DESC)`, `(site_id, media_id)` | 视频与图集统一下载队列投影表；含 `pinned_keep` 保留保护标志 |
 | 16 | `playback_preferences` | `PlaybackPreferencesEntity` | `site_id` | 无 | 无 | 2 级覆盖：`site_id = "*"` 为全局默认，具体 `siteId` 为按站覆盖 |
@@ -62,7 +62,7 @@ flowchart LR
 | 26 | `series_skip_rules` | `SeriesSkipRuleEntity` | `(site_id, series_key)` | 无 | 无 | 本地离线片头/片尾跳过规则（`intro_start_ms`, `intro_end_ms`, `outro_start_ms`, `auto_skip`）；由 `MIGRATION_10_11` 引入 |
 | 27 | `library_search_fts` | `LibrarySearchEntity` | FTS4 `rowid` | 无 | `unicode61`, `prefix='2,3,4'`, `notindexed` 含 `sync_key` | 索引 14 张源表（含 `local_media_metadata` 与 1-based `image_favorites`）；源表触发器在同一事务内同步，备份恢复期通过 `runWithoutFtsTriggers` 暂停并重建 |
 
-### 1.2 16 个 Domain Repository、隐私访问屏障与无痕统一写守卫
+### 1.2 15 个 Domain Repository、隐私访问屏障与无痕统一写守卫
 
 全部由 `coreDatabaseModule`（`core/database/src/main/kotlin/com/raven/app/core/database/CoreDatabaseModule.kt`）注册为单例，通过 `DatabaseTransactionRunner`（生产实现 `RoomTransactionRunner`，提供 `invoke` 与 `runWithoutFtsTriggers`）抽象事务边界，便于 JVM 单元测试注入假实现。
 
@@ -76,15 +76,14 @@ flowchart LR
 | :--- | :--- | :--- |
 | `HistoryRepository` | `watch_progress`, `reading_progress` | 内置 `CompletionPolicy`（短视频 `<= 40s` 播满算完、长视频余 `< 20s` 算完）与无痕写守卫；每次写入自动裁剪超 500/站的历史记录 |
 | `FavoriteRepository` | `favorites` | 跨站/单站收藏切换、存在性流订阅与按 `FavoriteKind` 筛选 |
-| `ShelfRepository` | `shelves`, `shelf_items`, `smart_shelves` + 关联 DAO | 保护内置 `watch-later` 不可删除改名；`observeCatalog()` 采用共享节流热流 + `flowOn(dispatchers.default)`；`SmartShelfEvaluator` 传入已缓存标签与词典执行屏蔽词过滤 |
+| `ShelfRepository` | `shelves`, `shelf_items`, `smart_shelves` + 关联 DAO | 保护内置 `watch-later` 不可删除改名。`observeCatalog()` 共享节流热流，并为智能片单提供已缓存标签。 |
 | `BookmarkRepository` | `page_bookmarks`, `time_bookmarks`, `image_favorites` | 管理页码/时间戳书签与 1-based 单图收藏；维持 `20,000` 单图上限 |
 | `SubscriptionRepository` | `tag_subscriptions`, `saved_searches`, `update_inbox`, `series_follows`, `inbox_dismissed` | 管理标签订阅排序/智能周期、保存搜索、追更与更新收件箱；批量 upsert 按 500 参数分片且保留 `isRead = true` |
-| `BlockedTermsRepository` | `blocked_terms` | 按站与全局 `*` 管理屏蔽词，写前经 `ContentFilter.normalizeTerm` 标准化 |
 | `SearchHistoryRepository` | `search_history` | 按站点维护最近 30 条搜索记录，受无痕写守卫保护 |
 | `DownloadStateRepository` | `download_items` | 为下载引擎与 UI 提供统一 Room 投影（含 `pinned_keep` 保护字段与 `PrivateLibraryAccess` 可见性过滤） |
 | `BrowsePositionRepository` | `browse_positions` | 持久化最近 32 个列表滚动位置与页码锚点，受无痕写守卫保护 |
 | `TagDictionaryRepository` | `tag_translations` | 合并远程/用户标签翻译并维护本地词典运行时快照 |
-| `MediaTagCacheRepository` | `media_tag_cache` | 按作品读写标签 JSON 缓存，供本地筛选与屏蔽使用，受无痕写守卫保护 |
+| `MediaTagCacheRepository` | `media_tag_cache` | 按作品读写标签 JSON 缓存，供片单条件筛选和推荐使用，受无痕写守卫保护 |
 | `LikeRepository` | `media_likes` | 本地点赞/取消点赞（原子事务）、按站点/全库订阅点赞流，并通过 `LikeRecommendationEngine` 计算加权标签偏好 |
 | `SeriesSkipRuleRepository` | `series_skip_rules` | 持久化本地离线片头/片尾跳过规则（不触发外网请求） |
 | `LibrarySearchRepository` | `library_search_fts`, `smart_shelves` | 封装 FTS4 全文检索并在私密空间锁定时对多站 `smart_shelves.filter_json` 命中项做二次可见性校验 |
@@ -128,8 +127,8 @@ flowchart LR
 | 26 | `tag_dict_etag` | `String` | `""` | 否 | 标签词典 HTTP ETag |
 | 27 | `tag_dict_release_tag` | `String` | `""` | 否 | 标签词典 Release 标记 |
 | 28 | `tag_dict_updated_at` | `Long` | `0L` | 否 | 标签词典同步时间 |
-| 29 | `block_tags_globally` | `Boolean` | `true` | 是 | 长按屏蔽标签时写入全局 `*` 还是仅当前站点 |
-| 30 | `blocked_terms_enabled` | `Boolean` | `true` | 是 | 屏蔽词过滤总开关（控制浏览/搜索/智能片单屏蔽生效） |
+| 29 | `block_tags_globally` | `Boolean` | `true` | 是 | 旧版屏蔽范围偏好，供备份兼容 |
+| 30 | `blocked_terms_enabled` | `Boolean` | `true` | 是 | 旧版屏蔽总开关，供备份兼容 |
 | 31 | `autoplay_video` | `Boolean` | `true` | 是 | 自动播放/连播开关，不覆盖“自动播放不自动全屏”规则 |
 | 32 | `auto_continue_queue` | `Boolean` | `false` | 是 | 播放结束后是否自动续播队列 |
 | 33 | `background_audio_playback` | `Boolean` | `false` | 是 | 是否允许后台音频播放 |
@@ -609,7 +608,7 @@ stateDiagram-v2
      - 观看与阅读进度按 `updatedAt` 合并。每站保留最近的 500 部阅读作品及其章节进度。
      - 片单条目：取最早正值 `addedAt`，`completed` 状态按父片单最新 `modifiedAt`（平局按 `addedAt` 再按逻辑 OR）合并；清理悬空 `coverCompositeKey`。
      - 更新收件箱：同一条目合并时强制保留已读态（`isRead = prev.isRead || entry.isRead`）。
-     - 收藏/书签/单图收藏/订阅/保存搜索/屏蔽词：按复合主键确定性并集去重。
+     - 收藏、书签、单图收藏、订阅、保存搜索和旧版屏蔽词按复合主键确定性合并。旧版屏蔽词恢复后保留为备份数据。
 4. **WebDAV 冲突差异卡与 LAN 零凭据一次性二维码配对**：
    - **WebDAV 冲突差异卡**：`BackupRestoreScreen` 的 `WebDavConflictDiffCard` 在检测到远端与本地版本分叉时并排呈现逐项数量差异，支持通过 `BackupRestoreViewModel.smartMergeWebDavConflict()` 执行确定性智能合并，或显式选择以本地/远端为准，避免盲目覆盖。
    - **LAN 同步二维码配对（`LanSyncQrCodec` + `LanSyncCrypto`）**：基于纯离线开源 `zxing-core:3.5.3`（零 GMS/零追踪）编解码 `raven-lan://v1?host=<私有IPv4>&port=<1024..65535>&pin=<6位一次性配对码>&fp=<设备指纹>`，严格校验仅放行局域网私有 IPv4，**绝不在二维码中承载任何站点 Cookie、Bearer Token、主 PIN 或备份口令**；配对后通信由 `LanSyncCrypto`（P-256 ECDH + HKDF-SHA256 + AES-256-GCM）端到端加密并在结束后擦除会话密钥。

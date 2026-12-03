@@ -3,20 +3,16 @@ package com.raven.app.feature.player
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.DefaultAppDispatchers
-import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.ShelfWithSummary
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
-import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.playback.AudioPlaybackState
@@ -31,7 +27,6 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
@@ -82,7 +77,6 @@ data class AudioWorkUiState(
     val isFavorite: Boolean = false,
     val shelves: List<ShelfWithSummary> = emptyList(),
     val containingShelfIds: Set<String> = emptySet(),
-    val filteredRelated: List<MediaItem> = emptyList(),
 ) {
     val siteId: SiteId get() = SiteId.of(route.siteId)
     val compositeKey: String get() = "${route.siteId}:${route.mediaId}"
@@ -217,11 +211,9 @@ private data class AudioRuntimeSlice(
 )
 
 private data class AudioPersonalSlice(
-    val isFavorite: Boolean = false,
-    val shelves: List<ShelfWithSummary> = emptyList(),
-    val containingShelfIds: Set<String> = emptySet(),
-    val blockedTerms: Set<String> = emptySet(),
-    val cachedTagsByKey: Map<String, List<TagRef>> = emptyMap(),
+    val isFavorite: Boolean,
+    val shelves: List<ShelfWithSummary>,
+    val containingShelfIds: Set<String>,
 )
 
 /**
@@ -229,7 +221,7 @@ private data class AudioPersonalSlice(
  *
  * 详情复用 `VideoSource.loadVideoDetail`（音声站的流就是音频文件 URL），播放走
  * [AudioPlaybackController]：离开本页浏览漫画/写真时继续后台播放。
- * 完整接入收藏、自定义片单、听音进度持久化、屏蔽词过滤、标签缓存（遵守无痕）与私密空间门控。
+ * 完整接入收藏、自定义片单、听音进度持久化、标签缓存（遵守无痕）与私密空间门控。
  */
 class AudioWorkViewModel internal constructor(
     private val route: RavenRoute.AudioWork,
@@ -240,10 +232,7 @@ class AudioWorkViewModel internal constructor(
     private val shelfRepository: ShelfRepository? = null,
     private val historyRepository: HistoryRepository? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
-    private val blockedTermsRepository: BlockedTermsRepository? = null,
     private val mediaTagCacheRepository: MediaTagCacheRepository? = null,
-    private val tagDictionaryRepository: TagDictionaryRepository? = null,
-    private val tagDictionary: TagDictionary = TagDictionary.default,
     private val preferencesRepository: PreferencesRepository? = null,
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val queueStore: PlaybackQueueStore? = null,
@@ -259,10 +248,7 @@ class AudioWorkViewModel internal constructor(
         shelfRepository: ShelfRepository? = null,
         historyRepository: HistoryRepository? = null,
         privateLibrary: PrivateLibraryAccess? = null,
-        blockedTermsRepository: BlockedTermsRepository? = null,
         mediaTagCacheRepository: MediaTagCacheRepository? = null,
-        tagDictionaryRepository: TagDictionaryRepository? = null,
-        tagDictionary: TagDictionary = TagDictionary.default,
         preferencesRepository: PreferencesRepository? = null,
     ) : this(
         route = route,
@@ -274,10 +260,7 @@ class AudioWorkViewModel internal constructor(
         shelfRepository = shelfRepository,
         historyRepository = historyRepository,
         privateLibrary = privateLibrary,
-        blockedTermsRepository = blockedTermsRepository,
         mediaTagCacheRepository = mediaTagCacheRepository,
-        tagDictionaryRepository = tagDictionaryRepository,
-        tagDictionary = tagDictionary,
         preferencesRepository = preferencesRepository,
     )
 
@@ -319,26 +302,7 @@ class AudioWorkViewModel internal constructor(
         val shelvesFlow = shelfRepository?.observeShelvesWithSummary() ?: flowOf(emptyList())
         val containingFlow = shelfRepository?.observeContainingShelfIds(siteId, route.mediaId)
             ?.map { it.toSet() } ?: flowOf(emptySet())
-        val blockedFlow = blockedTermsRepository?.observeEffectiveTermsBySite(siteId)
-            ?.map { it.toSet() } ?: flowOf(emptySet())
-        val cachedTagsFlow = mediaTagCacheRepository?.observeTagsBySite(siteId) ?: flowOf(emptyMap())
-        val dictRevisionFlow = tagDictionaryRepository?.observeRevision() ?: flowOf(0L)
-        combine(
-            combine(favFlow, shelvesFlow, containingFlow) { fav, shelves, containing ->
-                Triple(fav, shelves, containing)
-            },
-            combine(blockedFlow, cachedTagsFlow, dictRevisionFlow) { blocked, cached, _ ->
-                blocked to cached
-            },
-        ) { (fav, shelves, containing), (blocked, cached) ->
-            AudioPersonalSlice(
-                isFavorite = fav,
-                shelves = shelves,
-                containingShelfIds = containing,
-                blockedTerms = blocked,
-                cachedTagsByKey = cached,
-            )
-        }
+        combine(favFlow, shelvesFlow, containingFlow, ::AudioPersonalSlice)
     }
 
     private val runtimeSliceFlow: Flow<AudioRuntimeSlice> = combine(
@@ -361,20 +325,6 @@ class AudioWorkViewModel internal constructor(
             preferencesRepository?.settings ?: flowOf(AppSettings()),
         ) { content, runtime, personal, appSettings ->
             latestAppSettings.value = appSettings
-            val effectiveBlocked = if (appSettings.blockedTermsEnabled) personal.blockedTerms else emptySet()
-            val rawRelated = content.detail?.related.orEmpty()
-            val filteredRelated = if (effectiveBlocked.isEmpty()) {
-                rawRelated
-            } else {
-                rawRelated.filter { related ->
-                    ContentFilter.isAllowed(
-                        item = related,
-                        blockedTerms = effectiveBlocked,
-                        tagDictionary = tagDictionary,
-                        extraTags = personal.cachedTagsByKey[related.compositeKey].orEmpty(),
-                    )
-                }
-            }
             content.copy(
                 playback = runtime.playback,
                 autoContinueQueue = appSettings.autoContinueQueue,
@@ -383,7 +333,6 @@ class AudioWorkViewModel internal constructor(
                 isFavorite = personal.isFavorite,
                 shelves = personal.shelves,
                 containingShelfIds = personal.containingShelfIds,
-                filteredRelated = filteredRelated,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), contentState.value)
 

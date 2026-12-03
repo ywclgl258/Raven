@@ -39,10 +39,8 @@ internal fun ExploreDiscoveryFeed(
     onDismissActionMessage: (Long) -> Unit,
     safeCoverMode: Boolean,
     onToggleSafeCoverMode: (() -> Unit)?,
-    dismissedLimitedNotice: Boolean,
     overlays: ExploreOverlays,
     activeSite: SiteDescriptor?,
-    onDismissLimited: () -> Unit,
     filterLabels: ExploreFilterLabels,
 ) {
     val density = LocalDensity.current
@@ -62,7 +60,6 @@ internal fun ExploreDiscoveryFeed(
 
     val filterBarVisible = rememberExploreFilterBarVisible(uiState, activeSite, exploreStage, videoGridState, galleryGridState)
 
-    val showLimitedNotice = activeSite != null && uiState.showLimitedTagBlockNotice && !dismissedLimitedNotice
     val hasActiveSummary = uiState.activeFilterSummary.isNotEmpty()
     val measuredTopBarHeightPx = remember(density) { mutableIntStateOf(0) }
     val measuredFilterRowHeightPx = remember(activeSite != null, density) { mutableIntStateOf(0) }
@@ -88,8 +85,7 @@ internal fun ExploreDiscoveryFeed(
     ExploreFeedLayout(
         filters, feed, uiState, navigator, actionMessage, onDismissActionMessage,
         safeCoverMode, onToggleSafeCoverMode, overlays, activeSite, exploreStage,
-        motionReduced, reduceTransparency, showLimitedNotice, hasActiveSummary,
-        onDismissLimited, scroll, chrome, filterLabels,
+        motionReduced, reduceTransparency, hasActiveSummary, scroll, chrome, filterLabels,
     )
 }
 

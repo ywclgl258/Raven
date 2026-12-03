@@ -254,7 +254,7 @@ class Asmr100FeaturesTest {
     }
 
     @Test
-    fun `popular and recommend endpoints forward DSL language, excludeTags, subtitle filters, handle empty and 401`() = runBlocking {
+    fun `popular and recommend forward language and subtitle filters without search exclusions`() = runBlocking {
         val http = FakeHttpClientAdapter()
         http.onPost("${Asmr100SitePlugin.API_BASE}/api/recommender/popular") { req ->
             SiteHttpResponse(200, req.url, body = worksPayload(richWorkNode(7001, title = "中文热门"), totalCount = 39).toByteArray())
@@ -285,8 +285,7 @@ class Asmr100FeaturesTest {
         val popularReqBody = Json.parseToJsonElement(
             http.requests.last { it.url.endsWith("/api/recommender/popular") }.body!!.toString(Charsets.UTF_8),
         ).jsonObject
-        assertTrue(popularReqBody["keyword"]!!.jsonPrimitive.content.contains("\$lang:CHI\$"))
-        assertTrue(popularReqBody["keyword"]!!.jsonPrimitive.content.contains("\$-tag:BL\$"))
+        assertEquals("\$lang:CHI\$", popularReqBody["keyword"]!!.jsonPrimitive.content)
         assertEquals("1", popularReqBody["subtitle"]!!.jsonPrimitive.content)
 
         val filteredRecommend = plugin.feedSource.loadFeed(
@@ -305,8 +304,7 @@ class Asmr100FeaturesTest {
         val recReqBody = Json.parseToJsonElement(
             http.requests.last { it.url.endsWith("/api/recommender/recommend-for-user") }.body!!.toString(Charsets.UTF_8),
         ).jsonObject
-        assertTrue(recReqBody["keyword"]!!.jsonPrimitive.content.contains("\$lang:CHI\$"))
-        assertTrue(recReqBody["keyword"]!!.jsonPrimitive.content.contains("\$-tag:NTR\$"))
+        assertEquals("\$lang:CHI\$", recReqBody["keyword"]!!.jsonPrimitive.content)
         assertEquals("1", recReqBody["subtitle"]!!.jsonPrimitive.content)
         assertEquals("11111111-2222-4333-8444-555555555555", recReqBody["recommenderUuid"]!!.jsonPrimitive.content)
 

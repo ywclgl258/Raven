@@ -7,7 +7,6 @@ import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.repository.BackupDataRepository
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
@@ -116,13 +115,10 @@ val coreDatabaseModule: Module = module {
             readingProgressDao = get(),
             favoriteDao = get(),
             downloadItemDao = get(),
-            blockedTermDao = get(),
             transactionRunner = get(),
             mediaTagCacheRepository = get(),
             privateLibrary = get(),
             libraryQueryDao = get(),
-            settingsDataStore = get(),
-            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
             dispatchers = dispatchers,
             catalogScope = CoroutineScope(SupervisorJob() + dispatchers.default),
             catalogDebounceMs = ShelfRepository.DEFAULT_CATALOG_DEBOUNCE_MS,
@@ -147,12 +143,6 @@ val coreDatabaseModule: Module = module {
             inboxDismissedDao = get(),
             privateLibrary = get(),
             libraryQueryDao = get(),
-        )
-    }
-    single {
-        BlockedTermsRepository(
-            blockedTermDao = get(),
-            transactionRunner = get(),
         )
     }
     single {

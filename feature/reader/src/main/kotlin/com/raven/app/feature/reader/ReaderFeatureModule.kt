@@ -28,7 +28,6 @@ val readerFeatureModule: Module = module {
             favoriteRepository = get(),
             shelfRepository = get(),
             bookmarkRepository = get(),
-            blockedTermsRepository = get(),
             subscriptionRepository = get(),
             preferencesRepository = get(),
             dispatchers = get(),

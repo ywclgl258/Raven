@@ -33,7 +33,6 @@ data class TagActionState(
     val translatedLabel: String,
     val isFavorited: Boolean,
     val isSubscribed: Boolean,
-    val isBlocked: Boolean,
 )
 
 /** Concrete resume destination: which chapter to open, at which page. */
@@ -76,9 +75,8 @@ data class GalleryDetailUiState(
     val pageBookmarks: List<PageBookmark> = emptyList(),
     val activeDownload: DownloadItem? = null,
     val translateTags: Boolean = true,
-    val blockTagsGlobally: Boolean = true,
     val tagDictionaryRevision: Long = 0L,
-    val filteredRelated: List<MediaItem> = emptyList(),
+    val relatedItems: List<MediaItem> = emptyList(),
     val chapters: List<MediaItem> = emptyList(),
     val chaptersLoading: Boolean = false,
     val chaptersError: String? = null,
@@ -87,7 +85,6 @@ data class GalleryDetailUiState(
     val isSeriesFollowed: Boolean = false,
     val seriesFollowSupported: Boolean = false,
     val seriesFollowInProgress: Boolean = false,
-    val blockedTerms: Set<String> = emptySet(),
     val downloadSheet: DownloadSheetState = DownloadSheetState(),
     val tagAction: TagActionState? = null,
     /** Author inspected via long-press; shown in the author action sheet. */

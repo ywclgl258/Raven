@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -92,7 +91,6 @@ internal fun SiteFeedFilters(
     uiState: SiteFeedUiState,
     onSelectSort: (FeedSort) -> Unit,
     onSelectLanguage: (ComicLanguage) -> Unit,
-    dismissedLimitedNotice: MutableState<Boolean>,
 ) {
     val colors = LocalRavenColors.current
     if (uiState.supportsLanguageFilter) {
@@ -123,11 +121,5 @@ internal fun SiteFeedFilters(
             )
         }
         HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
-    }
-
-    if (uiState.showLimitedTagBlockNotice && !dismissedLimitedNotice.value) {
-        LimitedTagBlockNoticeBanner(
-            onDismiss = { dismissedLimitedNotice.value = true },
-        )
     }
 }

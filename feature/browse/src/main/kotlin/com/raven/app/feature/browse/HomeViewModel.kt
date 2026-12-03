@@ -7,12 +7,10 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.database.model.ShelfWithSummary
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
-import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
@@ -67,8 +65,6 @@ data class HomeUiState(
     val showHomeTutorial: Boolean = false,
     val restoredPosition: BrowsePosition? = null,
     val fromCache: Boolean = false,
-    val filteredOutCount: Int = 0,
-    val showLimitedTagBlockNotice: Boolean = false,
 ) {
     val isVideoHome: Boolean get() = activeSite?.primaryKind == MediaKind.VIDEO
     val isAudioHome: Boolean get() = activeSite?.primaryKind == MediaKind.AUDIO
@@ -80,14 +76,12 @@ data class HomeUiState(
 class HomeViewModel(
     private val siteRegistry: SiteRegistry,
     private val preferencesRepository: PreferencesRepository,
-    blockedTermsRepository: BlockedTermsRepository,
     historyRepository: HistoryRepository,
     favoriteRepository: FavoriteRepository,
     shelfRepository: ShelfRepository,
     browsePositionRepository: BrowsePositionRepository,
     private val dispatchers: AppDispatchers,
     tagDictionary: TagDictionary = TagDictionary.default,
-    mediaTagCacheRepository: MediaTagCacheRepository? = null,
     tagDictionaryRepository: TagDictionaryRepository? = null,
     downloadStateRepository: DownloadStateRepository? = null,
     downloadEnqueuer: BrowseDownloadEnqueuer? = null,
@@ -95,8 +89,7 @@ class HomeViewModel(
 ) : ViewModel() {
     private val sites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
     private val loader = HomeFeedLoader(
-        viewModelScope, dispatchers, siteRegistry, sites, preferencesRepository, blockedTermsRepository, tagDictionary,
-        BrowseFeedFiltering(mediaTagCacheRepository, dispatchers.io, tagDictionary),
+        viewModelScope, dispatchers, siteRegistry, sites, preferencesRepository,
     )
     private val positions = HomeBrowsePosition(viewModelScope, siteRegistry, sites, preferencesRepository, browsePositionRepository)
     private val showSiteSwitchTutorial = MutableStateFlow(false)
@@ -121,8 +114,7 @@ class HomeViewModel(
     val uiState = HomeFeedStateFlow(siteRegistry, sites, tagDictionary)
         .observe(
             preferencesRepository.settings, siteKeyFlow, loader.state, showSiteSwitchTutorial, positions.dismissedKey,
-            blockedTermsRepository, historyRepository, shelfRepository, browsePositionRepository,
-            mediaTagCacheRepository, tagDictionaryRepository,
+            historyRepository, shelfRepository, browsePositionRepository, tagDictionaryRepository,
         ).observeFeedRequests(siteKeyFlow, loader::loadIfNeeded, loader::stop)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0), HomeUiState())
 

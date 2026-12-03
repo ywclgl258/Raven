@@ -74,14 +74,11 @@ internal fun ExploreDestination(
 
     val filterLabels = uiState.exploreFilterLabels()
     val activeSite = uiState.activeSite
-    var dismissedLimitedNotice by rememberSaveable(activeSite?.id?.value.orEmpty()) { mutableStateOf(false) }
 
     val feedContent: @Composable () -> Unit = {
-        val onDismissLimited = { dismissedLimitedNotice = true }
         ExploreDiscoveryFeed(
             filters, feed, uiState, navigator, actionMessage, onDismissActionMessage,
-            safeCoverMode, onToggleSafeCoverMode, dismissedLimitedNotice, overlays, activeSite,
-            onDismissLimited, filterLabels,
+            safeCoverMode, onToggleSafeCoverMode, overlays, activeSite, filterLabels,
         )
     }
 

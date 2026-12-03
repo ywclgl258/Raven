@@ -5,12 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.model.ShelfWithSummary
-import com.raven.app.core.database.repository.BlockedTermsRepository
-import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
-import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
@@ -59,22 +56,17 @@ data class SiteFeedUiState(
     val paginationErrorMessage: String? = null,
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
-    val filteredOutCount: Int = 0,
-    val showLimitedTagBlockNotice: Boolean = false,
 )
 
 class SiteFeedViewModel(
     val route: RavenRoute.SiteFeed,
     siteRegistry: SiteRegistry,
     private val preferencesRepository: PreferencesRepository,
-    blockedTermsRepository: BlockedTermsRepository,
     historyRepository: HistoryRepository,
     shelfRepository: ShelfRepository,
     private val subscriptionRepository: SubscriptionRepository,
-    @Suppress("UNUSED_PARAMETER") browsePositionRepository: BrowsePositionRepository,
     dispatchers: AppDispatchers,
     private val tagDictionary: TagDictionary = TagDictionary.default,
-    mediaTagCacheRepository: MediaTagCacheRepository? = null,
     tagDictionaryRepository: TagDictionaryRepository? = null,
     favoriteRepository: FavoriteRepository? = null,
     downloadStateRepository: DownloadStateRepository? = null,
@@ -91,8 +83,7 @@ class SiteFeedViewModel(
     private val canSubscribe = querySlug != null && scope in setOf(SearchScope.TAG, SearchScope.AUTHOR, SearchScope.CHARACTER)
     private val supportsLanguage = plugin?.descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
     private val loader = SiteFeedLoader(
-        viewModelScope, dispatchers, siteId, plugin, requests, preferencesRepository, blockedTermsRepository,
-        BrowseFeedFiltering(mediaTagCacheRepository, dispatchers.io, tagDictionary), supportsLanguage,
+        viewModelScope, dispatchers, siteId, plugin, requests, preferencesRepository, supportsLanguage,
         initialPage = (route.page ?: 1).coerceAtLeast(1), selectedSort = selectedSort,
     )
     private val cards = BrowseCardController(
@@ -112,8 +103,8 @@ class SiteFeedViewModel(
 
     val uiState = SiteFeedStateFlow(route, siteId, plugin, scope, querySlug, canSubscribe, supportsLanguage, requests, tagDictionary)
         .observe(
-            preferencesRepository.settings, selectedSort, loader.state, blockedTermsRepository, historyRepository,
-            shelfRepository, subscriptionRepository, mediaTagCacheRepository, tagDictionaryRepository,
+            preferencesRepository.settings, selectedSort, loader.state, historyRepository,
+            shelfRepository, subscriptionRepository, tagDictionaryRepository,
         ).observeFeedRequests(
             combine(selectedSort, languageFlow, ::Pair).distinctUntilChanged(),
             loader::loadIfNeeded, loader::stop,

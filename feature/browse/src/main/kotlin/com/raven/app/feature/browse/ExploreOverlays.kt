@@ -13,7 +13,6 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.state.enumStateSaver
-import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
 
@@ -150,7 +149,7 @@ internal fun ExploreFilterSheetHost(
                 AdvancedSearchFilterSheet(
                     site = activeSite,
                     supportedFilters = uiState.supportedFilters,
-                    supportsExcludeTags = AdvancedFilterField.EXCLUDE_TAGS in uiState.supportedFilters,
+                    supportsExcludeTags = false,
                     supportsLanguageFilter = uiState.supportsLanguageFilter,
                     initialFilters = uiState.filter.advancedFilters,
                     initialLanguage = uiState.filter.language,

@@ -1,6 +1,5 @@
 package com.raven.app.feature.reader
 
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,12 +74,10 @@ internal fun GalleryTagSources(
 @Composable
 internal fun TagActionBottomSheet(
     state: TagActionState,
-    blockTagsGlobally: Boolean,
     onDismiss: () -> Unit,
     onSearchTag: (crossSite: Boolean) -> Unit,
     onCopyTag: (text: String) -> Unit,
     onToggleSubscription: () -> Unit,
-    onToggleBlocked: () -> Unit,
     onSaveCustomTranslation: (String) -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -123,22 +120,6 @@ internal fun TagActionBottomSheet(
                 modifier = Modifier.testTag("gallery_tag_edit_translation_row"),
             )
             GalleryTagTranslationEditor(onSaveCustomTranslation, isEditingTranslationState, editedChineseNameState)
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedRow(
-                title = when {
-                    state.isBlocked -> "取消屏蔽该标签"
-                    blockTagsGlobally -> "全局屏蔽该标签"
-                    else -> "在当前站点屏蔽该标签"
-                },
-                subtitle = when {
-                    state.isBlocked -> "当前已被过滤隐藏，点击立即解除屏蔽"
-                    blockTagsGlobally -> "屏蔽后将在全部站点同步生效并自动注入搜索排除"
-                    else -> "仅影响当前站点，不污染其他来源"
-                },
-                icon = RavenIcons.Outlined.Block,
-                destructive = !state.isBlocked,
-                onClick = onToggleBlocked,
-            )
         }
     }
 }

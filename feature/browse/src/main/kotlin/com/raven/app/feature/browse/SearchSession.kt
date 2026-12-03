@@ -1,10 +1,8 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.database.PrivateLibraryAccess
-import com.raven.app.core.database.repository.BlockedTermsRepository
-import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.model.FeedSort
@@ -25,9 +23,6 @@ internal class SearchSession(
     registry: SiteRegistry,
     private val preferences: PreferencesRepository,
     private val history: SearchHistoryRepository,
-    blockedTerms: BlockedTermsRepository,
-    dictionary: TagDictionary,
-    mediaTagCache: MediaTagCacheRepository?,
     private val privateLibrary: PrivateLibraryAccess?,
     private val sites: SearchSites,
 ) {
@@ -41,11 +36,10 @@ internal class SearchSession(
     private var generation = 0L
     private var submitJob: Job? = null
     val single = SingleSiteSearchRunner(
-        scope, dispatchers, registry, preferences, blockedTerms, dictionary,
-        inputState = { input.value }, currentGeneration = { generation }, mediaTagCache = mediaTagCache,
+        scope, dispatchers, registry, currentGeneration = { generation },
     )
     val cross = CrossSiteSearchRunner(
-        scope, dispatchers, registry, preferences, blockedTerms, dictionary,
+        scope, dispatchers, registry, preferences,
         inputState = { input.value }, currentGeneration = { generation },
     )
 
@@ -69,7 +63,8 @@ internal class SearchSession(
         val snapshot = input.value
         val mode = overrideMode ?: snapshot.mode
         val query = snapshot.query.trim()
-        if (mode == SearchMode.CROSS_SITE && query.isEmpty()) return
+        val terms = parseSearchTagExclusions(query)
+        if (mode == SearchMode.CROSS_SITE && terms.query.isEmpty()) return
         if (mode == SearchMode.SINGLE_SITE && query.isEmpty() && snapshot.advancedFilters.isEmpty) return
 
         input.update { it.copy(submittedQuery = query, crossSiteFilterSiteId = null) }
@@ -86,21 +81,22 @@ internal class SearchSession(
             val selectedCross = sites.selection(settings, allowed, overrideIds = overrideCrossSiteIds)
             val historySiteId = if (mode == SearchMode.CROSS_SITE) SiteId.GLOBAL else activeSiteId
             val incognito = if (mode == SearchMode.CROSS_SITE) settings.incognitoMode else settings.isIncognitoForSite(activeSiteId)
-            if (query.isNotEmpty() && !incognito) history.recordSearch(historySiteId, query, snapshot.scope)
+            val historyQuery = if (mode == SearchMode.CROSS_SITE) terms.query else query
+            if (historyQuery.isNotEmpty() && !incognito) history.recordSearch(historySiteId, historyQuery, snapshot.scope)
             ensureActive()
             if (submittedGeneration != generation) return@launch
 
             when (mode) {
                 SearchMode.SINGLE_SITE -> single.start(
                     targetSiteId = activeSiteId,
-                    query = query,
+                    terms = terms,
                     inputSnapshot = snapshot,
                     siteLanguage = settings.languageFor(activeSiteId),
                     generation = submittedGeneration,
                 )
                 SearchMode.CROSS_SITE -> cross.start(
                     targetSiteIds = selectedCross,
-                    query = query,
+                    query = terms.query,
                     requestedSort = snapshot.sort.takeUnless { it == FeedSort.DEFAULT } ?: FeedSort.RELEVANCE,
                     generation = submittedGeneration,
                 )

@@ -177,9 +177,6 @@ class SettingsDataStoreTest {
             assertEquals("2026.11", synced.tagDictReleaseTag)
             assertEquals(999_000L, synced.tagDictUpdatedAt)
 
-            settingsStore.setBlockTagsGlobally(false)
-            assertFalse(awaitItem().blockTagsGlobally)
-
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -207,7 +204,7 @@ class SettingsDataStoreTest {
         settingsStore.setStartupDefaultSiteId(SiteId.MANGACOPY)
         settingsStore.setUiSoundEffectsEnabled(false)
         settingsStore.setTagDictAutoSync(false)
-        settingsStore.setBlockTagsGlobally(false)
+        settingsStore.applyBackupSettings(mapOf(SettingsDataStore.KEY_BLOCK_TAGS_GLOBALLY to "false"), emptyMap())
         settingsStore.setDownloadSort("TITLE")
         settingsStore.setDownloadGroupMode("CUSTOM")
         settingsStore.setTagDictSyncState(etag = "etag-1", releaseTag = "r1", updatedAt = 1234L)

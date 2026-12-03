@@ -47,7 +47,6 @@ import com.raven.app.core.database.entity.TimeBookmarkEntity
 import com.raven.app.core.database.entity.UpdateInboxEntity
 import com.raven.app.core.database.entity.WatchProgressEntity
 import com.raven.app.core.database.repository.BackupDataRepository
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
@@ -678,11 +677,6 @@ internal class FakeDatabaseBundle(
         settingsDataStore = settingsDataStore,
         playbackPreferencesDao = playbackPreferencesDao,
         readerPreferencesDao = readerPreferencesDao,
-    )
-
-    val blockedTermsRepository = BlockedTermsRepository(
-        blockedTermDao = blockedTermDao,
-        transactionRunner = ImmediateTransactionRunner,
     )
 
     val tagDictionaryRepository = TagDictionaryRepository(

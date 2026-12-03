@@ -22,14 +22,12 @@ internal fun PlayerTagActionsDestination(
             ?: uiState.characters.firstOrNull(matchesTag)
             ?: uiState.categories.firstOrNull(matchesTag)
             ?: tagActions.tag,
-        blockTagsGlobally = uiState.blockTagsGlobally,
         onDismiss = overlay::dismiss,
         onOpenTagFeed = {
             overlay.dismiss()
             uiState.siteId?.let { navigator.openTagFeed(it, targetTag) }
         },
         onToggleFavorite = { viewModel.toggleTagFavorite(targetTag) },
-        onToggleBlocked = { viewModel.toggleTagBlocked(targetTag) },
         onSaveCustomTranslation = { chineseName ->
             viewModel.saveCustomTagTranslation(targetTag, chineseName)
         },

@@ -28,27 +28,15 @@ internal fun CinemaErrorState(
 @Composable
 internal fun CinemaEmptyState(
     actions: HomeFeedActions,
-    uiState: HomeUiState,
-    activeSite: SiteDescriptor,
-    navigator: BrowseNavigator,
     isAudioSite: Boolean,
 ) {
     CinemaStateFrame {
-        if (uiState.filteredOutCount > 0 && uiState.hasMore) {
-            FilteredEmptyWithMoreState(
-                filteredOutCount = uiState.filteredOutCount,
-                isLoadingMore = uiState.isLoadingMore,
-                onLoadNextPage = actions.onLoadNextPage,
-                onManageBlockedTerms = { navigator.openBlockedTerms(activeSite.id) },
-            )
-        } else {
-            RavenEmptyState(
-                title = if (isAudioSite) "暂无推荐音声" else "暂无推荐视频",
-                message = "当前筛选或屏蔽词过滤后暂无可展示内容，下拉可重新刷新。",
-                actionLabel = "重新加载",
-                onActionClick = actions.onRefresh,
-            )
-        }
+        RavenEmptyState(
+            title = if (isAudioSite) "暂无推荐音声" else "暂无推荐视频",
+            message = "下拉可重新刷新。",
+            actionLabel = "重新加载",
+            onActionClick = actions.onRefresh,
+        )
     }
 }
 

@@ -11,7 +11,6 @@ import com.raven.app.core.designsystem.component.RavenExpandableSection
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
-import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -100,35 +99,6 @@ internal fun LazyListScope.sitesGroup(
                 snackbarHostState = snackbarHost,
             )
 
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedRow(
-                title = "站点屏蔽词",
-                subtitle = activeSite?.let { "管理 ${it.displayName} 的标签与关键词屏蔽规则" }
-                    ?: "管理当前站点屏蔽词",
-                value = "${content.uiState.activeSiteBlockedTermsCount} 条",
-                icon = RavenIcons.Outlined.Block,
-                showChevron = true,
-                onClick = { content.navigator.openBlockedTerms(activeSiteId) },
-                modifier = Modifier.testTag("settings_blocked_terms_row"),
-            )
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedSwitchRow(
-                title = "启用屏蔽词过滤",
-                subtitle = "关闭后可临时查看全部条目，保留规则列表不丢失",
-                icon = RavenIcons.Outlined.VisibilityOff,
-                checked = content.uiState.settings.blockedTermsEnabled,
-                onCheckedChange = content.actions.onToggleBlockedTermsEnabled,
-                modifier = Modifier.testTag("settings_blocked_terms_enabled_switch"),
-            )
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedSwitchRow(
-                title = "长按屏蔽默认作用于全局",
-                subtitle = "开启后长按作品标签屏蔽会默认加入全局规则，否则仅对当前站点生效",
-                icon = RavenIcons.Outlined.Public,
-                checked = content.uiState.settings.blockTagsGlobally,
-                onCheckedChange = content.actions.onToggleBlockTagsGlobally,
-                modifier = Modifier.testTag("settings_block_tags_globally_switch"),
-            )
             RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
                 title = "网络诊断与镜像状态",

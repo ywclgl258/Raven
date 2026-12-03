@@ -51,7 +51,6 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
 
     override fun openSettings() = Unit
 
-    override fun openBlockedTerms(siteId: SiteId) = Unit
     override fun openTagDictionary() = Unit
     override fun openStorageHealth() = Unit
     override fun openLanSync() = Unit

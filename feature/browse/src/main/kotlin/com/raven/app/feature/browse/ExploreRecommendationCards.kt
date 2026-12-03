@@ -39,6 +39,11 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WeightedTagDisplay
 import kotlin.math.roundToInt
 
+private val recommendationWeightChoices = listOf(
+    LibraryTagPreference.DEFAULT to "恢复默认权重",
+    LibraryTagPreference.REDUCED to "降低权重",
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExploreTasteProfileCard(
@@ -70,13 +75,9 @@ internal fun ExploreTasteProfileCard(
             onDismissRequest = { selectedTag = null },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                LibraryTagPreference.entries.forEach { choice ->
+                recommendationWeightChoices.forEach { (choice, label) ->
                     RavenTextButton(
-                        text = when (choice) {
-                            LibraryTagPreference.DEFAULT -> "恢复默认权重"
-                            LibraryTagPreference.REDUCED -> "降低权重"
-                            LibraryTagPreference.BLOCKED -> "屏蔽此标签"
-                        },
+                        text = label,
                         onClick = {
                             onAdjust(entry.tag, choice)
                             selectedTag = null
@@ -159,8 +160,7 @@ internal fun ExploreRecommendationGridCard(
 
 internal fun WeightedTagDisplay.key(): String = "${tag.namespace}:${tag.slug.ifBlank { tag.label }}"
 
-internal fun LibraryTagPreference.label(weight: Float): String = when (this) {
-    LibraryTagPreference.DEFAULT -> "${(weight * 100).roundToInt()}%"
-    LibraryTagPreference.REDUCED -> "已降权 ${(weight * 100).roundToInt()}%"
-    LibraryTagPreference.BLOCKED -> "已屏蔽"
+internal fun LibraryTagPreference.label(weight: Float): String {
+    val percent = "${(weight * 100).roundToInt()}%"
+    return if (this == LibraryTagPreference.REDUCED) "已降权 $percent" else percent
 }

@@ -415,14 +415,6 @@ class SettingsDataStore(
         }
     }
 
-    suspend fun setBlockTagsGlobally(enabled: Boolean) {
-        dataStore.edit { prefs -> prefs[Keys.BLOCK_TAGS_GLOBALLY] = enabled }
-    }
-
-    suspend fun setBlockedTermsEnabled(enabled: Boolean) {
-        dataStore.edit { prefs -> prefs[Keys.BLOCKED_TERMS_ENABLED] = enabled }
-    }
-
     suspend fun setSubtitleFontScale(scale: Float) {
         val clamped = scale.coerceIn(AppSettings.MIN_SUBTITLE_FONT_SCALE, AppSettings.MAX_SUBTITLE_FONT_SCALE)
         dataStore.edit { prefs -> prefs[Keys.SUBTITLE_FONT_SCALE] = clamped }

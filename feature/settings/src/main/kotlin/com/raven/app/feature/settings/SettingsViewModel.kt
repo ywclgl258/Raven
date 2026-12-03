@@ -6,7 +6,6 @@ import coil3.ImageLoader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.playback.DownloadCaches
@@ -32,7 +31,6 @@ import kotlinx.coroutines.withContext
 /** Coordinates preferences and the state and actions of the settings hub. */
 class SettingsViewModel(
     private val preferencesRepository: PreferencesRepository,
-    blockedTermsRepository: BlockedTermsRepository,
     private val siteRegistry: SiteRegistry,
     galleryPageRepository: GalleryPageRepository,
     private val storageRootManager: StorageRootManager,
@@ -65,7 +63,6 @@ class SettingsViewModel(
     val uiState: StateFlow<SettingsUiState> = settingsUiState(
         scope = viewModelScope,
         preferences = preferencesRepository,
-        blockedTerms = blockedTermsRepository,
         sites = siteRegistry,
         networkMonitor = networkMonitor,
         appInfo = appInfo,
@@ -113,8 +110,6 @@ class SettingsViewModel(
     }
     fun setStreamCacheEnabled(enabled: Boolean) = writePreference { setStreamCacheEnabled(enabled) }
     fun setSeekCacheEnabled(enabled: Boolean) = writePreference { setSeekCacheEnabled(enabled) }
-    fun setBlockedTermsEnabled(enabled: Boolean) = writePreference { setBlockedTermsEnabled(enabled) }
-    fun setBlockTagsGlobally(enabled: Boolean) = writePreference { setBlockTagsGlobally(enabled) }
     fun setAutoplayVideo(enabled: Boolean) = writePreference { setAutoplayVideo(enabled) }
     fun setBackgroundAudioPlayback(enabled: Boolean) = writePreference { setBackgroundAudioPlayback(enabled) }
     fun setReaderTapZonesEnabled(enabled: Boolean) = writePreference { setReaderTapZonesEnabled(enabled) }

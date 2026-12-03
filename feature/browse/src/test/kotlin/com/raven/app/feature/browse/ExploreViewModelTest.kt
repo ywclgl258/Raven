@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import app.cash.turbine.test
+import com.raven.app.core.database.model.ExploreFilterState
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
@@ -93,10 +94,8 @@ class ExploreViewModelTest {
             val vm = ExploreViewModel(
                 siteRegistry = SiteRegistry(listOf(r34Plugin, ehPlugin)),
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
-                browsePositionRepository = harness.browsePositionRepository,
                 dispatchers = harness.dispatchers,
             )
 
@@ -148,10 +147,10 @@ class ExploreViewModelTest {
         }
 
     @Test
-    fun `cursor pagination preserves page 1 on page 2 error and succeeds on retry`() =
+    fun `cursor pagination advances through duplicate results and retries the failed request`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
-            var failPage2 = true
+            var failPage4 = true
 
             val ehPlugin = FakeSitePlugin(
                 descriptor = SiteDescriptor(
@@ -173,11 +172,16 @@ class ExploreViewModelTest {
                             nextCursor = "cursor_abc",
                             hasMore = true,
                         )
-                        else -> {
-                            if (failPage2) {
-                                throw SiteException.Network("Timeout on page 2", siteId = SiteId.R34V)
+                        2 -> FeedPage(
+                            items = listOf(sampleMediaItem(SiteId.R34V, "g2", MediaKind.COMIC)),
+                            nextPage = 4,
+                            nextCursor = "cursor_def",
+                            hasMore = true,
+                        )
+                        4 -> {
+                            if (failPage4) {
+                                throw SiteException.Network("Timeout on page 4", siteId = SiteId.R34V)
                             }
-                            assertEquals("cursor_abc", req.cursor)
                             FeedPage(
                                 items = listOf(
                                     sampleMediaItem(SiteId.R34V, "g2", MediaKind.COMIC), // duplicate
@@ -188,6 +192,7 @@ class ExploreViewModelTest {
                                 hasMore = false,
                             )
                         }
+                        else -> error("Unexpected request page ${req.page}")
                     }
                 },
             )
@@ -195,10 +200,8 @@ class ExploreViewModelTest {
             val vm = ExploreViewModel(
                 siteRegistry = SiteRegistry(listOf(ehPlugin)),
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
-                browsePositionRepository = harness.browsePositionRepository,
                 dispatchers = harness.dispatchers,
             )
 
@@ -208,22 +211,29 @@ class ExploreViewModelTest {
                 assertEquals(listOf("g1", "g2"), p1.items.map { it.id })
                 assertTrue(p1.hasMore)
 
-                // Trigger page 2 failure
                 vm.loadNextPage()
                 advanceUntilIdle()
                 val afterErr = expectMostRecentItem()
                 assertEquals(listOf("g1", "g2"), afterErr.items.map { it.id })
-                assertEquals("Timeout on page 2", afterErr.paginationErrorMessage)
+                assertEquals("Timeout on page 4", afterErr.paginationErrorMessage)
+                assertEquals(2, afterErr.currentPage)
+                assertEquals(
+                    listOf(1 to null, 2 to "cursor_abc", 4 to "cursor_def"),
+                    ehPlugin.feedRequests.map { it.page to it.cursor },
+                )
                 assertTrue(afterErr.hasMore)
 
-                // Retry page 2 -> succeeds & deduplicates g2
-                failPage2 = false
+                failPage4 = false
                 vm.loadNextPage()
                 advanceUntilIdle()
-                val p2 = expectMostRecentItem()
-                assertNull(p2.paginationErrorMessage)
-                assertEquals(listOf("g1", "g2", "g3"), p2.items.map { it.id })
-                assertFalse(p2.hasMore)
+                val retried = expectMostRecentItem()
+                assertNull(retried.paginationErrorMessage)
+                assertEquals(listOf("g1", "g2", "g3"), retried.items.map { it.id })
+                assertEquals(4, retried.currentPage)
+                assertFalse(retried.hasMore)
+                val request = ehPlugin.feedRequests.last()
+                assertEquals(4, request.page)
+                assertEquals("cursor_def", request.cursor)
 
                 cancelAndIgnoreRemainingEvents()
             }
@@ -274,10 +284,8 @@ class ExploreViewModelTest {
             val vm = ExploreViewModel(
                 siteRegistry = SiteRegistry(listOf(hanime, r34, nhentai)),
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
-                browsePositionRepository = harness.browsePositionRepository,
                 dispatchers = harness.dispatchers,
             )
 
@@ -320,6 +328,10 @@ class ExploreViewModelTest {
     fun `advanced and date filters persist, filter items, reset, and expose requested default section`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+            harness.preferencesRepository.setSiteExploreFilter(
+                SiteId.R34V,
+                ExploreFilterState(advancedFilters = AdvancedSearchFilters(excludeTags = listOf("legacy"))),
+            )
             val sections = listOf(
                 SiteSectionSpec(id = "latest", title = "最新更新", defaultSort = FeedSort.NEWEST),
                 SiteSectionSpec(id = "popular", title = "热门视频", defaultSort = FeedSort.VIEWS),
@@ -339,6 +351,7 @@ class ExploreViewModelTest {
                     sections = sections,
                     supportedFilters = setOf(
                         AdvancedFilterField.INCLUDE_TAGS,
+                        AdvancedFilterField.EXCLUDE_TAGS,
                         AdvancedFilterField.CATEGORY,
                         AdvancedFilterField.PAGES,
                     ),
@@ -367,10 +380,8 @@ class ExploreViewModelTest {
             val vm = ExploreViewModel(
                 siteRegistry = SiteRegistry(listOf(plugin)),
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
-                browsePositionRepository = harness.browsePositionRepository,
                 dispatchers = harness.dispatchers,
             )
 
@@ -378,6 +389,9 @@ class ExploreViewModelTest {
                 advanceUntilIdle()
                 val initial = expectMostRecentItem()
                 assertTrue(initial.supportsAdvancedFilters)
+                assertFalse(AdvancedFilterField.EXCLUDE_TAGS in initial.supportedFilters)
+                assertFalse(initial.hasActiveFilter)
+                assertTrue(plugin.feedRequests.single().advancedFilters.isEmpty)
                 assertEquals("latest", initial.requestedSectionSpec?.id)
                 assertEquals("最新更新", initial.requestedSectionSpec?.title)
                 assertNull(initial.selectedSectionSpec)
@@ -389,7 +403,7 @@ class ExploreViewModelTest {
                     publishedFrom = "2024-01-01",
                     publishedTo = "2024-12-31",
                 )
-                vm.applyAdvancedFilters(filters, ComicLanguage.CHINESE)
+                vm.applyAdvancedFilters(filters.copy(excludeTags = listOf("unsupported")), ComicLanguage.CHINESE)
                 advanceUntilIdle()
                 val advanced = expectMostRecentItem()
                 assertEquals(filters, advanced.filter.advancedFilters)

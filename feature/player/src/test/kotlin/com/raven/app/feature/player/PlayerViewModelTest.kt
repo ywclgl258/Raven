@@ -765,7 +765,7 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun watchLaterFavoriteDownloadAndTagBlockReactivelyFilterRelated() = runTest {
+    fun watchLaterFavoriteDownloadAndTagSubscriptionUpdatePlayerState() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val (registry, _) = buildRegistry()
         val vm = harness.createViewModel(
@@ -792,17 +792,13 @@ class PlayerViewModelTest {
             assertTrue(updated.isLiked)
             assertEquals(1, harness.offlinePort.enqueuedVideos.size)
 
-            // Subscribe & block tag "spoiler" -> matching related item disappears reactively
             val spoilerTag = updated.tags.first { it.tag.slug == "spoiler" }.tag
             vm.toggleTagSubscription(spoilerTag)
-            vm.toggleTagBlocked(spoilerTag)
             advanceUntilIdle()
 
-            val filtered = expectMostRecentItem()
-            val updatedSpoiler = filtered.tags.first { it.tag.slug == "spoiler" }
-            assertTrue(updatedSpoiler.isSubscribed)
-            assertTrue(updatedSpoiler.isBlocked)
-            assertEquals(listOf("rel-clean"), filtered.relatedItems.map { it.id })
+            val subscribed = expectMostRecentItem()
+            assertTrue(subscribed.tags.first { it.tag.slug == "spoiler" }.isSubscribed)
+            assertEquals(updated.relatedItems, subscribed.relatedItems)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -913,7 +909,7 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun cachesDetailTagsFiltersRelatedByGlobalBilingualAndCachedTagsAndUpdatesCustomTranslationLive() = runTest {
+    fun cachesDetailTagsUsesCachedTagsForRankingAndUpdatesCustomTranslationLive() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val (registry, _) = buildRegistry(
             r34vDetailHandler = { url ->
@@ -929,19 +925,18 @@ class PlayerViewModelTest {
                         sampleVideoItem(SiteId.R34V, "rel-clean", title = "Clean Related"),
                         sampleVideoItem(
                             SiteId.R34V,
-                            "rel-bilingual",
+                            "rel-tagged",
                             title = "Spoiler Related",
                             tags = listOf(TagRef(slug = "spoiler", label = "spoiler")),
                         ),
-                        // No inline tags on related card, but MediaTagCacheRepository has "spoiler"
-                        sampleVideoItem(SiteId.R34V, "rel-cached-blocked", title = "Neutral Title"),
+                        sampleVideoItem(SiteId.R34V, "rel-cached", title = "Neutral Title"),
                     ),
                 )
             },
         )
         harness.mediaTagCacheRepository.upsertTags(
             siteId = SiteId.R34V,
-            mediaId = "rel-cached-blocked",
+            mediaId = "rel-cached",
             tags = listOf(TagRef(slug = "spoiler", label = "spoiler")),
         )
 
@@ -953,39 +948,21 @@ class PlayerViewModelTest {
         vm.uiState.test {
             advanceUntilIdle()
             val initial = expectMostRecentItem()
-            assertEquals(3, initial.relatedItems.size)
+            val rankedIds = initial.relatedItems.map { it.id }
+            assertEquals(setOf("rel-tagged", "rel-cached"), rankedIds.take(2).toSet())
+            assertEquals("rel-clean", rankedIds.last())
 
             // Detail tags cached in MediaTagCacheRepository
             val cached = harness.mediaTagCacheRepository.getTags(SiteId.R34V, "v-cache")
             assertTrue(cached.any { it.slug == "blonde" })
             assertTrue(cached.any { it.slug == "spoiler" })
 
-            // Global Chinese block ("剧透" -> "spoiler") filters BOTH direct-tagged AND cached-tag related videos!
-            harness.blockedTermsRepository.addTerm(SiteId.GLOBAL, "剧透")
-            advanceUntilIdle()
-            val afterGlobalBlock = expectMostRecentItem()
-            assertEquals(listOf("rel-clean"), afterGlobalBlock.relatedItems.map { it.id })
-            assertTrue(afterGlobalBlock.tags.first { it.tag.slug == "spoiler" }.isBlocked)
-
             // Custom Chinese translation edit refreshes UI tags immediately
-            val blondeTag = afterGlobalBlock.tags.first { it.tag.slug == "blonde" }.tag
+            val blondeTag = initial.tags.first { it.tag.slug == "blonde" }.tag
             vm.saveCustomTagTranslation(blondeTag, "浅金长发")
             advanceUntilIdle()
             val afterRename = expectMostRecentItem()
             assertEquals("浅金长发", afterRename.tags.first { it.tag.slug == "blonde" }.displayLabel)
-
-            // Unblocking removes global term cleanly, then blocking with blockTagsGlobally=false writes per-site
-            val spoilerTag = afterRename.tags.first { it.tag.slug == "spoiler" }.tag
-            vm.toggleTagBlocked(spoilerTag)
-            advanceUntilIdle()
-            assertFalse(expectMostRecentItem().tags.first { it.tag.slug == "spoiler" }.isBlocked)
-
-            harness.preferencesRepository.setBlockTagsGlobally(false)
-            vm.toggleTagBlocked(spoilerTag)
-            advanceUntilIdle()
-            val allBlocked = harness.blockedTermDao.getAll()
-            assertTrue(allBlocked.any { it.siteId == SiteId.R34V.value && it.term == "spoiler" })
-            assertFalse(allBlocked.any { it.siteId == SiteId.GLOBAL.value && it.term == "spoiler" })
             cancelAndIgnoreRemainingEvents()
         }
     }

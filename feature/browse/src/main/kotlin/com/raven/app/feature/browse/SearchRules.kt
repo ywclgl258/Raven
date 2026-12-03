@@ -1,15 +1,12 @@
 package com.raven.app.feature.browse
 
-import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.common.MediaDateParser
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SearchScope
-import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SearchSource
-import com.raven.app.core.sitespi.SitePlugin
 
 /**
  * Pure search rules shared by [SearchViewModel] and its collaborators.
@@ -37,34 +34,16 @@ internal fun interleaveCrossSiteBuckets(buckets: List<CrossSiteBucketState>): Li
     return result
 }
 
-/**
- * Injects blocked terms into a plugin server-side `excludeTags` filter when that plugin supports it.
- * Plugins without exclude support (or with no blocked terms) get the untouched baseline filters.
- */
-internal fun serverExcludeFiltersFor(
-    plugin: SitePlugin,
-    baseFilters: AdvancedSearchFilters,
-    effectiveBlockedTerms: Collection<String>,
-    tagDictionary: TagDictionary,
-    blockedTermsEnabled: Boolean = true,
-): AdvancedSearchFilters {
-    if (!blockedTermsEnabled || effectiveBlockedTerms.isEmpty()) return baseFilters
-    val searchSource = plugin.searchSource ?: return baseFilters
-    val supportsExclude = plugin.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS) ||
-        searchSource.supportsExcludeTags ||
-        AdvancedFilterField.EXCLUDE_TAGS in searchSource.supportedFilters
-    if (!supportsExclude) return baseFilters
-    val merged = SearchViewModel.mergeBlockedExcludeTags(
-        existingExcludeTags = baseFilters.excludeTags,
-        effectiveBlockedTerms = effectiveBlockedTerms,
-        tagDictionary = tagDictionary,
-    )
-    return if (merged == baseFilters.excludeTags) {
-        baseFilters
-    } else {
-        baseFilters.copy(excludeTags = merged)
-    }
+internal fun SearchSource?.resolveSearchScope(requested: SearchScope): SearchScope {
+    val scopes = this?.supportedScopes.orEmpty()
+    return if (requested in scopes) requested else scopes.minByOrNull { it.ordinal } ?: SearchScope.ALL
 }
+
+internal fun AdvancedSearchFilters.withExcludeTagSupport(supported: Boolean): AdvancedSearchFilters =
+    if (supported || excludeTags.isEmpty()) this else copy(excludeTags = emptyList())
+
+internal fun MediaItem.matchesSearchDate(filters: AdvancedSearchFilters): Boolean =
+    MediaDateParser.matchesDateRange(dateLabel, filters.publishedFrom, filters.publishedTo)
 
 /**
  * Determines whether a search result page represents directory jump entries rather than normal

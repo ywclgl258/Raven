@@ -1,11 +1,7 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.ContentFilter
-import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.FavoriteRepository
-import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.model.AuthorRef
@@ -16,16 +12,9 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TagSubscription
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/**
- * Tag / author long-press action sheet: opens the sheet with the current favorite, subscription
- * and block state, and toggles those three relationships plus custom Chinese translations.
- *
- * Extracted from [GalleryDetailViewModel]; the ViewModel keeps thin delegating entry points so its
- * public API (and Compose call sites) stay unchanged.
- */
+/** Manages the gallery's tag and author sheets, favorites, subscriptions, and custom translations. */
 internal class GalleryTagActionController(
     private val siteId: SiteId,
     private val scope: CoroutineScope,
@@ -33,10 +22,7 @@ internal class GalleryTagActionController(
     private val clock: () -> Long,
     private val favorites: FavoriteRepository,
     private val subscriptions: SubscriptionRepository,
-    private val preferences: PreferencesRepository,
-    private val blockedTerms: BlockedTermsRepository,
     private val tagDictionaryRepository: TagDictionaryRepository?,
-    private val dictionary: TagDictionary,
     private val state: () -> GalleryDetailUiState,
     private val update: ((GalleryDetailUiState) -> GalleryDetailUiState) -> Unit,
     private val snackbar: (String) -> Unit,
@@ -53,7 +39,6 @@ internal class GalleryTagActionController(
                     translatedLabel = label(tag),
                     isFavorited = normSlug in snapshot.favoritedTagSlugs,
                     isSubscribed = normSlug in snapshot.subscribedTagSlugs,
-                    isBlocked = tagMatchesBlockedTerms(tag, snapshot.blockedTerms, dictionary),
                 ),
                 authorAction = null,
             )
@@ -105,35 +90,6 @@ internal class GalleryTagActionController(
                 ),
             )
             snackbar(if (subscribed) "已订阅标签「$display」" else "已取消订阅标签「$display」")
-        }
-    }
-
-    fun toggleBlocked(tag: TagRef) {
-        scope.launch(dispatchers.io) {
-            val display = label(tag)
-            val term = tag.slug.trim().ifBlank { tag.label.trim() }
-            if (term.isEmpty()) return@launch
-            val settings = preferences.currentSettings()
-            val primaryScope = if (settings.blockTagsGlobally) SiteId.GLOBAL else siteId
-            val normalized = ContentFilter.normalizeTerm(term)
-            val globalTerms = blockedTerms.observeGlobalTerms().first()
-            val siteTerms = blockedTerms.observeTermsBySite(siteId).first()
-            val matchingGlobal = globalTerms.filter { tagMatchesBlockedTerm(tag, it, dictionary) }
-            val matchingSite = siteTerms.filter { tagMatchesBlockedTerm(tag, it, dictionary) }
-            val nowBlocked = if (matchingGlobal.isNotEmpty() || matchingSite.isNotEmpty()) {
-                matchingGlobal.forEach { blockedTerms.removeTerm(SiteId.GLOBAL, it) }
-                matchingSite.forEach { blockedTerms.removeTerm(siteId, it) }
-                false
-            } else {
-                blockedTerms.addTerm(primaryScope, normalized)
-                true
-            }
-            val message = when {
-                !nowBlocked -> "已取消屏蔽「$display」"
-                settings.blockTagsGlobally -> "已全局屏蔽「$display」"
-                else -> "已在当前站点屏蔽「$display」"
-            }
-            snackbar(message)
         }
     }
 

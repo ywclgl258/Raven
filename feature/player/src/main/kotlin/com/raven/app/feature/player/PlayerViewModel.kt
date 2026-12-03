@@ -187,7 +187,6 @@ class PlayerViewModel internal constructor(
     fun toggleLike() = library.toggleLike()
     fun toggleTagSubscription(tag: TagRef) = library.toggleTagSubscription(tag)
     fun toggleTagFavorite(tag: TagRef) = library.toggleTagFavorite(tag)
-    fun toggleTagBlocked(tag: TagRef) = library.toggleTagBlocked(tag)
     fun saveCustomTagTranslation(tag: TagRef, chineseName: String) = library.saveCustomTagTranslation(tag, chineseName)
     fun addTimeBookmark(
         label: String,

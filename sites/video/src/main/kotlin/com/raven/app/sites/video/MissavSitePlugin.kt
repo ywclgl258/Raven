@@ -61,24 +61,16 @@ class MissavSitePlugin(
     )
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
-
-        override suspend fun loadHome(
-            language: ComicLanguage,
-            excludeTags: List<String>,
-        ): HomeFeed = coroutineScope {
-            val filters = VideoSiteSupport.filtersWithExcludeTags(excludeTags)
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
             val newRequest = FeedRequest(
                 siteId = SiteId.MISSAV,
                 section = "new",
                 sort = FeedSort.NEWEST,
-                advancedFilters = filters,
             )
             val popularRequest = FeedRequest(
                 siteId = SiteId.MISSAV,
                 section = "popular",
                 sort = FeedSort.POPULAR,
-                advancedFilters = filters,
             )
             val newDeferred = async { loadFeed(newRequest) }
             val popularDeferred = async { suspendRunCatching { loadFeed(popularRequest) }.getOrNull() }
@@ -116,7 +108,6 @@ class MissavSitePlugin(
                 filters = request.advancedFilters,
                 filterDuration = true,
                 filterRating = false,
-                filterExcludeTags = true,
                 filterDateRange = true,
             )
             val current = request.page.coerceAtLeast(1)

@@ -2,7 +2,9 @@ package com.raven.app.feature.library
 
 import app.cash.turbine.test
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -12,7 +14,6 @@ import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.sitespi.SitePlugin
@@ -164,7 +165,6 @@ class SubscriptionsViewModelTest {
             localRootDir = tempFolder.newFolder("sub1"),
             plugins = listOf(r34vPlugin),
         )
-        harness.blockedTermsRepository.addTerm(SiteId.R34V, "forbidden")
 
         harness.subscriptionRepository.subscribe(
             TagSubscription(
@@ -188,7 +188,6 @@ class SubscriptionsViewModelTest {
         val vm = SubscriptionsViewModel(
             initialSiteId = null,
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             preferencesRepository = harness.preferencesRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
@@ -207,11 +206,10 @@ class SubscriptionsViewModelTest {
             assertEquals(0, afterBaseline.unreadCount)
             assertEquals(2, afterBaseline.refreshProgress.baselinedSourceCount)
 
-            // Publish new items (including a blocked item that must be filtered out)
+            // The next refresh contains both old and new items.
             harness.nowMs += 60_000L
             tagResponses["cyberpunk"] = listOf(
                 sampleMedia(SiteId.R34V, "v3", title = "Cyberpunk Episode 3"),
-                sampleMedia(SiteId.R34V, "v-blocked", title = "Cyberpunk forbidden clip"),
                 sampleMedia(SiteId.R34V, "v2", title = "Cyberpunk Episode 2"),
             )
             tagResponses["mecha"] = listOf(
@@ -300,7 +298,6 @@ class SubscriptionsViewModelTest {
         val vm = SubscriptionsViewModel(
             initialSiteId = SiteId.NHENTAI,
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             preferencesRepository = harness.preferencesRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
@@ -324,67 +321,53 @@ class SubscriptionsViewModelTest {
     }
 
     @Test
-    fun `filters subscription feeds and live inbox using global bilingual and cached media tags`() = runTest {
-        val plugin = FakeLibrarySitePlugin(
-            descriptor = SiteDescriptor(
-                id = SiteId.R34V,
-                displayName = "Rule34Video",
-                shortName = "R34V",
-                primaryKind = MediaKind.VIDEO,
-                defaultHost = "rule34video.com",
-            ),
-            searchHandler = {
-                FeedPage(
-                    items = listOf(
-                        sampleMedia(SiteId.R34V, "clean-item", title = "Clean Episode"),
-                        sampleMedia(SiteId.R34V, "cached-tentacle", title = "Innocent Episode"),
-                    ),
-                )
-            },
-        )
-        val harness = LibraryTestHarness(
-            dispatcher = mainRule.dispatcher,
-            localRootDir = tempFolder.newFolder("sub-block"),
-            plugins = listOf(plugin),
-        )
-        // Global Chinese block ("触手" -> "tentacles") + MediaTagCacheRepository tag on untagged card
-        harness.blockedTermsRepository.addTerm(SiteId.GLOBAL, "触手")
-        harness.mediaTagCacheRepository.upsertTags(
-            siteId = SiteId.R34V,
-            mediaId = "cached-tentacle",
-            tags = listOf(TagRef(slug = "tentacles", label = "tentacles")),
-        )
-        harness.subscriptionRepository.subscribe(
-            TagSubscription(
-                siteId = SiteId.R34V,
-                slug = "anime",
-                label = "动漫",
-                url = "https://rule34video.com/tags/anime/",
-                scope = SearchScope.TAG,
+    fun `saved search refresh only sends exclusions for a supported single site scope`() = runTest {
+        val requests = mutableListOf<FeedRequest>()
+        val primary = SiteId.R34V
+        val secondary = SiteId.IWARA
+        val plugins = listOf(primary, secondary).map { siteId ->
+            FakeLibrarySitePlugin(
+                descriptor = SiteDescriptor(siteId, siteId.value, primaryKind = MediaKind.VIDEO, defaultHost = "fixture.test"),
+                feedHandler = { error("The saved searches should use native search") },
+                searchHandler = { request ->
+                    requests += request
+                    FeedPage(items = emptyList())
+                },
+                nativeExcludeScopes = setOf(SearchScope.ALL),
+            )
+        }
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder(), plugins = plugins)
+        val filters = AdvancedSearchFilters(includeTags = listOf("included"), excludeTags = listOf("structured"))
+        val searches = listOf(
+            SavedSearch("native", "Native", query = "-\"inline tag\"", siteIds = listOf(primary), filters = filters),
+            SavedSearch("cross", "Cross-site", query = "term -inline", siteIds = listOf(primary, secondary), filters = filters),
+            SavedSearch(
+                "unsupported", "Unsupported scope", query = "term -inline", scope = SearchScope.TAG,
+                siteIds = listOf(primary), filters = filters,
             ),
         )
-
-        val vm = SubscriptionsViewModel(
-            initialSiteId = null,
+        searches.forEach { harness.subscriptionRepository.saveSavedSearch(it) }
+        val runner = SubscriptionSyncRunner(
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             preferencesRepository = harness.preferencesRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
             clockMs = harness.clock,
-            tagDictionary = harness.runtimeDictionary,
-            mediaTagCacheRepository = harness.mediaTagCacheRepository,
         )
 
-        vm.uiState.test {
-            awaitItem()
-            advanceUntilIdle()
-            vm.refreshAllUpdates()
-            advanceUntilIdle()
-            val afterRefresh = expectMostRecentItem()
-            assertEquals(listOf("clean-item"), afterRefresh.aggregatedTagFeed.map { it.item.id })
-            cancelAndIgnoreRemainingEvents()
-        }
+        val summary = runner.syncAll(includeTags = false)
+
+        assertEquals(3, summary.baselinedSourceCount)
+        assertEquals(4, requests.size)
+        val native = requests.single { it.query == null }
+        assertEquals(primary to SearchScope.ALL, native.siteId to native.scope)
+        assertEquals(filters.copy(excludeTags = listOf("structured", "inline tag")), native.advancedFilters)
+        val otherRequests = requests.filter { it.query == "term" }
+        assertEquals(
+            setOf(primary to SearchScope.ALL, secondary to SearchScope.ALL, primary to SearchScope.TAG),
+            otherRequests.map { it.siteId to it.scope }.toSet(),
+        )
+        assertTrue(otherRequests.all { it.advancedFilters == filters.copy(excludeTags = emptyList()) })
     }
 
     @Test
@@ -740,7 +723,6 @@ class SubscriptionsViewModelTest {
         )
         val runner = SubscriptionSyncRunner(
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             preferencesRepository = harness.preferencesRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
@@ -782,7 +764,6 @@ class SubscriptionsViewModelTest {
         )
         val runner = SubscriptionSyncRunner(
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             preferencesRepository = harness.preferencesRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
@@ -836,7 +817,6 @@ class SubscriptionsViewModelTest {
         val vm = SubscriptionsViewModel(
             initialSiteId = null,
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             preferencesRepository = harness.preferencesRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
@@ -904,12 +884,10 @@ class SubscriptionsViewModelTest {
     ): SubscriptionsViewModel = SubscriptionsViewModel(
         initialSiteId = initialSiteId,
         subscriptionRepository = harness.subscriptionRepository,
-        blockedTermsRepository = harness.blockedTermsRepository,
         preferencesRepository = harness.preferencesRepository,
         siteRegistry = harness.siteRegistry,
         dispatchers = harness.dispatchers,
         clockMs = harness.clock,
-        mediaTagCacheRepository = harness.mediaTagCacheRepository,
     )
     @Test
     fun `invalid group selections keep the editor open with an inline error`() = runTest {
@@ -951,7 +929,6 @@ class SubscriptionsViewModelTest {
         var shouldFail = true
         val runner = object : SubscriptionSyncRunner(
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             preferencesRepository = harness.preferencesRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
@@ -975,14 +952,11 @@ class SubscriptionsViewModelTest {
         val vm = SubscriptionsViewModel(
             initialSiteId = null,
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             preferencesRepository = harness.preferencesRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
             syncRunner = runner,
             clockMs = harness.clock,
-            tagDictionary = harness.runtimeDictionary,
-            mediaTagCacheRepository = harness.mediaTagCacheRepository,
         )
 
         vm.uiState.test {
@@ -1035,7 +1009,6 @@ class SubscriptionsViewModelTest {
 
         val firstRunner = SubscriptionSyncRunner(
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             preferencesRepository = harness.preferencesRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
@@ -1050,7 +1023,6 @@ class SubscriptionsViewModelTest {
         feed += sampleMedia(SiteId.R34V, "post-restart-1", title = "After Restart Hit")
         val restartedRunner = SubscriptionSyncRunner(
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             preferencesRepository = harness.preferencesRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
@@ -1137,7 +1109,6 @@ class SubscriptionsViewModelTest {
         )
         val runner = SubscriptionSyncRunner(
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             preferencesRepository = harness.preferencesRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
@@ -1211,7 +1182,6 @@ class SubscriptionsViewModelTest {
         val vm = SubscriptionsViewModel(
             initialSiteId = null,
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             preferencesRepository = harness.preferencesRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,

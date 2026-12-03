@@ -1,37 +1,11 @@
 package com.raven.app.feature.browse
 
-import com.raven.app.core.common.log.RavenLog
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.SiteId
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
-
-internal suspend fun BlockedTermsRepository.feedBlockedTerms(
-    siteId: SiteId,
-    enabled: Boolean,
-    io: CoroutineDispatcher,
-): List<String> = if (enabled) {
-    withContext(io) {
-        try {
-            observeEffectiveTermsBySite(siteId).first()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            RavenLog.w("BrowseFeed", "Blocked terms unavailable (${failure.javaClass.simpleName})")
-            emptyList()
-        }
-    }
-} else {
-    emptyList()
-}
 
 /** Tracks progress so a failed append can still publish pages that were already fetched. */
 internal class BrowseFeedPaging(
@@ -56,7 +30,6 @@ internal class BrowseFeedPaging(
 
     private suspend fun advance(
         allowEmptyBaseline: Boolean,
-        beforeCommit: suspend (List<MediaItem>) -> Unit = {},
         fetch: suspend (Int, String?) -> FeedPage,
     ): FeedPage {
         val requestedPage = nextPage ?: (page + 1)
@@ -64,7 +37,6 @@ internal class BrowseFeedPaging(
         val merged = mergeUniqueMediaItems(items, result.items)
         val progressed = (allowEmptyBaseline && items.isEmpty()) || merged.size > items.size ||
             (result.nextCursor != null && result.nextCursor != cursor)
-        beforeCommit(merged)
         items = merged
         page = requestedPage
         nextPage = result.nextPage
@@ -76,44 +48,22 @@ internal class BrowseFeedPaging(
 
     suspend fun loadFirstVisible(
         fetch: suspend (Int, String?) -> FeedPage,
-        isVisible: suspend (List<MediaItem>) -> Boolean,
+        isVisible: (List<MediaItem>) -> Boolean = { it.isNotEmpty() },
     ) {
         repeat(MAX_AUTO_SKIP_FILTERED_PAGES + 1) {
             advance(allowEmptyBaseline = true, fetch = fetch)
-            val visible = isVisible(items)
-            if (items.isEmpty() || visible || !hasMore) return
-        }
-    }
-
-    suspend fun skipHiddenHomePages(
-        fetch: suspend (Int, String?) -> FeedPage,
-        isVisible: suspend (List<MediaItem>) -> Boolean,
-    ) {
-        repeat(MAX_AUTO_SKIP_FILTERED_PAGES) {
             if (items.isEmpty() || !hasMore || isVisible(items)) return
-            advance(allowEmptyBaseline = false, fetch = fetch)
         }
     }
 
     suspend fun append(
         fetch: suspend (Int, String?) -> FeedPage,
-        countVisible: suspend (List<MediaItem>, List<MediaItem>?) -> Pair<Int, Int>,
+        countVisible: (List<MediaItem>) -> Int = { it.size },
     ) {
-        var initialCount: Int? = null
+        val initialCount = countVisible(items)
         repeat(MAX_AUTO_SKIP_FILTERED_PAGES + 1) {
-            val baseline = items.takeIf { initialCount == null }
-            var didGainVisibleItems = false
-            val result = advance(
-                allowEmptyBaseline = false,
-                fetch = fetch,
-                beforeCommit = { merged ->
-                    val (before, after) = countVisible(merged, baseline)
-                    val startingCount = initialCount ?: before
-                    initialCount = startingCount
-                    didGainVisibleItems = after > startingCount
-                },
-            )
-            if (result.items.isEmpty() || didGainVisibleItems || !hasMore) return
+            val result = advance(allowEmptyBaseline = false, fetch = fetch)
+            if (result.items.isEmpty() || !hasMore || countVisible(items) > initialCount) return
         }
     }
 }

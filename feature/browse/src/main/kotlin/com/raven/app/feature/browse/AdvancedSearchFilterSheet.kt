@@ -6,14 +6,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -35,6 +32,7 @@ import com.raven.app.core.model.SiteDescriptor
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun AdvancedFilterDraft.FilterActions(
+    supportsExcludeTags: Boolean,
     onApply: (AdvancedSearchFilters, ComicLanguage) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -56,7 +54,7 @@ internal fun AdvancedFilterDraft.FilterActions(
                 text = "应用筛选",
                 enabled = dateValidation.canApply,
                 onClick = {
-                    onApply(filters(dateValidation), selectedLanguage)
+                    onApply(filters(dateValidation).withExcludeTagSupport(supportsExcludeTags), selectedLanguage)
                     onDismiss()
                 },
                 modifier = buttonModifier.testTag("advanced_filter_apply_button"),
@@ -69,8 +67,7 @@ internal fun AdvancedFilterDraft.FilterActions(
 
 /**
  * Single-screen Apple HIG grouped [RavenBottomSheet] for advanced search filters.
- * Every section is driven strictly by [supportedFilters] and [supportsExcludeTags] from the active
- * site's `SearchSource` — zero hardcoded site checks, zero chained dialogs.
+ * Sections follow the active site's filter capabilities and search scope.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -87,7 +84,7 @@ internal fun AdvancedSearchFilterSheet(
     tagDictionary: TagDictionary = TagDictionary.default,
 ) {
 
-    val draft = rememberAdvancedFilterDraft(initialFilters, initialLanguage)
+    val draft = rememberAdvancedFilterDraft(initialFilters.withExcludeTagSupport(supportsExcludeTags), initialLanguage)
 
     val categoryOptions = remember(site) {
         site.sections.filter { !it.isDirectory && it.category.isNotBlank() }
@@ -131,7 +128,7 @@ internal fun AdvancedSearchFilterSheet(
 
             RavenGroupedDivider()
 
-            draft.FilterActions(onApply, onDismiss)
+            draft.FilterActions(supportsExcludeTags, onApply, onDismiss)
         }
     }
 }

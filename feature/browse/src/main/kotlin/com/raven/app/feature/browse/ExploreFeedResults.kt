@@ -96,7 +96,7 @@ internal fun ExploreFeedStage(
                 ExploreFeedError(filters, feed, uiState, navigator, activeSite, chrome)
             }
             "empty" -> {
-                ExploreEmptyFeed(filters, feed, uiState, navigator, activeSite, chrome)
+                ExploreEmptyFeed(filters, feed, uiState, chrome)
             }
             "video" -> {
                 if (activeSite == null) return@RavenContentCrossfade
@@ -155,8 +155,6 @@ internal fun ExploreEmptyFeed(
     filters: ExploreFilterActions,
     feed: ExploreFeedActions,
     uiState: ExploreUiState,
-    navigator: BrowseNavigator,
-    activeSite: SiteDescriptor?,
     chrome: ExploreFeedChromeState,
 ) {
     BrowseFeedStateFrame(chrome.topChromeReservedHeightDp) {
@@ -165,9 +163,6 @@ internal fun ExploreEmptyFeed(
                 filteredOutCount = uiState.filteredOutCount,
                 isLoadingMore = uiState.isLoadingMore,
                 onLoadNextPage = feed.onLoadNextPage,
-                onManageBlockedTerms = activeSite?.let { site ->
-                    { navigator.openBlockedTerms(site.id) }
-                },
             )
         } else {
             RavenEmptyState(

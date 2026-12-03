@@ -1,14 +1,11 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.database.repository.BlockedTermsRepository
+import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.database.repository.PreferencesRepository
-import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SearchScope
-import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
@@ -21,7 +18,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -42,8 +38,6 @@ internal class CrossSiteSearchRunner(
     private val dispatchers: AppDispatchers,
     private val siteRegistry: SiteRegistry,
     private val preferences: PreferencesRepository,
-    private val blockedTerms: BlockedTermsRepository,
-    private val tagDictionary: TagDictionary,
     private val inputState: () -> SearchInputState,
     private val currentGeneration: () -> Long,
 ) {
@@ -61,7 +55,8 @@ internal class CrossSiteSearchRunner(
     }
 
     fun retry(siteId: SiteId) {
-        val query = inputState().submittedQuery.trim().ifBlank { inputState().query.trim() }
+        val text = inputState().submittedQuery.trim().ifBlank { inputState().query.trim() }
+        val query = parseSearchTagExclusions(text).query
         if (query.isEmpty()) return
         val plugin = siteRegistry.get(siteId) ?: return
         val searchSource = plugin.searchSource ?: return
@@ -94,7 +89,7 @@ internal class CrossSiteSearchRunner(
     }
 
     fun loadMore(siteId: SiteId) {
-        val query = inputState().submittedQuery.trim()
+        val query = parseSearchTagExclusions(inputState().submittedQuery.trim()).query
         if (query.isEmpty()) return
         val existing = _state.value.bucketsBySite[siteId] ?: return
         if (!existing.hasMore || existing.isLoadingMore) return
@@ -120,18 +115,6 @@ internal class CrossSiteSearchRunner(
                 try {
                     val settings = preferences.currentSettings()
                     val lang = requestLanguage(plugin, inputState(), settings.languageFor(siteId))
-                    val effectiveBlocked = if (settings.blockedTermsEnabled) {
-                        blockedTerms.observeEffectiveTermsBySite(siteId).first()
-                    } else {
-                        emptyList()
-                    }
-                    val crossFilters = serverExcludeFiltersFor(
-                        plugin = plugin,
-                        baseFilters = AdvancedSearchFilters(),
-                        effectiveBlockedTerms = effectiveBlocked,
-                        tagDictionary = tagDictionary,
-                        blockedTermsEnabled = settings.blockedTermsEnabled,
-                    )
                     val req = FeedRequest(
                         siteId = siteId,
                         query = query,
@@ -140,7 +123,6 @@ internal class CrossSiteSearchRunner(
                         language = lang,
                         page = nextPageNumber,
                         cursor = existing.nextCursor,
-                        advancedFilters = crossFilters,
                     )
                     val feedPage = withContext(dispatchers.io) { searchSource.search(req) }
                     Result.success(feedPage)
@@ -273,18 +255,6 @@ internal class CrossSiteSearchRunner(
 
                 val settings = preferences.currentSettings()
                 val language = requestLanguage(plugin, inputState(), settings.languageFor(plugin.id))
-                val effectiveBlocked = if (settings.blockedTermsEnabled) {
-                    blockedTerms.observeEffectiveTermsBySite(plugin.id).first()
-                } else {
-                    emptyList()
-                }
-                val crossFilters = serverExcludeFiltersFor(
-                    plugin = plugin,
-                    baseFilters = AdvancedSearchFilters(),
-                    effectiveBlockedTerms = effectiveBlocked,
-                    tagDictionary = tagDictionary,
-                    blockedTermsEnabled = settings.blockedTermsEnabled,
-                )
                 val request = FeedRequest(
                     siteId = plugin.id,
                     query = query,
@@ -293,7 +263,6 @@ internal class CrossSiteSearchRunner(
                     language = language,
                     page = page,
                     cursor = cursor,
-                    advancedFilters = crossFilters,
                 )
                 val result = withContext(dispatchers.io) { searchSource.search(request) }
                 val unique = result.items.distinctBy { it.compositeKey }

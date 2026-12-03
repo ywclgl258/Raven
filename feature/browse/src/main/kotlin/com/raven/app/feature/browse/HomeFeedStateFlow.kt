@@ -1,29 +1,23 @@
 package com.raven.app.feature.browse
 
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.BrowsePosition
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.HistoryRepository
-import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeatureTutorialIds
-import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
-import com.raven.app.core.model.workTitle
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -44,27 +38,22 @@ internal class HomeFeedStateFlow(
         feed: Flow<HomeFeedLoadState>,
         tutorial: Flow<Boolean>,
         dismissedRestoreKey: Flow<String?>,
-        blockedTerms: BlockedTermsRepository,
         history: HistoryRepository,
         shelves: ShelfRepository,
         positions: BrowsePositionRepository,
-        cache: MediaTagCacheRepository?,
         dictionaryRepository: TagDictionaryRepository?,
     ): Flow<HomeUiState> {
         val revision = dictionaryRepository?.observeRevision() ?: flowOf(0L)
         val local = siteKey.flatMapLatest { (siteId, language) ->
             val reading = history.observeReadingProgressBySite(siteId).map { it to it.latestReadingByWork() }
-            val base = combine(
-                blockedTerms.observeEffectiveTermsBySite(siteId),
-                cache?.observeTagsBySite(siteId) ?: flowOf(emptyMap()),
+            combine(
                 history.observeWatchProgressBySite(siteId),
                 reading,
                 shelves.observeShelfItemKeys(Shelf.WATCH_LATER_ID),
-            ) { blocked, tags, watches, (raw, grouped), watchLater ->
-                LocalContext(blocked, tags, watches, raw, grouped, watchLater)
-            }
-            combine(base, positions.observe(HomeViewModel.homePositionKey(siteId, language)), revision) { data, position, rev ->
-                data.copy(browsePosition = position, dictRevision = rev, key = siteId to language)
+                positions.observe(HomeViewModel.homePositionKey(siteId, language)),
+                revision,
+            ) { watches, (raw, grouped), watchLater, position, rev ->
+                LocalContext(watches, raw, grouped, watchLater, position, rev, siteId to language)
             }
         }
         return combine(combine(settings, sites.visibility, ::Pair), local, feed, tutorial, dismissedRestoreKey) {
@@ -90,24 +79,19 @@ internal class HomeFeedStateFlow(
         val aligned = network.loadedKey == key && cachedLocal.key == key
         val local = cachedLocal.takeIf { it.key == key } ?: LocalContext()
         val translateTags = settings.translateTags
-        val blocked = local.blockedTerms
-        val allowed: (MediaItem) -> Boolean = { item ->
-            ContentFilter.isAllowed(item, blocked, dictionary, local.cachedTags[item.compositeKey].orEmpty(), enabled = settings.blockedTermsEnabled)
-        }
-        val primary = if (aligned) network.rawPrimaryItems.filter(allowed).withLocalizedTags(dictionary, translateTags) else emptyList()
+        val primary = if (aligned) network.rawPrimaryItems.withLocalizedTags(dictionary, translateTags) else emptyList()
         val sections = if (aligned) {
             val visibleSections = network.rawSections.mapNotNull { section ->
-                val items = section.items.filter(allowed).withLocalizedTags(dictionary, translateTags)
-                if (items.isEmpty()) null else section.copy(items = items)
+                if (section.items.isEmpty()) null else section.copy(items = section.items.withLocalizedTags(dictionary, translateTags))
             }
             settings.sortSectionsByUsage(siteId, visibleSections) { it.id }
         } else {
             emptyList()
         }
-        val rawHeroes = if (aligned) network.rawHeroItems.filter(allowed).withLocalizedTags(dictionary, translateTags) else emptyList()
+        val rawHeroes = if (aligned) network.rawHeroItems.withLocalizedTags(dictionary, translateTags) else emptyList()
         val heroes = if (descriptor?.primaryKind == MediaKind.VIDEO && rawHeroes.isEmpty()) primary.take(5) else rawHeroes
-        val watching = continueWatching(local.watchProgress, allowed)
-        val reading = continueReading(local.readingHistory, allowed)
+        val watching = continueWatching(local.watchProgress)
+        val reading = continueReading(local.readingHistory)
         val readingMarkers = buildMap {
             local.readingProgress.forEach { put(it.mediaId, it.progressFraction) }
             local.readingHistory.forEach { put(it.workId, it.progressFraction) }
@@ -145,30 +129,20 @@ internal class HomeFeedStateFlow(
             showHomeTutorial = !settings.hasSeenTutorial(FeatureTutorialIds.HOME_BROWSE),
             restoredPosition = restored,
             fromCache = aligned && network.fromCache,
-            filteredOutCount = if (aligned) (network.rawPrimaryItems.size - primary.size).coerceAtLeast(0) else 0,
-            showLimitedTagBlockNotice = shouldShowLimitedTagBlockNotice(descriptor, settings.blockedTermsEnabled, blocked),
         )
     }
 
-    private fun continueWatching(progress: List<WatchProgress>, allowed: (MediaItem) -> Boolean) = progress
+    private fun continueWatching(progress: List<WatchProgress>) = progress
         .filter { !it.completed && it.positionMs > 0L }
-        .filter {
-            allowed(MediaItem(siteId = it.siteId, id = it.mediaId, url = it.url, kind = MediaKind.VIDEO, title = it.title, coverUrl = it.coverUrl))
-        }
         .take(12)
 
-    private fun continueReading(progress: List<ReadingProgress>, allowed: (MediaItem) -> Boolean) = progress
+    private fun continueReading(progress: List<ReadingProgress>) = progress
         // Completing a chapter in a serial does not complete the work.
         .filter { it.currentPage > 0 && (it.seriesId != null || it.workId != it.mediaId || !it.completed) }
-        .filter {
-            allowed(MediaItem(siteId = it.siteId, id = it.mediaId, url = it.url, kind = it.kind, title = it.workTitle, coverUrl = it.coverUrl))
-        }
         .sortedByDescending { it.updatedAt }
         .take(HomeViewModel.CONTINUE_READING_LIMIT)
 
     private data class LocalContext(
-        val blockedTerms: List<String> = emptyList(),
-        val cachedTags: Map<String, List<TagRef>> = emptyMap(),
         val watchProgress: List<WatchProgress> = emptyList(),
         val readingProgress: List<ReadingProgress> = emptyList(),
         val readingHistory: List<ReadingProgress> = emptyList(),

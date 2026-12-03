@@ -1,8 +1,6 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.model.AdvancedFilterField
-import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -77,24 +75,13 @@ class NhentaiSitePlugin(
     )
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
-
-        override suspend fun loadHome(
-            language: ComicLanguage,
-            excludeTags: List<String>,
-        ): HomeFeed {
-            val filters = if (excludeTags.isEmpty()) {
-                AdvancedSearchFilters()
-            } else {
-                AdvancedSearchFilters(excludeTags = excludeTags)
-            }
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed {
             val page = loadFeed(
                 FeedRequest(
                     siteId = SiteId.NHENTAI,
                     section = "latest",
                     language = language,
                     page = 1,
-                    advancedFilters = filters,
                 ),
             )
             val popular = runCatching {
@@ -105,7 +92,6 @@ class NhentaiSitePlugin(
                         sort = FeedSort.TRENDING,
                         language = language,
                         page = 1,
-                        advancedFilters = filters,
                     ),
                 )
             }.onFailure { if (it is CancellationException) throw it }.getOrNull()
@@ -144,7 +130,10 @@ class NhentaiSitePlugin(
     }
 
     override val searchSource: SearchSource = object : SearchSource {
-        override suspend fun search(request: FeedRequest): FeedPage = executeFeed(request)
+        override suspend fun search(request: FeedRequest): FeedPage {
+            val excludeTags = if (supportsExcludeTags(request.scope)) request.advancedFilters.excludeTags else emptyList()
+            return executeFeed(request, excludeTags)
+        }
 
         override val supportedScopes: Set<SearchScope> = setOf(
             SearchScope.ALL,
@@ -293,23 +282,18 @@ class NhentaiSitePlugin(
     // Core Feed & API Implementation
     // -------------------------------------------------------------------------
 
-    private suspend fun executeFeed(request: FeedRequest): FeedPage {
+    private suspend fun executeFeed(request: FeedRequest, excludeTags: List<String> = emptyList()): FeedPage {
         validatePage(request.page)
         if (request.language == ComicLanguage.CHINESE_AND_JAPANESE) {
-            return loadDualLanguageFeed(request)
+            return loadDualLanguageFeed(request, excludeTags)
         }
-        val url = resolveApiUrl(request)
+        val url = resolveApiUrl(request, excludeTags)
         val element = fetchJson(url)
         val cdn = fetchCdn(forceRefresh = false)
-        val parsed = parseFeed(element, request.page, cdn, feedHeading(request))
-        val excludes = request.advancedFilters.excludeTags
-        if (excludes.isEmpty()) return parsed
-        return parsed.copy(
-            items = parsed.items.filter { item -> ContentFilter.isAllowed(item, excludes) },
-        )
+        return parseFeed(element, request.page, cdn, feedHeading(request))
     }
 
-    private suspend fun loadDualLanguageFeed(request: FeedRequest): FeedPage {
+    private suspend fun loadDualLanguageFeed(request: FeedRequest, excludeTags: List<String>): FeedPage {
         val isPopular = isPopularSection(request) ||
             isPopularWeekSection(request) ||
             request.sort == FeedSort.POPULAR ||
@@ -318,7 +302,7 @@ class NhentaiSitePlugin(
 
         suspend fun fetchStreamSlice(language: ComicLanguage, page: Int, excludeChinese: Boolean): StreamSlice<MediaItem> {
             val baseReq = request.copy(language = language, page = page, cursor = null)
-            var url = ComicUrl.requireParse(resolveApiUrl(baseReq), SiteId.NHENTAI)
+            var url = ComicUrl.requireParse(resolveApiUrl(baseReq, excludeTags), SiteId.NHENTAI)
             if (excludeChinese) {
                 val existing = url.queryParameter("query").orEmpty()
                 url = url.setQueryParameter("query", "$existing -language:chinese".trim())
@@ -328,13 +312,7 @@ class NhentaiSitePlugin(
             val element = fetchJson(finalUrl)
             val cdn = fetchCdn(forceRefresh = false)
             val parsed = parseFeed(element, page, cdn, feedHeading(request))
-            val excludes = request.advancedFilters.excludeTags
-            val filteredItems = if (excludes.isEmpty()) {
-                parsed.items
-            } else {
-                parsed.items.filter { item -> ContentFilter.isAllowed(item, excludes) }
-            }
-            val slice = StreamSlice(items = filteredItems, hasNext = parsed.hasMore)
+            val slice = StreamSlice(items = parsed.items, hasNext = parsed.hasMore)
             dualStreamPageCache.put(finalUrl, slice)
             return slice
         }
@@ -357,7 +335,7 @@ class NhentaiSitePlugin(
         )
     }
 
-    internal fun resolveApiUrl(request: FeedRequest): String {
+    internal fun resolveApiUrl(request: FeedRequest, excludeTags: List<String> = emptyList()): String {
         validatePage(request.page)
         val filters = request.advancedFilters
         val minPages = filters.minPages ?: 0
@@ -372,21 +350,15 @@ class NhentaiSitePlugin(
             ?: filters.category?.trim()?.takeIf { it.isNotEmpty() }
         val languageTerm = request.language.languageKeys().firstOrNull()?.let { "language:$it" }.orEmpty()
 
-        val rawTerms = buildList {
+        val terms = buildList {
             if (primaryQuery.isNotEmpty()) add(primaryQuery)
             if (categoryValue != null) add("category:${categoryValue.lowercase()}")
             if (languageTerm.isNotEmpty()) add(languageTerm)
             filters.includeTags.mapNotNull { formatNhentaiTag(it, exclude = false) }.forEach(::add)
-            filters.excludeTags.mapNotNull { formatNhentaiTag(it, exclude = true) }.forEach(::add)
+            excludeTags.mapNotNull { formatNhentaiTag(it, exclude = true) }.forEach(::add)
             if (minPages > 0) add("pages:>=$minPages")
             if (maxPages > 0) add("pages:<=$maxPages")
-        }.distinct()
-        val anchoredTerms = if (rawTerms.isNotEmpty() && rawTerms.all { it.startsWith("-") }) {
-            listOf("pages:>0") + rawTerms
-        } else {
-            rawTerms
-        }
-        val terms = anchoredTerms.joinToString(" ")
+        }.distinct().joinToString(" ")
 
         val base = ComicUrl.requireParse("${descriptor.baseUrl}/api/v2", SiteId.NHENTAI)
         val popularSection = isPopularSection(request)
@@ -420,13 +392,13 @@ class NhentaiSitePlugin(
         val cleaned = raw.trim().let { if (exclude) it.removePrefix("-").trim() else it }
         if (cleaned.isEmpty()) return null
         val prefix = if (exclude) "-" else ""
-        if (cleaned.contains('"')) return "$prefix$cleaned"
+        if (!exclude && cleaned.contains('"')) return cleaned
 
         val colonIdx = cleaned.indexOf(':')
         val hasNs = colonIdx > 0 && colonIdx < cleaned.lastIndex
         val rawNs = if (hasNs) cleaned.substring(0, colonIdx).trim().lowercase() else ""
         val rawValue = if (hasNs) cleaned.substring(colonIdx + 1).trim() else cleaned
-        val normalizedVal = rawValue.replace(TAG_SEPARATOR_REGEX, " ").trim()
+        val normalizedVal = rawValue.removeSurrounding("\"").replace(TAG_SEPARATOR_REGEX, " ").trim()
         if (normalizedVal.isEmpty()) return null
 
         val targetNs = if (rawNs in NHENTAI_NAMESPACES) rawNs else "tag"

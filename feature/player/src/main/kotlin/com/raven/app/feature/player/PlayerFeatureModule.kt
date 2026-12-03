@@ -41,7 +41,6 @@ val playerFeatureModule: Module = module {
             favorites = get(),
             shelves = get(),
             bookmarks = get(),
-            blockedTerms = get(),
             likes = get(),
             subscriptions = get(),
             mediaTagCache = get(),
@@ -88,10 +87,7 @@ val playerFeatureModule: Module = module {
             shelfRepository = getOrNull(),
             historyRepository = getOrNull(),
             privateLibrary = getOrNull(),
-            blockedTermsRepository = getOrNull(),
             mediaTagCacheRepository = getOrNull(),
-            tagDictionaryRepository = getOrNull(),
-            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
             preferencesRepository = getOrNull(),
         )
     }

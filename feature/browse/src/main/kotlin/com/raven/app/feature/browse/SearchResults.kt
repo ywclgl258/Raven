@@ -3,14 +3,8 @@ package com.raven.app.feature.browse
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenEmptyState
@@ -106,22 +100,21 @@ internal fun SingleSiteResultsError(
 @Composable
 internal fun SingleSiteEmptyResults(
     uiState: SearchUiState,
-    navigator: BrowseNavigator,
     onLoadMore: () -> Unit,
-    activeSite: SiteDescriptor,
 ) {
     if (uiState.singleSiteFilteredOutCount > 0 && uiState.singleSiteHasMore) {
         FilteredEmptyWithMoreState(
             filteredOutCount = uiState.singleSiteFilteredOutCount,
             isLoadingMore = uiState.singleSiteLoadingMore,
             onLoadNextPage = onLoadMore,
-            onManageBlockedTerms = { navigator.openBlockedTerms(activeSite.id) },
         )
     } else {
         RavenEmptyState(
             title = "没有找到匹配结果",
             message = "可尝试更换关键词、放宽高级筛选或切换到跨站搜索。",
             icon = RavenIcons.Outlined.Search,
+            actionLabel = if (uiState.singleSiteHasMore && !uiState.singleSiteLoadingMore) "加载下一页" else null,
+            onActionClick = onLoadMore,
         )
     }
 }
@@ -138,7 +131,6 @@ internal fun SingleSiteResultsBody(
     onAtTopChange: ((Boolean) -> Unit)? = null,
 ) {
     val activeSite = uiState.activeSite ?: return
-    var tagNoticeDismissed by rememberSaveable(activeSite.id.value) { mutableStateOf(false) }
 
     val singleStage = when {
         uiState.singleSiteAuthRequired -> "auth"
@@ -150,11 +142,6 @@ internal fun SingleSiteResultsBody(
         else -> "gallery"
     }
     Column(modifier = Modifier.fillMaxSize()) {
-        if (uiState.showLimitedTagBlockNotice && !tagNoticeDismissed) {
-            LimitedTagBlockNoticeBanner(
-                onDismiss = { tagNoticeDismissed = true },
-            )
-        }
         RavenContentCrossfade(
             targetState = singleStage,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -177,7 +164,7 @@ internal fun SingleSiteResultsBody(
                     SingleSiteResultsError(uiState, navigator, onRetry, activeSite)
                 }
                 "empty" -> {
-                    SingleSiteEmptyResults(uiState, navigator, onLoadMore, activeSite)
+                    SingleSiteEmptyResults(uiState, onLoadMore)
                 }
                 "directory" -> {
                     SingleSiteDirectoryResults(

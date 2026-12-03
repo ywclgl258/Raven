@@ -152,22 +152,13 @@ internal fun GalleryTagChip(
     label: String,
     namespace: String,
     isSubscribed: Boolean,
-    isBlocked: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val interactionSource = remember { MutableInteractionSource() }
-    val borderColor = when {
-        isBlocked -> colors.error.copy(alpha = 0.45f)
-        isSubscribed -> colors.crimson.copy(alpha = 0.45f)
-        else -> colors.hairline
-    }
-    val containerColor = when {
-        isBlocked -> colors.error.copy(alpha = 0.12f)
-        isSubscribed -> colors.crimson.copy(alpha = 0.14f)
-        else -> colors.surface1
-    }
+    val borderColor = if (isSubscribed) colors.crimson.copy(alpha = 0.45f) else colors.hairline
+    val containerColor = if (isSubscribed) colors.crimson.copy(alpha = 0.14f) else colors.surface1
 
     Row(
         modifier = Modifier
@@ -197,11 +188,7 @@ internal fun GalleryTagChip(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = when {
-                isBlocked -> colors.error
-                isSubscribed -> colors.crimson
-                else -> colors.inkPrimary
-            },
+            color = if (isSubscribed) colors.crimson else colors.inkPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

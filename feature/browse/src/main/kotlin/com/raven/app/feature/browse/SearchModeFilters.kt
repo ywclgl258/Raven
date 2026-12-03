@@ -54,17 +54,19 @@ internal fun SingleSiteSearchFilters(
                 modifier = Modifier.testTag("search_date_chip"),
             )
         }
-        item(key = "search_exclude_syntax_chip") {
-            RavenFilterChip(
-                label = "-排除",
-                selected = false,
-                leadingIcon = RavenIcons.Outlined.RemoveCircleOutline,
-                onClick = {
-                    controlsVisible.value = true
-                    queryActions.onQueryChange(appendExcludeTagToken(uiState.query))
-                },
-                modifier = Modifier.testTag("search_exclude_syntax_chip"),
-            )
+        if (uiState.supportsExcludeTags) {
+            item(key = "search_exclude_syntax_chip") {
+                RavenFilterChip(
+                    label = "-排除",
+                    selected = false,
+                    leadingIcon = RavenIcons.Outlined.RemoveCircleOutline,
+                    onClick = {
+                        controlsVisible.value = true
+                        queryActions.onQueryChange(appendExcludeTagToken(uiState.query))
+                    },
+                    modifier = Modifier.testTag("search_exclude_syntax_chip"),
+                )
+            }
         }
         if (uiState.supportedScopes.size > 1) {
             items(uiState.supportedScopes, key = { "scope_${it.name}" }) { scope ->
@@ -111,10 +113,6 @@ internal fun SearchModeFilters(
                 onSelectAll = sites.onSelectAllCrossSites,
                 onOpenSourceSheet = { overlays.open(SearchOverlay.Sources) },
                 onToggleKind = sites.onToggleCrossSitesByKind,
-                onInsertExcludeSyntax = {
-                    controlsVisible.value = true
-                    queryActions.onQueryChange(appendExcludeTagToken(uiState.query))
-                },
             )
         }
     }

@@ -2,7 +2,6 @@ package com.raven.app.core.database
 
 import com.raven.app.core.database.domain.SmartShelfEvaluator
 import com.raven.app.core.database.model.SmartShelfEntry
-import com.raven.app.core.model.BlockedTerm
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -27,7 +26,7 @@ class SmartShelfEvaluatorTest {
     private val dayMs = 24L * 60L * 60L * 1000L
 
     @Test
-    fun `evaluates UNFINISHED, OFFLINE_UNSEEN, and RECENT with filters and per-site blocklist`() {
+    fun `evaluates UNFINISHED, OFFLINE_UNSEEN, and RECENT with filters`() {
         val watchUnfinished = WatchProgress(
             siteId = SiteId.R34V,
             mediaId = "v-unfinished",
@@ -55,15 +54,6 @@ class SmartShelfEvaluatorTest {
             currentPage = 10,
             totalPages = 40,
             updatedAt = now - 1000L,
-        )
-        val blockedVideo = WatchProgress(
-            siteId = SiteId.R34V,
-            mediaId = "v-blocked",
-            url = "https://rule34video.com/video/3/",
-            title = "Secret Blocked-Term Video",
-            positionMs = 30_000L,
-            durationMs = 300_000L,
-            updatedAt = now,
         )
         val offlineCompletedUnseen = DownloadItem(
             id = "dl-offline-1",
@@ -123,15 +113,14 @@ class SmartShelfEvaluatorTest {
         )
 
         val catalog = SmartShelfEvaluator.buildCatalog(
-            watchProgress = listOf(watchUnfinished, watchFinished, blockedVideo),
+            watchProgress = listOf(watchUnfinished, watchFinished),
             readingProgress = listOf(readingUnfinished),
             favorites = listOf(staleFavorite, tagFavoriteIgnored),
             shelfItems = listOf(recentShelfItem, localUnseen),
             downloads = listOf(offlineCompletedUnseen, downloadingUnseen),
-            blockedTerms = listOf(BlockedTerm(SiteId.R34V, "blocked term", now)),
         )
 
-        // UNFINISHED: includes readingUnfinished & watchUnfinished, excludes watchFinished & blockedVideo
+        // UNFINISHED: includes readingUnfinished & watchUnfinished, excludes watchFinished.
         val unfinished = SmartShelfEvaluator.evaluate(
             SmartShelf(id = "s1", name = "Unfinished", rule = SmartShelfRule.UNFINISHED),
             catalog,
@@ -180,17 +169,6 @@ class SmartShelfEvaluatorTest {
             now = now,
         )
         assertEquals(listOf("p-downloading", "p-offline"), recentEveria.map { it.mediaId })
-
-        // Global SiteId.GLOBAL blocked terms filter across all sites in SmartShelf catalog
-        val globalFilteredCatalog = SmartShelfEvaluator.buildCatalog(
-            watchProgress = listOf(watchUnfinished),
-            readingProgress = listOf(readingUnfinished),
-            favorites = emptyList(),
-            shelfItems = emptyList(),
-            downloads = emptyList(),
-            blockedTerms = listOf(BlockedTerm(SiteId.GLOBAL, "ongoing", now)),
-        )
-        assertEquals(listOf("c-unfinished"), globalFilteredCatalog.map { it.mediaId })
     }
 
     @Test
@@ -203,7 +181,6 @@ class SmartShelfEvaluatorTest {
             favorites = listOf(favorite),
             shelfItems = emptyList(),
             downloads = emptyList(),
-            blockedTerms = emptyList(),
             cachedTags = mapOf(
                 "${site.value}:work" to listOf(TagRef("space_opera", namespace = "genre"), TagRef("full-color")),
             ),

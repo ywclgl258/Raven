@@ -142,10 +142,6 @@ class PreferencesRepository(
     suspend fun setTagDictSyncState(etag: String, releaseTag: String, updatedAt: Long) =
         settingsDataStore.setTagDictSyncState(etag, releaseTag, updatedAt)
 
-    suspend fun setBlockTagsGlobally(enabled: Boolean) = settingsDataStore.setBlockTagsGlobally(enabled)
-
-    suspend fun setBlockedTermsEnabled(enabled: Boolean) = settingsDataStore.setBlockedTermsEnabled(enabled)
-
     suspend fun setSubtitleFontScale(scale: Float) = settingsDataStore.setSubtitleFontScale(scale)
 
     suspend fun setSubtitleBottomMarginFraction(fraction: Float) =

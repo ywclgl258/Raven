@@ -26,12 +26,6 @@ internal fun rememberSettingsNavigator(
                 }
             }
 
-            override fun openBlockedTerms(siteId: SiteId) {
-                navController.navigate(RavenRoute.BlockedTerms(siteId = siteId.value)) {
-                    launchSingleTop = true
-                }
-            }
-
             override fun openTagDictionary() {
                 navController.navigate(RavenRoute.TagDictionary) { launchSingleTop = true }
             }

@@ -1,10 +1,8 @@
 package com.raven.app.feature.player
 
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.database.model.ShelfWithSummary
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.LikeRepository
@@ -45,7 +43,6 @@ internal data class PlayerPersonalBindings(
     val isLiked: Boolean = false,
     val subscribedTagSlugs: Set<String> = emptySet(),
     val likedTagWeights: List<LikedTagWeight> = emptyList(),
-    val blockedTerms: Set<String> = emptySet(),
     val cachedTagsByKey: Map<String, List<TagRef>> = emptyMap(),
     val timeBookmarks: List<TimeBookmark> = emptyList(),
     val downloads: List<DownloadItem> = emptyList(),
@@ -54,7 +51,7 @@ internal data class PlayerPersonalBindings(
 
 /**
  * Personal-library coordinator extracted from [PlayerViewModel]: it owns the reactive bindings for
- * favorites, likes, shelves, time bookmarks, tag subscriptions/blocked terms, cached tags and
+ * favorites, likes, shelves, time bookmarks, tag subscriptions, cached tags and
  * offline downloads, plus every mutation action exposed by the player UI.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -65,7 +62,6 @@ internal class PlayerLibraryCoordinator(
     private val favorites: FavoriteRepository,
     private val shelves: ShelfRepository,
     private val bookmarks: BookmarkRepository,
-    private val blockedTerms: BlockedTermsRepository,
     private val likes: LikeRepository?,
     private val subscriptions: SubscriptionRepository?,
     private val mediaTagCache: MediaTagCacheRepository?,
@@ -81,11 +77,8 @@ internal class PlayerLibraryCoordinator(
         clock = session.clockMs,
         activeSiteId = { session.activeTarget.value?.siteId },
         subscriptions = subscriptions,
-        preferences = preferences,
-        blockedTerms = blockedTerms,
         tagDictionaryRepository = tagDictionaryRepository,
         dictionary = tagDictionary,
-        matchesBlockedTerm = ::matchesBlockedTerm,
         message = { text -> session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage(text)) },
     )
 
@@ -108,18 +101,16 @@ internal class PlayerLibraryCoordinator(
                 PersonalLeftSlice(prefs, containingIds.toSet(), allShelves, fav, subTags)
             }
             val cachedTagsFlow = mediaTagCache?.observeTagsBySite(target.siteId) ?: flowOf(emptyMap())
-            val termsBookmarksDownloads = combine(
-                blockedTerms.observeEffectiveTermsBySite(target.siteId).map { it.toSet() },
+            val tagsBookmarksDownloads = combine(
                 cachedTagsFlow,
                 bookmarks.observeTimeBookmarks(target.siteId, target.mediaId),
                 offline.observeDownloadsByMedia(target.siteId, target.mediaId),
-            ) { blocked, cachedTags, timeBookmarks, downloads ->
-                Quad(blocked, cachedTags, timeBookmarks, downloads)
-            }
+                ::Triple,
+            )
             val likeAndDict = combine(isLikedFlow, likedWeightsFlow, dictRevisionFlow) { liked, weights, rev ->
                 Triple(liked, weights, rev)
             }
-            combine(prefsAndFlags, termsBookmarksDownloads, likeAndDict) { left, right, (liked, weights, dictRevision) ->
+            combine(prefsAndFlags, tagsBookmarksDownloads, likeAndDict) { left, (cached, marks, downloads), (liked, weights, dictRevision) ->
                 PlayerPersonalBindings(
                     playbackPreferences = left.prefs,
                     inWatchLater = Shelf.WATCH_LATER_ID in left.containingShelfIds,
@@ -129,10 +120,9 @@ internal class PlayerLibraryCoordinator(
                     isLiked = liked,
                     subscribedTagSlugs = left.favoriteTagSlugs,
                     likedTagWeights = weights,
-                    blockedTerms = right.first,
-                    cachedTagsByKey = right.second,
-                    timeBookmarks = right.third,
-                    downloads = right.fourth,
+                    cachedTagsByKey = cached,
+                    timeBookmarks = marks,
+                    downloads = downloads,
                     dictRevision = dictRevision,
                 )
             }
@@ -363,8 +353,6 @@ internal class PlayerLibraryCoordinator(
 
     fun toggleTagFavorite(tag: TagRef) = tagActions.toggleFavorite(tag)
 
-    fun toggleTagBlocked(tag: TagRef) = tagActions.toggleBlocked(tag)
-
     fun saveCustomTagTranslation(tag: TagRef, chineseName: String) =
         tagActions.saveCustomTranslation(tag, chineseName)
 
@@ -386,25 +374,6 @@ internal class PlayerLibraryCoordinator(
             }
         }
     }
-
-    /** Same matching rules the detail tag chips and the UI's block filter use. */
-    fun matchesBlockedTerm(tag: TagRef, blockedTerm: String): Boolean {
-        val slugOrLabel = tag.slug.ifBlank { tag.label }
-        val tagCandidates = buildSet {
-            val norm = ContentFilter.normalizeTerm(slugOrLabel)
-            if (norm.isNotEmpty()) add(norm)
-            val bare = ContentFilter.canonicalizeForMatching(slugOrLabel)
-            if (bare.isNotEmpty()) add(bare)
-            addAll(tagDictionary.expandSynonyms(slugOrLabel))
-            if (tag.label.isNotBlank() && tag.label != slugOrLabel) {
-                addAll(tagDictionary.expandSynonyms(tag.label))
-            }
-        }
-        val bNorm = ContentFilter.normalizeTerm(blockedTerm)
-        val bBare = ContentFilter.canonicalizeForMatching(blockedTerm)
-        if (bNorm in tagCandidates || bBare in tagCandidates) return true
-        return tagDictionary.expandSynonyms(blockedTerm).any { it in tagCandidates }
-    }
 }
 
 private data class PersonalLeftSlice(
@@ -413,11 +382,4 @@ private data class PersonalLeftSlice(
     val shelves: List<ShelfWithSummary>,
     val isFavorite: Boolean,
     val favoriteTagSlugs: Set<String>,
-)
-
-private data class Quad<A, B, C, D>(
-    val first: A,
-    val second: B,
-    val third: C,
-    val fourth: D,
 )

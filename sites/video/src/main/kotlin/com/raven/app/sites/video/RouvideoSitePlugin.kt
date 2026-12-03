@@ -64,24 +64,16 @@ class RouvideoSitePlugin(
     override val mediaTransportHook: MediaTransportHook = RouPngProtocol.transportHook
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
-
-        override suspend fun loadHome(
-            language: ComicLanguage,
-            excludeTags: List<String>,
-        ): HomeFeed = coroutineScope {
-            val filters = VideoSiteSupport.filtersWithExcludeTags(excludeTags)
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
             val homeRequest = FeedRequest(
                 siteId = SiteId.ROUVIDEO,
                 section = "home",
                 sort = FeedSort.NEWEST,
-                advancedFilters = filters,
             )
             val allRequest = FeedRequest(
                 siteId = SiteId.ROUVIDEO,
                 section = "v",
                 sort = FeedSort.NEWEST,
-                advancedFilters = filters,
             )
             val homeDeferred = async { loadFeed(homeRequest) }
             val allDeferred = async { suspendRunCatching { loadFeed(allRequest) }.getOrNull() }
@@ -140,7 +132,6 @@ class RouvideoSitePlugin(
                 filters = request.advancedFilters,
                 filterDuration = true,
                 filterRating = false,
-                filterExcludeTags = true,
                 filterDateRange = true,
             )
             val current = request.page.coerceAtLeast(1)

@@ -54,24 +54,16 @@ class HanimeSitePlugin(
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
-
-        override suspend fun loadHome(
-            language: ComicLanguage,
-            excludeTags: List<String>,
-        ): HomeFeed = coroutineScope {
-            val filters = VideoSiteSupport.filtersWithExcludeTags(excludeTags)
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
             val recentRequest = FeedRequest(
                 siteId = SiteId.HANIME1,
                 section = "recent",
                 sort = FeedSort.DEFAULT,
-                advancedFilters = filters,
             )
             val todayRequest = FeedRequest(
                 siteId = SiteId.HANIME1,
                 section = "today",
                 sort = FeedSort.POPULAR,
-                advancedFilters = filters,
             )
             val recentDeferred = async { loadFeed(recentRequest) }
             val todayDeferred = async { suspendRunCatching { loadFeed(todayRequest) }.getOrNull() }
@@ -105,7 +97,6 @@ class HanimeSitePlugin(
                 filters = request.advancedFilters,
                 filterDuration = true,
                 filterRating = true,
-                filterExcludeTags = true,
             )
             val current = request.page.coerceAtLeast(1)
             val lastPage = doc.select("ul.pagination a[href*=page]").mapNotNull { anchor ->

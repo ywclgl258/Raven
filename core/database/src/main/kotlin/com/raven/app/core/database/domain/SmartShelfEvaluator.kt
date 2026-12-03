@@ -1,16 +1,13 @@
 package com.raven.app.core.database.domain
 
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.mapper.sanitized
 import com.raven.app.core.database.model.SmartShelfEntry
-import com.raven.app.core.model.BlockedTerm
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
-import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.ShelfItem
@@ -28,7 +25,7 @@ import com.raven.app.core.model.workTitle
  * Pure dynamic catalog builder and rule evaluator for [SmartShelf].
  *
  * Synthesizes a cross-source catalog from shelf items, media favorites, watch/reading progress,
- * and download state, filters against per-site blocked terms, and evaluates:
+ * and download state, and evaluates:
  * - [SmartShelfRule.UNFINISHED]: started and not completed
  * - [SmartShelfRule.OFFLINE_UNSEEN]: offline ready (`DownloadStatus.COMPLETED` or `SiteId.LOCAL`) and not started
  * - [SmartShelfRule.RECENT]: added within the last 30 days
@@ -44,10 +41,7 @@ object SmartShelfEvaluator {
         favorites: List<FavoriteItem>,
         shelfItems: List<ShelfItem>,
         downloads: List<DownloadItem>,
-        blockedTerms: List<BlockedTerm>,
         cachedTags: Map<String, List<TagRef>> = emptyMap(),
-        tagDictionary: TagDictionary = TagDictionary.default,
-        blockedTermsEnabled: Boolean = true,
     ): List<SmartShelfEntry> {
         val entries = linkedMapOf<String, SmartShelfEntry>()
 
@@ -197,39 +191,7 @@ object SmartShelfEvaluator {
             )
         }
 
-        if (!blockedTermsEnabled || blockedTerms.isEmpty()) {
-            return entries.values.sortedByDescending { it.lastActivityAt }
-        }
-        val blockedBySite = blockedTerms.groupBy(BlockedTerm::siteId) { it.term }
-        val globalTerms = blockedBySite[SiteId.GLOBAL].orEmpty()
-        return entries.values
-            .filter { entry ->
-                val siteTerms = blockedBySite[entry.siteId].orEmpty()
-                val terms = when {
-                    globalTerms.isEmpty() -> siteTerms
-                    siteTerms.isEmpty() -> globalTerms
-                    else -> globalTerms + siteTerms
-                }
-                if (terms.isEmpty()) {
-                    true
-                } else {
-                    val probe = MediaItem(
-                        siteId = entry.siteId,
-                        id = entry.mediaId,
-                        url = entry.url,
-                        kind = entry.kind,
-                        title = entry.title,
-                        tags = entry.tags,
-                    )
-                    ContentFilter.isAllowed(
-                        item = probe,
-                        blockedTerms = terms,
-                        tagDictionary = tagDictionary,
-                        enabled = true,
-                    )
-                }
-            }
-            .sortedByDescending { it.lastActivityAt }
+        return entries.values.sortedByDescending { it.lastActivityAt }
     }
 
     fun evaluate(

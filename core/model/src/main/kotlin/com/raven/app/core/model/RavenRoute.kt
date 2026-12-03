@@ -156,6 +156,7 @@ sealed interface RavenRoute {
         val siteId: String,
     ) : RavenRoute
 
+    /** Preserves the destination ID for back stacks saved by the former blocked terms screen. */
     @Serializable
     data class BlockedTerms(
         val siteId: String,

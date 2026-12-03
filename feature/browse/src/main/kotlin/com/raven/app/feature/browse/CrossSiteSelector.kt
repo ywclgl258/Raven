@@ -27,7 +27,6 @@ internal fun LazyListScope.searchFilterItems(
     hasDateFilter: Boolean,
     onOpenSortSheet: () -> Unit,
     onOpenDateRangeSheet: () -> Unit,
-    onInsertExcludeSyntax: (() -> Unit)?,
 ) {
     item(key = "search_sort_chip") {
         RavenFilterChip(
@@ -46,17 +45,6 @@ internal fun LazyListScope.searchFilterItems(
             onClick = onOpenDateRangeSheet,
             modifier = Modifier.testTag("search_date_chip"),
         )
-    }
-    if (onInsertExcludeSyntax != null) {
-        item(key = "search_exclude_syntax_chip") {
-            RavenFilterChip(
-                label = "-排除",
-                selected = false,
-                leadingIcon = RavenIcons.Outlined.RemoveCircleOutline,
-                onClick = onInsertExcludeSyntax,
-                modifier = Modifier.testTag("search_exclude_syntax_chip"),
-            )
-        }
     }
 }
 
@@ -94,7 +82,6 @@ internal fun CrossSiteSourceSelectorBar(
     onSelectAll: () -> Unit,
     onOpenSourceSheet: () -> Unit,
     onToggleKind: (MediaKind) -> Unit,
-    onInsertExcludeSyntax: (() -> Unit)? = null,
 ) {
     val selectedSet = remember(selectedSiteIds) { selectedSiteIds.toSet() }
     val allSelected = selectedSet.size == searchableSites.size
@@ -130,7 +117,7 @@ internal fun CrossSiteSourceSelectorBar(
     ) {
         searchFilterItems(
             sort, isCustomSort, dateChipLabel, hasDateFilter, onOpenSortSheet,
-            onOpenDateRangeSheet, onInsertExcludeSyntax,
+            onOpenDateRangeSheet,
         )
         item(key = "cross_select_all") {
             RavenFilterChip(

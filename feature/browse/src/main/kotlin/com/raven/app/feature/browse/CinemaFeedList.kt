@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,9 +29,7 @@ internal fun CinemaFeedList(
     navigator: BrowseNavigator,
     listState: LazyListState,
     activeHeroIndex: MutableIntState,
-    dismissedLimitedNotice: MutableState<Boolean>,
     showSiteSwitchCard: Boolean,
-    showLimitedNotice: Boolean,
     isAudioSite: Boolean,
     heroAmbientTint: Color,
     onRestore: (BrowsePosition, Int) -> Unit,
@@ -56,10 +53,7 @@ internal fun CinemaFeedList(
                 actions, uiState, navigator, activeHeroIndex, isAudioSite, heroAmbientTint, hasHero,
             )
 
-            cinemaNotices(
-                actions, uiState, dismissedLimitedNotice, showSiteSwitchCard, showLimitedNotice,
-                onRestore, gridColumns,
-            )
+            cinemaNotices(actions, uiState, showSiteSwitchCard, onRestore, gridColumns)
 
             continueWatchingShelf(actions, uiState, navigator)
 
@@ -80,9 +74,7 @@ internal fun CinemaStream(
     navigator: BrowseNavigator,
     listState: LazyListState,
     activeHeroIndex: MutableIntState,
-    dismissedLimitedNotice: MutableState<Boolean>,
     showSiteSwitchCard: Boolean,
-    showLimitedNotice: Boolean,
     isAudioSite: Boolean,
     heroAmbientTint: Color,
     onRestore: (BrowsePosition, Int) -> Unit,
@@ -118,13 +110,12 @@ internal fun CinemaStream(
                     CinemaErrorState(actions, uiState, activeSite, navigator)
                 }
                 HomeStreamStage.EMPTY -> {
-                    CinemaEmptyState(actions, uiState, activeSite, navigator, isAudioSite)
+                    CinemaEmptyState(actions, isAudioSite)
                 }
                 HomeStreamStage.CONTENT -> {
                     CinemaFeedList(
                         actions, uiState, activeSite, navigator, listState, activeHeroIndex,
-                        dismissedLimitedNotice, showSiteSwitchCard, showLimitedNotice, isAudioSite,
-                        heroAmbientTint, onRestore,
+                        showSiteSwitchCard, isAudioSite, heroAmbientTint, onRestore,
                     )
                 }
             }
@@ -140,9 +131,7 @@ internal fun CinemaStream(
 internal fun LazyListScope.cinemaNotices(
     actions: HomeFeedActions,
     uiState: HomeUiState,
-    dismissedLimitedNotice: MutableState<Boolean>,
     showSiteSwitchCard: Boolean,
-    showLimitedNotice: Boolean,
     onRestore: (BrowsePosition, Int) -> Unit,
     gridColumns: Int,
 ) {
@@ -153,14 +142,6 @@ internal fun LazyListScope.cinemaNotices(
                 onOpenSwitcher = actions.onOpenSiteSwitcher,
                 onDismiss = actions.onDismissTutorial,
                 modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        }
-    }
-
-    if (showLimitedNotice) {
-        item(key = "cinema_limited_tag_notice") {
-            LimitedTagBlockNoticeBanner(
-                onDismiss = { dismissedLimitedNotice.value = true },
             )
         }
     }

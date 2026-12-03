@@ -1,6 +1,5 @@
 package com.raven.app.feature.browse
 
-import com.raven.app.core.common.BlockedTermExcludeInjection
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
@@ -22,25 +21,17 @@ internal class SiteFeedRequests(
 ) {
     val mediaKind: MediaKind? = route.mediaKind
         ?.let { name -> MediaKind.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
-    private val includeTags = route.includeTags.map(String::trim).filter(String::isNotEmpty)
+    private val filters = AdvancedSearchFilters(includeTags = route.includeTags.map(String::trim).filter(String::isNotEmpty))
 
     fun build(
         sort: FeedSort,
         language: ComicLanguage,
         page: Int,
         cursor: String?,
-        effectiveBlockedTerms: Collection<String> = emptyList(),
-        blockedTermsEnabled: Boolean = true,
     ): FeedRequest {
         val matchedSection = plugin?.descriptor?.sections?.firstOrNull { spec ->
             (!route.section.isNullOrBlank() && spec.id == route.section) ||
                 (!route.category.isNullOrBlank() && spec.category == route.category)
-        }
-        val baseFilters = AdvancedSearchFilters(includeTags = includeTags)
-        val filters = if (blockedTermsEnabled) {
-            BlockedTermExcludeInjection.apply(baseFilters, effectiveBlockedTerms, tagDictionary)
-        } else {
-            baseFilters
         }
         return FeedRequest(
             siteId = siteId ?: SiteId.of("unknown"),

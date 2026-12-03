@@ -1,6 +1,5 @@
 package com.raven.app.sites.video
 
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.MediaDateParser
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.AdvancedSearchFilters
@@ -502,36 +501,26 @@ internal object VideoSiteSupport {
         filters: AdvancedSearchFilters,
         filterDuration: Boolean = true,
         filterRating: Boolean = true,
-        filterExcludeTags: Boolean = false,
         filterDateRange: Boolean = true,
     ): List<MediaItem> {
         val minSec = if (filterDuration) (filters.minDurationMinutes ?: 0) * 60 else 0
         val maxSec = if (filterDuration) (filters.maxDurationMinutes ?: 0) * 60 else 0
         val minRating = if (filterRating) (filters.minRating ?: 0) else 0
-        val excluded = if (filterExcludeTags) {
-            filters.excludeTags.map { it.trim() }.filter { it.isNotEmpty() }
-        } else {
-            emptyList()
-        }
         val checkDateRange = filterDateRange &&
             (!filters.publishedFrom.isNullOrBlank() || !filters.publishedTo.isNullOrBlank())
-        if (minSec <= 0 && maxSec <= 0 && minRating <= 0 && excluded.isEmpty() && !checkDateRange) return items
+        if (minSec <= 0 && maxSec <= 0 && minRating <= 0 && !checkDateRange) return items
         return items.filter { item ->
             val dur = item.durationSeconds ?: 0
             val durOk = (minSec <= 0 || dur >= minSec) && (maxSec <= 0 || dur in 1..maxSec)
             val ratingOk = minRating <= 0 || (item.rating ?: 0f) >= minRating.toFloat()
-            val excludeOk = excluded.isEmpty() || ContentFilter.isAllowed(item, excluded)
             val dateOk = !checkDateRange || MediaDateParser.matchesDateRange(
                 dateLabel = item.dateLabel,
                 publishedFrom = filters.publishedFrom,
                 publishedTo = filters.publishedTo,
             )
-            durOk && ratingOk && excludeOk && dateOk
+            durOk && ratingOk && dateOk
         }
     }
-
-    fun filtersWithExcludeTags(excludeTags: List<String>): AdvancedSearchFilters =
-        if (excludeTags.isEmpty()) AdvancedSearchFilters() else AdvancedSearchFilters(excludeTags = excludeTags)
 
     private val isoDatePrefixRegex = Regex("^(\\d{4}-\\d{2}-\\d{2})(?:[T\\s].*)?$")
     private val embeddedIsoDateRegex = Regex("(\\d{4}-\\d{2}-\\d{2})")

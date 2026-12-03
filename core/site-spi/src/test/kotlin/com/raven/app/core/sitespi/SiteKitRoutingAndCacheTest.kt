@@ -210,22 +210,6 @@ class SiteKitRoutingAndCacheTest {
         assertEquals("https://c.example.com/albums/1?o=mr", router.rewriteUrl("https://a.example.com/albums/1?o=mr", "c.example.com"))
         assertEquals(listOf("c.example.com", "a.example.com", "b.example.com"), router.candidateHosts())
 
-        // Default FeedSource.loadHome(language, excludeTags) delegates cleanly to single-arg loadHome
-        var seenLanguage: com.raven.app.core.model.ComicLanguage? = null
-        val feed = object : FeedSource {
-            override suspend fun loadHome(language: com.raven.app.core.model.ComicLanguage): com.raven.app.core.model.HomeFeed {
-                seenLanguage = language
-                return com.raven.app.core.model.HomeFeed(
-                    siteId = com.raven.app.core.model.SiteId.EHENTAI,
-                    primaryFeedPage = com.raven.app.core.model.FeedPage(items = emptyList()),
-                )
-            }
-            override suspend fun loadFeed(request: com.raven.app.core.model.FeedRequest) =
-                com.raven.app.core.model.FeedPage(items = emptyList())
-        }
-        feed.loadHome(com.raven.app.core.model.ComicLanguage.CHINESE, listOf("guro"))
-        assertEquals(com.raven.app.core.model.ComicLanguage.CHINESE, seenLanguage)
-
         // Default SearchSource.isDirectorySearch(scope) delegates to isDirectorySearch
         val search = object : SearchSource {
             override suspend fun search(request: com.raven.app.core.model.FeedRequest) =

@@ -29,7 +29,7 @@ internal enum class SettingsGroup(val key: String, val label: String) {
     READING("section_comic_photo_reading", "漫画与写真阅读"),
     STORAGE("section_download_storage_cache", "下载、存储与缓存"),
     SYNC("section_notification_background_sync", "通知与后台同步"),
-    SITES("section_sites_filter_network", "站点、过滤与网络"),
+    SITES("section_sites_filter_network", "站点与网络"),
     PRIVACY("section_privacy_security", "隐私与安全"),
     ABOUT("section_data_about", "数据与关于"),
 }
@@ -85,7 +85,7 @@ internal fun LazyListScope.settingsListItems(
     // 5. 通知与后台同步
     backgroundSyncGroup(content.uiState, content.navigator, content.actions, groupFilter)
 
-    // 6. 站点、过滤与网络
+    // 6. 站点与网络
     sitesGroup(content, groupFilter, snackbarHost)
 
     // 7. 隐私与安全

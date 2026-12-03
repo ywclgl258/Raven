@@ -46,28 +46,11 @@ internal fun SiteFeedError(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SiteFeedEmpty(
-    uiState: SiteFeedUiState,
-    navigator: BrowseNavigator,
-    onRefresh: () -> Unit,
-    onLoadNextPage: () -> Unit,
-    site: SiteDescriptor?,
-) {
-    if (uiState.filteredOutCount > 0 && uiState.hasMore) {
-        FilteredEmptyWithMoreState(
-            filteredOutCount = uiState.filteredOutCount,
-            isLoadingMore = uiState.isLoadingMore,
-            onLoadNextPage = onLoadNextPage,
-            onManageBlockedTerms = site?.let { activeSite ->
-                { navigator.openBlockedTerms(activeSite.id) }
-            },
-        )
-    } else {
-        RavenEmptyState(
-            title = "暂无列表内容",
-            message = "当前分类或标签下没有匹配作品。",
-            actionLabel = "重新加载",
-            onActionClick = onRefresh,
-        )
-    }
+internal fun SiteFeedEmpty(onRefresh: () -> Unit) {
+    RavenEmptyState(
+        title = "暂无列表内容",
+        message = "当前分类或标签下没有匹配作品。",
+        actionLabel = "重新加载",
+        onActionClick = onRefresh,
+    )
 }

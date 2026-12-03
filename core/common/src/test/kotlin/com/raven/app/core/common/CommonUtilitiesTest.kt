@@ -1,10 +1,5 @@
 package com.raven.app.core.common
 
-import com.raven.app.core.model.BlockedTerm
-import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.MediaKind
-import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -70,39 +65,6 @@ class CommonUtilitiesTest {
             listOf("https://nhentai.net/g/420000/", "https://www.iwara.tv/video/abc123"),
             urls,
         )
-    }
-
-    @Test
-    fun `content filter isolates blocked terms per site and normalizes hyphens`() {
-        val r34Item = MediaItem(
-            siteId = SiteId.R34V,
-            id = "1",
-            url = "https://rule34video.com/video/1/big-breasts-demo/",
-            kind = MediaKind.VIDEO,
-            title = "Big Breasts Demo",
-            tags = listOf(TagRef(slug = "blonde")),
-        )
-        val iwaraItem = MediaItem(
-            siteId = SiteId.IWARA,
-            id = "2",
-            url = "https://www.iwara.tv/video/2",
-            kind = MediaKind.VIDEO,
-            title = "Big Breasts Dance",
-            tags = listOf(TagRef(slug = "blonde")),
-        )
-
-        val blocked = listOf(BlockedTerm(SiteId.R34V, "big-breasts"))
-        val allowed = ContentFilter.filterAllowed(listOf(r34Item, iwaraItem), blocked)
-        assertEquals(listOf(iwaraItem), allowed)
-
-        // Tag match
-        assertFalse(ContentFilter.isAllowed(r34Item, listOf("BLONDE")))
-        // Hyphen-as-space title match
-        assertFalse(ContentFilter.isAllowed(r34Item, listOf("big-breasts")))
-        // URL match
-        assertFalse(ContentFilter.isAllowed(r34Item, listOf("demo")))
-        // Non-matching term passes
-        assertTrue(ContentFilter.isAllowed(r34Item, listOf("tentacles")))
     }
 
     @Test

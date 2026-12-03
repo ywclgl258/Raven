@@ -79,7 +79,7 @@ internal fun LazyListScope.audioCompactMetadata(
             AudioCommentsSection(comments = comments)
         }
     }
-    ui.filteredRelated.takeIf { it.isNotEmpty() }?.let { related ->
+    ui.detail?.related?.takeIf { it.isNotEmpty() }?.let { related ->
         item(key = "related") {
             AudioRelatedRow(items = related, onOpen = onOpenMedia)
         }

@@ -16,8 +16,6 @@ interface SettingsNavigator {
 
     fun openSiteAccount(siteId: SiteId)
 
-    fun openBlockedTerms(siteId: SiteId)
-
     fun openTagDictionary()
 
     fun openBackupRestore()

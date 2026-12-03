@@ -3,7 +3,6 @@ package com.raven.app.sites.audio
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.AdvancedFilterField
-import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
@@ -102,34 +101,23 @@ class Asmr100SitePlugin(
     )
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
-
-        override suspend fun loadHome(
-            language: ComicLanguage,
-            excludeTags: List<String>,
-        ): HomeFeed = coroutineScope {
-            val filters = if (excludeTags.isEmpty()) {
-                AdvancedSearchFilters()
-            } else {
-                AdvancedSearchFilters(excludeTags = excludeTags)
-            }
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
             val latestRequest =
-                asmrHomeRequest(Asmr100QueryBuilder.SECTION_LATEST, FeedSort.NEWEST, language, filters)
+                asmrHomeRequest(Asmr100QueryBuilder.SECTION_LATEST, FeedSort.NEWEST, language)
             val popularRequest =
-                asmrHomeRequest(Asmr100QueryBuilder.SECTION_POPULAR, FeedSort.POPULAR, language, filters)
+                asmrHomeRequest(Asmr100QueryBuilder.SECTION_POPULAR, FeedSort.POPULAR, language)
             val recommenderRequest =
-                asmrHomeRequest(Asmr100QueryBuilder.SECTION_RECOMMENDER, FeedSort.TRENDING, language, filters)
+                asmrHomeRequest(Asmr100QueryBuilder.SECTION_RECOMMENDER, FeedSort.TRENDING, language)
             val recommendRequest =
-                asmrHomeRequest(Asmr100QueryBuilder.SECTION_RECOMMEND, FeedSort.TRENDING, language, filters)
+                asmrHomeRequest(Asmr100QueryBuilder.SECTION_RECOMMEND, FeedSort.TRENDING, language)
             val subtitledRequest = asmrHomeRequest(
                 section = Asmr100QueryBuilder.SECTION_SUBTITLED,
                 sort = FeedSort.POPULAR,
                 language = language,
-                filters = filters,
                 category = Asmr100QueryBuilder.SECTION_SUBTITLED,
             )
             val topRatedRequest =
-                asmrHomeRequest(Asmr100QueryBuilder.SECTION_TOP_RATED, FeedSort.RATING, language, filters)
+                asmrHomeRequest(Asmr100QueryBuilder.SECTION_TOP_RATED, FeedSort.RATING, language)
 
             val latestDeferred = async { loadFeed(latestRequest) }
             val popularDeferred = async {
@@ -241,38 +229,7 @@ class Asmr100SitePlugin(
             )
         }
 
-        override suspend fun loadFeed(request: FeedRequest): FeedPage {
-            val page = request.page.coerceAtLeast(1)
-            val randomSeed = resolveRandomSeed(request, page)
-            val plan = Asmr100QueryBuilder.buildFeedPlan(
-                request = request,
-                apiBase = API_BASE,
-                randomSeed = randomSeed ?: 42,
-                recommenderUuidProvider = asmrAuthProvider::resolveRecommenderUuid,
-            )
-            val rawQuery = request.query?.trim().orEmpty()
-            val responseText = when (plan) {
-                is Asmr100FeedPlan.WorksGet -> getApiJson(plan.url)
-                is Asmr100FeedPlan.PopularPost -> postApiJson(
-                    path = "/api/recommender/popular",
-                    body = plan.body.toString(),
-                    allowCache = true,
-                )
-                is Asmr100FeedPlan.RecommendForUserPost -> postApiJson(
-                    path = "/api/recommender/recommend-for-user",
-                    body = plan.body.toString(),
-                    allowCache = false,
-                )
-                is Asmr100FeedPlan.SearchPost -> executeSearchPlan(request, page, plan)
-            }
-            return parseFeedResponse(
-                responseText = responseText,
-                request = request,
-                page = page,
-                randomSeed = randomSeed,
-                isUnfilteredCatalog = plan is Asmr100FeedPlan.WorksGet && rawQuery.isEmpty(),
-            )
-        }
+        override suspend fun loadFeed(request: FeedRequest): FeedPage = executeFeed(request)
 
         override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
             (
@@ -286,7 +243,8 @@ class Asmr100SitePlugin(
     }
 
     override val searchSource: SearchSource = object : SearchSource {
-        override suspend fun search(request: FeedRequest): FeedPage = feedSource.loadFeed(request)
+        override suspend fun search(request: FeedRequest): FeedPage =
+            executeFeed(request, allowTagExclusions = supportsExcludeTags(request.scope))
 
         override val supportedScopes: Set<SearchScope> = setOf(
             SearchScope.ALL,
@@ -448,6 +406,44 @@ class Asmr100SitePlugin(
     }
 
     // ---- internal helpers ----
+
+    private suspend fun executeFeed(request: FeedRequest, allowTagExclusions: Boolean = false): FeedPage {
+        val filters = request.advancedFilters
+        val feedRequest = if (!allowTagExclusions && filters.excludeTags.isNotEmpty()) {
+            request.copy(advancedFilters = filters.copy(excludeTags = emptyList()))
+        } else {
+            request
+        }
+        val page = feedRequest.page.coerceAtLeast(1)
+        val randomSeed = resolveRandomSeed(feedRequest, page)
+        val plan = Asmr100QueryBuilder.buildFeedPlan(
+            request = feedRequest,
+            apiBase = API_BASE,
+            randomSeed = randomSeed ?: 42,
+            recommenderUuidProvider = asmrAuthProvider::resolveRecommenderUuid,
+        )
+        val responseText = when (plan) {
+            is Asmr100FeedPlan.WorksGet -> getApiJson(plan.url)
+            is Asmr100FeedPlan.PopularPost -> postApiJson(
+                path = "/api/recommender/popular",
+                body = plan.body.toString(),
+                allowCache = true,
+            )
+            is Asmr100FeedPlan.RecommendForUserPost -> postApiJson(
+                path = "/api/recommender/recommend-for-user",
+                body = plan.body.toString(),
+                allowCache = false,
+            )
+            is Asmr100FeedPlan.SearchPost -> executeSearchPlan(feedRequest, page, plan)
+        }
+        return parseFeedResponse(
+            responseText = responseText,
+            request = feedRequest,
+            page = page,
+            randomSeed = randomSeed,
+            isUnfilteredCatalog = plan is Asmr100FeedPlan.WorksGet && feedRequest.query.isNullOrBlank(),
+        )
+    }
 
     private suspend fun executeSearchPlan(
         request: FeedRequest,
@@ -860,7 +856,6 @@ private fun asmrHomeRequest(
     section: String,
     sort: FeedSort,
     language: ComicLanguage,
-    filters: AdvancedSearchFilters,
     category: String? = null,
 ): FeedRequest = FeedRequest(
     siteId = Asmr100QueryBuilder.SITE_ID,
@@ -868,5 +863,4 @@ private fun asmrHomeRequest(
     category = category,
     sort = sort,
     language = language,
-    advancedFilters = filters,
 )

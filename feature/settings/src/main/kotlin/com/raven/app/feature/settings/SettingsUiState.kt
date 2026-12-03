@@ -62,7 +62,6 @@ data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val activeSite: SiteDescriptor? = null,
     val activeSiteSupportsAuth: Boolean = false,
-    val activeSiteBlockedTermsCount: Int = 0,
     val tagDictionaryStats: TagDictionaryStats = TagDictionaryStats(
         builtInCount = TagDictionary.default.builtInSize,
         communityCount = 0,

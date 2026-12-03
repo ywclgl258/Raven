@@ -21,7 +21,7 @@ internal object HitomiProtocol {
     val VALID_FACET_FIELDS = setOf(
         "artist", "group", "series", "character", "tag", "language", "type", "female", "male",
     )
-    val QUERY_TERM_REGEX = Regex("""-?(?:[^\s"]|"[^"]*")+""")
+    private val QUERY_TERM_REGEX = Regex("""-?(?:[^\s"]|"[^"]*")+""")
     private val GG_PREFIX_REGEX = Regex("""\bb\s*:\s*['"]([0-9]+/)['"]""")
     private val GG_DEFAULT_REGEX = Regex("""var\s+o\s*=\s*([01])\s*;""")
     private val GG_CASE_BLOCK_REGEX = Regex("""((?:\s*case\s+\d+\s*:\s*)++)o\s*=\s*([01])\s*;\s*break\s*;""")
@@ -65,7 +65,7 @@ internal object HitomiProtocol {
         }
     }
 
-    fun orderedMatches(bytes: ByteArray, matches: Set<Int>): List<Int> {
+    fun orderedMatches(bytes: ByteArray, matches: Set<Int>?, excluded: Set<Int> = emptySet()): List<Int> {
         if (bytes.size % 4 != 0) {
             throw SiteException.ParseError("Hitomi 排行索引长度无效", siteId = SiteId.HITOMI)
         }
@@ -74,7 +74,7 @@ internal object HitomiProtocol {
         while (buffer.hasRemaining()) {
             val id = buffer.int
             if (id <= 0) throw SiteException.ParseError("Hitomi 排行编号无效：$id", siteId = SiteId.HITOMI)
-            if (id in matches) selected.add(id)
+            if ((matches == null || id in matches) && id !in excluded) selected.add(id)
         }
         return selected
     }
@@ -133,20 +133,16 @@ internal object HitomiProtocol {
         MessageDigest.getInstance("SHA-256").digest(term.toByteArray(Charsets.UTF_8)).copyOf(4)
 
     fun parseTerms(query: String): List<HitomiSitePlugin.SearchTerm> {
-        val rawTerms = QUERY_TERM_REGEX.findAll(query.lowercase()).map { it.value }.toList()
-        if (rawTerms.isEmpty() || rawTerms.size > 6) {
-            throw SiteException.ParseError("请使用 1–6 个查询词，带空格的标签可用下划线连接", siteId = SiteId.HITOMI)
-        }
-        if (rawTerms.none { !it.startsWith('-') }) {
-            throw SiteException.ParseError("请至少包含一个正向查询词", siteId = SiteId.HITOMI)
-        }
-        return rawTerms.map { raw ->
+        return QUERY_TERM_REGEX.findAll(query.lowercase()).map { match ->
+            val raw = match.value
             val excluded = raw.startsWith('-')
             val cleaned = raw.removePrefix("-").replace("\"", "").replace('_', ' ').trim()
             if (cleaned.isEmpty() || cleaned.length > 200 || cleaned.contains('/') || cleaned.contains('#')) {
                 throw SiteException.ParseError("Hitomi 查询格式无效：$raw", siteId = SiteId.HITOMI)
             }
             HitomiSitePlugin.SearchTerm(excluded = excluded, value = cleaned)
+        }.distinct().toList().ifEmpty {
+            throw SiteException.ParseError("请输入查询词，带空格的标签可用下划线连接", siteId = SiteId.HITOMI)
         }
     }
 

@@ -1,7 +1,6 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
@@ -20,7 +19,7 @@ import kotlinx.coroutines.withContext
 /**
  * Similar-work discovery for the gallery detail page: fetches same-author, same-title/series, and
  * high-weight shared-tag candidates, merges them with plugin-provided `related`, and keeps the
- * ranking inputs needed to re-rank reactively when blocked terms or tag caches change.
+ * ranking inputs needed to re-rank when likes or cached tags change.
  *
  * Extracted from [GalleryDetailViewModel]; the ViewModel keeps thin delegates so its public API
  * and call sites stay unchanged.
@@ -30,7 +29,6 @@ internal class GallerySimilarController(
     private val dispatchers: AppDispatchers,
     private val siteId: SiteId,
     private val plugin: () -> SitePlugin?,
-    private val dictionary: TagDictionary,
     private val state: () -> GalleryDetailUiState,
     private val update: ((GalleryDetailUiState) -> GalleryDetailUiState) -> Unit,
 ) {
@@ -62,9 +60,6 @@ internal class GallerySimilarController(
         cachedTagsByKey = tagsByKey
     }
 
-    /** Latest cached tag map, also consumed by chapter resume filtering. */
-    fun cachedTags(): Map<String, List<TagRef>> = cachedTagsByKey
-
     fun cancel() { job?.cancel() }
 
     /** Resets the merged candidate pool to the plugin-provided related list for a newly loaded work. */
@@ -78,18 +73,14 @@ internal class GallerySimilarController(
     /** Ranking pool, falling back to the plugin-provided `related` list before discovery runs. */
     fun candidates(detail: GalleryDetail): List<MediaItem> = rawCandidates.ifEmpty { detail.related }
 
-    /** Applies blocklist filtering and the shared like/author/title ranking to the known pool. */
+    /** Ranks the candidate pool using liked tags, authors, and titles. */
     fun rank(
         detail: GalleryDetail,
         candidates: List<MediaItem>,
-        blockedTerms: Set<String>,
-        cachedTagsByKey: Map<String, List<TagRef>> = this.cachedTagsByKey,
     ): List<MediaItem> = rankSimilarRelated(
         detail = detail,
         candidates = candidates,
-        blockedTerms = blockedTerms,
         cachedTagsByKey = cachedTagsByKey,
-        tagDictionary = dictionary,
         inputs = SimilarRankingInputs(
             likedTagWeights = likedTagWeights,
             tagHintKeysByItem = tagHintKeysByItem,
@@ -184,7 +175,7 @@ internal class GallerySimilarController(
                 authorCandidateKeys = authorKeys
                 titleCandidateKeys = titleKeys
                 tagHintKeysByItem = tagHints.mapValues { it.value.toSet() }
-                update { current -> current.copy(filteredRelated = rank(detail, allCandidates, current.blockedTerms)) }
+                update { it.copy(relatedItems = rank(detail, allCandidates)) }
             }
         }
     }

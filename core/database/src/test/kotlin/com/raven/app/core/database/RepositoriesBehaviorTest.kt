@@ -5,7 +5,6 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.database.repository.BackupDataRepository
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
@@ -150,7 +149,6 @@ class RepositoriesBehaviorTest {
                 readingProgressDao = db.readingProgress,
                 favoriteDao = db.favorites,
                 downloadItemDao = db.downloadItems,
-                blockedTermDao = db.blockedTerms,
                 transactionRunner = db.transactionRunner,
                 clock = { now++ },
             )
@@ -205,7 +203,7 @@ class RepositoriesBehaviorTest {
         }
 
     @Test
-    fun `favorites, bookmarks, subscriptions, inbox, blocked terms, search history, downloads, and browse positions work end-to-end`() =
+    fun `favorites, bookmarks, subscriptions, inbox, search history, downloads, and browse positions work end-to-end`() =
         runTest {
             val db = FakeRavenDb()
             var now = 10_000L
@@ -269,12 +267,6 @@ class RepositoriesBehaviorTest {
             // Deleting saved search cleans up its inbox entries
             subRepo.deleteSavedSearch(saved.id)
             assertTrue(subRepo.observeInbox().first().isEmpty())
-
-            // Blocked terms normalization
-            val blockedRepo = BlockedTermsRepository(db.blockedTerms, db.transactionRunner, clock)
-            assertTrue(blockedRepo.toggleTerm(SiteId.R34V, "  Bad   TAG "))
-            assertEquals(listOf("bad tag"), blockedRepo.observeTermsBySite(SiteId.R34V).first())
-            assertFalse(blockedRepo.toggleTerm(SiteId.R34V, "bad tag"))
 
             // Search history 30-per-site cap
             val searchRepo = SearchHistoryRepository(db.searchHistory, db.transactionRunner, maxEntriesPerSite = 30, clock = clock)
@@ -519,7 +511,7 @@ class RepositoriesBehaviorTest {
     }
 
     @Test
-    fun `tag dictionary repository, media tag cache, global blocked terms, and backup custom translations work end-to-end`() =
+    fun `tag dictionary repository, media tag cache, and backup custom translations work end-to-end`() =
         runTest {
             val db = FakeRavenDb()
             var now = 20_000L
@@ -572,18 +564,6 @@ class RepositoriesBehaviorTest {
             assertTrue("r34v:v4" in cachedBySite)
             assertFalse("r34v:v0" in cachedBySite)
             assertEquals(3, tagCacheRepo.observeAllTags().first().size)
-
-            // BlockedTermsRepository global + per-site effective union & grouped map
-            val blockedRepo = BlockedTermsRepository(db.blockedTerms, db.transactionRunner, clock)
-            blockedRepo.addTerm(SiteId.GLOBAL, "guro")
-            blockedRepo.addTerm(SiteId.R34V, "scat")
-            blockedRepo.addTerm(SiteId.NHENTAI, "yaoi")
-            assertEquals(listOf("guro"), blockedRepo.observeGlobalTerms().first())
-            assertEquals(listOf("guro", "scat"), blockedRepo.observeEffectiveTermsBySite(SiteId.R34V).first())
-            assertEquals(listOf("guro", "yaoi"), blockedRepo.observeEffectiveTermsBySite(SiteId.NHENTAI).first())
-            val grouped = blockedRepo.observeAllGrouped().first()
-            assertEquals(listOf("guro"), grouped[SiteId.GLOBAL])
-            assertEquals(listOf("scat"), grouped[SiteId.R34V])
 
             // BackupDataRepository exports & restores customTagTranslations without wiping COMMUNITY_EHTAG
             val settingsStore = SettingsDataStore(InMemoryPreferencesDataStore())

@@ -44,7 +44,7 @@ internal fun AdvancedFilterDraft.TagFields(
         }
     }
 
-    if (AdvancedFilterField.EXCLUDE_TAGS in supportedFilters || supportsExcludeTags) {
+    if (supportsExcludeTags) {
         RavenGroupedSection(title = "排除标签") {
             TagChipsEditorBlock(
                 tags = excludeTags,

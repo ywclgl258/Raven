@@ -1,11 +1,9 @@
 package com.raven.app.feature.library
 
-import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.sitespi.SiteRegistry
@@ -14,14 +12,11 @@ internal data class SubscriptionsRepoSnapshot(
     val subscriptions: List<TagSubscription>,
     val savedSearches: List<SavedSearch>,
     val inbox: List<UpdateInboxItem>,
-    val blockedBySite: Map<SiteId, List<String>>,
-    val cachedTagsByKey: Map<String, List<TagRef>>,
 )
 
 internal fun SubscriptionsRepoSnapshot.toUiState(
     ctrl: SubscriptionsControls,
     policy: PrivateLibraryVisibility?,
-    tagDictionary: TagDictionary,
     siteRegistry: SiteRegistry,
     eligibleSiteIds: Set<SiteId>,
     visibleTagSites: List<SiteFilterOption>,
@@ -31,8 +26,7 @@ internal fun SubscriptionsRepoSnapshot.toUiState(
     val visibleSearches = if (policy == null) savedSearches else savedSearches.filter { saved ->
         saved.siteIds.isEmpty() || saved.siteIds.any { policy.allowsSite(it) }
     }
-    val visibleInbox = if (policy == null) inbox else inbox.filter { policy.allowsMedia(it.item.siteId, it.item.id) }
-    val allInbox = filterInboxEntries(visibleInbox, blockedBySite, cachedTagsByKey, tagDictionary)
+    val allInbox = if (policy == null) inbox else inbox.filter { policy.allowsMedia(it.item.siteId, it.item.id) }
     val sortedSubs = allSubs.sortedWith(compareBy<TagSubscription> { it.siteId.value }.thenBy { it.sortOrder })
     val activeSiteFilter = ctrl.selectedSiteId
     val sortedInbox = allInbox.sortedByDescending { it.discoveredAt }

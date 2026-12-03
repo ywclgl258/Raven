@@ -80,31 +80,49 @@ class R34vAndHanimeSitePluginTest {
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
-    fun `r34v home loads latest and popular sequentially without request bursts`() = runTest {
+    fun `r34v home loads latest and popular sequentially and continues on listing routes`() = runTest {
         val latestUrl = "https://rule34video.com/latest-updates/"
         val popularUrl = "https://rule34video.com/most-popular/?sort_by=video_viewed"
+        val latestNextUrl = "https://rule34video.com/latest-updates/2/"
+        val popularNextUrl = "https://rule34video.com/most-popular/2/?sort_by=video_viewed"
         val popularStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
         val releaseLatest = kotlinx.coroutines.CompletableDeferred<Unit>()
         val fakeHttp = FakeHttpClientAdapter()
         fakeHttp.onGetDynamic(latestUrl) { request ->
             releaseLatest.await()
-            SiteHttpResponse(200, request.url, body = feedHtml("latest").toByteArray())
+            SiteHttpResponse(200, request.url, body = feedHtml("1001", "Latest", lastPage = 2).toByteArray())
         }
         fakeHttp.onGetDynamic(popularUrl) { request ->
             popularStarted.complete(Unit)
-            SiteHttpResponse(200, request.url, body = feedHtml("popular").toByteArray())
+            SiteHttpResponse(200, request.url, body = feedHtml("1002", "Popular", lastPage = 2).toByteArray())
         }
+        fakeHttp.onGet(latestNextUrl, body = feedHtml("1003", "More latest", page = 2))
+        fakeHttp.onGet(popularNextUrl, body = feedHtml("1004", "More popular", page = 2))
         val plugin = R34vSitePlugin(fakeHttp, InMemorySiteSessionStore(), rateLimitBackoffMs = 0L)
 
-        val home = async { plugin.feedSource.loadHome() }
+        val homeDeferred = async { plugin.feedSource.loadHome() }
         runCurrent()
         assertEquals(listOf(latestUrl), fakeHttp.requests.map { it.url })
         assertFalse(popularStarted.isCompleted)
 
         releaseLatest.complete(Unit)
-        home.await()
+        val home = homeDeferred.await()
         assertEquals(listOf(latestUrl, popularUrl), fakeHttp.requests.map { it.url })
         assertTrue(popularStarted.isCompleted)
+
+        val primary = requireNotNull(home.primaryFeedPage)
+        val latestRequest = requireNotNull(home.sections.single { !it.isRanked }.seeAllRequest)
+        val popularRequest = requireNotNull(home.sections.single { it.isRanked }.seeAllRequest)
+        assertEquals("1001", primary.items.single().id)
+        assertEquals("1002", home.sections.single { it.isRanked }.items.single().id)
+        assertEquals(2, primary.nextPage)
+        val moreLatest = plugin.feedSource.loadFeed(latestRequest.copy(page = requireNotNull(primary.nextPage)))
+        val morePopular = plugin.feedSource.loadFeed(popularRequest.copy(page = 2))
+        assertEquals("1003", moreLatest.items.single().id)
+        assertEquals("1004", morePopular.items.single().id)
+        assertEquals(listOf(latestUrl, popularUrl, latestNextUrl, popularNextUrl), fakeHttp.requests.map { it.url })
+        assertTrue(plugin.pacingPolicy.paceMediaRequests)
+        assertEquals(30_000L, plugin.pacingPolicy.rateLimitCooldownMs)
         assertEquals(1_200L, plugin.descriptor.networkProfile.pageIntervalMs)
         assertEquals(350L, plugin.descriptor.networkProfile.imageIntervalMs)
     }
@@ -334,7 +352,7 @@ class R34vAndHanimeSitePluginTest {
     }
 
     @Test
-    fun `hanime1 filters ad containers, applies exclude tags, and parses MP4 and HLS detail`() = runTest {
+    fun `hanime1 drops ad containers and retains site results while parsing MP4 and HLS detail`() = runTest {
         val fakeHttp = FakeHttpClientAdapter()
         val store = InMemorySiteSessionStore()
         fakeHttp.onMatching({ it.url.startsWith("https://hanime1.me/search?") }) { req ->
@@ -406,13 +424,16 @@ class R34vAndHanimeSitePluginTest {
         )
 
         val plugin = HanimeSitePlugin(fakeHttp, store, rateLimitBackoffMs = 0L)
+        assertFalse(plugin.searchSource.supportsExcludeTags(SearchScope.ALL))
+        assertFalse(AdvancedFilterField.EXCLUDE_TAGS in plugin.descriptor.supportedFilters)
+        assertFalse(plugin.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
         val feed = plugin.searchSource.search(
             FeedRequest(
                 siteId = SiteId.HANIME1,
                 advancedFilters = AdvancedSearchFilters(excludeTags = listOf("ntr")),
             ),
         )
-        assertEquals(listOf("9001"), feed.items.map { it.id })
+        assertEquals(listOf("9001", "9002"), feed.items.map { it.id })
         assertEquals(5, feed.totalPages)
         assertEquals(24_000L, feed.items[0].views)
 
@@ -598,58 +619,45 @@ class R34vAndHanimeSitePluginTest {
     }
 
     @Test
-    fun `r34v supports server-side excludeTags in search URL and bilingual local filtering`() = runTest {
+    fun `r34v keeps native search routes and results with unsupported exclusions`() = runTest {
         val fakeHttp = FakeHttpClientAdapter()
-        val store = InMemorySiteSessionStore()
-        val plugin = R34vSitePlugin(fakeHttp, store, rateLimitBackoffMs = 0L)
+        val plugin = R34vSitePlugin(fakeHttp, InMemorySiteSessionStore(), rateLimitBackoffMs = 0L)
+        assertFalse(plugin.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
+        assertFalse(AdvancedFilterField.EXCLUDE_TAGS in plugin.searchSource.supportedFilters)
 
-        assertTrue(plugin.searchSource.supportsExcludeTags)
-        assertTrue(plugin.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
-        assertTrue(plugin.pacingPolicy.paceMediaRequests)
-        assertEquals(30_000L, R34vSitePlugin(fakeHttp, store).pacingPolicy.rateLimitCooldownMs)
+        val filters = AdvancedSearchFilters(excludeTags = listOf("guro"))
+        val baseRequest = FeedRequest(SiteId.R34V, advancedFilters = filters)
+        val tagRequest = baseRequest.copy(query = "big-breasts", scope = SearchScope.TAG)
+        val includeFilters = filters.copy(includeTags = listOf("high-fps"))
+        val cases = listOf(
+            baseRequest to "https://rule34video.com/latest-updates/",
+            baseRequest.copy(query = "elf", sort = FeedSort.NEWEST, page = 2) to
+                "https://rule34video.com/search/elf/2/?sort_by=post_date",
+            tagRequest to "https://rule34video.com/tags/big-breasts/",
+            baseRequest.copy(query = "blue-mage", scope = SearchScope.CHARACTER) to
+                "https://rule34video.com/tags/blue-mage/",
+            baseRequest.copy(query = "studio-x", scope = SearchScope.AUTHOR) to
+                "https://rule34video.com/models/studio-x/",
+            baseRequest.copy(advancedFilters = includeFilters) to
+                "https://rule34video.com/search/%22high%20fps%22/?sort_by=post_date",
+            tagRequest.copy(advancedFilters = includeFilters) to
+                "https://rule34video.com/search/%22big%20breasts%22%20%22high%20fps%22/",
+        )
+        cases.forEach { (request, url) ->
+            assertFalse(plugin.searchSource.supportsExcludeTags(request.scope))
+            fakeHttp.onGet(url, body = feedHtml("2000", "Guro History", page = request.page))
+            assertEquals("2000", plugin.searchSource.search(request).items.single().id)
+        }
+        assertEquals(cases.map { it.second }, fakeHttp.requests.map { it.url })
+    }
 
-        // Appends -guro and quoted multi-word -"big breasts" (normalizing hyphens) when searching
-        val searchUrl = R34vSitePlugin.resolveFeedUrl(
-            FeedRequest(
-                siteId = SiteId.R34V,
-                query = "elf",
-                scope = SearchScope.ALL,
-                advancedFilters = AdvancedSearchFilters(
-                    excludeTags = listOf("guro", "female:big-breasts"),
-                ),
-            ),
-        )
-        assertEquals(
-            "https://rule34video.com/search/elf%20-guro%20-%22big%20breasts%22/",
-            searchUrl,
-        )
-
-        // Blank query & loadHome/loadFeed with ASCII excludeTags route through /search/ with sort_by
-        assertEquals(
-            "https://rule34video.com/search/-guro/?sort_by=post_date",
-            R34vSitePlugin.resolveFeedUrl(
-                FeedRequest(
-                    siteId = SiteId.R34V,
-                    advancedFilters = AdvancedSearchFilters(excludeTags = listOf("guro")),
-                ),
-            ),
-        )
-        // TAG scope with excludeTags also routes through /search/
-        assertEquals(
-            "https://rule34video.com/search/%22big%20breasts%22%20-guro/",
-            R34vSitePlugin.resolveFeedUrl(
-                FeedRequest(
-                    siteId = SiteId.R34V,
-                    query = "big-breasts",
-                    scope = SearchScope.TAG,
-                    advancedFilters = AdvancedSearchFilters(excludeTags = listOf("guro")),
-                ),
-            ),
-        )
-
-        // Local filtering blocks cards by bilingual Chinese synonym ("触手" -> "tentacles") and parses .futa badge into tags
+    @Test
+    fun `r34v latest feed ignores unsupported exclusions and parses listing badges`() = runTest {
+        val fakeHttp = FakeHttpClientAdapter()
+        val plugin = R34vSitePlugin(fakeHttp, InMemorySiteSessionStore(), rateLimitBackoffMs = 0L)
+        val latestUrl = "https://rule34video.com/latest-updates/"
         fakeHttp.onGet(
-            "https://rule34video.com/latest-updates/",
+            latestUrl,
             body = """
                 <html><body>
                 <div class="thumbs">
@@ -666,21 +674,12 @@ class R34vAndHanimeSitePluginTest {
                 </body></html>
             """.trimIndent(),
         )
-        val filtered = plugin.feedSource.loadFeed(
-            FeedRequest(
-                siteId = SiteId.R34V,
-                advancedFilters = AdvancedSearchFilters(excludeTags = listOf("触手")),
-            ),
+        val page = plugin.feedSource.loadFeed(
+            FeedRequest(SiteId.R34V, advancedFilters = AdvancedSearchFilters(excludeTags = listOf("guro", "触手"))),
         )
-        assertEquals(listOf("2002"), filtered.items.map { it.id })
-        assertEquals(listOf("futa"), filtered.items.single().tags.map { it.slug })
-
-        // Hanime1 honestly reports no server-side excludeTags support; Iwara declares LISTING_TAGS
-        val hanime = HanimeSitePlugin(fakeHttp, store, rateLimitBackoffMs = 0L)
-        assertFalse(hanime.searchSource.supportsExcludeTags)
-        assertFalse(AdvancedFilterField.EXCLUDE_TAGS in hanime.descriptor.supportedFilters)
-        assertFalse(hanime.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
-        assertTrue(IwaraSitePlugin.DESCRIPTOR.hasCapability(SiteCapability.LISTING_TAGS))
+        assertEquals(listOf(latestUrl), fakeHttp.requests.map { it.url })
+        assertEquals(listOf("2001", "2002"), page.items.map { it.id })
+        assertEquals(listOf("futa"), page.items.last().tags.map { it.slug })
     }
 
     @Test
@@ -788,16 +787,17 @@ class R34vAndHanimeSitePluginTest {
         assertFalse(detail.streams.single().isHls)
     }
 
-    private fun feedHtml(section: String): String = """
+    private fun feedHtml(id: String, title: String, page: Int = 1, lastPage: Int = page): String = """
         <html><body>
         <div class="thumbs">
-            <div data-video-card-id="${if (section == "latest") "1001" else "1002"}" class="item thumb">
-                <a class="th" href="/video/${if (section == "latest") "1001" else "1002"}/sample/">
-                    <img class="thumb" src="/thumbs/$section.jpg" alt="$section" />
+            <div data-video-card-id="$id" class="item thumb">
+                <a class="th" href="/video/$id/sample/">
+                    <img class="thumb" src="/thumbs/$id.jpg" alt="$title" />
                 </a>
-                <div class="thumb_title">$section</div>
+                <div class="thumb_title">$title</div>
             </div>
         </div>
+        <nav class="fs-pager"><button class="page-of">Page $page of $lastPage</button></nav>
         </body></html>
     """.trimIndent()
 

@@ -3,11 +3,8 @@ package com.raven.app.feature.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.PrivateLibraryVisibility
-import com.raven.app.core.database.repository.BlockedTermsRepository
-import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.model.FeatureTutorialIds
@@ -32,22 +29,16 @@ import kotlinx.coroutines.launch
 class SubscriptionsViewModel(
     initialSiteId: SiteId? = null,
     private val subscriptionRepository: SubscriptionRepository,
-    blockedTermsRepository: BlockedTermsRepository,
     private val preferencesRepository: PreferencesRepository,
     siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
     clockMs: () -> Long = System::currentTimeMillis,
-    tagDictionary: TagDictionary = TagDictionary.default,
-    mediaTagCacheRepository: MediaTagCacheRepository? = null,
     syncRunner: SubscriptionSyncRunner = SubscriptionSyncRunner(
         subscriptionRepository = subscriptionRepository,
-        blockedTermsRepository = blockedTermsRepository,
         preferencesRepository = preferencesRepository,
         siteRegistry = siteRegistry,
         dispatchers = dispatchers,
         clockMs = clockMs,
-        tagDictionary = tagDictionary,
-        mediaTagCacheRepository = mediaTagCacheRepository,
     ),
     private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
@@ -74,15 +65,12 @@ class SubscriptionsViewModel(
         viewModelScope, dispatchers, subscriptionRepository, syncRunner, controls,
     )
 
-    private val cachedTagsFlow = mediaTagCacheRepository?.observeAllTags() ?: flowOf(emptyMap())
     internal val inbox = subscriptionRepository.observeInbox()
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
     private val repoDataFlow = combine(
         subscriptionRepository.observeAllSubscriptions(),
         subscriptionRepository.observeSavedSearches(),
         inbox,
-        blockedTermsRepository.observeAllGrouped(),
-        cachedTagsFlow,
         ::SubscriptionsRepoSnapshot,
     )
 
@@ -95,7 +83,6 @@ class SubscriptionsViewModel(
         repo.toUiState(
             ctrl = ctrl,
             policy = policy,
-            tagDictionary = tagDictionary,
             siteRegistry = siteRegistry,
             eligibleSiteIds = onlineTagSearchSiteIds,
             visibleTagSites = visibleOnlineTagSearchSites(policy),

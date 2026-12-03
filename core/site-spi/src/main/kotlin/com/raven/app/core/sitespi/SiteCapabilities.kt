@@ -21,10 +21,6 @@ import java.util.Locale
 
 interface FeedSource {
     suspend fun loadHome(language: ComicLanguage = ComicLanguage.ALL): HomeFeed
-    suspend fun loadHome(
-        language: ComicLanguage = ComicLanguage.ALL,
-        excludeTags: List<String>,
-    ): HomeFeed = loadHome(language)
     suspend fun loadFeed(request: FeedRequest): FeedPage
     fun supportedSorts(request: FeedRequest): List<FeedSort> = listOf(FeedSort.NEWEST)
 }
@@ -71,6 +67,7 @@ interface SearchSource {
     val supportedScopes: Set<SearchScope> get() = setOf(SearchScope.ALL)
     val supportedFilters: Set<AdvancedFilterField> get() = emptySet()
     val supportsExcludeTags: Boolean get() = false
+    fun supportsExcludeTags(scope: SearchScope): Boolean = supportsExcludeTags && scope in supportedScopes
     val isDirectorySearch: Boolean get() = false
     fun isDirectorySearch(scope: SearchScope): Boolean = isDirectorySearch
     fun supportedSearchSorts(scope: SearchScope = SearchScope.ALL): List<FeedSort> = emptyList()

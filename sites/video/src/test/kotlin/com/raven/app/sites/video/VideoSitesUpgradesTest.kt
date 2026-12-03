@@ -80,6 +80,7 @@ class VideoSitesUpgradesTest {
     @Test
     fun `iwara supports year-month date param, avatar and createdAt, gallery related+comments, and fast refreshStreams`() = runTest {
         val fakeHttp = FakeHttpClientAdapter()
+        assertTrue(IwaraSitePlugin.DESCRIPTOR.hasCapability(SiteCapability.LISTING_TAGS))
         val store = InMemorySiteSessionStore()
         val plugin = IwaraSitePlugin(fakeHttp, store, rateLimitBackoffMs = 0L)
 
@@ -153,7 +154,7 @@ class VideoSitesUpgradesTest {
     // ==================== HANIME1 ====================
 
     @Test
-    fun `hanime1 supports loadHome excludeTags, watching section, detail categories, likes, and direct MP4 downloads`() = runTest {
+    fun `hanime1 loads home cards, watching section, detail categories, likes, and direct MP4 downloads`() = runTest {
         val fakeHttp = FakeHttpClientAdapter()
         val store = InMemorySiteSessionStore()
         fakeHttp.onMatching({ it.url.startsWith("https://hanime1.me/search?") }) { req ->
@@ -173,7 +174,7 @@ class VideoSitesUpgradesTest {
                     <div class="video-item-container">
                         <a class="video-link" href="/watch?v=102">Watch</a>
                         <img class="main-thumb" src="https://cdn.hanime1.me/102.jpg" />
-                        <div class="title">Blocked NTR Clip</div>
+                        <div class="title">NTR Clip</div>
                         <div class="duration">12:00</div>
                     </div>
                     </body></html>
@@ -210,10 +211,11 @@ class VideoSitesUpgradesTest {
         assertTrue(plugin.descriptor.sections.any { it.id == "新番預告" })
         assertEquals(listOf(FeedSort.NEWEST), plugin.feedSource.supportedSorts(FeedRequest(SiteId.HANIME1, section = "my_likes")))
 
-        val home = plugin.feedSource.loadHome(ComicLanguage.ALL, excludeTags = listOf("ntr"))
-        assertEquals(listOf("101"), home.primaryFeedPage!!.items.map { it.id })
-        assertEquals("StudioGood", home.primaryFeedPage!!.items.single().author?.name)
-        assertEquals("2026-04-01", home.primaryFeedPage!!.items.single().dateLabel)
+        val home = plugin.feedSource.loadHome(ComicLanguage.ALL)
+        val items = requireNotNull(home.primaryFeedPage).items
+        assertEquals(listOf("101", "102"), items.map { it.id })
+        assertEquals("StudioGood", items.first().author?.name)
+        assertEquals("2026-04-01", items.first().dateLabel)
 
         val detail = plugin.videoSource.loadVideoDetail("https://hanime1.me/watch?v=101")
         assertEquals(listOf("720p"), detail.downloadStreams.map { it.label })
@@ -237,14 +239,11 @@ class VideoSitesUpgradesTest {
                 siteId = SiteId.R34V,
                 query = "elf",
                 scope = SearchScope.ALL,
-                advancedFilters = AdvancedSearchFilters(
-                    includeTags = listOf("high-fps", "3d"),
-                    excludeTags = listOf("guro"),
-                ),
+                advancedFilters = AdvancedSearchFilters(includeTags = listOf("high-fps", "3d")),
             ),
         )
         assertEquals(
-            "https://rule34video.com/search/elf%20%22high%20fps%22%203d%20-guro/",
+            "https://rule34video.com/search/elf%20%22high%20fps%22%203d/",
             combinedUrl,
         )
 

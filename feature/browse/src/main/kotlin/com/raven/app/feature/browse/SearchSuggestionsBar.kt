@@ -133,23 +133,25 @@ internal fun SearchTagSuggestions(
                             maxLines = 1,
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 40.dp, minHeight = 48.dp)
-                            .clickable(role = Role.Button) {
-                                feedback.perform(RavenFeedbackEffect.TAP)
-                                controlsVisible.value = true
-                                queryActions.onQueryChange(appendExcludeTagToken(uiState.query, sug.slug))
-                            }
-                            .testTag("tag_suggestion_exclude_${sug.slug}"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = RavenIcons.Outlined.RemoveCircleOutline,
-                            contentDescription = "排除标签 ${sug.localizedName}",
-                            tint = colors.inkTertiary,
-                            modifier = Modifier.size(15.dp),
-                        )
+                    if (uiState.supportsExcludeTags) {
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 40.dp, minHeight = 48.dp)
+                                .clickable(role = Role.Button) {
+                                    feedback.perform(RavenFeedbackEffect.TAP)
+                                    controlsVisible.value = true
+                                    queryActions.onQueryChange(appendExcludeTagToken(uiState.query, sug.slug))
+                                }
+                                .testTag("tag_suggestion_exclude_${sug.slug}"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = RavenIcons.Outlined.RemoveCircleOutline,
+                                contentDescription = "排除标签 ${sug.localizedName}",
+                                tint = colors.inkTertiary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
                     }
                 }
             }

@@ -19,7 +19,7 @@ data class TagSuggestion(
  * 4. Compound-word smart splitter for multi-word English tags (e.g. `black latex stockings`)
  *
  * Dynamic layers live in an atomically swapped `@Volatile` immutable snapshot for lock-free O(1)
- * lookups across Compose, paging, and [ContentFilter].
+ * lookups across Compose, search, and recommendations.
  */
 class TagDictionary(
     entries: Map<String, String>,
@@ -254,7 +254,7 @@ class TagDictionary(
         translate(rawSlug, namespace) ?: fallbackLabel
 
     /**
-     * Expands a blocked term or tag into normalized bilingual English <-> Chinese equivalents
+     * Expands a tag into normalized bilingual English <-> Chinese equivalents
      * (e.g. `"触手"` -> `{"触手", "tentacles"}`, `"female:stockings"` -> `{"female:stockings", "stockings", "丝袜"}`).
      * Performs bidirectional expansion so singular/plural inflections (`tentacle` <-> `tentacles`)
      * and shared-translation English synonyms (`futa` <-> `futanari`) match consistently.
@@ -300,8 +300,8 @@ class TagDictionary(
     }
 
     /**
-     * Maps a Chinese query or blocked term to canonical English slugs for server-side `excludeTags`
-     * injection. If [term] is already English/ASCII, returns its normalized canonical form.
+     * Maps a Chinese tag to canonical English slugs for original site search. If [term] is already
+     * English/ASCII, returns its normalized canonical form.
      */
     fun canonicalEnglishSlugs(term: String): List<String> {
         val (ns, bareRaw) = splitNamespace(term)

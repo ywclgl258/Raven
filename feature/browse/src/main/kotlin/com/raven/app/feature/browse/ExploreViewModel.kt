@@ -7,12 +7,9 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.ExploreFilterState
 import com.raven.app.core.database.model.ShelfWithSummary
-import com.raven.app.core.database.repository.BlockedTermsRepository
-import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
-import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
@@ -65,7 +62,6 @@ data class ExploreUiState(
     val currentPage: Int = 1,
     val pageTitle: String? = null,
     val filteredOutCount: Int = 0,
-    val showLimitedTagBlockNotice: Boolean = false,
 ) {
     val selectedSectionSpec: SiteSectionSpec?
         get() = availableSections.firstOrNull { spec ->
@@ -92,13 +88,10 @@ data class ExploreUiState(
 class ExploreViewModel(
     siteRegistry: SiteRegistry,
     preferencesRepository: PreferencesRepository,
-    blockedTermsRepository: BlockedTermsRepository,
     historyRepository: HistoryRepository,
     shelfRepository: ShelfRepository,
-    @Suppress("UNUSED_PARAMETER") browsePositionRepository: BrowsePositionRepository,
     dispatchers: AppDispatchers,
     tagDictionary: TagDictionary = TagDictionary.default,
-    mediaTagCacheRepository: MediaTagCacheRepository? = null,
     tagDictionaryRepository: TagDictionaryRepository? = null,
     favoriteRepository: FavoriteRepository? = null,
     downloadStateRepository: DownloadStateRepository? = null,
@@ -106,10 +99,9 @@ class ExploreViewModel(
     privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
     private val sites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
-    private val requests = ExploreFeedRequests(tagDictionary)
+    private val requests = ExploreFeedRequests()
     private val loader = ExploreFeedLoader(
-        viewModelScope, dispatchers, siteRegistry, sites, requests, preferencesRepository, blockedTermsRepository,
-        BrowseFeedFiltering(mediaTagCacheRepository, dispatchers.io, tagDictionary),
+        viewModelScope, dispatchers, siteRegistry, sites, requests, preferencesRepository,
     )
     private val filters = ExploreFilterEditor(viewModelScope, preferencesRepository, siteRegistry, sites, requests)
     private val cards = BrowseCardController(
@@ -133,8 +125,7 @@ class ExploreViewModel(
 
     val uiState = ExploreFeedStateFlow(siteRegistry, sites, requests, tagDictionary)
         .observe(
-            preferencesRepository.settings, loadKeyFlow, loader.state, blockedTermsRepository, historyRepository,
-            shelfRepository, mediaTagCacheRepository, tagDictionaryRepository,
+            preferencesRepository.settings, loadKeyFlow, loader.state, historyRepository, shelfRepository, tagDictionaryRepository,
         ).observeFeedRequests(loadKeyFlow, loader::loadIfNeeded, loader::stop)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0), ExploreUiState())
 

@@ -123,12 +123,6 @@ private class RavenBrowseNavigator(
         hostActions.launchChallengeVerification(siteId, targetUrl)
     }
 
-    override fun openBlockedTerms(siteId: SiteId) {
-        navController.navigate(RavenRoute.BlockedTerms(siteId = siteId.value)) {
-            launchSingleTop = true
-        }
-    }
-
     override fun openFavorites(siteId: SiteId?) {
         navController.navigate(
             RavenRoute.Favorites(siteId = siteId?.value),

@@ -196,6 +196,9 @@ class EhSitesPluginTest {
         // Now ExHentai feed succeeds
         val page = ex.feedSource.loadFeed(FeedRequest(SiteId.EXHENTAI))
         assertEquals(2, page.items.size)
+        val feedRequest = http.recordedRequests.last()
+        assertTrue(feedRequest.allowCookies)
+        assertNull(ComicUrl.requireParse(feedRequest.url).queryParameter("f_sft"))
 
         // ExHentai and E-Hentai share one account, so logging out of either signs both out.
         store.saveCookies(SiteId.EHENTAI, mapOf("ipb_member_id" to "999", "ipb_pass_hash" to "fedcba9876543210fedcba9876543210"))
@@ -247,7 +250,7 @@ class EhSitesPluginTest {
         assertTrue(searchQuery.contains("~language:chinese$"))
         assertTrue(searchQuery.contains("~language:japanese$"))
         assertTrue(searchQuery.contains("sole_female"))
-        assertTrue(searchQuery.contains("-guro"))
+        assertFalse(searchQuery.contains("-guro"))
         assertTrue(catPage.hasMore)
         assertEquals("https://e-hentai.org/?next=2001000&f_cats=1021", catPage.nextCursor)
 
@@ -473,7 +476,7 @@ class EhSitesPluginTest {
                 siteId = SiteId.EHENTAI,
                 query = "elf",
                 advancedFilters = AdvancedSearchFilters(
-                    excludeTags = listOf("guro", "big breasts", "female:sole female"),
+                    excludeTags = listOf("guro", "big breasts", "female:\"sole female\""),
                 ),
             ),
         )
@@ -583,6 +586,8 @@ class EhSitesPluginTest {
         val ex = ExhentaiSitePlugin(FakeHttpClientAdapter(), InMemorySiteSessionStore())
         assertEquals(ids, eh.descriptor.sections.map { it.id }.toSet())
         assertEquals(ids, ex.descriptor.sections.map { it.id }.toSet())
+        assertEquals("https://e-hentai.org/mytags", eh.descriptor.nativeTagSettingsUrl)
+        assertEquals("https://exhentai.org/mytags", ex.descriptor.nativeTagSettingsUrl)
 
         // Native sections resolve to the site's own endpoints rather than the default gallery list.
         val engine = EhSharedEngine(
@@ -604,7 +609,7 @@ class EhSitesPluginTest {
     }
 
     @Test
-    fun `eh engine parses compact listing gt gtl tags passes excludeTags in loadHome and declares capabilities`() = runTest {
+    fun `eh engine parses compact tags and accepts native negative-only searches`() = runTest {
         val http = FakeHttpClientAdapter()
         val store = InMemorySiteSessionStore()
         val eh = EhentaiSitePlugin(http, store)
@@ -613,6 +618,8 @@ class EhSitesPluginTest {
         assertTrue(eh.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
         assertTrue(ex.descriptor.hasCapability(SiteCapability.LISTING_TAGS))
         assertTrue(ex.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
+        assertTrue(SearchScope.entries.all { eh.searchSource.supportsExcludeTags(it) })
+        assertTrue(SearchScope.entries.all { ex.searchSource.supportsExcludeTags(it) })
 
         val listingHtml = """
             <html><body>
@@ -633,23 +640,36 @@ class EhSitesPluginTest {
                 <td class="gl4c"><div>32 pages</div></td>
               </tr>
             </table>
+            <a id="unext" href="https://e-hentai.org/?next=2001000">Next</a>
             </body></html>
         """.trimIndent()
         http.onMatch({ true }) { req -> FakeHttpClientAdapter.htmlResponse(req.url, listingHtml) }
 
-        val home = eh.feedSource.loadHome(ComicLanguage.ALL, listOf("big-breasts", "guro"))
-        val reqUrl = ComicUrl.requireParse(http.recordedRequests.last().url)
-        val fSearch = reqUrl.queryParameter("f_search").orEmpty()
-        assertTrue("Expected quoted exact suffix in $fSearch", fSearch.contains("-\"big breasts$\""))
-        assertTrue("Expected -guro$ in $fSearch", fSearch.contains("-guro$"))
-        // Item had female:big breasts so local filter also excludes it; test direct parse without excludes
-        val plain = eh.feedSource.loadHome(ComicLanguage.ALL)
-        val item = plain.primaryFeedPage!!.items.single()
+        val home = eh.feedSource.loadHome(ComicLanguage.ALL)
+        val homeUrl = ComicUrl.requireParse(http.recordedRequests.last().url)
+        assertNull(homeUrl.queryParameter("f_search"))
+        assertNull(homeUrl.queryParameter("f_sft"))
+        val item = home.primaryFeedPage!!.items.single()
         val slugs = item.tags.map { it.slug }
         assertTrue(slugs.contains("female:big breasts"))
         assertTrue(slugs.contains("male:sole male"))
         assertTrue(slugs.contains("language:chinese"))
         assertTrue(slugs.contains("doujinshi"))
-        assertEquals(emptyList<String>(), home.primaryFeedPage!!.items.map { it.id })
+
+        val request = FeedRequest(
+            siteId = SiteId.EHENTAI,
+            advancedFilters = AdvancedSearchFilters(excludeTags = listOf("big-breasts", "guro")),
+        )
+        val results = eh.searchSource.search(request)
+        val searchUrl = ComicUrl.requireParse(http.recordedRequests.last().url)
+        val nativeQuery = "-\"big breasts$\" -guro$"
+        assertEquals(nativeQuery, searchUrl.queryParameter("f_search"))
+        assertNull(searchUrl.queryParameter("f_sft"))
+        assertEquals(listOf("777001"), results.items.map { it.id })
+
+        eh.searchSource.search(request.copy(page = 2, cursor = results.nextCursor))
+        val pageTwoUrl = ComicUrl.requireParse(http.recordedRequests.last().url)
+        assertEquals("2001000", pageTwoUrl.queryParameter("next"))
+        assertEquals(nativeQuery, pageTwoUrl.queryParameter("f_search"))
     }
 }

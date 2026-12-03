@@ -1,6 +1,5 @@
 package com.raven.app.feature.browse
 
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.domain.LikeRecommendationEngine
@@ -38,20 +37,11 @@ internal fun buildRecommendationUiState(
     settings: AppSettings,
     adjustments: Map<String, LibraryTagPreference>,
     visibility: PrivateLibraryVisibility?,
-    blockedBySite: Map<SiteId, List<String>>,
-    cachedTags: Map<String, List<TagRef>>,
     tagDictionary: TagDictionary,
     nowMs: Long,
 ): ExploreRecommendationsUiState {
-    val globalBlocked = blockedBySite[SiteId.GLOBAL].orEmpty()
-    val filteredItems = recState.items.filter { (item) ->
-        visibility?.allowsMedia(item.siteId, item.id) != false && ContentFilter.isAllowed(
-            item = item,
-            blockedTerms = (globalBlocked + blockedBySite[item.siteId].orEmpty()).distinct(),
-            tagDictionary = tagDictionary,
-            extraTags = cachedTags[item.compositeKey].orEmpty(),
-            enabled = settings.blockedTermsEnabled,
-        )
+    val visibleItems = recState.items.filter { (item) ->
+        visibility?.allowsMedia(item.siteId, item.id) != false
     }
     val rawWeights = LikeRecommendationEngine.computeTagWeights(
         likes = likes, nowMs = nowMs, limit = if (adjustments.isEmpty()) 16 else Int.MAX_VALUE,
@@ -73,7 +63,7 @@ internal fun buildRecommendationUiState(
             preference = adjustments[LikeRecommendationEngine.canonicalTagKey(tag)] ?: LibraryTagPreference.DEFAULT,
         )
     }
-    return ExploreRecommendationsUiState(recState.isLoading, likes.size, displayWeights, filteredItems, recState.error)
+    return ExploreRecommendationsUiState(recState.isLoading, likes.size, displayWeights, visibleItems, recState.error)
 }
 
 internal fun rankRecommendationCards(

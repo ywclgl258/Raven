@@ -42,7 +42,7 @@ internal fun LazyListScope.playerDetailTags(
                         color = colors.inkPrimary,
                     )
                     Text(
-                        text = "轻点浏览 · 长按订阅/屏蔽",
+                        text = "轻点浏览 · 长按订阅或编辑译名",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkTertiary,
                     )

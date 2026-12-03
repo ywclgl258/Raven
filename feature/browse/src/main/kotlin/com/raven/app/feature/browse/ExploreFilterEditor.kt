@@ -61,7 +61,7 @@ internal class ExploreFilterEditor(
     fun selectLanguage(language: ComicLanguage) = mutate(alsoSetLanguage = language) { it.copy(language = language) }
 
     fun applyAdvancedFilters(filters: AdvancedSearchFilters, language: ComicLanguage) =
-        mutate(alsoSetLanguage = language) { it.copy(advancedFilters = filters, language = language) }
+        mutate(alsoSetLanguage = language) { it.copy(advancedFilters = filters.withoutTagExclusions(), language = language) }
 
     fun resetAdvancedFilters() = mutate { it.copy(advancedFilters = AdvancedSearchFilters()) }
 
@@ -97,7 +97,7 @@ internal class ExploreFilterEditor(
                 val settings = preferences.currentSettings()
                 val siteId = sites.resolve(settings.activeSiteId)
                 if (siteId.isGlobal) return@withLock
-                val next = transform(settings.exploreFilterFor(siteId))
+                val next = transform(settings.exploreFilterFor(siteId).withoutTagExclusions())
                 if (alsoSetLanguage != null) preferences.setSiteLanguage(siteId, alsoSetLanguage)
                 preferences.setSiteExploreFilterAndRecordSection(siteId, next.takeUnless { it.isEmpty }, recordedSectionId)
             }

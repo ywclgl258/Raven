@@ -2,7 +2,6 @@ package com.raven.app.sites.video
 
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.AdvancedFilterField
-import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
@@ -59,29 +58,17 @@ class R34vSitePlugin(
     )
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
-
-        override suspend fun loadHome(
-            language: ComicLanguage,
-            excludeTags: List<String>,
-        ): HomeFeed {
-            val filters = if (excludeTags.isEmpty()) {
-                AdvancedSearchFilters()
-            } else {
-                AdvancedSearchFilters(excludeTags = excludeTags)
-            }
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed {
             // R34V rate-limits bursty parallel page requests; keep the two home sections sequential.
             val latestRequest = FeedRequest(
                 siteId = SiteId.R34V,
                 section = "latest",
                 sort = FeedSort.NEWEST,
-                advancedFilters = filters,
             )
             val popularRequest = FeedRequest(
                 siteId = SiteId.R34V,
                 section = "popular",
                 sort = FeedSort.VIEWS,
-                advancedFilters = filters,
             )
             val latestPage = loadFeed(latestRequest)
             val popularPage = suspendRunCatching { loadFeed(popularRequest) }.getOrNull()
@@ -117,9 +104,8 @@ class R34vSitePlugin(
                 filters = request.advancedFilters,
                 filterDuration = true,
                 filterRating = true,
-                filterExcludeTags = true,
             )
-            return parsed.copy(items = filtered)
+            return if (filtered === parsed.items) parsed else parsed.copy(items = filtered)
         }
 
         override fun supportedSorts(request: FeedRequest): List<FeedSort> = descriptor.feedSorts
@@ -127,6 +113,7 @@ class R34vSitePlugin(
 
     override val searchSource: SearchSource = object : SearchSource {
         override suspend fun search(request: FeedRequest): FeedPage = feedSource.loadFeed(request)
+
         override val supportedScopes: Set<SearchScope> = setOf(
             SearchScope.ALL,
             SearchScope.TAG,
@@ -134,7 +121,7 @@ class R34vSitePlugin(
             SearchScope.CHARACTER,
         )
         override val supportedFilters: Set<AdvancedFilterField> = descriptor.supportedFilters
-        override val supportsExcludeTags: Boolean = true
+
         override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
             if (scope == SearchScope.ALL) {
                 descriptor.feedSorts
@@ -500,6 +487,7 @@ class R34vSitePlugin(
         private const val SESSION_MARKER_KEY: String = "r34v_logged_in"
         private val videoIdRegex = Regex("/video/(\\d+)/?")
         private val tagSeparatorRegex = Regex("[_\\-\\s]+")
+        private val searchTermRegex = Regex("""(?:[^\s"]|"[^"]*")+""")
         private val titleTagRegex = Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE)
         private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS: Long = 30_000L
 
@@ -642,7 +630,6 @@ class R34vSitePlugin(
                 SiteCapability.RELATED,
                 SiteCapability.AUTH,
                 SiteCapability.STREAM_QUALITIES,
-                SiteCapability.SERVER_EXCLUDE_TAGS,
             ),
             feedSorts = listOf(
                 FeedSort.RELEVANCE,
@@ -673,7 +660,6 @@ class R34vSitePlugin(
             ),
             supportedFilters = setOf(
                 AdvancedFilterField.INCLUDE_TAGS,
-                AdvancedFilterField.EXCLUDE_TAGS,
                 AdvancedFilterField.DURATION,
                 AdvancedFilterField.RATING,
             ),
@@ -696,31 +682,21 @@ class R34vSitePlugin(
             var isForYou = false
             var effectiveSort = request.sort
             val formattedIncludes = formatIncludeTags(request.advancedFilters.includeTags)
-            val formattedExcludes = formatExcludeTags(request.advancedFilters.excludeTags)
-            val hasSearchModifiers = formattedIncludes.isNotEmpty() || formattedExcludes.isNotEmpty()
             val path = when {
                 query.isNotEmpty() -> {
                     when (request.scope) {
                         SearchScope.ALL -> {
                             isSearch = true
-                            val combinedQuery = buildSearchQuery(
-                                query = query,
-                                formattedIncludes = formattedIncludes,
-                                formattedExcludes = formattedExcludes,
-                            )
+                            val combinedQuery = appendIncludeTags(query, formattedIncludes)
                             "/search/${HtmlUrlCleaner.encodePathSegment(combinedQuery)}/"
                         }
                         SearchScope.TAG, SearchScope.CHARACTER -> {
-                            if (hasSearchModifiers) {
+                            if (formattedIncludes.isNotEmpty()) {
                                 isSearch = true
                                 val tagAnchor = normalizeSearchTerm(query)?.let { term ->
                                     if (term.any(Char::isWhitespace)) "\"$term\"" else term
                                 } ?: query
-                                val combinedQuery = buildSearchQuery(
-                                    query = tagAnchor,
-                                    formattedIncludes = formattedIncludes,
-                                    formattedExcludes = formattedExcludes,
-                                )
+                                val combinedQuery = appendIncludeTags(tagAnchor, formattedIncludes)
                                 "/search/${HtmlUrlCleaner.encodePathSegment(combinedQuery)}/"
                             } else {
                                 "/tags/${HtmlUrlCleaner.encodePathSegment(query)}/"
@@ -738,7 +714,7 @@ class R34vSitePlugin(
                     isForYou = true
                     "/for-you/"
                 }
-                hasSearchModifiers -> {
+                formattedIncludes.isNotEmpty() -> {
                     isSearch = true
                     if (effectiveSort == FeedSort.DEFAULT || effectiveSort == FeedSort.RELEVANCE) {
                         effectiveSort = when (section) {
@@ -747,11 +723,7 @@ class R34vSitePlugin(
                             else -> FeedSort.NEWEST
                         }
                     }
-                    val combinedQuery = buildSearchQuery(
-                        query = "",
-                        formattedIncludes = formattedIncludes,
-                        formattedExcludes = formattedExcludes,
-                    )
+                    val combinedQuery = formattedIncludes.joinToString(" ")
                     "/search/${HtmlUrlCleaner.encodePathSegment(combinedQuery)}/"
                 }
                 section == "popular" || section == "most-popular" -> "/most-popular/"
@@ -790,31 +762,11 @@ class R34vSitePlugin(
             }.distinctBy { it.lowercase() }
         }
 
-        private fun formatExcludeTags(excludeTags: List<String>): List<String> {
-            if (excludeTags.isEmpty()) return emptyList()
-            return excludeTags.mapNotNull { raw ->
-                val bare = normalizeSearchTerm(raw) ?: return@mapNotNull null
-                // R34V search index is ASCII/English; keep unmapped non-ASCII terms for local filtering only.
-                if (bare.any { it.code > 0x7F }) return@mapNotNull null
-                if (bare.any(Char::isWhitespace)) "-\"$bare\"" else "-$bare"
-            }.distinctBy { it.lowercase() }
-        }
-
-        private fun buildSearchQuery(
-            query: String,
-            formattedIncludes: List<String>,
-            formattedExcludes: List<String>,
-        ): String {
-            val allModifiers = formattedIncludes + formattedExcludes
-            if (allModifiers.isEmpty()) return query
-            val existingLower = query.lowercase()
-            val pending = allModifiers.filterNot { existingLower.contains(it.lowercase()) }
-            if (pending.isEmpty()) return query
-            return if (query.isBlank()) {
-                pending.joinToString(" ")
-            } else {
-                "$query ${pending.joinToString(" ")}"
-            }
+        private fun appendIncludeTags(query: String, formattedIncludes: List<String>): String {
+            if (formattedIncludes.isEmpty()) return query
+            val terms = searchTermRegex.findAll(query).map { it.value }.toList()
+            val pending = formattedIncludes.filterNot { tag -> terms.any { it.equals(tag, ignoreCase = true) } }
+            return if (pending.isEmpty()) query else "$query ${pending.joinToString(" ")}"
         }
 
         private fun sortToParam(sort: FeedSort): String = when (sort) {

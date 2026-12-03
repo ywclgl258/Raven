@@ -72,7 +72,6 @@ private object ScreenshotBrowseNavigator : BrowseNavigator {
     override fun openSiteFunctions(siteId: SiteId) = Unit
     override fun openSearch(initialQuery: String?, crossSite: Boolean, sourceSiteId: SiteId?) = Unit
     override fun openSiteAccount(siteId: SiteId) = Unit
-    override fun openBlockedTerms(siteId: SiteId) = Unit
     override fun openFavorites(siteId: SiteId?) = Unit
     override fun openHistory() = Unit
     override fun openDownloads(siteId: SiteId?) = Unit

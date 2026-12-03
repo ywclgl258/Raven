@@ -32,7 +32,6 @@ internal class PlayerStateFlows(
             engine = engine,
             queueSession = queueSession,
             tagDictionary = library.tagDictionary,
-            matchesBlockedTerm = library::matchesBlockedTerm,
         )
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000L), PlayerUiState())
 

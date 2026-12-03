@@ -54,10 +54,8 @@ internal fun CinemaVideoHome(
     val listState = key(activeSite.id) { rememberLazyListState() }
     val showQuickPrefsSheet = rememberSaveable { mutableStateOf(false) }
     val restoring = remember(activeSite.id) { mutableStateOf(false) }
-    val dismissedLimitedNotice = rememberSaveable(activeSite.id.value) { mutableStateOf(false) }
     val isAudioSite = activeSite.primaryKind == MediaKind.AUDIO
     val showSiteSwitchCard = uiState.showSiteSwitchTutorial && !uiState.showHomeTutorial
-    val showLimitedNotice = uiState.showLimitedTagBlockNotice && !dismissedLimitedNotice.value
 
     val activeHeroIndex = remember(activeSite.id) { mutableIntStateOf(0) }
     val heroAmbientTint = cinemaHeroAmbientTint(uiState, activeSite, safeCoverMode, activeHeroIndex)
@@ -76,15 +74,14 @@ internal fun CinemaVideoHome(
         uiState, restoring, snackbarHostState, actions.onLoadNextPage,
         scrollTo = { if (motionReduced) listState.scrollToItem(it) else listState.animateScrollToItem(it) },
     ) { index, columns ->
-        val headers = listOf(showSiteSwitchCard, showLimitedNotice, uiState.restoredPosition != null,
+        val headers = listOf(showSiteSwitchCard, uiState.restoredPosition != null,
             uiState.continueWatching.isNotEmpty()).count { it }
         2 + headers + uiState.sections.size + index / columns
     }
     Box(modifier = Modifier.fillMaxSize()) {
         CinemaStream(
             actions, uiState, activeSite, navigator, listState, activeHeroIndex,
-            dismissedLimitedNotice, showSiteSwitchCard, showLimitedNotice, isAudioSite,
-            heroAmbientTint, onRestore,
+            showSiteSwitchCard, isAudioSite, heroAmbientTint, onRestore,
         )
 
         // Floating frosted top bar overlaying the full-bleed Hero Banner cleanly

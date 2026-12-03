@@ -68,7 +68,7 @@ internal fun GalleryDetailContent(
         }
 
         val tagsBlock: @Composable (compact: Boolean) -> Unit = { compact ->
-            GalleryTagBlock(uiState, viewModel::formatTagLabel, viewModel::isTagBlocked, navigation::openTag, viewModel::openTagActions, allTags, compact)
+            GalleryTagBlock(uiState, viewModel::formatTagLabel, navigation::openTag, viewModel::openTagActions, allTags, compact)
         }
 
         val detailBodyItems: LazyListScope.(includeTags: Boolean) -> Unit = { includeTags ->

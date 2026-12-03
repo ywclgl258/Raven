@@ -3,7 +3,6 @@ package com.raven.app.feature.player
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,11 +29,9 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 @Composable
 internal fun PlayerTagActionsSheet(
     tag: PlayerTagDisplay,
-    blockTagsGlobally: Boolean,
     onDismiss: () -> Unit,
     onOpenTagFeed: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onToggleBlocked: () -> Unit,
     onSaveCustomTranslation: (String) -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -75,22 +72,6 @@ internal fun PlayerTagActionsSheet(
                     modifier = Modifier.testTag("player_tag_edit_translation_row"),
                 )
                 PlayerTagTranslationEditor(onSaveCustomTranslation, isEditingTranslationState, editedChineseNameState)
-                RavenGroupedDivider(insetWithIcon = true)
-                RavenGroupedRow(
-                    title = when {
-                        tag.isBlocked -> "取消屏蔽该标签"
-                        blockTagsGlobally -> "全局屏蔽该标签"
-                        else -> "在当前站点屏蔽该标签"
-                    },
-                    subtitle = when {
-                        tag.isBlocked -> "当前已被过滤隐藏，点击立即解除屏蔽"
-                        blockTagsGlobally -> "屏蔽后将在全部站点自动过滤相关作品与搜索结果"
-                        else -> "屏蔽后将过滤当前站点包含该标签的推荐和列表项"
-                    },
-                    icon = RavenIcons.Outlined.Block,
-                    destructive = !tag.isBlocked,
-                    onClick = onToggleBlocked,
-                )
             }
         }
     }

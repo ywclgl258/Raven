@@ -25,7 +25,7 @@ class SearchViewModelDiscoveryTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     @Test
-    fun `discovery hub populates trending tags, hot tag ranking, and hot works ranking from popular feed`() =
+    fun `discovery ranks popular works and tags from the site feed`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
             val r34Plugin = FakeSitePlugin(
@@ -51,7 +51,6 @@ class SearchViewModelDiscoveryTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -64,6 +63,7 @@ class SearchViewModelDiscoveryTest {
                 assertTrue(state.hotTagRanking.isNotEmpty())
                 assertEquals("cosplay", state.hotTagRanking.first().slug)
                 assertEquals(listOf("hot-1", "hot-2", "hot-3"), state.hotWorksRanking.map { it.id })
+                assertTrue(r34Plugin.feedRequests.single().advancedFilters.excludeTags.isEmpty())
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -86,7 +86,6 @@ class SearchViewModelDiscoveryTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -194,7 +193,6 @@ class SearchViewModelDiscoveryTest {
             preferencesRepository = harness.preferencesRepository,
             searchHistoryRepository = harness.searchHistoryRepository,
             subscriptionRepository = harness.subscriptionRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             historyRepository = harness.historyRepository,
             shelfRepository = harness.shelfRepository,
             dispatchers = harness.dispatchers,
@@ -230,7 +228,6 @@ class SearchViewModelDiscoveryTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -289,7 +286,6 @@ class SearchViewModelDiscoveryTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = repository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -346,7 +342,6 @@ class SearchViewModelDiscoveryTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -415,7 +410,6 @@ class SearchViewModelDiscoveryTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -449,7 +443,6 @@ class SearchViewModelDiscoveryTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,
@@ -487,7 +480,6 @@ class SearchViewModelDiscoveryTest {
                 preferencesRepository = harness.preferencesRepository,
                 searchHistoryRepository = harness.searchHistoryRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 dispatchers = harness.dispatchers,

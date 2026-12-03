@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import app.cash.turbine.test
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
@@ -208,7 +209,6 @@ class HomeViewModelTest {
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -248,42 +248,6 @@ class HomeViewModelTest {
         }
 
     @Test
-    fun `blocked terms reactively filter hero, sections, primary items, and continue watching`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
-            val (registry, videoPlugin, _) = buildRegistry()
-
-            val vm = HomeViewModel(
-                siteRegistry = registry,
-                preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
-                historyRepository = harness.historyRepository,
-                favoriteRepository = harness.favoriteRepository,
-                shelfRepository = harness.shelfRepository,
-                browsePositionRepository = harness.browsePositionRepository,
-                dispatchers = harness.dispatchers,
-            )
-
-            vm.uiState.test {
-                advanceUntilIdle()
-                val initial = expectMostRecentItem()
-                assertEquals(listOf("v1", "v2", "v3"), initial.primaryItems.map { it.id })
-                assertEquals(1, videoPlugin.homeRequests.size)
-
-                // Add blocked term "gore" — must filter v2 immediately without network reload
-                harness.blockedTermsRepository.addTerm(SiteId.R34V, "gore")
-                advanceUntilIdle()
-                val filtered = expectMostRecentItem()
-                assertEquals(listOf("v1", "v3"), filtered.primaryItems.map { it.id })
-                assertEquals(listOf("v1"), filtered.heroItems.map { it.id })
-                assertEquals(listOf("v1", "v3"), filtered.sections.first().items.map { it.id })
-                assertEquals(1, videoPlugin.homeRequests.size)
-
-                cancelAndIgnoreRemainingEvents()
-            }
-        }
-
-    @Test
     fun `switching to comic site switches to masonry mode, handles language switch, resume reading, and pagination`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
@@ -306,7 +270,6 @@ class HomeViewModelTest {
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -363,7 +326,6 @@ class HomeViewModelTest {
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -404,7 +366,6 @@ class HomeViewModelTest {
             val vm1 = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -428,7 +389,6 @@ class HomeViewModelTest {
             val vm2 = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -456,7 +416,6 @@ class HomeViewModelTest {
             val vm3 = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harnessWithFav.preferencesRepository,
-                blockedTermsRepository = harnessWithFav.blockedTermsRepository,
                 historyRepository = harnessWithFav.historyRepository,
                 favoriteRepository = harnessWithFav.favoriteRepository,
                 shelfRepository = harnessWithFav.shelfRepository,
@@ -479,7 +438,6 @@ class HomeViewModelTest {
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -513,7 +471,6 @@ class HomeViewModelTest {
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -547,7 +504,6 @@ class HomeViewModelTest {
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -577,7 +533,6 @@ class HomeViewModelTest {
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -605,7 +560,6 @@ class HomeViewModelTest {
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -642,7 +596,6 @@ class HomeViewModelTest {
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -673,7 +626,7 @@ class HomeViewModelTest {
         }
 
     @Test
-    fun `continue reading filters blocked and completed, sorts by updatedAt, truncates to twelve, and resumes newest`() =
+    fun `continue reading skips completed works and resumes the newest of twelve recent works`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
             (1..14).forEach { index ->
@@ -694,19 +647,6 @@ class HomeViewModelTest {
             harness.historyRepository.saveReadingProgress(
                 ReadingProgress(
                     siteId = SiteId.NHENTAI,
-                    mediaId = "blocked_book",
-                    url = "https://nhentai.example/g/blocked",
-                    title = "Gore Book",
-                    kind = MediaKind.COMIC,
-                    currentPage = 4,
-                    totalPages = 40,
-                    updatedAt = 5_000L,
-                    completed = false,
-                ),
-            )
-            harness.historyRepository.saveReadingProgress(
-                ReadingProgress(
-                    siteId = SiteId.NHENTAI,
                     mediaId = "done_book",
                     url = "https://nhentai.example/g/done",
                     title = "Done Book",
@@ -717,13 +657,10 @@ class HomeViewModelTest {
                     completed = false,
                 ),
             )
-            harness.blockedTermsRepository.addTerm(SiteId.NHENTAI, "gore")
-
             val (registry, _, _) = buildRegistry()
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -741,9 +678,7 @@ class HomeViewModelTest {
                 assertEquals(12, comic.continueReading.size)
                 assertEquals("book14", comic.resumeReading?.mediaId)
                 assertEquals(comic.continueReading.first(), comic.resumeReading)
-                assertFalse(
-                    comic.continueReading.any { it.mediaId == "blocked_book" || it.mediaId == "done_book" },
-                )
+                assertFalse(comic.continueReading.any { it.mediaId == "done_book" })
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -799,7 +734,6 @@ class HomeViewModelTest {
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -895,7 +829,6 @@ class HomeViewModelTest {
             val vm = HomeViewModel(
                 siteRegistry = SiteRegistry(listOf(comicSite, serialComicSite, photoSite, audioSite, videoSite)),
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -952,10 +885,9 @@ class HomeViewModelTest {
         }
 
     @Test
-    fun `gallery home auto-skips blocked page 1 even when unrendered hero or sections have allowed items`() =
+    fun `gallery home shows the first page and paginates with the original cursor and ordinary tags`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
-            harness.blockedTermsRepository.addTerm(SiteId.JMCOMIC, "gore")
 
             val plugin = FakeSitePlugin(
                 descriptor = SiteDescriptor(
@@ -967,27 +899,40 @@ class HomeViewModelTest {
                     capabilities = setOf(SiteCapability.FEED),
                 ),
                 homeHandler = {
-                    val blockedPage1 = sampleMediaItem(
+                    val firstItem = sampleMediaItem(
                         SiteId.JMCOMIC,
                         "c1",
                         MediaKind.COMIC,
-                        title = "Gore Book",
+                        title = "Gallery Book",
                     )
-                    val allowedHero = sampleMediaItem(
+                    val hero = sampleMediaItem(
                         SiteId.JMCOMIC,
                         "hero1",
                         MediaKind.COMIC,
-                        title = "Popular Safe Book",
+                        title = "Popular Book",
                     )
                     HomeFeed(
                         siteId = SiteId.JMCOMIC,
-                        heroItems = listOf(allowedHero),
+                        heroItems = listOf(hero),
                         sections = listOf(
-                            FeedSection(id = "popular", title = "热门", items = listOf(allowedHero)),
+                            FeedSection(
+                                id = "popular",
+                                title = "热门",
+                                items = listOf(hero),
+                                seeAllRequest = FeedRequest(
+                                    siteId = SiteId.JMCOMIC,
+                                    section = "latest",
+                                    advancedFilters = AdvancedSearchFilters(
+                                        includeTags = listOf("full_color"),
+                                        excludeTags = listOf("legacy"),
+                                    ),
+                                ),
+                            ),
                         ),
                         primaryFeedPage = FeedPage(
-                            items = listOf(blockedPage1),
+                            items = listOf(firstItem),
                             nextPage = 2,
+                            nextCursor = "gallery_cursor",
                             hasMore = true,
                         ),
                     )
@@ -999,7 +944,7 @@ class HomeViewModelTest {
                                 SiteId.JMCOMIC,
                                 "c_page_${req.page}",
                                 MediaKind.COMIC,
-                                title = "Safe Page ${req.page}",
+                                title = "Gallery Page ${req.page}",
                             ),
                         ),
                         nextPage = null,
@@ -1011,7 +956,6 @@ class HomeViewModelTest {
             val vm = HomeViewModel(
                 siteRegistry = SiteRegistry(listOf(plugin)),
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
                 shelfRepository = harness.shelfRepository,
@@ -1023,8 +967,18 @@ class HomeViewModelTest {
                 advanceUntilIdle()
                 val loaded = expectMostRecentItem()
                 assertFalse(loaded.usesCinemaLayout)
-                assertEquals(2, loaded.currentPage)
-                assertEquals(listOf("c_page_2"), loaded.primaryItems.map { it.id })
+                assertEquals(1, loaded.currentPage)
+                assertEquals(listOf("c1"), loaded.primaryItems.map { it.id })
+                assertTrue(plugin.feedRequests.isEmpty())
+
+                vm.loadNextPage()
+                advanceUntilIdle()
+                val paged = expectMostRecentItem()
+                assertEquals(2, paged.currentPage)
+                assertEquals(listOf("c1", "c_page_2"), paged.primaryItems.map { it.id })
+                val request = plugin.feedRequests.single()
+                assertEquals("gallery_cursor", request.cursor)
+                assertEquals(AdvancedSearchFilters(includeTags = listOf("full_color")), request.advancedFilters)
                 cancelAndIgnoreRemainingEvents()
             }
         }

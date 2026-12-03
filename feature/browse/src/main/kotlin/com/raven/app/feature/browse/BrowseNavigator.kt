@@ -66,8 +66,6 @@ interface BrowseNavigator {
     /** Strategy C1: opens visible human challenge verification for sites declaring `CHALLENGE_VERIFICATION`. */
     fun openSiteChallenge(siteId: SiteId, targetUrl: String? = null) {}
 
-    fun openBlockedTerms(siteId: SiteId)
-
     fun openFavorites(siteId: SiteId? = null)
 
     fun openHistory()

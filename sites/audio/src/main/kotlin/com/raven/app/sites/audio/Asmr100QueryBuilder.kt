@@ -317,11 +317,12 @@ internal object Asmr100QueryBuilder {
         val page = request.page.coerceAtLeast(1)
         val subtitleOnly = isSubtitleRequested(request)
         val rawQuery = request.query?.trim().orEmpty()
-        val extraTokens = buildFilterTokens(request)
+        val isRecommendation = request.section == SECTION_RECOMMENDER || request.section == SECTION_RECOMMEND
+        val extraTokens = buildFilterTokens(request, allowTagExclusions = !isRecommendation)
 
         // Official `/api/recommender/popular` (热门作品) and `/api/recommender/recommend-for-user` (推荐作品)
         // both natively accept Kikoeru DSL tokens in `keyword` and `subtitle=1`.
-        if (request.section == SECTION_RECOMMENDER || request.section == SECTION_RECOMMEND) {
+        if (isRecommendation) {
             val (primaryQueryToken, _) = buildScopeTokens(rawQuery, request.scope)
             val combinedTokens = buildList {
                 if (!primaryQueryToken.isNullOrBlank()) add(primaryQueryToken)
@@ -403,7 +404,7 @@ internal object Asmr100QueryBuilder {
             ?: request.category?.trim()?.takeIf { it.isNotEmpty() }
             ?: request.section?.trim()?.takeIf { it in CATEGORY_SECTIONS }
 
-    fun buildFilterTokens(request: FeedRequest): List<String> {
+    private fun buildFilterTokens(request: FeedRequest, allowTagExclusions: Boolean): List<String> {
         val filters: AdvancedSearchFilters = request.advancedFilters
         val tokens = ArrayList<String>()
 
@@ -431,9 +432,11 @@ internal object Asmr100QueryBuilder {
                 tokens.add("\$tag:$clean\$")
             }
         }
-        filters.excludeTags.forEach { rawTag ->
-            sanitizeDslValue(rawTag.removePrefix("-"))?.let { clean ->
-                tokens.add("\$-tag:$clean\$")
+        if (allowTagExclusions) {
+            filters.excludeTags.forEach { rawTag ->
+                sanitizeDslValue(rawTag.trim().removePrefix("-"))?.let { clean ->
+                    tokens.add("\$-tag:$clean\$")
+                }
             }
         }
         filters.brand?.let(::sanitizeDslValue)?.let { circle ->

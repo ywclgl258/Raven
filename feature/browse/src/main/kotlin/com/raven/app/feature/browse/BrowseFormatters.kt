@@ -6,23 +6,10 @@ import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
-import com.raven.app.core.model.SiteCapability
-import com.raven.app.core.model.SiteDescriptor
 
 internal const val MAX_AUTO_SKIP_FILTERED_PAGES: Int = 3
 internal const val ASPECT_RATIO_CACHE_MAX_ENTRIES: Int = 300
 internal const val ASPECT_RATIO_CHANGE_EPSILON: Float = 0.04f
-
-/** Shows the warning when neither listing tags nor server-side exclude tags are available. */
-internal fun shouldShowLimitedTagBlockNotice(
-    descriptor: SiteDescriptor?,
-    blockedTermsEnabled: Boolean,
-    effectiveBlockedTerms: Collection<String>,
-): Boolean {
-    if (descriptor == null || !blockedTermsEnabled || effectiveBlockedTerms.isEmpty()) return false
-    return !descriptor.hasCapability(SiteCapability.LISTING_TAGS) &&
-        !descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS)
-}
 
 internal fun formatContinueWatchingSubtitle(positionMs: Long, durationMs: Long): String {
     if (durationMs > 0L && durationMs > positionMs) {

@@ -4,7 +4,6 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.TagDictionaryStats
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.network.NetworkMonitor
@@ -13,23 +12,17 @@ import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 private data class NetworkSummary(val isMetered: Boolean, val isConnected: Boolean, val routeEpoch: Long)
 
-@OptIn(ExperimentalCoroutinesApi::class)
 internal fun settingsUiState(
     scope: CoroutineScope,
     preferences: PreferencesRepository,
-    blockedTerms: BlockedTermsRepository,
     sites: SiteRegistry,
     networkMonitor: NetworkMonitor,
     appInfo: RavenAppInfo,
@@ -38,9 +31,6 @@ internal fun settingsUiState(
     appLockCoordinator: AppLockSessionCoordinator?,
     auxState: StateFlow<SettingsAuxState>,
 ): StateFlow<SettingsUiState> {
-    val activeBlockedCount = preferences.settings.map { it.activeSiteId }.distinctUntilChanged().flatMapLatest { siteId ->
-        blockedTerms.observeEffectiveTermsBySite(siteId).map { it.size }
-    }
     val tagStats = tagDictionary?.observeStats() ?: flowOf(
         TagDictionaryStats(builtInCount = TagDictionary.default.builtInSize, communityCount = 0, customCount = 0),
     )
@@ -53,7 +43,7 @@ internal fun settingsUiState(
         Triple(settings, policy, lockState)
     }
 
-    return combine(settingsAndVisibility, activeBlockedCount, tagStats, network, auxState) { (settings, policy, lockState), blockedCount, dictStats, net, aux ->
+    return combine(settingsAndVisibility, tagStats, network, auxState) { (settings, policy, lockState), dictStats, net, aux ->
         val visiblePlugins = sites.allPlugins().filter { policy?.allowsSite(it.id) != false }
         val activePlugin = visiblePlugins.firstOrNull { it.id == settings.activeSiteId }
             ?: visiblePlugins.firstOrNull()
@@ -63,7 +53,6 @@ internal fun settingsUiState(
             settings = settings,
             activeSite = activePlugin?.descriptor,
             activeSiteSupportsAuth = activePlugin != null && activePlugin.authProvider.mode != AuthMode.None,
-            activeSiteBlockedTermsCount = blockedCount,
             tagDictionaryStats = dictStats,
             authSites = aux.authSites.filter { policy?.allowsSite(it.descriptor.id) != false },
             allSites = settings.sortSitesByUsage(visiblePlugins.map { it.descriptor }) { it.id },

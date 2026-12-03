@@ -3,12 +3,10 @@ package com.raven.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.BlockedTermExcludeInjection
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.common.TagSuggestion
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.ShelfWithSummary
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
@@ -40,7 +38,6 @@ class SearchViewModel(
     private val preferencesRepository: PreferencesRepository,
     searchHistoryRepository: SearchHistoryRepository,
     subscriptionRepository: SubscriptionRepository,
-    blockedTermsRepository: BlockedTermsRepository,
     historyRepository: HistoryRepository,
     shelfRepository: ShelfRepository,
     private val dispatchers: AppDispatchers,
@@ -56,7 +53,7 @@ class SearchViewModel(
     private val sites = SearchSites(initialRoute, siteRegistry, browseSites, preferencesRepository, viewModelScope)
     private val session = SearchSession(
         initialRoute, viewModelScope, dispatchers, siteRegistry, preferencesRepository, searchHistoryRepository,
-        blockedTermsRepository, tagDictionary, mediaTagCacheRepository, privateLibrary, sites,
+        privateLibrary, sites,
     )
     private val input = SearchInputEditor(session, siteRegistry, preferencesRepository, sites, viewModelScope)
     private val history = SearchHistoryActions(
@@ -68,7 +65,7 @@ class SearchViewModel(
     )
     private val screen = SearchScreenStateFlow(
         initialRoute, viewModelScope, dispatchers, siteRegistry, preferencesRepository, searchHistoryRepository,
-        subscriptionRepository, blockedTermsRepository, historyRepository, shelfRepository, tagDictionary,
+        subscriptionRepository, historyRepository, shelfRepository, tagDictionary,
         mediaTagCacheRepository, tagDictionaryRepository, sites, session, hasPrivateLibrary = privateLibrary != null,
     )
 
@@ -156,23 +153,10 @@ class SearchViewModel(
     companion object {
         const val MAX_CONCURRENT_CROSS_SITE_SEARCHES: Int = 3
         const val MAX_HISTORY_CHIPS: Int = 30
-        const val MAX_SERVER_EXCLUDE_BLOCKED_TERMS: Int = BlockedTermExcludeInjection.MAX_SERVER_EXCLUDE_BLOCKED_TERMS
         const val DISCOVERY_CACHE_TTL_MS: Long = 10L * 60_000L
         const val MAX_TRENDING_TAGS: Int = 12
         const val MAX_HOT_TAG_RANKING: Int = 10
         const val MAX_HOT_WORKS_RANKING: Int = 10
-
-        internal fun mergeBlockedExcludeTags(
-            existingExcludeTags: List<String>,
-            effectiveBlockedTerms: Collection<String>,
-            tagDictionary: TagDictionary,
-            maxTerms: Int = MAX_SERVER_EXCLUDE_BLOCKED_TERMS,
-        ): List<String> = BlockedTermExcludeInjection.merge(
-            existingExcludeTags = existingExcludeTags,
-            effectiveBlockedTerms = effectiveBlockedTerms,
-            tagDictionary = tagDictionary,
-            maxTerms = maxTerms,
-        )
 
         val CROSS_SITE_SORTS: List<FeedSort> = listOf(
             FeedSort.RELEVANCE,

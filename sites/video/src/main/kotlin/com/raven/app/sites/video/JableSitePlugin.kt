@@ -53,24 +53,16 @@ class JableSitePlugin(
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, emptyList())
-
-        override suspend fun loadHome(
-            language: ComicLanguage,
-            excludeTags: List<String>,
-        ): HomeFeed = coroutineScope {
-            val filters = VideoSiteSupport.filtersWithExcludeTags(excludeTags)
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
             val newRequest = FeedRequest(
                 siteId = SiteId.JABLE,
                 section = "new",
                 sort = FeedSort.NEWEST,
-                advancedFilters = filters,
             )
             val hotRequest = FeedRequest(
                 siteId = SiteId.JABLE,
                 section = "hot",
                 sort = FeedSort.POPULAR,
-                advancedFilters = filters,
             )
             val newDeferred = async { loadFeed(newRequest) }
             val hotDeferred = async { suspendRunCatching { loadFeed(hotRequest) }.getOrNull() }
@@ -106,7 +98,6 @@ class JableSitePlugin(
                 filters = request.advancedFilters,
                 filterDuration = true,
                 filterRating = false,
-                filterExcludeTags = true,
                 filterDateRange = true,
             )
             val current = request.page.coerceAtLeast(1)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="site_tag_settings_title">原站标签设置</string>
+    <string name="site_tag_settings_subtitle">在浏览器中管理原站账号的隐藏标签</string>
+    <string name="site_tag_settings_open_failed">无法打开原站标签设置</string>
+</resources>

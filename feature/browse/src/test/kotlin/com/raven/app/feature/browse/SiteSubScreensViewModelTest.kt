@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import app.cash.turbine.test
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FavoriteItem
@@ -72,11 +73,9 @@ class SiteSubScreensViewModelTest {
                 ),
                 siteRegistry = SiteRegistry(listOf(plugin)),
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                browsePositionRepository = harness.browsePositionRepository,
                 dispatchers = harness.dispatchers,
             )
 
@@ -132,11 +131,9 @@ class SiteSubScreensViewModelTest {
             route = RavenRoute.SiteFeed(siteId = SiteId.R34V.value),
             siteRegistry = SiteRegistry(listOf(plugin)),
             preferencesRepository = harness.preferencesRepository,
-            blockedTermsRepository = harness.blockedTermsRepository,
             historyRepository = harness.historyRepository,
             shelfRepository = harness.shelfRepository,
             subscriptionRepository = harness.subscriptionRepository,
-            browsePositionRepository = harness.browsePositionRepository,
             dispatchers = harness.dispatchers,
         )
 
@@ -341,11 +338,9 @@ class SiteSubScreensViewModelTest {
                 ),
                 siteRegistry = SiteRegistry(listOf(plugin)),
                 preferencesRepository = harness.preferencesRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 historyRepository = harness.historyRepository,
                 shelfRepository = harness.shelfRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                browsePositionRepository = harness.browsePositionRepository,
                 dispatchers = harness.dispatchers,
             )
 
@@ -355,7 +350,7 @@ class SiteSubScreensViewModelTest {
                 assertEquals(FeedSort.VIEWS, first.sort)
                 assertEquals(3, first.page)
                 assertEquals(MediaKind.PHOTO, first.mediaKind)
-                assertEquals(listOf("a", "b"), first.advancedFilters.includeTags)
+                assertEquals(AdvancedSearchFilters(includeTags = listOf("a", "b")), first.advancedFilters)
                 assertEquals(MediaKind.PHOTO, expectMostRecentItem().effectiveMediaKind)
                 cancelAndIgnoreRemainingEvents()
             }
@@ -375,7 +370,6 @@ class SiteSubScreensViewModelTest {
                     addedAt = 1L,
                 ),
             )
-            harness.blockedTermsRepository.addTerm(SiteId.NHENTAI, "spam")
 
             val plugin = FakeSitePlugin(
                 descriptor = SiteDescriptor(
@@ -394,7 +388,6 @@ class SiteSubScreensViewModelTest {
                 favoriteRepository = harness.favoriteRepository,
                 downloadStateRepository = harness.downloadStateRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 dispatchers = harness.dispatchers,
             )
 
@@ -402,7 +395,6 @@ class SiteSubScreensViewModelTest {
                 advanceUntilIdle()
                 val initial = expectMostRecentItem()
                 assertEquals(1, initial.favoriteCount)
-                assertEquals(1, initial.blockedTermCount)
                 assertTrue(initial.supportsLanguageFilter)
                 assertTrue(initial.supportsGalleryReader)
                 assertEquals(ReaderMode.STRIP, initial.readerMode)
@@ -448,7 +440,6 @@ class SiteSubScreensViewModelTest {
                 favoriteRepository = harness.favoriteRepository,
                 downloadStateRepository = harness.downloadStateRepository,
                 subscriptionRepository = harness.subscriptionRepository,
-                blockedTermsRepository = harness.blockedTermsRepository,
                 dispatchers = harness.dispatchers,
             )
 

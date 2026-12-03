@@ -2,8 +2,6 @@ package com.raven.app.feature.player
 
 import android.graphics.Bitmap
 import androidx.media3.common.Player
-import com.raven.app.core.common.ContentFilter
-import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -662,40 +660,28 @@ internal class PlayerMediaLoader(
         }
 }
 
-/**
- * Related-video filtering + preference ranking (blocked terms, cached tags, and liked-tag
- * weights). Lives with the media loader per roadmap §4.1.
- */
+/** Ranks related videos using cached tags and the viewer's liked-tag weights. */
 internal fun rankPlayerRelatedVideos(
     detail: VideoDetail?,
     title: String,
     authors: List<AuthorRef>,
-    blockedTerms: Set<String>,
-    tagDictionary: TagDictionary,
     cachedTagsByKey: Map<String, List<TagRef>>,
     likedTagWeights: List<LikedTagWeight>,
 ): List<MediaItem> {
-    val allowed = detail?.related.orEmpty().filter { related ->
-        ContentFilter.isAllowed(
-            item = related,
-            blockedTerms = blockedTerms,
-            tagDictionary = tagDictionary,
-            extraTags = cachedTagsByKey[related.compositeKey].orEmpty(),
-        )
-    }
-    return if (detail != null && allowed.size > 1) {
+    if (detail == null) return emptyList()
+    return if (detail.related.size > 1) {
         LikeRecommendationEngine.rankSimilarWorks(
             sourceTitle = title,
             sourceAuthors = authors.map { it.name },
             sourceTags = detail.tags + detail.characters + detail.categories + detail.item.tags,
             sourceCompositeKey = detail.item.compositeKey,
             sourceMediaId = detail.item.id,
-            candidates = allowed,
+            candidates = detail.related,
             likedTagWeights = likedTagWeights,
             cachedTagsByKey = cachedTagsByKey,
             limit = 20,
         )
     } else {
-        allowed
+        detail.related
     }
 }

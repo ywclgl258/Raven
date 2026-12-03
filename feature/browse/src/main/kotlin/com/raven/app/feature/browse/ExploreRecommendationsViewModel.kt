@@ -3,12 +3,10 @@ package com.raven.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.ContentFilter
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.domain.LikeRecommendationEngine
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -36,7 +34,6 @@ import kotlinx.coroutines.withContext
 class ExploreRecommendationsViewModel(
     private val likeRepository: LikeRepository,
     private val preferencesRepository: PreferencesRepository,
-    private val blockedTermsRepository: BlockedTermsRepository,
     private val mediaTagCacheRepository: MediaTagCacheRepository,
     private val siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
@@ -50,7 +47,7 @@ class ExploreRecommendationsViewModel(
     private val recommendationVisible = MutableStateFlow(false)
     private var recommendationJob: Job? = null
     private var recommendationGeneration = 0L
-    private val candidateSource = ExploreRecommendationCandidates(siteRegistry, blockedTermsRepository, tagDictionary, privateLibrary)
+    private val candidateSource = ExploreRecommendationCandidates(siteRegistry, privateLibrary)
     private val recommendationCandidates = MutableStateFlow<List<MediaItem>?>(null)
 
     private val likesFlow = likeRepository.observeAll()
@@ -63,10 +60,10 @@ class ExploreRecommendationsViewModel(
         recommendationState,
         preferencesRepository.settings,
         tastePreferences.adjustments,
-        combine(visibilityFlow, blockedTermsRepository.observeAllGrouped(), mediaTagCacheRepository.observeAllTags(), ::Triple),
-    ) { likes, recState, appSettings, adjustments, (visibility, blockedBySite, cachedTags) ->
+        visibilityFlow,
+    ) { likes, recState, appSettings, adjustments, visibility ->
         buildRecommendationUiState(
-            likes, recState, appSettings, adjustments, visibility, blockedBySite, cachedTags, tagDictionary, clockMs(),
+            likes, recState, appSettings, adjustments, visibility, tagDictionary, clockMs(),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -184,52 +181,15 @@ class ExploreRecommendationsViewModel(
 
         val appSettings = readRecommendationInput(null) { preferencesRepository.currentSettings() }
         val translateTags = appSettings?.translateTags ?: true
-        val blockedEnabled = appSettings?.blockedTermsEnabled ?: true
-        val blockedGlobal = if (blockedEnabled) {
-            readRecommendationInput(emptyList()) { blockedTermsRepository.observeGlobalTerms().first() }
-        } else {
-            emptyList()
-        }
         val cachedTags = readRecommendationInput(emptyMap()) { mediaTagCacheRepository.observeAllTags().first() }
 
-        val candidates = cachedCandidates ?: run {
-            candidateSource.load(
-                activeSite = appSettings?.activeSiteId,
-                blockedEnabled = blockedEnabled,
-                blockedGlobal = blockedGlobal,
-            )
-        }
+        val candidates = cachedCandidates ?: candidateSource.load(activeSite = appSettings?.activeSiteId)
         val adjustments = tastePreferences.adjustments.first()
-
-        val blockedBySite = if (!blockedEnabled) {
-            emptyMap()
-        } else {
-            candidates
-                .map { it.siteId }
-                .distinct()
-                .associateWith { siteId ->
-                    readRecommendationInput(blockedGlobal) { blockedTermsRepository.observeEffectiveTermsBySite(siteId).first() }
-                }
-        }
-
-        val allowedCandidates = candidates.filter { item ->
-            val siteBlocked = blockedBySite[item.siteId] ?: blockedGlobal
-            val tags = cachedTags[item.compositeKey].orEmpty()
-            item.tags.none { isBlockedLibraryTag(it, adjustments) } &&
-                tags.none { isBlockedLibraryTag(it, adjustments) } &&
-                ContentFilter.isAllowed(
-                    item = item,
-                    blockedTerms = siteBlocked,
-                    tagDictionary = tagDictionary,
-                    extraTags = tags,
-                    enabled = blockedEnabled,
-                )
-        }
 
         val ranked = rankRecommendationCards(
             likes = likes,
             weights = adjustedLibraryTagWeights(weights, adjustments).filter { it.weight > 0 },
-            candidates = allowedCandidates,
+            candidates = candidates,
             cachedTagsByKey = cachedTags,
             translateTags = translateTags,
             dictionary = tagDictionary,

@@ -1,12 +1,9 @@
 package com.raven.app.feature.library
 
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.ContentFilter
-import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.database.model.AppSettings
-import com.raven.app.core.database.repository.BlockedTermsRepository
-import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.model.ComicLanguage
@@ -16,7 +13,6 @@ import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.sitespi.ResolvedLink
@@ -140,13 +136,10 @@ internal fun shouldSkipTagSubscription(
  */
 open class SubscriptionSyncRunner(
     private val subscriptionRepository: SubscriptionRepository,
-    private val blockedTermsRepository: BlockedTermsRepository,
     private val preferencesRepository: PreferencesRepository,
     private val siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
     private val clockMs: () -> Long = System::currentTimeMillis,
-    private val tagDictionary: TagDictionary = TagDictionary.default,
-    private val mediaTagCacheRepository: MediaTagCacheRepository? = null,
     private val seriesFollowRunner: SeriesFollowSyncRunner = SeriesFollowSyncRunner(
         subscriptionRepository = subscriptionRepository,
         siteRegistry = siteRegistry,
@@ -191,8 +184,6 @@ open class SubscriptionSyncRunner(
         }
 
         val settings = preferencesRepository.currentSettings()
-        val blockedBySite = blockedTermsRepository.observeAllGrouped().first()
-        val cachedTags = mediaTagCacheRepository?.observeAllTags()?.first().orEmpty()
         val unreadBySourceKind: Map<InboxSourceKind, Set<String>> = if (forceRefresh) {
             emptyMap()
         } else {
@@ -209,14 +200,14 @@ open class SubscriptionSyncRunner(
                     if (shouldSkipTagSubscription(sub, sourceId in unreadTagSources, clockMs(), forceRefresh)) {
                         SourceCheckOutcome(sourceId = sourceId, skipped = true)
                     } else {
-                        checkTag(sub, settings, blockedBySite, cachedTags)
+                        checkTag(sub, settings)
                     }
                 })
             }
             allSaved.forEach { saved ->
                 add(saved.id to {
                     seriesFollowRunner.checks.run(InboxSourceKind.SAVED_SEARCH, saved.id) {
-                        refreshSavedSearch(saved, settings, blockedBySite, cachedTags)
+                        refreshSavedSearch(saved, settings)
                     }
                 })
             }
@@ -243,9 +234,7 @@ open class SubscriptionSyncRunner(
 
     suspend fun syncSingleTag(sub: TagSubscription): SourceCheckOutcome = withContext(dispatchers.io) {
         val settings = preferencesRepository.currentSettings()
-        val blockedBySite = blockedTermsRepository.observeAllGrouped().first()
-        val cachedTags = mediaTagCacheRepository?.observeAllTags()?.first().orEmpty()
-        checkTag(sub, settings, blockedBySite, cachedTags)
+        checkTag(sub, settings)
     }
 
     /**
@@ -261,8 +250,6 @@ open class SubscriptionSyncRunner(
         if (subs.isEmpty()) return@withContext SubscriptionSyncSummary()
 
         val settings = preferencesRepository.currentSettings()
-        val blockedBySite = blockedTermsRepository.observeAllGrouped().first()
-        val cachedTags = mediaTagCacheRepository?.observeAllTags()?.first().orEmpty()
         val unreadTagSources = if (forceRefresh) {
             emptySet()
         } else {
@@ -278,7 +265,7 @@ open class SubscriptionSyncRunner(
             val outcome = if (shouldSkipTagSubscription(sub, sourceId in unreadTagSources, clockMs(), forceRefresh)) {
                 SourceCheckOutcome(sourceId = sourceId, skipped = true)
             } else {
-                checkTag(sub, settings, blockedBySite, cachedTags)
+                checkTag(sub, settings)
             }
             onSourceFinished(sourceId, outcome)
             outcome
@@ -296,17 +283,13 @@ open class SubscriptionSyncRunner(
     private suspend fun checkTag(
         sub: TagSubscription,
         settings: AppSettings,
-        blockedBySite: Map<SiteId, List<String>>,
-        cachedTags: Map<String, List<TagRef>>,
     ): SourceCheckOutcome = seriesFollowRunner.checks.run(InboxSourceKind.TAG_SUBSCRIPTION, subscriptionSourceId(sub)) {
-        refreshTagSubscription(sub, settings, blockedBySite, cachedTags)
+        refreshTagSubscription(sub, settings)
     }
 
     private suspend fun refreshTagSubscription(
         sub: TagSubscription,
         settings: AppSettings,
-        blockedBySite: Map<SiteId, List<String>>,
-        cachedTagsByKey: Map<String, List<TagRef>>,
     ): SourceCheckOutcome {
         val sourceId = subscriptionSourceId(sub)
         val plugin = siteRegistry.get(sub.siteId) ?: return SourceCheckOutcome(sourceId = sourceId, failed = true)
@@ -321,12 +304,11 @@ open class SubscriptionSyncRunner(
             // Items the user removed stay gone; without this the next sync re-reports them as new.
             knownKeys += dismissedKeys
 
-            val rawItems = fetchTagItems(plugin, sub, settings)
-            val allowed = filterBlocked(rawItems, blockedBySite, cachedTagsByKey)
+            val items = fetchTagItems(plugin, sub, settings)
             val now = clockMs()
 
             if (isBaseline) {
-                val baselineEntries = allowed
+                val baselineEntries = items
                     .filter { it.compositeKey !in knownKeys }
                     .mapIndexed { idx, media ->
                     UpdateInboxItem(
@@ -358,7 +340,7 @@ open class SubscriptionSyncRunner(
                 )
                 SourceCheckOutcome(sourceId = sourceId, newlyDiscovered = 0, establishedBaseline = true)
             } else {
-                val newlyFound = allowed.filter { it.compositeKey !in knownKeys }
+                val newlyFound = items.filter { it.compositeKey !in knownKeys }
                 if (newlyFound.isNotEmpty()) {
                     val entries = newlyFound.mapIndexed { idx, media ->
                         UpdateInboxItem(
@@ -399,29 +381,40 @@ open class SubscriptionSyncRunner(
     private suspend fun refreshSavedSearch(
         saved: SavedSearch,
         settings: AppSettings,
-        blockedBySite: Map<SiteId, List<String>>,
-        cachedTagsByKey: Map<String, List<TagRef>>,
     ): SourceCheckOutcome {
         val sourceId = saved.id
         return try {
+            val queryTerms = parseSearchTagExclusions(saved.query)
+            val singlePlugin = saved.siteIds.singleOrNull()?.let(siteRegistry::get)
+            val nativeSearch = singlePlugin?.searchSource?.takeIf {
+                (saved.filters.excludeTags.isNotEmpty() || queryTerms.excludeTags.isNotEmpty()) &&
+                    it.supportsExcludeTags(saved.scope)
+            }
+            val filters = when {
+                nativeSearch == null && saved.filters.excludeTags.isNotEmpty() ->
+                    saved.filters.copy(excludeTags = emptyList())
+                nativeSearch != null && queryTerms.excludeTags.isNotEmpty() ->
+                    saved.filters.copy(excludeTags = (saved.filters.excludeTags + queryTerms.excludeTags).distinct())
+                else -> saved.filters
+            }
             val collected = linkedMapOf<String, MediaItem>()
             val succeeded = mutableSetOf<SiteId>()
             for (siteId in saved.siteIds) {
-                val plugin = siteRegistry.get(siteId) ?: continue
+                val plugin = singlePlugin ?: siteRegistry.get(siteId) ?: continue
                 try {
                     val request = FeedRequest(
                         siteId = siteId,
-                        query = saved.query.takeIf { it.isNotBlank() },
+                        query = queryTerms.query.takeIf { it.isNotBlank() },
                         scope = saved.scope,
                         mediaKind = saved.mediaKind,
                         sort = saved.sort,
                         language = saved.filters.siteLanguages[siteId]
                             ?: saved.language.takeUnless { it == ComicLanguage.ALL }
                             ?: settings.languageFor(siteId),
-                        advancedFilters = saved.filters,
+                        advancedFilters = filters,
                         page = 1,
                     )
-                    val items = executePluginQuery(plugin, request)
+                    val items = nativeSearch?.search(request)?.items ?: executePluginQuery(plugin, request)
                     succeeded += siteId
                     for (media in items) {
                         collected.putIfAbsent(media.compositeKey, media)
@@ -437,8 +430,9 @@ open class SubscriptionSyncRunner(
                 return SourceCheckOutcome(sourceId = sourceId, failed = true)
             }
 
-            val allowed = filterBlocked(collected.values.toList(), blockedBySite, cachedTagsByKey)
-            val (newCount, established) = subscriptionRepository.recordSavedSearchResults(saved, succeeded, allowed, clockMs())
+            val (newCount, established) = subscriptionRepository.recordSavedSearchResults(
+                saved, succeeded, collected.values.toList(), clockMs(),
+            )
             SourceCheckOutcome(sourceId = sourceId, newlyDiscovered = newCount, establishedBaseline = established)
         } catch (ce: CancellationException) {
             throw ce
@@ -481,17 +475,6 @@ open class SubscriptionSyncRunner(
         }
         return page.items.distinctBy { it.compositeKey }
     }
-
-    private fun filterBlocked(
-        items: List<MediaItem>,
-        blockedBySite: Map<SiteId, List<String>>,
-        cachedTagsByKey: Map<String, List<TagRef>>,
-    ): List<MediaItem> = ContentFilter.filterAllowed(
-        items = items,
-        blockedTermsBySite = blockedBySite,
-        tagDictionary = tagDictionary,
-        extraTagsByMediaKey = cachedTagsByKey,
-    )
 
     companion object {
         const val MAX_CONCURRENT_CHECKS: Int = 3

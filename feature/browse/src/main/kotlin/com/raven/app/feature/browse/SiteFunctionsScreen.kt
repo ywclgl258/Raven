@@ -66,10 +66,6 @@ fun SiteFunctionsScreen(
             navigator.navigateBack()
             navigator.openSiteAccount(resolvedSiteId)
         },
-        onOpenBlockedTerms = {
-            navigator.navigateBack()
-            navigator.openBlockedTerms(resolvedSiteId)
-        },
         onOpenDiagnostics = {
             navigator.navigateBack()
             navigator.openNetworkDiagnostics(resolvedSiteId)

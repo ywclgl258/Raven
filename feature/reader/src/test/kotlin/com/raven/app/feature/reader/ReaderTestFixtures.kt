@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.emptyPreferences
 import com.raven.app.core.common.CustomAppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.DatabaseTransactionRunner
-import com.raven.app.core.database.dao.BlockedTermDao
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.dao.ImageFavoriteDao
@@ -27,7 +26,6 @@ import com.raven.app.core.database.dao.TimeBookmarkDao
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.dao.WatchProgressDao
 import com.raven.app.core.database.datastore.SettingsDataStore
-import com.raven.app.core.database.entity.BlockedTermEntity
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.entity.FavoriteEntity
 import com.raven.app.core.database.entity.ImageFavoriteEntity
@@ -46,7 +44,6 @@ import com.raven.app.core.database.entity.TagTranslationEntity
 import com.raven.app.core.database.entity.TimeBookmarkEntity
 import com.raven.app.core.database.entity.UpdateInboxEntity
 import com.raven.app.core.database.entity.WatchProgressEntity
-import com.raven.app.core.database.repository.BlockedTermsRepository
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
@@ -160,7 +157,6 @@ internal class ReaderTestHarness(
     val pageBookmarkDao = InMemoryPageBookmarkDao()
     val timeBookmarkDao = InMemoryTimeBookmarkDao()
     val imageFavoriteDao = InMemoryImageFavoriteDao()
-    val blockedTermDao = InMemoryBlockedTermDao()
     val downloadDao = InMemoryDownloadItemDao()
     val playbackPrefsDao = InMemoryPlaybackPreferencesDao()
     val readerPrefsDao = InMemoryReaderPreferencesDao()
@@ -181,7 +177,6 @@ internal class ReaderTestHarness(
         readingProgressDao = readingDao,
         favoriteDao = favoriteDao,
         downloadItemDao = downloadDao,
-        blockedTermDao = blockedTermDao,
         transactionRunner = transactionRunner,
         clock = clock,
     )
@@ -192,7 +187,6 @@ internal class ReaderTestHarness(
         transactionRunner = transactionRunner,
         clock = clock,
     )
-    val blockedTermsRepository = BlockedTermsRepository(blockedTermDao, transactionRunner, clock)
     val subscriptionRepository = SubscriptionRepository(
         tagSubscriptionDao = tagSubscriptionDao,
         savedSearchDao = savedSearchDao,
@@ -758,24 +752,6 @@ internal class InMemoryImageFavoriteDao : ImageFavoriteDao {
     override suspend fun prune(limit: Int) {
         rows.update { list -> list.sortedByDescending { it.addedAt }.take(limit) }
     }
-}
-
-internal class InMemoryBlockedTermDao : BlockedTermDao {
-    private val rows = MutableStateFlow<List<BlockedTermEntity>>(emptyList())
-    override fun observeAll(): Flow<List<BlockedTermEntity>> = rows
-    override fun observeBySite(siteId: String): Flow<List<BlockedTermEntity>> = rows.map { it.filter { e -> e.siteId == siteId } }
-    override suspend fun exists(siteId: String, term: String): Boolean =
-        rows.value.any { it.siteId == siteId && it.term == term }
-    override suspend fun getAll(): List<BlockedTermEntity> = rows.value
-    override suspend fun upsert(entity: BlockedTermEntity) {
-        rows.update { list -> list.filterNot { it.siteId == entity.siteId && it.term == entity.term } + entity }
-    }
-    override suspend fun upsertAll(entities: List<BlockedTermEntity>) = entities.forEach { upsert(it) }
-    override suspend fun delete(siteId: String, term: String) {
-        rows.update { list -> list.filterNot { it.siteId == siteId && it.term == term } }
-    }
-    override suspend fun deleteBySite(siteId: String) { rows.update { it.filterNot { e -> e.siteId == siteId } } }
-    override suspend fun deleteAll() { rows.value = emptyList() }
 }
 
 internal class InMemoryDownloadItemDao : DownloadItemDao {
