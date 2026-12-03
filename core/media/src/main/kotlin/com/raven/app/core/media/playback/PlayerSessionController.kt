@@ -8,7 +8,6 @@ import android.content.Context
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -941,12 +940,7 @@ class PlayerSessionController(
         fun cacheKey(siteId: SiteId, mediaId: String, quality: String): String =
             "${siteId.value}:$mediaId:$quality"
 
-        fun isDecoderErrorCode(errorCode: Int): Boolean =
-            errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
-                errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
-                errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
-                errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
-                errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+        fun isDecoderErrorCode(errorCode: Int): Boolean = isVideoDecoderError(errorCode)
 
         /**
          * Selects the best alternative [VideoStream] when the current stream fails to decode or
