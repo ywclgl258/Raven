@@ -55,6 +55,7 @@ data class ExploreUiState(
     val supportedFilters: Set<AdvancedFilterField> = emptySet(),
     val directorySections: List<SiteSectionSpec> = emptyList(),
     val mediaKinds: List<MediaKind> = emptyList(),
+    internal val browsableKinds: Map<SiteId, Set<MediaKind>> = emptyMap(),
     val canBrowseFeed: Boolean = false,
     val isBrowsing: Boolean = false,
     val interests: ExploreInterestState = ExploreInterestState(),
@@ -140,12 +141,12 @@ class ExploreViewModel(
         val opened = result?.takeIf { it.scope == current && it.isPrivate == private }
         val stored = settings.exploreFilterFor(siteId).takeIf { !private && current?.kind == plugin?.descriptor?.primaryKind }
         val filter = requests.normalize(plugin, opened?.filter ?: stored ?: ExploreFilterState(), current?.kind)
-        ExploreLoadKey(siteId, current?.kind, filter, 0L, opened != null && plugin?.feedSource != null)
+        ExploreLoadKey(siteId, current?.kind, filter, 0L, opened != null && plugin?.canBrowseDiscoveryFeed(current?.kind) == true)
     }.distinctUntilChanged().flatMapLatest { key ->
         sessionStore.browseEpochFlow(siteRegistry.get(key.siteId)).map { key.copy(authEpoch = it) }
     }
 
-    private val feedState = ExploreFeedStateFlow(siteRegistry, sites, requests, tagDictionary, sessionStore)
+    private val feedState = ExploreFeedStateFlow(siteRegistry, sites, requests, tagDictionary, sessionStore, selection.browsableKinds)
         .observe(
             preferencesRepository.settings, loadKeyFlow, loader.state, historyRepository, shelfRepository, tagDictionaryRepository,
         ).observeFeedRequests(loadKeyFlow, loader::loadIfNeeded, loader::stop)
@@ -160,14 +161,14 @@ class ExploreViewModel(
 
     fun selectSite(siteId: SiteId) {
         val site = uiState.value.allSites.firstOrNull { it.id == siteId } ?: return
-        val kind = uiState.value.effectiveMediaKind.takeIf { it in site.supportedKinds } ?: site.primaryKind
+        val kind = selection.kindFor(site, uiState.value.effectiveMediaKind) ?: return
         selectScope(site, kind)
     }
 
     fun selectKind(kind: MediaKind) {
         val state = uiState.value
-        val site = state.activeSite?.takeIf { kind in it.supportedKinds }
-            ?: state.allSites.firstOrNull { kind in it.supportedKinds } ?: return
+        val site = state.activeSite?.takeIf { kind in state.browsableKinds[it.id].orEmpty() }
+            ?: state.allSites.firstOrNull { kind in state.browsableKinds[it.id].orEmpty() } ?: return
         selectScope(site, kind)
     }
 
@@ -176,10 +177,11 @@ class ExploreViewModel(
         selection.select(site, kind)
     }
 
-    private fun currentScope(siteId: SiteId? = uiState.value.activeSite?.id): DiscoveryScope? = siteId?.let {
+    private fun currentScope(siteId: SiteId? = uiState.value.activeSite?.id): DiscoveryScope? = siteId?.let { id ->
         val state = uiState.value
-        val site = state.allSites.firstOrNull { site -> site.id == it } ?: return null
-        DiscoveryScope(it, if (state.activeSite?.id == it) state.effectiveMediaKind else site.primaryKind)
+        val site = state.allSites.firstOrNull { it.id == id } ?: return null
+        val preferred = state.effectiveMediaKind.takeIf { state.activeSite?.id == id }
+        selection.kindFor(site, preferred)?.let { kind -> DiscoveryScope(id, kind) }
     }
 
     fun openResults() = filters.open(currentScope())

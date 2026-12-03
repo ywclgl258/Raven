@@ -173,7 +173,7 @@ class GuazimanhuaSitePlugin(
             val chapters = parseChapterEntries(doc)
             val firstChapter = chapters.firstOrNull()
             val pages = if (firstChapter != null) {
-                loadChapterPages(firstChapter.id)
+                loadChapterPages(firstChapter.id, allowEmpty = true)
             } else {
                 emptyList()
             }
@@ -198,7 +198,7 @@ class GuazimanhuaSitePlugin(
                     },
                 ),
                 description = meta.description,
-                pageCount = pages.size.coerceAtLeast(1),
+                pageCount = pages.size,
                 pages = pages,
                 tags = meta.tags,
                 authors = meta.authors,
@@ -372,7 +372,7 @@ class GuazimanhuaSitePlugin(
                     ?: anchor.attr("title").ifBlank { anchor.text() },
             )
             if (title.isBlank()) return@forEach
-            val cover = container.selectFirst("img")?.let(::resolveImageSource) ?: ""
+            val cover = container.selectFirst("img")?.guaziImageCandidates()?.firstOrNull().orEmpty()
             seen.putIfAbsent(
                 id,
                 MediaItem(
@@ -386,13 +386,6 @@ class GuazimanhuaSitePlugin(
             )
         }
         return seen.values.toList()
-    }
-
-    private fun resolveImageSource(img: org.jsoup.nodes.Element): String {
-        val raw = img.attr("data-src").ifBlank { img.attr("data-original") }
-            .ifBlank { img.attr("src") }
-        if (raw.isBlank()) return ""
-        return if (raw.startsWith("//")) "https:$raw" else raw
     }
 
     private fun parseChapterEntries(doc: org.jsoup.nodes.Document): List<ChapterEntry> {
@@ -562,7 +555,7 @@ class GuazimanhuaSitePlugin(
                     if (comicId.isNotBlank()) put("comicId", comicId)
                 },
             ),
-            pageCount = pages.size.coerceAtLeast(1),
+            pageCount = pages.size,
             pages = pages,
             chaptersUrl = comicId.takeIf { it.isNotBlank() }
                 ?.let { "${descriptor.baseUrl}/comic.php?id=$it#chapters" },
@@ -573,31 +566,15 @@ class GuazimanhuaSitePlugin(
         chapterId: String,
         preloadedHtml: String? = null,
         allowCache: Boolean = true,
+        allowEmpty: Boolean = false,
     ): List<GalleryPage> {
         val url = "${descriptor.baseUrl}/chapter.php?id=$chapterId"
         val html = preloadedHtml ?: fetchHtml(url, allowCache = allowCache)
-        val seen = LinkedHashMap<String, Int>()
-        CHAPTER_IMAGE_REGEX.findAll(html).forEach { match ->
-            val imageUrl = match.value.replace("&amp;", "&")
-            seen.putIfAbsent(imageUrl, seen.size + 1)
+        val pages = parseGuaziChapterPages(html, url, descriptor)
+        if (pages.isEmpty() && !allowEmpty) {
+            throw SiteException.ParseError("瓜子漫画章节未找到可浏览的图片", SiteId.GUAZIMANHUA)
         }
-        if (seen.isEmpty()) {
-            val doc = Jsoup.parse(html, url)
-            doc.select(".reader-images img, .chapter-images img").forEach { img ->
-                val resolved = resolveImageSource(img)
-                val parsed = ComicUrl.parseStrictHttps(resolved)
-                if (parsed != null && descriptor.matchesMediaHost(parsed.host)) {
-                    seen.putIfAbsent(resolved, seen.size + 1)
-                }
-            }
-        }
-        return seen.map { (imageUrl, index) ->
-            GalleryPage(
-                index = index,
-                pageUrl = "$url#$index",
-                imageUrl = imageUrl,
-            )
-        }
+        return pages
     }
 
     private fun parseChapterPageIdentity(pageUrl: String): ChapterPageIdentity? {
@@ -666,9 +643,6 @@ class GuazimanhuaSitePlugin(
         const val BASE_URL: String = "https://www.guazimanhua.com"
         const val CHAPTERS_SECTION: String = "chapters"
         const val CHAPTERS_FRAGMENT: String = "chapters"
-
-        private val CHAPTER_IMAGE_REGEX =
-            Regex("""https://img\.guazicdn\.com/th/comics/chapters/[^\s"'<>\\]+""")
 
         /** Feed-level empty-state markers (site copy when a category/search has no comics). */
         private val EMPTY_STATE_MARKERS = listOf(

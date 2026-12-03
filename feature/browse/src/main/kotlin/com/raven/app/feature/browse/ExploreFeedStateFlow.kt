@@ -32,6 +32,7 @@ internal class ExploreFeedStateFlow(
     private val requests: ExploreFeedRequests,
     private val tagDictionary: TagDictionary,
     private val sessionStore: SiteSessionStore?,
+    private val browsableKinds: Map<SiteId, Set<MediaKind>>,
 ) {
     fun observe(
         settings: Flow<AppSettings>,
@@ -94,18 +95,20 @@ internal class ExploreFeedStateFlow(
         val aligned = key.isBrowsing && network.loadedKey == key && key.authEpoch == sessionStore.browseEpoch(plugin)
         val localAligned = local.siteId == key.siteId
         val advanced = key.filter.advancedFilters
-        val items = if (aligned) {
-            val visible = network.rawItems.filter {
-                (key.kind == null || it.kind == key.kind) && policy?.allowsMedia(it.siteId, it.id) != false &&
-                    (!advanced.hasDateFilter || advanced.matchesPublishedDate(it))
+        val matchingSiteAndKind = if (aligned) {
+            network.rawItems.filter {
+                (key.kind == null || it.kind == key.kind) && policy?.allowsMedia(it.siteId, it.id) != false
             }
-            visible.withLocalizedTags(tagDictionary, settings.translateTags)
         } else {
             emptyList()
         }
-        val discoverable = sites.visible(policy).filter {
-            registry.get(it.id)?.let { site -> site.feedSource != null || site.directorySource != null } == true
+        val datedItems = if (advanced.hasDateFilter) {
+            matchingSiteAndKind.filter(advanced::matchesPublishedDate)
+        } else {
+            matchingSiteAndKind
         }
+        val discoverable = sites.visible(policy).filter { it.id in browsableKinds }
+        val availableKinds = discoverable.associate { it.id to browsableKinds[it.id].orEmpty() }
         return ExploreUiState(
             activeSite = descriptor,
             allSites = settings.sortSitesByUsage(discoverable) { it.id },
@@ -119,14 +122,15 @@ internal class ExploreFeedStateFlow(
             availableSorts = sorts,
             supportedFilters = supportedFilters,
             directorySections = directories,
-            mediaKinds = MediaKind.entries.filter { kind -> discoverable.any { kind in it.supportedKinds } },
-            canBrowseFeed = plugin?.feedSource != null,
+            mediaKinds = MediaKind.entries.filter { kind -> availableKinds.values.any { kind in it } },
+            browsableKinds = availableKinds,
+            canBrowseFeed = plugin?.canBrowseDiscoveryFeed(key.kind) == true,
             isBrowsing = key.isBrowsing,
             supportsLanguageFilter = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true,
             supportsAdvancedFilters = supportedFilters.isNotEmpty() ||
                 (declaredFilters.isEmpty() && descriptor?.hasCapability(SiteCapability.ADVANCED_SEARCH) == true),
             effectiveMediaKind = key.kind ?: selectedSpec?.mediaKind ?: descriptor?.primaryKind ?: MediaKind.VIDEO,
-            items = items,
+            items = datedItems.withLocalizedTags(tagDictionary, settings.translateTags),
             watchProgressMap = if (localAligned) local.watchProgressMap else emptyMap(),
             readingProgressMap = if (localAligned) local.readingProgressMap else emptyMap(),
             watchLaterKeys = local.watchLaterKeys,
@@ -139,7 +143,7 @@ internal class ExploreFeedStateFlow(
             hasMore = aligned && network.hasMore,
             currentPage = if (aligned) network.currentPage else 1,
             pageTitle = if (aligned) network.pageTitle else null,
-            filteredOutCount = if (aligned) (network.rawItems.size - items.size).coerceAtLeast(0) else 0,
+            filteredOutCount = matchingSiteAndKind.size - datedItems.size,
         )
     }
 

@@ -20,13 +20,15 @@ internal object XxCosplayParser {
     const val MEDIA_HOST = "media.xxcosplay.com"
     private const val ALBUM_CARD = "a.break-inside-avoid[href]"
     private const val PHOTO_LINK = "main article > [data-controller=lightbox] a[data-src]"
+    private const val IMAGE_COUNT = "span[aria-label$=images], span[aria-label$=image]"
+    private const val VIDEO_COUNT = "span[aria-label$=videos], span[aria-label$=video]"
     private val siteId get() = SiteId.XXCOSPLAY
 
     fun feed(document: Document, request: FeedRequest, fromCache: Boolean): FeedPage {
-        val items = cards(document, "main $ALBUM_CARD")
+        val albums = cards(document, "main $ALBUM_CARD")
         val isEmptySearch = !request.query.isNullOrBlank() &&
             document.select("main > p").any { it.ownText() == "No results found." }
-        if (items.isEmpty() && !isEmptySearch) {
+        if (albums.isEmpty() && !isEmptySearch) {
             throw SiteException.ParseError("XXCosplay 未找到可识别的图集列表", siteId)
         }
         val title = if (request.query.isNullOrBlank() && request.category.isNullOrBlank()) {
@@ -34,7 +36,7 @@ internal object XxCosplayParser {
         } else {
             document.selectFirst("main h1")?.text()
         }
-        return numberedFeedPage(items, request.page, lastPage(document), title, fromCache)
+        return numberedFeedPage(albums.photoItems(), request.page, lastPage(document), title, fromCache)
     }
 
     fun detail(document: Document, album: ResolvedLink.Gallery): GalleryDetail {
@@ -77,7 +79,7 @@ internal object XxCosplayParser {
             pages = pages,
             tags = tags,
             authors = authors,
-            related = cards(document, "main article > section $ALBUM_CARD").filter { it.id != album.id },
+            related = cards(document, "main article > section $ALBUM_CARD").photoItems().filter { it.id != album.id },
         )
     }
 
@@ -118,23 +120,33 @@ internal object XxCosplayParser {
         }
     }
 
-    private fun cards(document: Document, selector: String): List<MediaItem> =
+    private fun cards(document: Document, selector: String): List<AlbumCard> =
         document.select(selector).mapNotNull { card ->
             val album = XxCosplayRoutes.resolve(card.absUrl("href")) as? ResolvedLink.Gallery ?: return@mapNotNull null
             val title = card.selectFirst("h3")?.text()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val img = card.selectFirst("img")
-            val countLabel = card.selectFirst("span[aria-label$=images], span[aria-label$=image]")?.attr("aria-label")
-            MediaItem(
-                siteId = siteId,
-                id = album.id,
-                url = album.canonicalUrl,
-                kind = MediaKind.PHOTO,
-                title = title,
-                coverUrl = coverUrl(img).orEmpty(),
-                coverAspectRatio = GalleryUrlUtils.extractAspectRatio(img),
-                pageCount = count(countLabel),
+            val imageLabel = card.selectFirst(IMAGE_COUNT)?.attr("aria-label")
+            val imageCount = count(imageLabel)
+            val videoCount = count(card.selectFirst(VIDEO_COUNT)?.attr("aria-label"))
+            AlbumCard(
+                item = MediaItem(
+                    siteId = siteId,
+                    id = album.id,
+                    url = album.canonicalUrl,
+                    kind = MediaKind.PHOTO,
+                    title = title,
+                    coverUrl = coverUrl(img).orEmpty(),
+                    coverAspectRatio = GalleryUrlUtils.extractAspectRatio(img),
+                    pageCount = imageCount,
+                ),
+                videoOnly = (videoCount ?: 0) > 0 && (imageLabel == null || imageCount == 0),
             )
-        }.distinctBy { it.id }
+        }
+
+    private data class AlbumCard(val item: MediaItem, val videoOnly: Boolean)
+
+    private fun List<AlbumCard>.photoItems(): List<MediaItem> =
+        asSequence().filterNot { it.videoOnly }.map { it.item }.distinctBy { it.id }.toList()
 
     private fun references(header: Element, section: String): List<DirectoryEntry> =
         header.select("a[href]").mapNotNull { collectionEntry(it, section, it.text()) }.distinctBy { it.id }

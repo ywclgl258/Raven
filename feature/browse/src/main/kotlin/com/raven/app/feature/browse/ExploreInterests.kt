@@ -91,7 +91,7 @@ internal class ExploreInterests(private val registry: SiteRegistry) {
         val plugin = registry.get(scope.siteId) ?: return false
         return !scope.siteId.isLocal && !settings.isDiscoveryPrivate(scope.siteId) && visibility?.restoring != true &&
             visibility?.allowsSite(scope.siteId) != false && !plugin.authProvider.requiresAuthGate &&
-            !plugin.descriptor.networkProfile.requiresAuthGate && scope.kind in plugin.descriptor.supportedKinds
+            !plugin.descriptor.networkProfile.requiresAuthGate && scope.kind in plugin.discoveryKinds()
     }
 }
 

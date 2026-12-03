@@ -165,11 +165,21 @@ internal fun ExploreEmptyFeed(
                 onLoadNextPage = feed.onLoadNextPage,
             )
         } else {
+            val action = when {
+                uiState.hasMore -> feed.onLoadNextPage
+                uiState.hasActiveFilter -> filters.onClearFilters
+                else -> feed.onRefresh
+            }
+            val actionLabel = when {
+                uiState.hasMore -> if (uiState.isLoadingMore) "加载中…" else "加载下一页"
+                uiState.hasActiveFilter -> "重置筛选"
+                else -> "重新加载"
+            }
             RavenEmptyState(
                 title = "暂无匹配内容",
-                message = "可尝试切换分类、排序或清除当前筛选条件。",
-                actionLabel = if (uiState.hasActiveFilter) "重置筛选" else "重新加载",
-                onActionClick = if (uiState.hasActiveFilter) filters.onClearFilters else feed.onRefresh,
+                message = uiState.paginationErrorMessage ?: "可尝试切换分类、排序或清除当前筛选条件。",
+                actionLabel = actionLabel,
+                onActionClick = action,
             )
         }
     }

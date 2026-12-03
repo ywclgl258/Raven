@@ -55,7 +55,7 @@ internal fun ExploreSiteSwitcher(
 ) {
     if (overlays.showSiteSwitcher && activeSite != null) {
         SiteSwitcherSheet(
-            sites = uiState.allSites.filter { uiState.effectiveMediaKind in it.supportedKinds },
+            sites = uiState.allSites.filter { uiState.effectiveMediaKind in uiState.browsableKinds[it.id].orEmpty() },
             activeSiteId = activeSite.id,
             pinnedSiteIds = uiState.pinnedSiteIds,
             siteOpenCounts = uiState.siteOpenCounts,

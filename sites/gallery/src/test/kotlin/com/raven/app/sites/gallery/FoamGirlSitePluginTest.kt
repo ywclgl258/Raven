@@ -44,10 +44,10 @@ class FoamGirlSitePluginTest {
     }
 
     @Test
-    fun galleryFlattensScopedJpegLinksAcrossContentPages() = runTest {
-        val first = "$UPLOADS/2024/07/01/meadow.jpg"
-        val second = "$UPLOADS/2024/07/01/sky.jpeg"
-        val third = "$UPLOADS/2024/07/01/river.jpg"
+    fun galleryFlattensScopedWebpAndJpegAcrossContentPages() = runTest {
+        val first = "$UPLOADS/2024/07/01/meadow.webp"
+        val second = "$UPLOADS/2024/07/01/sky.WEBP"
+        val third = "$UPLOADS/2024/07/01/river.jpeg"
         val http = FakeHttpClientAdapter().apply {
             stubHtml(
                 POST_URL,

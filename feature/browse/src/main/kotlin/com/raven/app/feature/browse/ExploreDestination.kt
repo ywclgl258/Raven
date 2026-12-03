@@ -135,8 +135,8 @@ internal fun ExploreSiteList(
     uiState: ExploreUiState,
 ) {
     val kind = uiState.effectiveMediaKind
-    val orderedSites = remember(uiState.allSites, uiState.pinnedSiteIds, kind) {
-        val available = uiState.allSites.filter { kind in it.supportedKinds }
+    val orderedSites = remember(uiState.allSites, uiState.pinnedSiteIds, uiState.browsableKinds, kind) {
+        val available = uiState.allSites.filter { kind in uiState.browsableKinds[it.id].orEmpty() }
         val sitesById = available.associateBy { it.id }
         val pinnedSites = uiState.pinnedSiteIds.mapNotNull(sitesById::get)
         (pinnedSites + available).distinctBy { it.id }
