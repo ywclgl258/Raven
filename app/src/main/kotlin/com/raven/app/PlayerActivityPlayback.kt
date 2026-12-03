@@ -24,7 +24,9 @@ private fun PlayerActivity.startBackgroundPlayback(): Boolean {
         .setAction(PlayerActivity.ACTION_SHOW_ACTIVE_PLAYBACK)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     val sessionActivity = PendingIntent.getActivity(this, 0, activityIntent, PendingIntent.FLAG_IMMUTABLE)
-    return playbackController.beginBackgroundPlayback(sessionActivity, state.title, state.coverUrl)
+    return playbackController.beginBackgroundPlayback(
+        sessionActivity, state.title, state.coverUrl, playerViewModel.backgroundProgressCheckpoint(),
+    )
 }
 
 internal fun PlayerActivity.updatePlayerWindowColorMode() {

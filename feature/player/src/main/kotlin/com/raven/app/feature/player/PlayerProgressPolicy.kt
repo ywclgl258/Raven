@@ -1,14 +1,18 @@
 package com.raven.app.feature.player
 
 import androidx.media3.common.Player
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WatchProgress
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
@@ -25,6 +29,7 @@ internal class PlayerProgressPolicy(
     private val historyRepository: HistoryRepository,
     private val preferencesRepository: PreferencesRepository,
 ) {
+    private val progressWrites = Mutex()
     private var lastSavedCompositeKey: String? = null
     private var lastSavedPositionMs: Long = -1L
     private var lastSavedCompleted: Boolean = false
@@ -69,27 +74,27 @@ internal class PlayerProgressPolicy(
             ?: session.localState.value.detail?.item?.durationSeconds?.takeIf { it > 0 }?.let { it * 1_000L }
             ?: 0L
 
-    /** Persists progress without blocking the caller; safe to call from lifecycle callbacks. */
-    fun persistAsync(target: PlayerLaunchArgs, force: Boolean = true) {
-        session.backgroundScope.launch {
-            runCatching { persist(target, force = force) }
+    /** Binds service checkpoints to the item whose playback was handed off. */
+    fun backgroundCheckpoint(): (Boolean) -> Unit {
+        val target = session.activeTarget.value
+        return { force ->
+            if (target != null && session.activeTarget.value?.compositeKey == target.compositeKey) {
+                persistAsync(target, force)
+            }
         }
     }
 
-    /** Persists the final snapshot on ViewModel clear (incognito re-check included). */
-    fun persistFinal(target: PlayerLaunchArgs) {
+    /** Captures progress on main before the service or lifecycle callback can release the engine. */
+    fun persistAsync(target: PlayerLaunchArgs, force: Boolean = true) {
         if (session.latestAppSettings.value.isIncognitoForSite(target.siteId)) return
-        val snapshot = buildSnapshot(target, force = true) ?: return
-        session.backgroundScope.launch {
-            withContext(NonCancellable) {
-                // The StateFlow default is `false`, so always confirm the persisted setting
-                // before writing final progress for an incognito session.
-                val incognito = session.latestAppSettings.value.isIncognitoForSite(target.siteId) ||
-                    runCatching { preferencesRepository.currentSettings().isIncognitoForSite(target.siteId) }
-                        .getOrDefault(false)
-                if (!incognito) {
-                    runCatching { historyRepository.saveWatchProgress(snapshot) }
-                }
+        val snapshot = buildSnapshot(target, force) ?: return
+        session.backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                writeSnapshot(target, snapshot)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                RavenLog.w("Player", "Unable to save playback progress (${error.javaClass.simpleName})")
             }
         }
     }
@@ -98,22 +103,22 @@ internal class PlayerProgressPolicy(
         persist(target, force = true)
     }
 
-    suspend fun persist(target: PlayerLaunchArgs, force: Boolean) {
-        val incognito = session.latestAppSettings.value.isIncognitoForSite(target.siteId) ||
-            runCatching { preferencesRepository.currentSettings().isIncognitoForSite(target.siteId) }.getOrDefault(false)
-        if (incognito) return
+    suspend fun persist(target: PlayerLaunchArgs, force: Boolean) = withContext(session.dispatchers.main) {
+        if (session.latestAppSettings.value.isIncognitoForSite(target.siteId)) return@withContext
+        val snapshot = buildSnapshot(target, force) ?: return@withContext
+        writeSnapshot(target, snapshot)
+    }
 
-        // ExoPlayer only allows position reads from its application thread (main looper). Every
-        // flush here can arrive from `applicationScope` / the fallback IO scope (pause, ON_STOP,
-        // sleep expiry), so the snapshot is always built on main first.
-        val snapshot = withContext(session.dispatchers.main) {
-            buildSnapshot(target, force)
-        } ?: return
-        withContext(NonCancellable) {
-            withContext(session.dispatchers.io) {
-                historyRepository.saveWatchProgress(snapshot)
-            }
+    private suspend fun writeSnapshot(target: PlayerLaunchArgs, snapshot: WatchProgress) = progressWrites.withLock {
+        val saved = withContext(NonCancellable + session.dispatchers.io) {
+            // Confirm the persisted setting even if the ViewModel has yet to observe it.
+            if (session.latestAppSettings.value.isIncognitoForSite(target.siteId) ||
+                preferencesRepository.currentSettings().isIncognitoForSite(target.siteId)
+            ) return@withContext false
+            historyRepository.saveWatchProgress(snapshot)
+            true
         }
+        if (!saved) return@withLock
         withContext(session.dispatchers.main) {
             lastSavedCompositeKey = target.compositeKey
             lastSavedPositionMs = snapshot.positionMs

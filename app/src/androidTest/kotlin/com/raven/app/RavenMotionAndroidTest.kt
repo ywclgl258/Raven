@@ -75,17 +75,23 @@ class RavenMotionAndroidTest {
         val selected = mutableStateOf(labels.first())
         var labelReads = 0
         compose.setContent {
-            MaterialTheme {
-                RavenSegmentedTabs(labels, selected.value, { label -> labelReads++; label }, { selected.value = it })
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                MaterialTheme {
+                    // 302px / 3 used to round up to 101px and create a one-pixel scroll.
+                    RavenSegmentedTabs(labels, selected.value, { label -> labelReads++; label },
+                        { selected.value = it }, Modifier.width(302.dp))
+                }
             }
         }
         compose.mainClock.autoAdvance = false
         compose.onNodeWithText(labels.last()).performClick()
+        compose.runOnIdle { assertEquals(labels.last(), selected.value) }
         compose.mainClock.advanceTimeBy(48)
         val before = compose.runOnIdle { labelReads }
         compose.mainClock.advanceTimeBy(112)
         compose.runOnIdle { assertEquals("标签内容应在动画帧之间保持稳定", before, labelReads) }
         compose.onNodeWithText(labels[1]).performClick()
+        compose.runOnIdle { assertEquals(labels[1], selected.value) }
         compose.mainClock.autoAdvance = true
         compose.onNodeWithText(labels[1]).assertIsSelected()
     }

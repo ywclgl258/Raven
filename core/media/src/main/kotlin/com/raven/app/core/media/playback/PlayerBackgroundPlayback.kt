@@ -67,6 +67,7 @@ internal class PlayerBackgroundPlayback(
         sessionActivity: PendingIntent,
         title: String,
         artworkUrl: String,
+        checkpointProgress: (force: Boolean) -> Unit,
     ): Boolean {
         if (!player.playWhenReady || player.currentMediaItem == null ||
             player.playbackState !in Player.STATE_BUFFERING..Player.STATE_READY
@@ -87,7 +88,7 @@ internal class PlayerBackgroundPlayback(
             .build()
         val videoEnabled = C.TRACK_TYPE_VIDEO !in player.trackSelectionParameters.disabledTrackTypes
         session.setSessionActivity(sessionActivity)
-        request = Request(player, bridge, session, detail, siteId, videoEnabled)
+        request = Request(player, bridge, session, detail, siteId, videoEnabled, checkpointProgress)
         bridge.setControlsEnabled(true)
         if (videoEnabled) setVideoTrackDisabled(player, disabled = true)
         player.setWakeMode(if (offline) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
@@ -156,6 +157,7 @@ internal class PlayerBackgroundPlayback(
         val metadata: MediaMetadata,
         val siteId: SiteId?,
         val restoreVideo: Boolean,
+        val checkpointProgress: (force: Boolean) -> Unit,
     ) {
         var onRevoked: (() -> Unit)? = null
     }

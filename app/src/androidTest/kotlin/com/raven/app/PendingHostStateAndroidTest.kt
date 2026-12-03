@@ -4,9 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -24,7 +23,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -77,34 +75,40 @@ class PendingHostStateAndroidTest {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     private fun awaitTag(tag: String) {
-        compose.waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMillis = 15_000L)
+        compose.waitUntil(timeoutMillis = 15_000L) {
+            // The old window can be gone before the recreated Activity registers its Compose root.
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes(atLeastOneRootRequired = false).size == 1
+        }
     }
 
     private fun withAppLocked(test: (AppLockSessionCoordinator) -> Unit) {
         val preferences = GlobalContext.get().get<PreferencesRepository>()
         val lock = GlobalContext.get().get<AppLockSessionCoordinator>()
         val vault = GlobalContext.get().get<PrivacyLockStore>()
-        assumeFalse("Requires an installation without an existing PIN", vault.hasPin())
+        check(!vault.hasPin() && !vault.hasDecoyPin()) { "Run with a test installation that has no existing PINs" }
         val original = runBlocking { preferences.currentSettings() }
-        vault.setPin(TEST_PIN)
         try {
+            vault.setPin(TEST_PIN)
             runBlocking {
                 preferences.setAppLockEnabled(true)
                 preferences.setAppLockTimeoutSeconds(0)
-                lock.onSettingsLoaded(preferences.currentSettings())
             }
-            lock.onAppBackgrounded(1L)
-            lock.onAppForegrounded(2L)
+            val fixtureSettings = runBlocking { preferences.currentSettings() }
+            onMain {
+                lock.onSettingsLoaded(fixtureSettings)
+                lock.onAppBackgrounded(1L)
+                lock.onAppForegrounded(2L)
+            }
             test(lock)
         } finally {
             vault.clearPin()
             runBlocking {
                 preferences.setAppLockEnabled(original.appLockEnabled)
                 preferences.setAppLockTimeoutSeconds(original.appLockTimeoutSeconds)
-                lock.onSettingsLoaded(preferences.currentSettings())
             }
+            val restoredSettings = runBlocking { preferences.currentSettings() }
+            onMain { lock.onSettingsLoaded(restoredSettings) }
         }
     }
 
