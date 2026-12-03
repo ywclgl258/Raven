@@ -52,8 +52,7 @@ class BackgroundVideoResumeAndroidTest {
 
     @Test
     fun backgroundVideoCheckpointsAndNotificationPauseSurviveReopening() = withLocalVideo { args ->
-        var pausedPosition = 0L
-        launch(args).use { scenario ->
+        val pausedPosition = withPlayer(args) { activity ->
             await("Local video and audio must start before the handoff", 15_000L) {
                 onMain {
                     val player = controller.currentPlayer() ?: return@onMain false
@@ -61,7 +60,10 @@ class BackgroundVideoResumeAndroidTest {
                         player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
                 }
             }
-            scenario.moveToState(Lifecycle.State.CREATED)
+            assertTrue("The video task must move to the background", onMain { activity.moveTaskToBack(true) })
+            await("PlayerActivity must stop before checking background playback", 8_000L) {
+                onMain { activity.lifecycle.currentState == Lifecycle.State.CREATED }
+            }
             await("Video handoff must play only the audio track and post a notification", 10_000L) {
                 notification() != null && onMain {
                     val player = controller.currentPlayer() ?: return@onMain false
@@ -78,17 +80,19 @@ class BackgroundVideoResumeAndroidTest {
             await("Playback must move beyond the last checkpoint", 2_000L) {
                 currentPosition() >= checkpointPosition + 500L
             }
-            pausedPosition = pauseFromNotificationAndVerifyCheckpoint(args)
+            val finalPosition = pauseFromNotificationAndVerifyCheckpoint(args)
 
             app.stopService(Intent(app, RavenPlaybackService::class.java))
             await("Stopping the service must clear the playback notification", 8_000L) { notification() == null }
+            finalPosition
         }
 
-        launch(args.copy(startPositionMs = null, autoplay = false)).use {
+        assertEquals("Room must retain the checkpoint after the old player is destroyed", pausedPosition, savedPosition(args))
+        withPlayer(args.copy(startPositionMs = null, autoplay = false)) {
             await("Reopened video must load with the saved checkpoint", 15_000L) {
                 onMain { controller.currentPlayer()?.playbackState == Player.STATE_READY }
             }
-            assertEquals(pausedPosition, currentPosition())
+            assertEquals("A new player must resume from Room", pausedPosition, currentPosition())
         }
     }
 
@@ -153,8 +157,21 @@ class BackgroundVideoResumeAndroidTest {
         }
     }
 
-    private fun launch(args: PlayerLaunchArgs): ActivityScenario<PlayerActivity> =
-        ActivityScenario.launch(args.toIntent(app, PlayerActivity::class.java))
+    private fun <T> withPlayer(args: PlayerLaunchArgs, test: (PlayerActivity) -> T): T {
+        val scenario = ActivityScenario.launch<PlayerActivity>(args.toIntent(app, PlayerActivity::class.java))
+        lateinit var activity: PlayerActivity
+        scenario.onActivity { activity = it }
+        try {
+            return test(activity)
+        } finally {
+            // ActivityScenario's automatic finish path starts an EmptyActivity before finishing.
+            onMain { activity.finish() }
+            await("The old PlayerActivity must finish and release its engine", 10_000L) {
+                onMain { activity.isDestroyed && controller.currentPlayer() == null }
+            }
+            scenario.close()
+        }
+    }
 
     private fun currentPosition(): Long = onMain(controller::currentPositionMs)
 
