@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
+// The encrypted backup format rejects longer search queries.
+internal const val BACKUP_SEARCH_QUERY_MAX_LENGTH = 2_048
+
 /**
  * Manages per-site recent search history, automatically capped at 30 entries per site.
  */
@@ -67,7 +70,7 @@ class SearchHistoryRepository(
         bypassIncognito: Boolean = false,
     ): Boolean {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) return false
+        if (trimmed.isEmpty() || trimmed.length > BACKUP_SEARCH_QUERY_MAX_LENGTH) return false
         if (!bypassIncognito && isIncognito(siteId)) return false
         transactionRunner {
             searchHistoryDao.upsert(

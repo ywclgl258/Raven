@@ -3,6 +3,7 @@ package com.raven.app.feature.settings
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
+import com.raven.app.core.media.download.OfflineAutoCleanup
 import com.raven.app.core.media.storage.DuplicateSource
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.deleteLocalBookCompletely
@@ -115,7 +116,6 @@ val settingsFeatureModule: Module = module {
             preferencesRepository = get(),
             appInfo = info,
             dispatchers = get(),
-            privateLibrary = getOrNull(),
             autoSyncScope = get<ApplicationScope>(),
         )
     }
@@ -228,6 +228,7 @@ val settingsFeatureModule: Module = module {
     }
 
     viewModel { params ->
+        val cleanup = get<OfflineAutoCleanup>()
         StorageHealthViewModel(
             repository = StorageHealthRepository(
                 storage = get(),
@@ -243,6 +244,7 @@ val settingsFeatureModule: Module = module {
                 diagnostics = get(),
                 clearDiagnosticLogs = params.get<() -> Unit>(),
                 dispatchers = get(),
+                deleteDownloadForCleanup = { id -> cleanup.deleteManually(id, includePinned = false) },
                 privateLibrary = getOrNull(),
                 favorites = getOrNull(),
                 bookmarks = getOrNull(),

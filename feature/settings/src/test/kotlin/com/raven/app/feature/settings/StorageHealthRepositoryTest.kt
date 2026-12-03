@@ -310,6 +310,11 @@ class StorageHealthRepositoryTest {
                 updatedAt = 400L,
             ),
         )
+        downloadDao.upsert(
+            checkNotNull(downloadDao.getById("r34v:normal-vid:720p")).copy(
+                id = "r34v:active-vid:720p", mediaId = "active-vid",
+            ),
+        )
 
         val deletedCalls = mutableListOf<Pair<String, String>>()
         val repo = StorageHealthRepository(
@@ -327,9 +332,14 @@ class StorageHealthRepositoryTest {
             clearDiagnosticLogs = {},
             dispatchers = mainDispatcherRule.appDispatchers,
             syncDownloadsFromDisk = {},
-            deleteDownload = { id, sourceRoot ->
-                deletedCalls += (id to sourceRoot)
-                downloadDao.deleteById(id)
+            deleteDownloadForCleanup = { id ->
+                if (id == "r34v:active-vid:720p") {
+                    false
+                } else {
+                    deletedCalls += id to checkNotNull(downloadDao.getById(id)).localPath.orEmpty()
+                    downloadDao.deleteById(id)
+                    true
+                }
             },
         )
 
@@ -345,7 +355,7 @@ class StorageHealthRepositoryTest {
         assertEquals(listOf("r34v:normal-vid:720p" to sharedDir.absolutePath), deletedCalls)
 
         val remainingIds = downloadDao.getAll().map { it.id }.toSet()
-        assertEquals(setOf("nhentai:pinned-comic", "r34v:pinned-vid:720p"), remainingIds)
+        assertEquals(setOf("nhentai:pinned-comic", "r34v:pinned-vid:720p", "r34v:active-vid:720p"), remainingIds)
     }
 
     @Test
@@ -457,6 +467,7 @@ class StorageHealthRepositoryTest {
             diagnostics = EmptyFeedbackDiagnosticSource(),
             clearDiagnosticLogs = {},
             dispatchers = mainDispatcherRule.appDispatchers,
+            deleteDownloadForCleanup = { error("Measurement cannot delete downloads") },
             privateLibrary = privateAccess,
         )
 

@@ -72,8 +72,15 @@ class FavoriteRepository(
         }
     }
 
-    suspend fun clearBySite(siteId: SiteId) {
-        favoriteDao.deleteBySite(siteId.value)
+    suspend fun clearBySite(siteId: SiteId): Unit = transactionRunner {
+        val policy = privateLibrary?.policyForBulkMutation()
+        if (policy?.allowsSite(siteId) == false) return@transactionRunner
+        if (policy == null || policy.revealPrivate || !policy.hasPrivateData) {
+            favoriteDao.deleteBySite(siteId.value)
+        } else {
+            favoriteDao.getAll().filter { it.siteId == siteId.value && policy.allowsMedia(siteId, it.targetId) }
+                .forEach { favoriteDao.delete(it.siteId, it.kind, it.targetId) }
+        }
     }
 
     private fun Flow<List<FavoriteEntity>>.visible(): Flow<List<FavoriteItem>> =

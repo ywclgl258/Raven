@@ -617,6 +617,20 @@ class DownloadsViewModelTest {
             assertEquals(listOf("c-normal"), harness.downloadGateway.deletedIds)
             assertTrue(expectMostRecentItem().message.orEmpty().contains("1 项标记保留"))
 
+            harness.downloadStateRepository.upsert(
+                sampleDownload(id = "late-pin", status = DownloadStatus.COMPLETED, title = "Recently pinned"),
+            )
+            advanceUntilIdle()
+            expectMostRecentItem()
+            vm.deleteCompletedDownloads(includePinned = false)
+            harness.downloadStateRepository.setPinnedKeep("late-pin", true)
+            advanceUntilIdle()
+            assertEquals(listOf("c-normal"), harness.downloadGateway.deletedIds)
+            assertTrue(expectMostRecentItem().message.orEmpty().contains("正在使用或状态已变化"))
+            harness.downloadStateRepository.delete("late-pin")
+            advanceUntilIdle()
+            expectMostRecentItem()
+
             // Explicit includePinned = true deletes the pinned item
             vm.deleteCompletedDownloads(includePinned = true)
             advanceUntilIdle()

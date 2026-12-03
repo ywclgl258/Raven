@@ -263,6 +263,15 @@ internal class FakeLibraryDownloadGateway(
         downloadStateRepository.delete(id)
     }
 
+    override suspend fun deleteForCleanup(id: String, includePinned: Boolean, completedOnly: Boolean): Boolean {
+        val current = downloadStateRepository.getById(id) ?: return false
+        if ((!includePinned && current.pinnedKeep) || (completedOnly && current.status != DownloadStatus.COMPLETED)) {
+            return false
+        }
+        delete(id, current.localPath.orEmpty())
+        return true
+    }
+
     override suspend fun movePriority(id: String, delta: Int) {
         priorityMoves += id to delta
         val current = downloadStateRepository.getById(id) ?: return

@@ -9,15 +9,22 @@ import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.BackupPartialRestoreException
+import com.raven.app.core.model.AdvancedSearchFilters
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FavoriteItem
+import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.ImageFavorite
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.RavenBackupPayload
+import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagTranslationEntry
 import com.raven.app.core.model.TimeBookmark
+import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.TagTranslationSource
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -109,6 +116,144 @@ class BackupRestoreIntegrityTest {
             )
             assertEquals(payload.shelfItems, restored.shelfItems)
         }
+    }
+
+    @Test
+    fun `locked export uses committed hidden members even when the observer still reports public data`() = runTest {
+        val db = FakeRavenDb()
+        val settings = SettingsDataStore(InMemoryPreferencesDataStore())
+        var hidden = emptyList<PrivateLibraryIdentity>()
+        var readingSnapshot = false
+        val runner = object : DatabaseTransactionRunner {
+            override suspend fun <R> invoke(block: suspend () -> R): R = db.transactionRunner {
+                readingSnapshot = true
+                try {
+                    block()
+                } finally {
+                    readingSnapshot = false
+                }
+            }
+        }
+        val access = PrivateLibraryAccess(settings, object : PrivateLibraryDao {
+            override fun observeHiddenLibrary() = flowOf(emptyList<PrivateLibraryIdentity>())
+            override suspend fun readHiddenLibrary(): List<PrivateLibraryIdentity> {
+                assertTrue(readingSnapshot)
+                return hidden
+            }
+        }, backgroundScope)
+        access.current()
+
+        val privateItem = ShelfItem(
+            "public", SiteId.NHENTAI, "7", "https://nhentai.net/g/7/", MediaKind.COMIC, "Private work", addedAt = 1L,
+        )
+        val publicItem = privateItem.copy(mediaId = "8", title = "Public work")
+        db.shelves.upsert(Shelf(id = "public", name = "Public", coverCompositeKey = privateItem.compositeKey).toEntity())
+        db.shelves.upsert(Shelf(id = "hidden", name = "Private shelf", isHidden = true).toEntity())
+        db.shelfItems.upsertAll(listOf(privateItem, publicItem, privateItem.copy(shelfId = "hidden")).map { it.toEntity() })
+        db.pageBookmarks.upsert(PageBookmark("b", privateItem.siteId, privateItem.mediaId, privateItem.url, privateItem.title, page = 1).toEntity())
+        hidden = listOf(PrivateLibraryIdentity(null, "hidden"), PrivateLibraryIdentity(privateItem.siteId.value, privateItem.mediaId))
+        assertFalse(access.current().hasPrivateData)
+
+        val repository = repo(db, settingsStore = settings, transactionRunner = runner, privateLibrary = access)
+        val locked = repository.exportPayload()
+        assertEquals(listOf("8"), locked.shelfItems.map { it.mediaId })
+        assertNull(locked.shelves.single { it.id == "public" }.coverCompositeKey)
+        assertFalse(locked.shelves.any { it.id == "hidden" })
+        assertTrue(locked.pageBookmarks.isEmpty())
+        assertNull(repository.exportPayloadForAutomaticSync("test"))
+    }
+
+    @Test
+    fun `export rechecks the session after reading the snapshot and redacts nested site settings`() = runTest {
+        val db = FakeRavenDb()
+        val settings = SettingsDataStore(InMemoryPreferencesDataStore())
+        settings.setSiteHidden(SiteId.NHENTAI, true)
+        val access = PrivateLibraryAccess(settings, object : PrivateLibraryDao {
+            override fun observeHiddenLibrary() = flowOf(emptyList<PrivateLibraryIdentity>())
+            override suspend fun readHiddenLibrary() = emptyList<PrivateLibraryIdentity>()
+        }, backgroundScope)
+        val runner = object : DatabaseTransactionRunner {
+            override suspend fun <R> invoke(block: suspend () -> R): R = db.transactionRunner(block).also { access.lock() }
+        }
+        val search = SavedSearch(
+            id = "public", name = "Public search", siteIds = listOf(SiteId.R34V),
+            filters = AdvancedSearchFilters(siteLanguages = mapOf(SiteId.NHENTAI to ComicLanguage.ALL)),
+        )
+        db.savedSearches.upsert(search.toEntity())
+        db.savedSearches.upsert(search.copy(id = "private", siteIds = listOf(SiteId.NHENTAI)).toEntity())
+        access.current()
+        access.unlock()
+
+        val payload = repo(db, settingsStore = settings, transactionRunner = runner, privateLibrary = access).exportPayload()
+
+        assertEquals("public", payload.savedSearches.single().id)
+        assertTrue(payload.savedSearches.single().filters.siteLanguages.isEmpty())
+        assertFalse(SettingsDataStore.KEY_HIDDEN_SITE_IDS in payload.settings)
+    }
+
+    @Test
+    fun `library bulk clear preserves private rows on the same site until unlocked`() = runTest {
+        val db = FakeRavenDb()
+        val settings = SettingsDataStore(InMemoryPreferencesDataStore())
+        val site = SiteId.NHENTAI
+        val access = PrivateLibraryAccess(settings, object : PrivateLibraryDao {
+            override fun observeHiddenLibrary() = flowOf(emptyList<PrivateLibraryIdentity>())
+            override suspend fun readHiddenLibrary() = listOf(PrivateLibraryIdentity(site.value, "private"))
+        }, backgroundScope)
+        val favorites = com.raven.app.core.database.repository.FavoriteRepository(db.favorites, db.transactionRunner, privateLibrary = access)
+        val history = com.raven.app.core.database.repository.HistoryRepository(
+            db.watchProgress, db.readingProgress, db.transactionRunner, privateLibrary = access,
+        )
+        val bookmarks = com.raven.app.core.database.repository.BookmarkRepository(
+            db.pageBookmarks, db.timeBookmarks, db.imageFavorites, db.transactionRunner, privateLibrary = access,
+        )
+        for ((sid, id) in listOf(site to "public", site to "private", SiteId.R34V to "elsewhere")) {
+            favorites.add(FavoriteItem(sid, id, FavoriteKind.COMIC, id, "", addedAt = 1L))
+            db.watchProgress.upsert(WatchProgress(sid, id, "", id, "", 1L, 2L, 3L).toEntity())
+            db.readingProgress.upsert(ReadingProgress(sid, id, "", id, "", MediaKind.COMIC, 1, 2, 0, 3L).toEntity())
+            db.imageFavorites.upsert(ImageFavorite(id, sid, id, id, "", "", 1).toEntity())
+        }
+        settings.setSiteHidden(SiteId.R34V, true)
+        favorites.clearBySite(site)
+        history.clearVisibleHistory(site)
+        history.clearVisibleHistory(null)
+        bookmarks.clearImageFavorites()
+
+        assertEquals(setOf("private", "elsewhere"), db.favorites.getAll().map { it.targetId }.toSet())
+        assertEquals(setOf("private", "elsewhere"), db.watchProgress.getAll().map { it.mediaId }.toSet())
+        assertEquals(setOf("private", "elsewhere"), db.readingProgress.getAll().map { it.mediaId }.toSet())
+        assertEquals(setOf("private", "elsewhere"), db.imageFavorites.getAll().map { it.mediaId }.toSet())
+
+        access.unlock()
+        favorites.clearBySite(site)
+        history.clearVisibleHistory(null)
+        bookmarks.clearImageFavorites()
+        assertEquals("elsewhere", db.favorites.getAll().single().targetId)
+        assertTrue(db.watchProgress.getAll().isEmpty())
+        assertTrue(db.readingProgress.getAll().isEmpty())
+        assertTrue(db.imageFavorites.getAll().isEmpty())
+    }
+
+    @Test
+    fun `a search query at the limit is saved and an oversized legacy query does not enter a backup`() = runTest {
+        val db = FakeRavenDb()
+        val history = com.raven.app.core.database.repository.SearchHistoryRepository(db.searchHistory, db.transactionRunner)
+        val boundary = "a".repeat(2_048)
+        val oversized = boundary + "b"
+        assertTrue(history.recordSearch(SiteId.NHENTAI, " $boundary "))
+        assertFalse(history.recordSearch(SiteId.NHENTAI, oversized))
+        db.searchHistory.upsert(com.raven.app.core.database.entity.SearchHistoryEntity(
+            SiteId.NHENTAI.value, oversized, com.raven.app.core.model.SearchScope.ALL, searchedAt = 2L,
+        ))
+        db.savedSearches.upsert(SavedSearch(
+            id = "legacy", name = "Long query", query = oversized, siteIds = listOf(SiteId.NHENTAI),
+        ).toEntity())
+
+        val exported = repo(db).exportPayload()
+        assertEquals(listOf(boundary), exported.searchHistory.map { it.query })
+        assertTrue(exported.savedSearches.isEmpty())
+        assertTrue(db.searchHistory.getAll().any { it.query == oversized })
+        assertEquals(oversized, db.savedSearches.getAll().single().query)
     }
 
     @Test

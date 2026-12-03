@@ -168,12 +168,15 @@ class FavoritesViewModel(
 
     fun clearSiteFavorites(siteId: SiteId) {
         viewModelScope.launch(dispatchers.io) {
-            favoriteRepository.clearBySite(siteId)
+            libraryActionResult { favoriteRepository.clearBySite(siteId) }.onFailure { error ->
+                controls.update { it.copy(message = error.message ?: "清空收藏失败，请重试") }
+                return@launch
+            }
             controls.update {
                 it.copy(
                     selectionMode = false,
                     selectedKeys = emptySet(),
-                    message = "已清空 ${siteRegistry.displayNameFor(siteId)} 的收藏",
+                    message = "已清空 ${siteRegistry.displayNameFor(siteId)} 当前可见的收藏",
                 )
             }
         }

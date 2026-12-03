@@ -144,21 +144,18 @@ class HistoryViewModel(
 
     fun clearHistory(siteId: SiteId? = null) {
         viewModelScope.launch(dispatchers.io) {
-            if (siteId == null) {
-                historyRepository.clearAllWatchProgress()
-                historyRepository.clearAllReadingProgress()
-            } else {
-                historyRepository.clearWatchProgress(siteId)
-                historyRepository.clearReadingProgress(siteId)
+            libraryActionResult { historyRepository.clearVisibleHistory(siteId) }.onFailure { error ->
+                controls.update { it.copy(message = error.message ?: "清空历史失败，请重试") }
+                return@launch
             }
             controls.update {
                 it.copy(
                     selectionMode = false,
                     selectedKeys = emptySet(),
                     message = if (siteId == null) {
-                        "已清空全部观看与阅读历史"
+                        "已清空当前可见的观看与阅读历史"
                     } else {
-                        "已清空 ${siteRegistry.displayNameFor(siteId)} 的历史记录"
+                        "已清空 ${siteRegistry.displayNameFor(siteId)} 当前可见的历史记录"
                     },
                 )
             }

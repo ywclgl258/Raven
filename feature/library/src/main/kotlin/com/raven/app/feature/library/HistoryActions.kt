@@ -124,8 +124,8 @@ internal fun ConfirmClearHistory(
     }
     RavenConfirmDialog(
         onDismissRequest = { onDismiss() },
-        title = if (siteLabel != null) "清空「$siteLabel」历史记录？" else "清空全部历史记录？",
-        message = "观看与阅读进度记录将被永久清除，片单与收藏不受影响。",
+        title = if (siteLabel != null) "清空「$siteLabel」可见历史记录？" else "清空所有站点的可见历史记录？",
+        message = "当前可见的观看与阅读进度将被永久清除。",
         confirmLabel = "确认清空",
         destructive = true,
         onConfirm = {

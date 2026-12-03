@@ -17,6 +17,7 @@ val libraryFeatureModule: Module = module {
     single<LibraryDownloadGateway> {
         DownloadCoordinatorGateway(
             coordinator = get(),
+            offlineCleanup = get(),
             privateLibrary = get(),
             downloadStateRepository = getOrNull(),
         )
