@@ -12,7 +12,7 @@
 
 | 组件 | 要求与配置来源 |
 |---|---|
-| **JDK / JVM** | 用 JDK 17 运行 Gradle，Java 和 Kotlin 字节码目标均为 17。 |
+| **JDK / JVM** | 将 `JAVA_HOME` 指向已安装的 JDK 17。[守护进程配置](../gradle/gradle-daemon-jvm.properties) 固定使用 JDK 17，Java 和 Kotlin 字节码目标均为 17。 |
 | **Gradle Wrapper** | 发行版以 [Wrapper 配置](../gradle/wrapper/gradle-wrapper.properties) 的 `distributionUrl` 为准。 |
 | **插件与依赖** | Kotlin 使用 `2.4.21`。AGP、Kotlin、KSP 和依赖版本以 [版本目录](../gradle/libs.versions.toml) 为准。KSP 仅在 `:core:database` 用于 Room。 |
 | **Android SDK** | 应用使用 `minSdk = 24`、`targetSdk = 36`、`compileSdk` 使用 API 37.1。库约定使用相同的 `minSdk` 和 `compileSdk`。配置见 [app/build.gradle.kts](../app/build.gradle.kts) 和 [Android 库约定插件](../build-logic/src/main/kotlin/RavenAndroidLibraryPlugin.kt)。 |
@@ -23,9 +23,10 @@
 
 1. **确认 JDK 17 与仓库状态**：
    ```powershell
-   java -version
+   .\gradlew.bat --version
    git status
    ```
+   确认 `Launcher JVM` 为 17。配置好 SDK 后，用 `.\gradlew.bat :verifyGradleJvm --no-daemon` 验证实际执行构建的 JVM。
 2. **创建 `local.properties`（严禁提交至 Git）**：
    在项目根目录 `d:\Raven\local.properties` 写入本机 Android SDK 路径（已加入 `.gitignore`）：
    ```properties
@@ -54,8 +55,8 @@
    # 1. 对照版本目录核对实际解析的 Kotlin Gradle Plugin
    .\gradlew.bat buildEnvironment --no-daemon | Select-String "kotlin-gradle-plugin"
 
-   # 2. 运行全部 18 模块 JVM 单元测试（当前源码静态计数 785 处 @Test）
-   .\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:video:test :sites:comic:test :sites:gallery:test testDebugUnitTest --no-daemon
+   # 2. 运行全部 19 模块 JVM 单元测试
+   .\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :tools:site-canary:test testDebugUnitTest --no-daemon
 
    # 3. 构建 Debug APK
    .\gradlew.bat :app:assembleDebug --no-daemon
@@ -67,7 +68,7 @@
 - **背景**：Windows 上 Kotlin 增量编译器的 `caches-jvm` 文件句柄偶发无法释放，会导致构建报 `"Could not close incremental caches"`。部分开发机在 `%USERPROFILE%\.gradle\gradle.properties` 中全局设置了 `kotlin.incremental=false`（见 [audit-env.md](audit-env.md) §5.2）。
 - **影响**：在该环境下，改动任一模块的 Kotlin 源码会触发**该模块内全量 Kotlin 重编**。
 - **应对策略**：
-  1. Raven 已拆分为 17 个细粒度模块，且选用 **Koin `4.2.2`**（零全局 KSP/字节码插桩，仅 `:core:database` 使用 KSP）。
+  1. Raven 已拆分为 19 个细粒度模块，且选用 **Koin `4.2.2`**（零全局 KSP/字节码插桩，仅 `:core:database` 使用 KSP）。
   2. 日常迭代**务必只跑受影响的单模块测试**（例如 `.\gradlew.bat :feature:browse:testDebugUnitTest --no-daemon`），仅在提交前执行全量测试。
   3. 命令行优先附加 `--no-daemon`，避免 Windows 下残留后台 Daemon 锁定 `build/` 目录。
 
@@ -136,11 +137,11 @@ flowchart TB
     COM --> MOD
 ```
 
-三个 `:sites:*` 均为 **Pure JVM**；其项目依赖仅含 `:core:model`、`:core:site-spi`、`:core:common`，不直接依赖 `:core:network`，生产 HTTP/Session 实现由 App 边界通过 SPI 注入。
+四个 `:sites:*` 均为 **Pure JVM**；其项目依赖仅含 `:core:model`、`:core:site-spi`、`:core:common`，不直接依赖 `:core:network`，生产 HTTP/Session 实现由 App 边界通过 SPI 注入。
 
 ### 2.2 全部 19 模块清册
 
-> 截至当前源码静态计数，全部 `src/test` 共有 **770 处 JVM `@Test`**，`src/androidTest` 共有 **35 处 `@Test`**（`:app` 22 处、`:core:database` 迁移 11 处、`:core:media` 2 处）。这些数字仅是注解静态计数，不表示测试已执行或通过；一次性核对全部基线请运行 `pwsh -File .\scripts\audit-stats.ps1`，复算测试数量见 §3.1。13 个业务/引擎模块导出 Koin `Module`；`:core:model`、`:core:common`、`:core:site-spi` 与 `:core:designsystem` 不持有 Koin 模块。
+> 源码静态计数为 **1,261 处 JVM `@Test`** 和 **67 处 `androidTest` `@Test`**（`:app` 43 处、`:core:database` 20 处、`:core:media` 4 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 14 个 Koin 模块。
 
 | # | 模块 | 类型 | 包名 / Namespace | Koin 模块 | 核心源码入口文件 | 单模块测试命令 |
 |---|---|---|---|---|---|---|
@@ -167,7 +168,7 @@ flowchart TB
 ### 2.3 应用启动装配顺序（`RavenApplication.kt`）
 
 `RavenApplication.onCreate()` 严格保证**零主线程阻塞 I/O**：
-1. 初始化 Koin，挂载 `workManagerFactory()` 与 `allRavenKoinModules`（全部 13 个 Koin 模块；`AppModule.kt` 自动将 33 个多绑定 `SitePlugin` 按 `SiteId.ALL_LIVE` 顺序组装为不可变 `SiteRegistry`）。
+1. 初始化 Koin，挂载 `workManagerFactory()` 与 `allRavenKoinModules`（全部 14 个 Koin 模块；`AppModule.kt` 自动将 33 个多绑定 `SitePlugin` 按 `SiteId.ALL_LIVE` 顺序组装为不可变 `SiteRegistry`）。
 2. 通过 `SingletonImageLoader.setSafe(this)` 挂载 Koin 管理的单例分站 Coil 3 `ImageLoader`。
 3. 启动 `NetworkMonitor.start()` 监听网络切换、计费网络状态与代理变化（触发 `routeEpoch` 递增与连接池刷新）。
 4. 在 `ApplicationScope` 的 `dispatchers.io` 协程中，**严格按序**先执行 `StorageRootManager.applyPendingOnColdStart()`（应用冷启动待切换存储根与重装接管），再执行 `DownloadCoordinator.start()`，确保 Media3 缓存与离线侧车在正确存储根上打开。
@@ -181,10 +182,8 @@ flowchart TB
 ### 3.1 测试命令
 
 ```powershell
-# 1. 运行全部 18 模块 JVM 单元测试（7 个 Pure JVM 模块 + 11 个 Android 模块）
-# 截至当前源码静态计数为 785 处 @Test；计数不代表已执行或通过
-# 注意：仅跑 testDebugUnitTest 会跳过 7 个 Pure JVM 模块！
-.\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:video:test :sites:comic:test :sites:gallery:test testDebugUnitTest --no-daemon
+# 1. 运行全部 19 模块 JVM 单元测试（8 个 Pure JVM 模块 + 11 个 Android 模块）
+.\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :tools:site-canary:test testDebugUnitTest --no-daemon
 
 # 2. 运行单个 Pure JVM 模块单测（极速，数秒完成）
 .\gradlew.bat :core:site-spi:test --no-daemon
@@ -314,10 +313,10 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 | CI Job | 触发时机 | 覆盖范围 |
 |---|---|---|
 | `static-gates` | 每次 `push` / `pull_request` / `workflow_dispatch` | `audit-stats.ps1 -Verify`、Detekt 基线、`check-redlines.ps1` |
-| `verify` | 每次 `push` / `pull_request` / `workflow_dispatch` | 19 模块 JVM 单测（含 `:sites:audio:test`）、`lintDebug`、Debug APK 与 `androidTest` 编译 |
+| `verify` | 每次 `push` / `pull_request` / `workflow_dispatch` | 验证 Wrapper 启动器与构建 JVM 均为 JDK 17，运行 19 模块 JVM 单测、`lintDebug`、Debug APK 与 `androidTest` 编译 |
 | `r8-preflight` | 混淆规则、构建配置、生产 Kotlin 或 Manifest、应用测试等路径变更（全 0 SHA / 强推 / diff 失败兜底触发），或手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 用空签名目录运行 `:app:minifyReleaseWithR8`，再运行启用 `-Praven.r8Smoke=true` 的 Debug 设备测试，覆盖导航、备份与网络图片 |
 | `device-tests` | `changes` 命中 `core/database/**` / `app/src/androidTest/**` / `app/src/main/AndroidManifest.xml` / `release.properties`（同上安全兜底），或手动 `workflow_dispatch`（`run_device_tests`，默认 `true`） | Android 14 模拟器 Compose 冒烟与 Room 迁移测试 |
-| `screenshot-verify` | 仅手动 `workflow_dispatch` 且 `run_screenshots` 为 `true`（默认 `true`） | Ubuntu 24.04 下 `verifyRoborazziDebug` 截图回归 |
+| `screenshot-verify` | Push 或 PR 命中应用源码、设计系统、功能模块或相关构建配置时运行，无法取得可靠差异时也运行。手动触发由 `run_screenshots` 控制（默认 `true`） | Ubuntu 24.04 下 `verifyRoborazziDebug` 截图回归 |
 
 ---
 
@@ -517,7 +516,7 @@ viewModel { params ->
    - 设置 `namespace = "com.raven.app.feature.<name>"`。
    - 项目依赖仅限 `:core:*` 模块。
 3. 在 `app/build.gradle.kts` 添加 `implementation(project(":feature:<name>"))`，并在 `app/src/main/kotlin/com/raven/app/AppModule.kt` 的 `allRavenKoinModules` 中注册 `<name>FeatureModule`。
-4. 更新 `app/src/test/kotlin/com/raven/app/AppDiGraphTest.kt` 中的模块数断言（当前为 `13`）并跑通全量测试。
+4. 更新 `app/src/test/kotlin/com/raven/app/AppDiGraphTest.kt` 中的模块数断言（当前为 `14`）并跑通全量测试。
 
 ---
 

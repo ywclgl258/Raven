@@ -154,6 +154,14 @@ jobs:
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
 
+      - name: Verify Wrapper launcher and Gradle build use JDK 17
+        shell: bash
+        run: |
+          version="$(./gradlew --version)"
+          printf '%s\n' "$version"
+          grep -Eq '^Launcher JVM:[[:space:]]+17([.[:space:]]|$)' <<< "$version"
+          ./gradlew :verifyGradleJvm --no-daemon
+
       - name: Run 19-module unit tests
         run: ./gradlew :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :tools:site-canary:test testDebugUnitTest --no-daemon
 

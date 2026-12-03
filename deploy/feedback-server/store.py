@@ -344,7 +344,7 @@ class FeedbackStore:
         with self._lock:
             total = self._conn.execute(f"SELECT COUNT(*) AS n FROM tickets {where}", args).fetchone()["n"]
             rows = self._conn.execute(
-                f"SELECT * FROM tickets {where} ORDER BY updated_at DESC LIMIT ? OFFSET ?",
+                f"SELECT * FROM tickets {where} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
                 [*args, limit, offset],
             ).fetchall()
             counts = {
@@ -390,7 +390,7 @@ class FeedbackStore:
         updated = now_ms()
         args.append(updated)
         args.append(ticket_id)
-        with self._lock:
+        with self._lock, self._conn:
             cursor = self._conn.execute(
                 f"UPDATE tickets SET {', '.join(sets)} WHERE id = ?",
                 args,
@@ -398,7 +398,6 @@ class FeedbackStore:
             if cursor.rowcount == 0:
                 return None
             self._add_event_locked(ticket_id, actor, "updated", ", ".join(detail))
-            self._conn.commit()
         return self.get_ticket(ticket_id)
 
     def events(self, ticket_id: str) -> list[dict[str, Any]]:

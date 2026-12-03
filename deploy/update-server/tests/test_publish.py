@@ -18,7 +18,9 @@ Nothing here touches a deployed web root: every test works under ``tempfile.mkdt
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -28,6 +30,7 @@ import subprocess
 import sys
 import zipfile
 import tempfile
+from threading import Thread
 import unittest
 
 import support
@@ -396,6 +399,43 @@ class WebsitePublishTests(unittest.TestCase):
         self.addCleanup(self.ws.cleanup)
         self.site = self.ws.staging.parent / "site"
         self.checker = support.stub_checker()
+        self.script = "console.log('Raven')"
+        self.asset = b"fixture webp bytes"
+        self.asset_responses = {"/assets/hero.webp": (200, "image/webp", self.asset)}
+        self.policy = self.csp(self.script)
+
+        class SiteHandler(BaseHTTPRequestHandler):
+            def do_HEAD(handler):
+                handler.send_response(200 if handler.path == "/" else 404)
+                handler.send_header("Content-Type", "text/html")
+                handler.send_header("Content-Security-Policy", self.policy)
+                handler.end_headers()
+
+            def do_GET(handler):
+                code, mime, body = self.asset_responses.get(handler.path, (404, "", b""))
+                handler.send_response(code)
+                handler.send_header("Content-Type", mime)
+                handler.end_headers()
+                handler.wfile.write(body)
+
+            def log_message(handler, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), SiteHandler)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        thread.start()
+        self.origin = f"http://127.0.0.1:{server.server_port}"
+
+    @staticmethod
+    def csp(*scripts: str) -> str:
+        hashes = " ".join(
+            f"'sha256-{base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()}'"
+            for script in scripts
+        )
+        return f"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; script-src {hashes}"
 
     def release(self, version_name: str, version_code: int) -> argparse.Namespace:
         apk = self.ws.apk(seed=version_code)
@@ -403,9 +443,18 @@ class WebsitePublishTests(unittest.TestCase):
         inputs.mkdir()
         properties = support.write_properties(inputs, version_name=version_name, version_code=version_code)
         page = inputs / "index.html"
-        page.write_text(f"<html>Raven v{version_name}</html>\n", encoding="utf-8")
+        page.write_text(
+            f'<html>Raven v{version_name}<img src="./assets/hero.webp"><script>{self.script}</script></html>\n',
+            encoding="utf-8",
+        )
+        assets = inputs / "website-assets.json"
+        assets.write_text(
+            json.dumps({"hero.webp": {"size": len(self.asset), "sha256": hashlib.sha256(self.asset).hexdigest()}}),
+            encoding="utf-8",
+        )
         return make_args(
             apk, self.ws.web_root, properties, site_root=self.site, site_page=page,
+            site_origin=self.origin, site_assets=assets,
             expected_sha256=support.file_sha256(apk), keep_previous=1,
         )
 
@@ -449,6 +498,57 @@ class WebsitePublishTests(unittest.TestCase):
             self.publish(args)
         self.assertFalse(self.site.exists())
         self.assertFalse((self.ws.web_root / "raven").exists())
+
+    def test_live_website_preflight_keeps_old_page_and_latest_on_mismatch(self) -> None:
+        old_script = self.script
+        self.publish(self.release("1.0.0", 10))
+        latest = self.ws.web_root / "raven/releases/latest"
+        index = self.site / "index.html"
+        previous = (latest.read_bytes(), index.read_bytes())
+
+        self.script = "console.log('Raven 1.0.1')"
+        new = self.release("1.0.1", 11)
+        allowed = self.csp(old_script, self.script)
+        asset_path = "/assets/hero.webp"
+        valid_asset = self.asset_responses[asset_path]
+        for policy, asset, error in (
+            (self.csp(old_script), valid_asset, "CSP"),
+            (allowed + "; script-src-elem 'none'", valid_asset, "CSP"),
+            (allowed + ", script-src 'none'", valid_asset, "CSP"),
+            (allowed, (404, "image/webp", b""), "hero.webp"),
+            (allowed, (200, "text/html", self.asset), "hero.webp"),
+            (allowed, (200, "image/webp", b"stale asset"), "hero.webp"),
+        ):
+            with self.subTest(policy=policy, asset=asset):
+                self.policy = policy
+                self.asset_responses[asset_path] = asset
+                with self.assertRaisesRegex(support.PublishError, error):
+                    self.publish(new)
+                self.assertEqual(previous, (latest.read_bytes(), index.read_bytes()))
+                self.assertEqual(["9000010"], self.ws.assets())
+                self.assertFalse((self.site / "download/Raven-v1.0.1-release.apk").exists())
+                self.assertFalse((self.ws.web_root.parent / ".raven-update-state/pending-site-release.json").exists())
+
+        self.policy = allowed
+        self.asset_responses[asset_path] = valid_asset
+        self.publish(new)
+        self.assertEqual("v1.0.1", self.ws.manifest()["tag_name"])
+        self.assertEqual(new.site_page.read_text(encoding="utf-8"), index.read_text(encoding="utf-8"))
+
+    def test_repository_website_matches_the_preflight_contract(self) -> None:
+        website = REPO_ROOT / "deploy/website"
+        self.policy = re.search(
+            r'add_header Content-Security-Policy "([^"]+)"',
+            (website / "nginx-raven-website.conf").read_text(encoding="utf-8"),
+        ).group(1)
+        assets = {}
+        for path in (website / "assets").iterdir():
+            body = path.read_bytes()
+            self.asset_responses[f"/assets/{path.name}"] = (200, f"image/{path.suffix[1:]}", body)
+            assets[path.name] = {"size": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+        manifest = self.ws.staging / "website-assets.json"
+        manifest.write_text(json.dumps(assets), encoding="utf-8")
+        support.publisher._verify_website((website / "index.html").read_text(encoding="utf-8"), self.origin, manifest)
 
     def test_retry_after_interruption_before_and_after_manifest_swap(self) -> None:
         self.publish(self.release("1.0.0", 10))
@@ -556,6 +656,20 @@ class PowerShellValidationTests(unittest.TestCase):
         for case in cases:
             case.update(version=version, sha256=hash_value)
         self.run_cases(cases, "Assert-WebPage $case.html 'fixture' $case.version $case.sha256")
+
+    def test_website_script_policy_can_keep_the_previous_hash_during_rollout(self) -> None:
+        previous = "sha256-previous"
+        current = "sha256-current"
+        allowed = f"script-src '{previous}' '{current}'"
+        self.run_cases([
+            {"name": name, "policy": policy, "hash": current, "error": error}
+            for name, policy, error in (
+                ("both hashes", allowed, ""),
+                ("old hash only", f"script-src '{previous}'", "CSP"),
+                ("blocked by script-src-elem", f"{allowed}; script-src-elem 'none'", "CSP"),
+                ("blocked by a second policy", f"{allowed}, script-src 'none'", "CSP"),
+            )
+        ], "Assert-WebsiteScriptPolicy $case.policy $case.hash 'fixture'")
 
     def test_version_and_manifest_validation_fail_closed(self) -> None:
         versions = [("0.9.13", "26", ""), ("0.9.13-rc.1", "26", "versionName"), ("0.9.13", "+26", "versionCode")]
