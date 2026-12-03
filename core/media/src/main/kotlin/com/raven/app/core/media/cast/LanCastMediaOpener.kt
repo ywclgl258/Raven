@@ -4,6 +4,7 @@ package com.raven.app.core.media.cast
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
@@ -106,7 +107,7 @@ internal class LanCastMediaOpener private constructor(
             source: LanCastSource,
         ): LanCastMediaOpener = when (source) {
             is LanCastSource.LocalFile -> {
-                val uri = Uri.parse(source.path)
+                val uri = source.path.toUri()
                 val file = when (uri.scheme) {
                     "file" -> uri.path?.let(::File)
                     null -> File(source.path)

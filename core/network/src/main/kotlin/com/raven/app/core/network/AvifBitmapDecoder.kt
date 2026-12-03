@@ -5,6 +5,7 @@ import android.graphics.ImageDecoder
 import android.os.Build
 import android.util.Size
 import androidx.annotation.RequiresApi
+import androidx.core.graphics.createBitmap
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.math.sqrt
@@ -132,7 +133,7 @@ object AvifBitmapDecoder {
     private fun decodeSoftware(encoded: ByteBuffer, outputSize: (Int, Int) -> Size): Result? {
         val info = readInfo(encoded) ?: return null
         val target = outputSize(info.width, info.height)
-        val bitmap = Bitmap.createBitmap(target.width, target.height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(target.width, target.height)
         var decoded = false
         try {
             decoded = AvifDecoder.decode(encoded, encoded.remaining(), bitmap, 1)

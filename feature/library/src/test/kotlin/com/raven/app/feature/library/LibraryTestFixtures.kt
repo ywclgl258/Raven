@@ -460,6 +460,7 @@ internal class LibraryTestHarness(
         rootDir = localRootDir,
         dispatchers = dispatchers,
         requireAndroidImageDecoder = false,
+        freeSpaceProvider = { it.usableSpace },
         clockMs = clock,
     )
     val siteRegistry = SiteRegistry(plugins)

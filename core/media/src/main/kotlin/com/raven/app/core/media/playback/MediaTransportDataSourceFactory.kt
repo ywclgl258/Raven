@@ -3,6 +3,7 @@
 package com.raven.app.core.media.playback
 
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -53,10 +54,9 @@ class MediaTransportDataSourceFactory(
             runCatching { registry.get(SiteId.of(raw)) }.getOrNull()?.let { return it }
         }
         val host = runCatching {
-            // `java.net.URI` first: media URL routing is exercised by JVM unit tests, where
-            // android.net.Uri has no functional host parser.
+            // JVM tests need java.net.URI because the Android host parser is stubbed.
             java.net.URI(url).host?.takeIf { it.isNotBlank() }
-                ?: Uri.parse(url)?.host?.takeIf { it.isNotBlank() }
+                ?: url.toUri().host?.takeIf { it.isNotBlank() }
         }.getOrNull().orEmpty()
         return if (host.isNotBlank()) registry.findForMediaHost(host) else null
     }
