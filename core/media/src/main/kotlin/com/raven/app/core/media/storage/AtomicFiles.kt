@@ -20,12 +20,12 @@ internal class AtomicReplaceException(
  * rename left the destination missing and the previous content unrecoverable. Here the previous
  * file is only discarded after the new file has been published, and a failed publish restores it.
  */
-internal object AtomicFiles {
+object AtomicFiles {
     /**
      * Cursor variables are kept out of the inline lambda bodies below so Kotlin does not reject
      * captured `var` assignments from a crossinline block.
      */
-    fun writeBytes(
+    internal fun writeBytes(
         target: File,
         bytes: ByteArray,
         rename: (from: File, to: File) -> Boolean = { from, to -> from.renameTo(to) },
@@ -38,7 +38,7 @@ internal object AtomicFiles {
         }
     }
 
-    fun writeText(
+    internal fun writeText(
         target: File,
         text: String,
         rename: (from: File, to: File) -> Boolean = { from, to -> from.renameTo(to) },
@@ -47,16 +47,12 @@ internal object AtomicFiles {
     }
 
     /** Publishes an already-written [staged] file, preserving the previous target until success. */
-    fun publish(
-        staged: File,
-        target: File,
-        rename: (from: File, to: File) -> Boolean = { from, to -> from.renameTo(to) },
-    ) {
+    fun publish(staged: File, target: File) {
         check(staged.isFile) { "待发布文件不存在：${staged.path}" }
-        renameSafely(staged, target, rename)
+        renameSafely(staged, target)
     }
 
-    fun replace(
+    internal fun replace(
         target: File,
         rename: (from: File, to: File) -> Boolean = { from, to -> from.renameTo(to) },
         write: (temp: File) -> Unit,
@@ -77,7 +73,7 @@ internal object AtomicFiles {
      * the platform refuses it is the previous file moved to a backup, and only a successful
      * publish removes that backup.
      */
-    fun renameSafely(
+    internal fun renameSafely(
         temp: File,
         target: File,
         rename: (from: File, to: File) -> Boolean = { from, to -> from.renameTo(to) },
