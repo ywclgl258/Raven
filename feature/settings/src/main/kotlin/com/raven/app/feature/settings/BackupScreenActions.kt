@@ -72,7 +72,7 @@ internal fun BackupConfirmations(webDavActions: WebDavBackupActions, form: Backu
         RavenConfirmDialog(
             onDismissRequest = { form.showOverwriteRemoteConfirm = false },
             title = "强制覆盖远端 WebDAV 备份？",
-            message = "检测到远端备份版本已发生变化。直接覆盖远端将丢失其他设备近期上传的收藏、进度或片单更新；建议优先使用「智能合并（推荐）」。确定要以本机快照覆盖远端吗？",
+            message = "覆盖将用本机快照替换远端备份。可先使用「智能合并（推荐）」保留其他设备上传的收藏、进度和片单。",
             confirmLabel = "确认覆盖远端",
             destructive = true,
             onConfirm = {

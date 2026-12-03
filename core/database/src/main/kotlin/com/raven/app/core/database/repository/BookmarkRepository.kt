@@ -234,8 +234,14 @@ class BookmarkRepository(
         imageFavoriteDao.deleteById(id)
     }
 
-    suspend fun clearImageFavorites() {
-        imageFavoriteDao.deleteAll()
+    suspend fun clearImageFavorites(): Unit = transactionRunner {
+        val policy = privateLibrary?.policyForBulkMutation()
+        if (policy == null || policy.revealPrivate || !policy.hasPrivateData) {
+            imageFavoriteDao.deleteAll()
+        } else {
+            imageFavoriteDao.getAll().filter { policy.allowsMedia(SiteId.of(it.siteId), it.mediaId) }
+                .forEach { imageFavoriteDao.deleteById(it.id) }
+        }
     }
 
     companion object {

@@ -288,6 +288,18 @@ class DownloadCoordinator(
 
     suspend fun delete(id: String, sourceRoot: String = "") = withContext(dispatchers.io) {
         val item = downloadStateRepository.getById(id)
+        deleteResolved(id, item, sourceRoot)
+    }
+
+    internal suspend fun deleteIfEligible(id: String, canDelete: (DownloadItem) -> Boolean): Boolean =
+        withContext(dispatchers.io) {
+            val item = downloadStateRepository.getById(id) ?: return@withContext false
+            if (!canDelete(item)) return@withContext false
+            deleteResolved(id, item, item.localPath.orEmpty())
+            true
+        }
+
+    private suspend fun deleteResolved(id: String, item: DownloadItem?, sourceRoot: String) {
         val isVideo = item?.kind == DownloadKind.VIDEO
         // Video and gallery download ids never collide (`site:media` vs `site:media:quality`), so an
         // unknown row is guarded too: a folder snapshot from a concurrent scan must not resurrect it.

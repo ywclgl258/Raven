@@ -19,6 +19,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -164,17 +165,21 @@ class BackupRestoreViewModel(
             config.load()
             val repository = preferencesRepository ?: return
             scope.launch {
-                repository.settings.map { it.webDavLastSyncAt to it.webDavAutoSync }
-                    .distinctUntilChanged()
-                    .collect { (lastSync, sync) ->
+                val revisions = repository.settings.map { it.webDavLastSyncAt to it.webDavAutoSync }.distinctUntilChanged()
+                val drafts = _uiState.map { it.toWebDavConfig() }.distinctUntilChanged()
+                combine(revisions, drafts) { (lastSync, sync), draft ->
+                    val targetMatches = webDavSyncClient?.matchesTarget(draft, sync.targetKey) == true
+                    Triple(lastSync, targetMatches && sync.hasConflict, if (targetMatches) sync.retryAfter else 0L)
+                }.distinctUntilChanged()
+                    .collect { (lastSync, conflict, retryAfter) ->
                         _uiState.update {
                             it.copy(
                                 webDavLastSyncAt = lastSync,
-                                webDavAutoSyncConflict = sync.hasConflict,
-                                webDavAutoSyncRetryAfter = sync.retryAfter,
+                                webDavAutoSyncConflict = conflict,
+                                webDavAutoSyncRetryAfter = retryAfter,
                             )
                         }
-                        if (sync.hasConflict) summary.refreshLocal()
+                        if (conflict) summary.refreshLocal()
                     }
             }
         }

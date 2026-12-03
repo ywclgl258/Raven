@@ -214,4 +214,34 @@ class HistoryRepository(
     suspend fun clearAllReadingProgress() {
         readingProgressDao.deleteAll()
     }
+
+    /** Clears the library UI's scope, with watch and reading progress committed together. */
+    suspend fun clearVisibleHistory(siteId: SiteId?): Unit = transactionRunner {
+        val policy = privateLibrary?.policyForBulkMutation()
+        if (siteId != null && policy?.allowsSite(siteId) == false) return@transactionRunner
+        if (policy == null || policy.revealPrivate || !policy.hasPrivateData) {
+            if (siteId == null) {
+                clearAllWatchProgress()
+                clearAllReadingProgress()
+            } else {
+                clearWatchProgress(siteId)
+                clearReadingProgress(siteId)
+            }
+            return@transactionRunner
+        }
+        watchProgressDao.getAll().forEach { row ->
+            val site = SiteId.of(row.siteId)
+            if ((siteId == null || site == siteId) && policy.allowsMedia(site, row.mediaId)) {
+                watchProgressDao.delete(row.siteId, row.mediaId)
+            }
+        }
+        readingProgressDao.getAll().forEach { row ->
+            val site = SiteId.of(row.siteId)
+            if ((siteId == null || site == siteId) && policy.allowsMedia(site, row.mediaId) &&
+                (row.seriesId.isNullOrBlank() || policy.allowsMedia(site, row.seriesId))
+            ) {
+                readingProgressDao.delete(row.siteId, row.mediaId)
+            }
+        }
+    }
 }

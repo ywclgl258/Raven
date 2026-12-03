@@ -49,7 +49,7 @@ internal class WebDavBackupUploadController(
             val draft = config.currentDraft()
             var savedConfig: Result<WebDavConfig>? = null
             val outcome = client.withSyncLock {
-                client.pushBackupLocked(draft, forceOverwrite = forceOverwrite).also { result ->
+                client.pushBackupLocked(draft, forceOverwrite, requireCurrentConflict = forceOverwrite).also { result ->
                     if (result is WebDavSyncOutcome.PushCompleted) {
                         savedConfig = config.saveAfterPush(draft)
                     }

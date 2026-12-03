@@ -3,6 +3,7 @@ package com.raven.app.core.database.repository
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.dao.BackupRestoreJournalDao
 import com.raven.app.core.database.dao.BlockedTermDao
@@ -32,10 +33,12 @@ import com.raven.app.core.database.model.BackupSummary
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.ImageFavorite
+import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
+import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagTranslationSource
 import com.raven.app.core.model.TimeBookmark
@@ -98,36 +101,57 @@ class BackupDataRepository(
 
     fun summarize(payload: RavenBackupPayload): BackupSummary = BackupMerger.summarize(payload)
 
-    suspend fun exportPayload(appVersion: String = ""): RavenBackupPayload = backupMutex.withLock {
+    suspend fun exportPayload(appVersion: String = ""): RavenBackupPayload =
+        checkNotNull(exportSnapshot(appVersion, skipLockedPrivateData = false))
+
+    /** Automatic uploads wait for a full snapshot so a lock cannot replace an existing full backup. */
+    suspend fun exportPayloadForAutomaticSync(appVersion: String): RavenBackupPayload? =
+        exportSnapshot(appVersion, skipLockedPrivateData = true)
+
+    private suspend fun exportSnapshot(
+        appVersion: String,
+        skipLockedPrivateData: Boolean,
+    ): RavenBackupPayload? = backupMutex.withLock {
         // A restore interrupted between its Room commit and its settings write must be finished
         // first, otherwise the exported payload would pair new data with stale settings.
         recoverPendingSettingsLocked()
+        val session = privateLibrary?.session?.value
         val now = clock()
         val (appSettings, portableSettings) = settingsDataStore.readPortableSettingsSnapshot()
-        val policy = privateLibrary?.current(includeUnlocked = true)
-        check(policy?.restoring != true) { "片库隐私设置正在恢复，请稍后重试备份" }
-        val raw = transactionRunner {
-            readLocalSnapshot(
+        val (snapshot, persistedPolicy) = transactionRunner {
+            val snapshot = readLocalSnapshot(
                 appVersion = appVersion,
                 now = now,
                 siteLanguages = appSettings.siteLanguages,
                 portableSettings = portableSettings,
-            ).toPortableExport()
+            )
+            snapshot to privateLibrary?.readPersistedPolicy(appSettings.hiddenSiteIds)
         }
-        if (policy != null && policy.hasPrivateData && !policy.revealPrivate) {
+        val raw = snapshot.toPortableExport()
+        val policy = if (privateLibrary != null && persistedPolicy != null && session != null) {
+            val latestHiddenSites = settingsDataStore.readPersistedSettings().hiddenSiteIds
+            privateLibrary.authorize(
+                persistedPolicy.copy(hiddenSiteIds = persistedPolicy.hiddenSiteIds + latestHiddenSites),
+                session,
+            )
+        } else null
+        check(policy?.restoring != true) { "片库隐私设置正在恢复，请稍后重试备份" }
+        val visible = if (policy != null && policy.hasPrivateData && !policy.revealPrivate) {
+            if (skipLockedPrivateData) return@withLock null
             raw.redactForLockedPrivateSpace(policy)
         } else {
             raw
         }
+        visible.copy(savedSearches = visible.savedSearches.filter { it.query.length <= BACKUP_SEARCH_QUERY_MAX_LENGTH })
     }
 
     private fun RavenBackupPayload.redactForLockedPrivateSpace(
-        policy: com.raven.app.core.database.PrivateLibraryVisibility,
+        policy: PrivateLibraryVisibility,
     ): RavenBackupPayload {
         fun allowsWork(siteId: SiteId, mediaId: String, seriesId: String? = null): Boolean =
             policy.allowsMedia(siteId, mediaId) && (seriesId.isNullOrBlank() || policy.allowsMedia(siteId, seriesId))
 
-        fun allowsSmartShelf(shelf: com.raven.app.core.model.SmartShelf): Boolean {
+        fun allowsSmartShelf(shelf: SmartShelf): Boolean {
             val singleSite = shelf.siteIdFilter
             if (singleSite != null && !policy.allowsSite(singleSite)) return false
             return shelf.filterSpec.siteIds.none { raw -> !policy.allowsSite(SiteId.of(raw)) }
@@ -156,6 +180,9 @@ class BackupDataRepository(
         val visibleShelves = shelves.filter { !it.isHidden && policy.allowsShelf(it.id) }
         val visibleShelfIds = visibleShelves.mapTo(hashSetOf()) { it.id }
         val visibleItems = shelfItems.filter { it.shelfId in visibleShelfIds && policy.allowsMedia(it.siteId, it.mediaId) }
+        val hiddenSearchIds = savedSearches.filter { search ->
+            search.siteIds.any { !policy.allowsSite(it) }
+        }.mapTo(hashSetOf()) { it.id }
         return copy(
             watchProgress = watchProgress.filter { policy.allowsMedia(it.siteId, it.mediaId) },
             readingProgress = readingProgress.filter { allowsWork(it.siteId, it.mediaId, it.seriesId) },
@@ -168,15 +195,21 @@ class BackupDataRepository(
             imageFavorites = imageFavorites.filter { policy.allowsMedia(it.siteId, it.mediaId) },
             tagSubscriptions = tagSubscriptions.filter { policy.allowsSite(it.siteId) },
             seriesFollows = seriesFollows.filter { policy.allowsMedia(it.siteId, it.seriesId) },
-            savedSearches = savedSearches.filter { search ->
-                search.siteIds.none { site -> !policy.allowsSite(site) }
+            savedSearches = savedSearches.filterNot { it.id in hiddenSearchIds }.map { search ->
+                search.copy(
+                    filters = search.filters.copy(siteLanguages = search.filters.siteLanguages.filterKeys(policy::allowsSite)),
+                    baselinedSiteIds = search.baselinedSiteIds.filter(policy::allowsSite),
+                )
             },
             updateInbox = updateInbox.filter { entry ->
-                val prefix = "${entry.item.siteId.value}:"
-                val seriesId = if (entry.sourceKind == com.raven.app.core.model.InboxSourceKind.SERIES_FOLLOW) {
-                    entry.sourceId.removePrefix(prefix).takeIf { it.isNotBlank() && it != entry.sourceId }
-                } else null
-                allowsWork(entry.item.siteId, entry.item.id, seriesId)
+                if (!policy.allowsMedia(entry.item.siteId, entry.item.id)) return@filter false
+                val sourceSite = entry.sourceId.substringBefore(':', "").takeIf(String::isNotBlank)?.let(SiteId::of)
+                when (entry.sourceKind) {
+                    InboxSourceKind.SAVED_SEARCH -> entry.sourceId !in hiddenSearchIds
+                    InboxSourceKind.TAG_SUBSCRIPTION -> sourceSite == null || policy.allowsSite(sourceSite)
+                    InboxSourceKind.SERIES_FOLLOW ->
+                        sourceSite == null || policy.allowsMedia(sourceSite, entry.sourceId.substringAfter(':'))
+                }
             },
             blockedTerms = blockedTerms.filter { term -> policy.allowsSite(term.siteId) },
             searchHistory = searchHistory.filter { policy.allowsSite(it.siteId) },
@@ -475,6 +508,8 @@ class BackupDataRepository(
      * [applyBackup]'s merge input keeps the real on-device URIs.
      */
     private fun RavenBackupPayload.toPortableExport(): RavenBackupPayload = copy(
+        // The backup format has a fixed query limit. Keep oversized queries intact on this device.
+        searchHistory = searchHistory.filter { it.query.length <= BACKUP_SEARCH_QUERY_MAX_LENGTH },
         imageFavorites = imageFavorites.map { it.stripLocalDiskPath() },
         pageBookmarks = pageBookmarks.map { it.stripLocalCoverPath() },
         shelfItems = shelfItems.map { it.stripLocalCoverPath() },

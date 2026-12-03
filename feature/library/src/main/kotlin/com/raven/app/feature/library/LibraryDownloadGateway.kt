@@ -7,6 +7,7 @@ import com.raven.app.core.media.download.BatchEnqueueProgress
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.DownloadNetworkPolicy
 import com.raven.app.core.media.download.OfflineMediaHandle
+import com.raven.app.core.media.download.OfflineAutoCleanup
 import com.raven.app.core.media.reader.GalleryAudit
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
@@ -39,6 +40,7 @@ interface LibraryDownloadGateway {
     suspend fun retryFailed(id: String): Boolean
     suspend fun retryAllFailed(ids: Collection<String>? = null): Int
     suspend fun delete(id: String, sourceRoot: String = "")
+    suspend fun deleteForCleanup(id: String, includePinned: Boolean, completedOnly: Boolean): Boolean
     suspend fun movePriority(id: String, delta: Int)
     suspend fun prioritize(id: String)
     suspend fun setPinnedKeep(id: String, pinned: Boolean) = Unit
@@ -57,6 +59,7 @@ interface LibraryDownloadGateway {
  */
 class DownloadCoordinatorGateway(
     private val coordinator: DownloadCoordinator,
+    private val offlineCleanup: OfflineAutoCleanup,
     private val privateLibrary: PrivateLibraryAccess? = null,
     private val downloadStateRepository: DownloadStateRepository? = null,
 ) : LibraryDownloadGateway {
@@ -92,6 +95,9 @@ class DownloadCoordinatorGateway(
     override suspend fun retryAllFailed(ids: Collection<String>?): Int = coordinator.retryAllFailed(ids)
 
     override suspend fun delete(id: String, sourceRoot: String) = coordinator.delete(id, sourceRoot)
+
+    override suspend fun deleteForCleanup(id: String, includePinned: Boolean, completedOnly: Boolean): Boolean =
+        offlineCleanup.deleteManually(id, includePinned, completedOnly)
 
     override suspend fun movePriority(id: String, delta: Int) = coordinator.movePriority(id, delta)
 
