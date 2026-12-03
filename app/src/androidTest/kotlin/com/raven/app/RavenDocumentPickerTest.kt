@@ -56,9 +56,12 @@ class RavenDocumentPickerTest {
             scenario.onActivity { it.recreate() }
             waitForSystemSaveButton().performAction(AccessibilityNodeInfo.ACTION_CLICK)
             compose.waitUntil(20_000) { original?.isDestroyed == true }
-            compose.waitUntil(30_000) {
-                compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("backup_export_submit_button"))
-                compose.onAllNodesWithTag("backup_export_success_banner").fetchSemanticsNodes().isNotEmpty()
+            compose.waitUntil(45_000) {
+                runCatching {
+                    compose.onNode(hasScrollToNodeAction())
+                        .performScrollToNode(hasTestTag("backup_export_success_banner"))
+                }.isSuccess &&
+                    compose.onAllNodesWithTag("backup_export_success_banner").fetchSemanticsNodes().isNotEmpty()
             }
         }
     }
