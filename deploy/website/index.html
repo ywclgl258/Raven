@@ -278,7 +278,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero" aria-labelledby="title" data-od-id="hero">
       <div class="hero-copy">
-        <div class="version">ANDROID&nbsp; / &nbsp;v0.9.12</div>
+        <div class="version">ANDROID&nbsp; / &nbsp;v0.9.13</div>
         <h1 id="title">Raven<span>渡鸦</span></h1>
         <p class="hero-line">一个 App，浏览视频、漫画、图集与音声</p>
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
@@ -292,7 +292,7 @@
     <dl class="facts" aria-label="应用信息">
       <div><dt>支持设备</dt><dd>Android 7.0 及以上</dd></div>
       <div><dt>布局</dt><dd>手机与平板自适应</dd></div>
-      <div><dt>内容来源</dt><dd>26 个在线站点及本地库</dd></div>
+      <div><dt>内容来源</dt><dd>34 个在线站点及本地库</dd></div>
     </dl>
     <section id="features" class="section" aria-labelledby="features-title" data-od-id="features">
       <div class="section-head">
@@ -303,7 +303,7 @@
         <article class="feature">
           <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
           <h3>多站点浏览与搜索</h3>
-          <p>按站点浏览分类与排行，也可以指定多个来源一起搜索。支持中英标签联想、标签屏蔽和保存搜索条件。常用站点可长按拖动排序。</p>
+          <p>按站点浏览分类与排行，也可以指定多个来源一起搜索。切站面板支持按类型筛选、按站名或域名搜索，以及长按置顶。</p>
         </article>
         <article class="feature">
           <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
@@ -368,6 +368,18 @@
       </div>
       <div>
         <details class="release" open>
+          <summary><span class="version release-version">v0.9.13</span><span class="label">新增 8 个原生站点，改进切站、播放与阅读</span><time datetime="2026-12-03">2026-12-03</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>新增 5 个视频站点和 3 个写真站点，原生在线站点增至 34 个。首页、发现和单站搜索的切站面板支持分类、搜索和置顶。</li>
+              <li>Cospie 支持在应用内确认年龄，并可管理记住确认的选项。</li>
+              <li>修复播放队列、播放与阅读进度、图集下载和片库操作的状态问题。调整音声迷你播放器布局，改进搜索状态恢复。</li>
+              <li>改进备份恢复、WebDAV 和局域网同步。更新开关和点赞动效，修复顶部栏渲染和标签、布局状态恢复。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.13">查看 v0.9.13 发布详情</a>
+          </div>
+        </details>
+        <details class="release">
           <summary><span class="version release-version">v0.9.12</span><span class="label">全应用视觉与反馈统一：毛玻璃浮层、统一横幅与图标按钮、限流恢复优化</span><time datetime="2026-12-02">2026-12-02</time></summary>
           <div class="release-content">
             <ul>
@@ -550,13 +562,13 @@
     <section id="download" class="section" aria-labelledby="download-title" data-od-id="download">
       <div class="download-panel">
         <div>
-          <div class="version">v0.9.12 · 正式版</div>
+          <div class="version">v0.9.13 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p>Android 7.0+ · APK 12.27 MiB · <code>com.raven.app</code></p>
+          <p>Android 7.0+ · APK 11.38 MiB · <code>com.raven.app</code></p>
         </div>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v0.9.12/Raven-v0.9.12-release.apk">GitHub 下载</a>
-          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v0.9.12-release.apk" download>VPS 镜像下载</a>
+          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v0.9.13/Raven-v0.9.13-release.apk">GitHub 下载</a>
+          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v0.9.13-release.apk" download>VPS 镜像下载</a>
         </div>
         <div class="install-guide">
           <details>
@@ -570,8 +582,8 @@
           <details>
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
-            <code class="hash">5a1d3aa0bea7a14c645565f6c65d657b7d65ad04dba68749438c3ced3cadbae2</code>
-            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v0.9.12/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
+            <code class="hash">397674f45dbdb62a37065d95daf20fda92f02922dbc741c82e1c1e88bb0d2b68</code>
+            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v0.9.13/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
       </div>
