@@ -3,6 +3,7 @@ package com.raven.app
 import android.content.Context
 import android.os.Build
 import android.os.Process
+import androidx.core.content.edit
 import com.raven.app.core.common.log.Diagnostics
 import com.raven.app.core.common.log.LogClock
 import com.raven.app.core.common.log.RavenLog
@@ -44,7 +45,10 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
             File(dir, "raven.log").delete()
             File(dir, "raven.log.1").delete()
             File(dir, "crash.log").delete()
-            preferences.edit().remove("install_id").putBoolean("redacted_logs", true).apply()
+            preferences.edit {
+                remove("install_id")
+                putBoolean("redacted_logs", true)
+            }
         }
         snapshotDirectory(appContext).deleteRecursively()
         val engine = Diagnostics(

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import androidx.core.graphics.createBitmap
 import coil3.BitmapImage
 import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
@@ -131,7 +132,7 @@ class SeekPreviewController internal constructor(
         val scale = minOf(1f, PREVIEW_WIDTH.toFloat() / rect.width, PREVIEW_HEIGHT.toFloat() / rect.height)
         val width = (rect.width * scale).roundToInt().coerceAtLeast(1)
         val height = (rect.height * scale).roundToInt().coerceAtLeast(1)
-        val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val frame = createBitmap(width, height)
         Canvas(frame).drawBitmap(
             sprite,
             Rect(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height),
