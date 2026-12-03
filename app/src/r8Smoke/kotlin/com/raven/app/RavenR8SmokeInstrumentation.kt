@@ -115,8 +115,8 @@ class RavenR8SmokeInstrumentation : Instrumentation() {
         val codec = GlobalContext.get().get<BackupCodec>()
         val fixturePassphrase = "Raven smoke fixture".toCharArray()
         val encoded = codec.encode(fixture, fixturePassphrase, registryOverride = null)
-        val magic = "RVNBK01\u0000".toByteArray(Charsets.US_ASCII)
-        check(magic.contentEquals(encoded.copyOf(magic.size))) { "Native backup header differs from RVNBK01" }
+        val magic = BackupCodec.RAVEN_V2_MAGIC_BYTES
+        check(magic.contentEquals(encoded.copyOf(magic.size))) { "Native backup header differs from RVNBK02" }
         val decoded = codec.decode(encoded, fixturePassphrase, registryOverride = null)
         check(decoded.payload == fixture) { "Decoded backup differs from the nested fixture" }
     }

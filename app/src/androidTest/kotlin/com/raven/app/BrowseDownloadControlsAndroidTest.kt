@@ -3,8 +3,10 @@ package com.raven.app
 import android.Manifest
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -57,7 +59,7 @@ class BrowseDownloadControlsAndroidTest {
         val singleWidth = single.getUnclippedBoundsInRoot().width.value
         val crossWidth = cross.getUnclippedBoundsInRoot().width.value
         assertEquals(singleWidth, crossWidth, 1f)
-        assertTrue(single.getUnclippedBoundsInRoot().height >= 48.dp)
+        single.assertHeightIsAtLeast(48.dp)
 
         cross.performClick().assertIsSelected()
         compose.onNodeWithTag("site_switcher_pill").assertDoesNotExist()
@@ -88,7 +90,7 @@ class BrowseDownloadControlsAndroidTest {
                 val secondCard = awaitTag(secondTag)
                 val more = compose.onNode(hasAnyAncestor(hasTestTag(firstTag)) and hasContentDescription("更多选项"))
                     .assertIsDisplayed()
-                assertTrue(more.getUnclippedBoundsInRoot().width >= 48.dp)
+                more.assertWidthIsAtLeast(48.dp)
                 if (layout == "downloads_list") {
                     assertTrue(firstCard.getUnclippedBoundsInRoot().height < 120.dp)
                 }

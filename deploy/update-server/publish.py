@@ -741,7 +741,7 @@ def publish(
     pending_path = state_dir / "pending-site-release.json"
     history_path = state_dir / "publish-history.json"
 
-    with PublishLock(state_dir / "publish.lock"), tempfile.TemporaryDirectory(dir=state_dir, prefix=".apk-") as work:
+    with tempfile.TemporaryDirectory(prefix="raven-apk-") as work:
         snapshot = Path(work) / "release.apk"
         _snapshot_apk(apk, snapshot)
         identity = apk_checker(
@@ -757,124 +757,125 @@ def publish(
         if expected_sha256 is not None and identity.sha256 != expected_sha256.lower():
             raise PublishError("VPS 安装包 SHA-256 与本地验签安装包不一致")
 
-        site_release = (
-            {"id": release_id, "versionName": version_name, "sha256": identity.sha256, "index": str(site_index)}
-            if site_index is not None else None
-        )
-        pending_release = load_published_manifest(pending_path)
-        if pending_release is not None and pending_release != site_release:
-            raise PublishError(
-                f"官网发布 v{pending_release.get('versionName')} 尚未完成，请使用原安装包和官网目录重试"
+        with PublishLock(state_dir / "publish.lock"):
+            site_release = (
+                {"id": release_id, "versionName": version_name, "sha256": identity.sha256, "index": str(site_index)}
+                if site_index is not None else None
             )
-
-        previous = load_published_manifest(manifest_path)
-        previous_tag = ""
-        previous_code = None
-        previous_id = None
-        if previous is not None:
-            previous_tag = str(previous.get("tag_name") or "").strip()
-            previous_version = _version_tuple(previous_tag)
-            incoming_version = _version_tuple(version_name)
-            if not previous_version or not incoming_version:
+            pending_release = load_published_manifest(pending_path)
+            if pending_release is not None and pending_release != site_release:
                 raise PublishError(
-                    f"版本号无法解析（已发布 tag_name={previous_tag!r}，待发布 {version_name!r}），拒绝发布"
-                )
-            raw_id = previous.get("id")
-            if isinstance(raw_id, int) and raw_id > MIRROR_RELEASE_ID_BASE:
-                previous_code = raw_id - MIRROR_RELEASE_ID_BASE
-                previous_id = raw_id
-            if previous_code is not None and version_code < previous_code:
-                raise PublishError(
-                    f"versionCode 必须严格递增：待发布 {version_code} 低于已发布 {previous_code}"
-                )
-            if previous_code is not None and version_code == previous_code and previous_tag != f"v{version_name}":
-                raise PublishError(
-                    f"versionCode {version_code} 已用于 {previous_tag}，不能改名为 v{version_name}；请递增 versionCode"
-                )
-            if _compare_versions(incoming_version, previous_version) < 0:
-                raise PublishError(
-                    f"versionName 不得回退：待发布 v{version_name} 低于已发布 {previous_tag}"
-                )
-            if (
-                previous_code is not None
-                and version_code > previous_code
-                and _compare_versions(incoming_version, previous_version) == 0
-            ):
-                raise PublishError(
-                    f"versionCode {version_code} 递增但 versionName 仍为 v{version_name}，"
-                    "与已发布版本同名会让客户端无法区分，请同步递增 versionName"
+                    f"官网发布 v{pending_release.get('versionName')} 尚未完成，请使用原安装包和官网目录重试"
                 )
 
-        same_version = previous_tag == f"v{version_name}"
-        if same_version and not _asset_exists(asset_path, identity):
-            raise PublishError(
-                f"已发布 v{version_name} 但缺少对应资产 id {release_id}，渠道状态不一致，拒绝静默补发"
-            )
-        asset_exists = same_version or _asset_exists(asset_path, identity)
-        idempotent = same_version
-        site_asset_exists = site_asset is not None and _asset_exists(site_asset, identity)
-        if site_index is not None:
-            _ensure_regular_file(site_index, what="官网首页")
+            previous = load_published_manifest(manifest_path)
+            previous_tag = ""
+            previous_code = None
+            previous_id = None
+            if previous is not None:
+                previous_tag = str(previous.get("tag_name") or "").strip()
+                previous_version = _version_tuple(previous_tag)
+                incoming_version = _version_tuple(version_name)
+                if not previous_version or not incoming_version:
+                    raise PublishError(
+                        f"版本号无法解析（已发布 tag_name={previous_tag!r}，待发布 {version_name!r}），拒绝发布"
+                    )
+                raw_id = previous.get("id")
+                if isinstance(raw_id, int) and raw_id > MIRROR_RELEASE_ID_BASE:
+                    previous_code = raw_id - MIRROR_RELEASE_ID_BASE
+                    previous_id = raw_id
+                if previous_code is not None and version_code < previous_code:
+                    raise PublishError(
+                        f"versionCode 必须严格递增：待发布 {version_code} 低于已发布 {previous_code}"
+                    )
+                if previous_code is not None and version_code == previous_code and previous_tag != f"v{version_name}":
+                    raise PublishError(
+                        f"versionCode {version_code} 已用于 {previous_tag}，不能改名为 v{version_name}；请递增 versionCode"
+                    )
+                if _compare_versions(incoming_version, previous_version) < 0:
+                    raise PublishError(
+                        f"versionName 不得回退：待发布 v{version_name} 低于已发布 {previous_tag}"
+                    )
+                if (
+                    previous_code is not None
+                    and version_code > previous_code
+                    and _compare_versions(incoming_version, previous_version) == 0
+                ):
+                    raise PublishError(
+                        f"versionCode {version_code} 递增但 versionName 仍为 v{version_name}，"
+                        "与已发布版本同名会让客户端无法区分，请同步递增 versionName"
+                    )
 
-        history = _load_history(state_dir)
-        if previous_id is not None and not any(entry.get("id") == previous_id for entry in history):
-            # This release was already public. Record it before changing latest so a crash after
-            # the swap cannot lose it from the grace window on a retry with no older ledger.
+            same_version = previous_tag == f"v{version_name}"
+            if same_version and not _asset_exists(asset_path, identity):
+                raise PublishError(
+                    f"已发布 v{version_name} 但缺少对应资产 id {release_id}，渠道状态不一致，拒绝静默补发"
+                )
+            asset_exists = same_version or _asset_exists(asset_path, identity)
+            idempotent = same_version
+            site_asset_exists = site_asset is not None and _asset_exists(site_asset, identity)
+            if site_index is not None:
+                _ensure_regular_file(site_index, what="官网首页")
+
+            history = _load_history(state_dir)
+            if previous_id is not None and not any(entry.get("id") == previous_id for entry in history):
+                # This release was already public. Record it before changing latest so a crash after
+                # the swap cannot lose it from the grace window on a retry with no older ledger.
+                history.insert(0, {
+                    "id": previous_id,
+                    "versionCode": previous_code,
+                    "versionName": previous_tag.removeprefix("v"),
+                    "sha256": None,
+                    "publishedAt": 0,
+                })
+                atomic_json(history_path, {"entries": history[:MAX_HISTORY_ENTRIES]})
+
+            if site_asset is not None and not site_asset_exists:
+                _stage_asset(snapshot, site_asset, identity.sha256)
+            if not asset_exists:
+                assets_dir.mkdir(parents=True, exist_ok=True)
+                os.chmod(assets_dir, 0o755)
+                _stage_asset(snapshot, asset_path, identity.sha256, link_snapshot=True)
+
+            if site_index is not None and site_html is not None:
+                if pending_release is None:
+                    atomic_json(pending_path, site_release, mode=0o600)
+                # Avoid changing a complete page on a retry after an interrupted manifest swap.
+                if not site_index.is_file() or site_index.read_bytes() != site_html.encode("utf-8"):
+                    atomic_write_text(site_index, site_html)
+
+            manifest = _manifest(identity, release_id=release_id, file_name=file_name, base_url=base_url, notes=notes)
+            # Only finalized releases enter the retention ledger. The update pointer changes after
+            # both APKs and the website are ready. An interrupted joint release can resume under the lock.
+            if manifest_path.is_symlink():
+                raise PublishError(f"已发布清单是符号链接，拒绝发布：{manifest_path}")
+            previous_manifest_text = manifest_path.read_text(encoding="utf-8") if manifest_path.is_file() else None
+            new_manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+            if previous_manifest_text != new_manifest_text:
+                # The manifest is the only pointer clients follow: replace it last, atomically.
+                writer(manifest_path, manifest)
+
+            history = [entry for entry in history if entry.get("id") != release_id]
             history.insert(0, {
-                "id": previous_id,
-                "versionCode": previous_code,
-                "versionName": previous_tag.removeprefix("v"),
-                "sha256": None,
-                "publishedAt": 0,
+                "id": release_id,
+                "versionCode": version_code,
+                "versionName": version_name,
+                "sha256": identity.sha256.lower(),
+                "publishedAt": int(time.time()),
             })
-            atomic_json(history_path, {"entries": history[:MAX_HISTORY_ENTRIES]})
+            history = _dedupe_history(history)[:MAX_HISTORY_ENTRIES]
+            atomic_json(history_path, {"entries": history})
 
-        if site_asset is not None and not site_asset_exists:
-            _stage_asset(snapshot, site_asset, identity.sha256)
-        if not asset_exists:
-            assets_dir.mkdir(parents=True, exist_ok=True)
-            os.chmod(assets_dir, 0o755)
-            _stage_asset(snapshot, asset_path, identity.sha256, link_snapshot=True)
-
-        if site_index is not None and site_html is not None:
-            if pending_release is None:
-                atomic_json(pending_path, site_release, mode=0o600)
-            # Avoid changing a complete page on a retry after an interrupted manifest swap.
-            if not site_index.is_file() or site_index.read_bytes() != site_html.encode("utf-8"):
-                atomic_write_text(site_index, site_html)
-
-        manifest = _manifest(identity, release_id=release_id, file_name=file_name, base_url=base_url, notes=notes)
-        # Only finalized releases enter the retention ledger. The update pointer changes after
-        # both APKs and the website are ready. An interrupted joint release can resume under the lock.
-        if manifest_path.is_symlink():
-            raise PublishError(f"已发布清单是符号链接，拒绝发布：{manifest_path}")
-        previous_manifest_text = manifest_path.read_text(encoding="utf-8") if manifest_path.is_file() else None
-        new_manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
-        if previous_manifest_text != new_manifest_text:
-            # The manifest is the only pointer clients follow: replace it last, atomically.
-            writer(manifest_path, manifest)
-
-        history = [entry for entry in history if entry.get("id") != release_id]
-        history.insert(0, {
-            "id": release_id,
-            "versionCode": version_code,
-            "versionName": version_name,
-            "sha256": identity.sha256.lower(),
-            "publishedAt": int(time.time()),
-        })
-        history = _dedupe_history(history)[:MAX_HISTORY_ENTRIES]
-        atomic_json(history_path, {"entries": history})
-
-        keep_ids = _retention_ids(
-            history,
-            release_id,
-            keep_previous,
-            always_keep=(previous_id,),
-        )
-        removed = _prune_assets(assets_dir, keep_ids)
-        if site_release is not None:
-            pending_path.unlink()
-            _fsync_dir(state_dir)
+            keep_ids = _retention_ids(
+                history,
+                release_id,
+                keep_previous,
+                always_keep=(previous_id,),
+            )
+            removed = _prune_assets(assets_dir, keep_ids)
+            if site_release is not None:
+                pending_path.unlink()
+                _fsync_dir(state_dir)
 
     return {
         "versionName": version_name,

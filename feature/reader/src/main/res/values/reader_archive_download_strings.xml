@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="reader_open_original_archive">在浏览器打开原站归档</string>
-    <string name="reader_open_original_archive_note">使用浏览器中的账号。归档可能需要额度或积分，请在原站确认。</string>
-    <string name="reader_archive_browser_unavailable">无法打开原站归档，请检查浏览器</string>
+    <string name="reader_open_original_archive">Open original archive in browser</string>
+    <string name="reader_open_original_archive_note">Uses your browser account. Archives may require site quota or credits; confirm on the site.</string>
+    <string name="reader_archive_browser_unavailable">Unable to open original archive. Check your browser.</string>
 </resources>

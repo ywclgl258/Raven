@@ -371,6 +371,24 @@ class StructureTests(unittest.TestCase):
             self.publish(apk, properties)
         self.assertFalse((self.ws.web_root / "raven").exists())
 
+    def test_failed_validation_does_not_create_state_dir_or_lock_under_root(self) -> None:
+        apk = self.ws.apk(seed=1)
+        properties = self.ws.properties(version_name="0.9.13", version_code=26)
+        with tempfile.TemporaryDirectory(prefix="raven-empty-") as empty_root:
+            web_root = Path(empty_root) / "public"
+            web_root.mkdir()
+            args = make_args(
+                apk,
+                web_root,
+                properties,
+                apksigner=str(Path(empty_root) / "missing-apksigner"),
+                aapt2=str(Path(empty_root) / "missing-aapt2"),
+            )
+            with self.assertRaises(support.PublishError):
+                support.publisher.publish(args)
+            written_files = [path for path in Path(empty_root).rglob("*") if path.is_file()]
+            self.assertEqual([], written_files)
+
 
 class WebsitePublishTests(unittest.TestCase):
     def setUp(self) -> None:

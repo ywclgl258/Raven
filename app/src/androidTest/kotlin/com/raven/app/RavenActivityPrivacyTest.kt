@@ -17,6 +17,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -140,21 +141,41 @@ class RavenActivityPrivacyTest {
         }
     }
 
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
     @Test
     fun chromiumRejectsOffOriginFormUsingDocumentStartPolicy() {
+        val fixtureUrl = "https://forums.e-hentai.org/fixture"
+        val fixtureHtml = """
+            <html><head><title>fixture</title></head><body>
+            <form method="post" action="https://127.0.0.1:1/fixture"><input name="probe" value="1"></form>
+            <script>
+              document.addEventListener('securitypolicyviolation', e => { document.title = e.effectiveDirective; });
+              window.onload = () => document.forms[0].submit();
+            </script></body></html>
+        """.trimIndent()
         launchAuth().use { scenario ->
             compose.onNodeWithTag("site_auth_activity_root").assertIsDisplayed()
+            compose.waitUntil(8_000) {
+                compose.onAllNodesWithText("等待登录").fetchSemanticsNodes().isNotEmpty()
+            }
             scenario.onActivity { activity ->
                 val web = requireNotNull(activity.window.decorView.findBrowser())
-                // A local HTML fixture with a synthetic HTTPS origin. Nothing is served remotely.
-                web.loadDataWithBaseURL("https://forums.e-hentai.org/", """
-                    <html><head><title>fixture</title></head><body>
-                    <form method="post" action="https://127.0.0.1:1/fixture"><input name="probe" value="1"></form>
-                    <script>
-                      document.addEventListener('securitypolicyviolation', e => { document.title = e.effectiveDirective; });
-                      window.onload = () => document.forms[0].submit();
-                    </script></body></html>
-                """.trimIndent(), "text/html", "UTF-8", null)
+                val production = web.webViewClient
+                web.webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                        val response = production.shouldInterceptRequest(view, request)
+                        if (response == null &&
+                            request.isForMainFrame &&
+                            request.method == "GET" &&
+                            request.url.toString() == fixtureUrl
+                        ) {
+                            return WebResourceResponse("text/html", "UTF-8", fixtureHtml.byteInputStream())
+                        }
+                        return response
+                    }
+                }
+                web.stopLoading()
+                web.loadUrl(fixtureUrl)
             }
             compose.waitUntil(8_000) {
                 var title: String? = null
