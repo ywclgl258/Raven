@@ -33,6 +33,8 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
 
     override fun openSearch(initialQuery: String?, crossSite: Boolean, sourceSiteId: SiteId?) = Unit
 
+    override fun openSavedSearch(id: String) = Unit
+
     override fun openShelfDetail(shelfId: String) = Unit
 
     override fun openDownloads(siteId: SiteId?) = Unit

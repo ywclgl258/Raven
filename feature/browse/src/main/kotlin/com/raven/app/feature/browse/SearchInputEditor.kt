@@ -43,7 +43,7 @@ internal class SearchInputEditor(
         sites.overrideSite(siteId)
         session.resetResults(SearchMode.SINGLE_SITE, siteId)
         input.update {
-            it.copy(scope = SearchScope.ALL, sort = FeedSort.DEFAULT, languageOverride = null, advancedFilters = AdvancedSearchFilters())
+            it.copy(scope = SearchScope.ALL, mediaKind = null, sort = FeedSort.DEFAULT, languageOverride = null, advancedFilters = AdvancedSearchFilters())
         }
         scope.launch { preferences.selectActiveSiteAndRecordOpen(siteId) }
     }

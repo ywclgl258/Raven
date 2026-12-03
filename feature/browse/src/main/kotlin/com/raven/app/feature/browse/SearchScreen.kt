@@ -27,7 +27,7 @@ fun SearchScreen(
     modifier: Modifier = Modifier,
     route: RavenRoute.Search = RavenRoute.Search(),
     viewModel: SearchViewModel = koinViewModel(
-        key = "search_${route.initialQuery.orEmpty()}_${route.crossSite}_${route.sourceSiteId.orEmpty()}_${route.initialMediaKind.orEmpty()}",
+        key = "search_$route",
         parameters = { parametersOf(route) },
     ),
     safeCoverMode: Boolean = LocalSafeCoverMode.current,

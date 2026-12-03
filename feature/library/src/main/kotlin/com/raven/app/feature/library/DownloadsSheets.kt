@@ -186,7 +186,6 @@ internal fun openDownloadedItem(
             siteId = item.siteId,
             mediaId = item.mediaId,
             url = item.url,
-            startPage = 1,
             offlineOnly = true,
         )
     }

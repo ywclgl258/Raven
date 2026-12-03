@@ -79,7 +79,7 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
         private const val POSITIVE_NUMBER = "[1-9][0-9]*"
         private const val ARCHIVE_PAGE_PATTERN = "/page/($POSITIVE_NUMBER)"
         private val ARCHIVE_PAGE_PATH = Regex(ARCHIVE_PAGE_PATTERN)
-        private val POST_PATH = Regex("""/($POSITIVE_NUMBER)(?:_$POSITIVE_NUMBER)?\.html""")
+        private val POST_PATH = Regex("""/($POSITIVE_NUMBER)(?:_($POSITIVE_NUMBER))?\.html""")
         private val LATEST_SECTION = SiteSectionSpec("latest", "最新写真", mediaKind = MediaKind.PHOTO)
 
         val DESCRIPTOR = SiteDescriptor(
@@ -104,6 +104,7 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
             routeScheme = PhotoRouteScheme.WordPressPath(categoryQueryParam = null),
             postUrlRule = PostUrlRule(
                 pathRegex = POST_PATH,
+                contentPageGroup = 2,
                 canonicalBuilder = { base, match -> "$base/${match.groupValues[1]}.html" },
                 postIdExtractor = { it.groupValues[1] },
                 contentPageUrlBuilder = { canonical, page ->

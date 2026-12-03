@@ -88,6 +88,8 @@ private object ScreenshotLibraryNavigator : LibraryNavigator {
     override fun openSiteFunctions(siteId: SiteId) = Unit
     override fun openSiteAccount(siteId: SiteId) = Unit
     override fun openSearch(initialQuery: String?, crossSite: Boolean, sourceSiteId: SiteId?) = Unit
+
+    override fun openSavedSearch(id: String) = Unit
     override fun openShelfDetail(shelfId: String) = Unit
     override fun openSmartShelfDetail(smartShelfId: String) = Unit
     override fun openDownloads(siteId: SiteId?) = Unit

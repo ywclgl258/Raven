@@ -13,7 +13,7 @@ import com.raven.app.feature.player.PlayerLaunchArgs
 internal fun rememberRavenBrowseNavigator(
     navController: NavHostController,
     hostActions: MainActivityHostActions,
-    openSearchRoute: (String?, Boolean, SiteId?) -> Unit,
+    openSearchRoute: (RavenRoute.Search) -> Unit,
     navigateReaderRoute: (RavenRoute.Reader) -> Unit,
     onToggleSafeCoverMode: State<(() -> Unit)?>,
 ): BrowseNavigator = remember(navController, hostActions, openSearchRoute, navigateReaderRoute, onToggleSafeCoverMode) {
@@ -23,7 +23,7 @@ internal fun rememberRavenBrowseNavigator(
 private class RavenBrowseNavigator(
     private val navController: NavHostController,
     private val hostActions: MainActivityHostActions,
-    private val openSearchRoute: (String?, Boolean, SiteId?) -> Unit,
+    private val openSearchRoute: (RavenRoute.Search) -> Unit,
     private val navigateReaderRoute: (RavenRoute.Reader) -> Unit,
     private val onToggleSafeCoverMode: State<(() -> Unit)?>,
 ) : BrowseNavigator {
@@ -87,7 +87,7 @@ private class RavenBrowseNavigator(
                 siteId = siteId.value,
                 mediaId = mediaId,
                 url = url,
-                startPage = startPage.coerceAtLeast(1),
+                startPage = startPage,
                 offlineOnly = offlineOnly,
             ),
         )
@@ -112,7 +112,7 @@ private class RavenBrowseNavigator(
     }
 
     override fun openSearch(initialQuery: String?, crossSite: Boolean, sourceSiteId: SiteId?) {
-        openSearchRoute(initialQuery, crossSite, sourceSiteId)
+        openSearchRoute(RavenRoute.Search(initialQuery, crossSite, sourceSiteId?.value))
     }
 
     override fun openSiteAccount(siteId: SiteId) {

@@ -27,6 +27,7 @@ sealed interface RavenRoute {
          */
         val sourceSiteId: String? = null,
         val initialMediaKind: String? = null,
+        val savedSearchId: String? = null,
     ) : RavenRoute
 
     @Serializable
@@ -87,11 +88,16 @@ sealed interface RavenRoute {
         val siteId: String,
         val mediaId: String,
         val url: String,
-        val startPage: Int = 1,
+        val startPage: Int = UNSPECIFIED_START_PAGE,
         val offlineOnly: Boolean = false,
         val queueToken: String? = null,
         val parent: ReaderParent? = null,
-    ) : RavenRoute
+    ) : RavenRoute {
+        companion object {
+            /** Let the reader choose using its start-position preference and reading progress. */
+            const val UNSPECIFIED_START_PAGE = 0
+        }
+    }
 
     /** 音声（ASMR）作品播放页：宿主在主 Activity 导航内，离开页面后可继续后台播放。 */
     @Serializable

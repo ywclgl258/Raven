@@ -5,6 +5,7 @@ import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
@@ -47,12 +48,19 @@ internal data class SearchInputState(
     val query: String = "",
     val submittedQuery: String = "",
     val scope: SearchScope = SearchScope.ALL,
+    val mediaKind: MediaKind? = null,
     val sort: FeedSort = FeedSort.DEFAULT,
     val languageOverride: ComicLanguage? = null,
     val advancedFilters: AdvancedSearchFilters = AdvancedSearchFilters(),
     val crossSiteFilterSiteId: SiteId? = null,
     val lastSavedNotice: String? = null,
-)
+) {
+    fun hasLanguageFilter(siteId: SiteId? = null): Boolean =
+        (languageOverride != null && languageOverride != ComicLanguage.ALL) ||
+            advancedFilters.siteLanguages.any { (id, language) ->
+                (siteId == null || siteId == id) && language != ComicLanguage.ALL
+            }
+}
 
 internal data class SingleSiteResultState(
     val siteId: SiteId? = null,

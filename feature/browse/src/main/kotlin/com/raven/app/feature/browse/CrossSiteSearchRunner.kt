@@ -1,9 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.database.repository.PreferencesRepository
-import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
@@ -33,40 +31,37 @@ internal class CrossSiteSearchRunner(
     dispatchers: AppDispatchers,
     private val siteRegistry: SiteRegistry,
     preferences: PreferencesRepository,
-    private val inputState: () -> SearchInputState,
     private val currentGeneration: () -> Long,
     private val sessionStore: SiteSessionStore?,
 ) {
     private val _state = MutableStateFlow(CrossSiteResultState())
     val state: StateFlow<CrossSiteResultState> = _state.asStateFlow()
 
-    private val requests = CrossSiteSearchRequests(dispatchers, preferences, inputState, sessionStore)
+    private val requests = CrossSiteSearchRequests(dispatchers, preferences, sessionStore)
     private val perSiteJobs = mutableMapOf<SiteId, Job>()
+    private var submittedInput: SearchInputState? = null
 
     /** Drops all buckets and in-flight work (used by `clearQuery` and mode switches). */
     fun reset() {
         cancelAll()
+        submittedInput = null
         _state.value = CrossSiteResultState()
     }
 
     fun retry(siteId: SiteId) {
-        val input = inputState()
-        val query = parseSearchTagExclusions(input.submittedQuery.trim().ifBlank { input.query.trim() }).query
-        if (query.isEmpty()) return
+        val input = submittedInput ?: return
         val plugin = siteRegistry.get(siteId) ?: return
         if (plugin.searchSource == null) return
 
-        val initial = initialBucket(plugin)
+        val initial = initialBucket(plugin, input.scope)
         val existing = _state.value.bucketsBySite[siteId]?.takeIf { it.authEpoch == initial.authEpoch }
         val loading = existing?.copy(status = CrossSiteStatus.LOADING, errorMessage = null, isLoadingMore = false)
         updateBucket(loading ?: initial)
-        val sort = input.sort.takeUnless { it == FeedSort.DEFAULT } ?: FeedSort.RELEVANCE
-        loadFirstPage(plugin, query, sort, initial, currentGeneration())
+        loadFirstPage(plugin, input, initial, currentGeneration())
     }
 
     fun loadMore(siteId: SiteId) {
-        val query = parseSearchTagExclusions(inputState().submittedQuery.trim()).query
-        if (query.isEmpty()) return
+        val input = submittedInput ?: return
         val existing = _state.value.bucketsBySite[siteId] ?: return
         val canContinue = existing.status == CrossSiteStatus.SUCCESS || existing.status == CrossSiteStatus.EMPTY
         if (!canContinue || !existing.hasMore || existing.isLoadingMore) return
@@ -74,15 +69,11 @@ internal class CrossSiteSearchRunner(
         val generation = currentGeneration()
         val epoch = existing.authEpoch
         if (!isCurrent(plugin, generation, epoch)) return
-        val requestedSort = _state.value.fetchedSort
-            ?: inputState().sort.takeUnless { it == FeedSort.DEFAULT }
-            ?: FeedSort.RELEVANCE
-
         launchSite(plugin, generation, epoch) {
             updateBucket(existing.copy(isLoadingMore = true, errorMessage = null))
             val nextPage = existing.nextPage ?: (existing.currentPage + 1)
             try {
-                val page = requests.page(plugin, query, requestedSort, epoch, nextPage, existing.nextCursor)
+                val page = requests.page(plugin, input, epoch, nextPage, existing.nextCursor)
                     ?: return@launchSite
                 ensureActive()
                 if (!isCurrent(plugin, generation, epoch)) return@launchSite
@@ -109,32 +100,32 @@ internal class CrossSiteSearchRunner(
         }
     }
 
-    fun start(targetSiteIds: List<SiteId>, query: String, requestedSort: FeedSort, generation: Long) {
+    fun start(targetSiteIds: List<SiteId>, input: SearchInputState, generation: Long) {
         if (generation != currentGeneration()) return
         cancelAll()
+        submittedInput = input
         val plugins = targetSiteIds.mapNotNull(siteRegistry::get).filter { it.searchSource != null }
-        val initialBuckets = plugins.associate { it.id to initialBucket(it) }
+        val initialBuckets = plugins.associate { it.id to initialBucket(it, input.scope) }
         _state.value = CrossSiteResultState(
             hasSearched = true,
-            fetchedSort = requestedSort,
+            fetchedSort = input.sort,
             bucketsBySite = initialBuckets,
         )
         for (plugin in plugins) {
-            loadFirstPage(plugin, query, requestedSort, initialBuckets.getValue(plugin.id), generation)
+            loadFirstPage(plugin, input, initialBuckets.getValue(plugin.id), generation)
         }
     }
 
-    private fun initialBucket(plugin: SitePlugin) = CrossSiteBucketState(
+    private fun initialBucket(plugin: SitePlugin, scope: SearchScope) = CrossSiteBucketState(
         site = plugin.descriptor,
         status = CrossSiteStatus.LOADING,
-        isDirectorySearch = plugin.searchSource?.isDirectorySearch(SearchScope.ALL) == true,
+        isDirectorySearch = plugin.searchSource?.let { it.isDirectorySearch(it.resolveSearchScope(scope)) } == true,
         authEpoch = sessionStore.browseEpoch(plugin),
     )
 
     private fun loadFirstPage(
         plugin: SitePlugin,
-        query: String,
-        sort: FeedSort,
+        input: SearchInputState,
         initial: CrossSiteBucketState,
         generation: Long,
     ) {
@@ -142,11 +133,11 @@ internal class CrossSiteSearchRunner(
         val epoch = initial.authEpoch
         launchSite(plugin, generation, epoch) {
             val bucket = try {
-                val page = requests.page(plugin, query, sort, epoch, checkAuthentication = true) ?: return@launchSite
+                val page = requests.page(plugin, input, epoch, checkAuthentication = true) ?: return@launchSite
                 val items = page.items.distinctBy { it.compositeKey }
                 initial.copy(
                     status = if (items.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
-                    isDirectorySearch = resolveDirectoryResults(source, SearchScope.ALL, items),
+                    isDirectorySearch = resolveDirectoryResults(source, source.resolveSearchScope(input.scope), items),
                     items = items,
                     nextPage = page.nextPage,
                     nextCursor = page.nextCursor,

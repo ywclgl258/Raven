@@ -39,7 +39,7 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
         val canonicalPost = canonicalizePostUrl(httpsUrl)
         if (canonicalPost != null) {
             val postId = extractPostId(canonicalPost) ?: return null
-            val pageIndex = PhotoPageAddress.decode(descriptor, httpsUrl, ::canonicalizePostUrl)?.flatIndex
+            val pageIndex = decodePageIdentity(httpsUrl)?.flatIndex
             return ResolvedLink.Gallery(
                 siteId = siteId,
                 id = postId,
@@ -227,7 +227,9 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
     }
 
     fun decodePageIdentity(rawUrl: String): PhotoPageIdentity? =
-        PhotoPageAddress.decode(descriptor, rawUrl, ::canonicalizePostUrl)
+        PhotoPageAddress.decode(descriptor, rawUrl, ::canonicalizePostUrl)?.takeIf {
+            config.postUrlRule.matchesContentPage(rawUrl, it.canonicalUrl, it.contentPage, descriptor)
+        }
 
     private fun normalizeToSiteHttps(rawUrl: String): String? {
         val normalized = UrlSanitizer.normalizeHttpsUrl(rawUrl, preserveFragment = true) ?: return null

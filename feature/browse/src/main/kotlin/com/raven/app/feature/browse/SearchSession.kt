@@ -41,8 +41,7 @@ internal class SearchSession(
         scope, dispatchers, registry, currentGeneration = { generation }, sessionStore = sessionStore,
     )
     val cross = CrossSiteSearchRunner(
-        scope, dispatchers, registry, preferences,
-        inputState = { input.value }, currentGeneration = { generation },
+        scope, dispatchers, registry, preferences, currentGeneration = { generation },
         sessionStore = sessionStore,
     )
 
@@ -67,8 +66,10 @@ internal class SearchSession(
         val mode = overrideMode ?: snapshot.mode
         val query = snapshot.query.trim()
         val terms = parseSearchTagExclusions(query)
-        if (mode == SearchMode.CROSS_SITE && terms.query.isEmpty()) return
-        if (mode == SearchMode.SINGLE_SITE && query.isEmpty() && snapshot.advancedFilters.isEmpty) return
+        val executionQuery = if (mode == SearchMode.CROSS_SITE) terms.query else query
+        if (executionQuery.isEmpty() && snapshot.advancedFilters.isEmpty &&
+            snapshot.mediaKind == null && !snapshot.hasLanguageFilter()
+        ) return
 
         input.update { it.copy(submittedQuery = query, crossSiteFilterSiteId = null) }
         val submittedGeneration = ++generation
@@ -99,8 +100,10 @@ internal class SearchSession(
                 )
                 SearchMode.CROSS_SITE -> cross.start(
                     targetSiteIds = selectedCross,
-                    query = terms.query,
-                    requestedSort = snapshot.sort.takeUnless { it == FeedSort.DEFAULT } ?: FeedSort.RELEVANCE,
+                    input = snapshot.copy(
+                        query = executionQuery,
+                        sort = snapshot.sort.takeUnless { it == FeedSort.DEFAULT } ?: FeedSort.RELEVANCE,
+                    ),
                     generation = submittedGeneration,
                 )
             }

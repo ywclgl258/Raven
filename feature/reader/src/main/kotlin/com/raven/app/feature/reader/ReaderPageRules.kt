@@ -126,8 +126,8 @@ internal fun resolveInitialPage(
         savedProgress: ReadingProgress?,
     ): Int {
         if (pageNumbers.isEmpty()) return 1
+        if (requestedStartPage > 0) return nearestPageIn(pageNumbers, requestedStartPage)
         val target = when {
-            requestedStartPage > 1 -> requestedStartPage
             startPosition == ReaderStartPosition.LAST -> pageNumbers.last()
             startPosition == ReaderStartPosition.FIRST -> pageNumbers.first()
             savedProgress != null && !savedProgress.completed && savedProgress.currentPage in pageNumbers ->

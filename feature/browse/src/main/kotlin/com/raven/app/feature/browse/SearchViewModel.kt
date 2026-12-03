@@ -31,6 +31,7 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class SearchViewModel(
@@ -80,7 +81,17 @@ class SearchViewModel(
     val actionMessage = cards.actionMessage
 
     init {
-        if (initialRoute.initialQuery?.trim().orEmpty().isNotEmpty()) {
+        val savedSearchId = initialRoute.savedSearchId
+        if (!savedSearchId.isNullOrBlank()) {
+            viewModelScope.launch {
+                subscriptionRepository.observeSavedSearch(savedSearchId).first()?.let { saved ->
+                    history.applySavedSearch(
+                        saved,
+                        fromMode = if (initialRoute.crossSite) SearchMode.CROSS_SITE else SearchMode.SINGLE_SITE,
+                    )
+                }
+            }
+        } else if (!initialRoute.initialQuery.isNullOrBlank()) {
             viewModelScope.launch { submitSearch() }
         }
     }

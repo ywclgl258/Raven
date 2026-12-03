@@ -95,7 +95,6 @@ fun LibraryNavigator.openFavorite(
                     siteId = item.siteId,
                     mediaId = item.targetId,
                     url = item.url,
-                    startPage = 1,
                     offlineOnly = true,
                 )
             } else {

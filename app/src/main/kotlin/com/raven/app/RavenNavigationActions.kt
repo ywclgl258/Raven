@@ -13,13 +13,13 @@ import androidx.navigation.toRoute
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.designsystem.component.RavenTopDestination
 import com.raven.app.core.model.RavenRoute
-import com.raven.app.core.model.SiteId
 
 internal fun isPureTopLevelSearch(route: RavenRoute.Search): Boolean =
     route.initialQuery.isNullOrBlank() &&
         !route.crossSite &&
         route.sourceSiteId.isNullOrBlank() &&
-        route.initialMediaKind.isNullOrBlank()
+        route.initialMediaKind.isNullOrBlank() &&
+        route.savedSearchId.isNullOrBlank()
 
 internal fun isPureTopLevelLibrary(route: RavenRoute.Library): Boolean =
     route.siteId.isNullOrBlank() && route.initialTab.isNullOrBlank()
@@ -77,24 +77,23 @@ internal fun rememberSelectTopDestination(
 internal fun rememberOpenSearchRoute(
     navController: NavHostController,
     selectTopDestination: (RavenTopDestination) -> Unit,
-): (String?, Boolean, SiteId?) -> Unit {
+): (RavenRoute.Search) -> Unit {
     return remember(navController, selectTopDestination) {
-        { initialQuery, crossSite, sourceSiteId ->
-            if (initialQuery.isNullOrBlank() && !crossSite) {
-                selectTopDestination(RavenTopDestination.SEARCH)
-            } else {
-                navController.navigate(
-                    RavenRoute.Search(
-                        initialQuery = initialQuery,
-                        crossSite = crossSite,
-                        sourceSiteId = sourceSiteId?.value,
-                    ),
-                ) {
-                    launchSingleTop = true
-                }
+        { route ->
+            openSearchRoute(route, selectTopDestination) { target ->
+                navController.navigate(target) { launchSingleTop = true }
             }
         }
     }
+}
+
+internal fun openSearchRoute(
+    route: RavenRoute.Search,
+    selectTopDestination: (RavenTopDestination) -> Unit,
+    navigate: (RavenRoute.Search) -> Unit,
+) {
+    if (isPureTopLevelSearch(route)) selectTopDestination(RavenTopDestination.SEARCH)
+    else navigate(route)
 }
 
 @Composable

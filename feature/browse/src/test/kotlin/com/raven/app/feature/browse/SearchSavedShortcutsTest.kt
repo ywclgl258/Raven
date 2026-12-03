@@ -2,10 +2,15 @@ package com.raven.app.feature.browse
 
 import app.cash.turbine.test
 import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SavedSearch
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
@@ -106,7 +111,11 @@ class SearchSavedShortcutsTest {
         }
     }
 
-    private fun BrowseTestHarness.viewModel(plugins: List<FakeSitePlugin>) = SearchViewModel(
+    private fun BrowseTestHarness.viewModel(
+        plugins: List<FakeSitePlugin>,
+        route: RavenRoute.Search = RavenRoute.Search(),
+    ) = SearchViewModel(
+        initialRoute = route,
         siteRegistry = SiteRegistry(plugins),
         preferencesRepository = preferencesRepository,
         searchHistoryRepository = searchHistoryRepository,
@@ -120,4 +129,105 @@ class SearchSavedShortcutsTest {
         descriptor = SiteDescriptor(siteId, siteId.value, primaryKind = MediaKind.VIDEO, defaultHost = "${siteId.value}.example"),
         searchHandler = { FeedPage(emptyList()) },
     )
+
+    private fun searchableComic(siteId: SiteId) = FakeSitePlugin(
+        descriptor = SiteDescriptor(
+            siteId, siteId.value, primaryKind = MediaKind.COMIC, defaultHost = "${siteId.value}.example",
+            searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
+            supportedFilters = setOf(AdvancedFilterField.LANGUAGE),
+        ),
+        supportedSearchSortsProvider = { listOf(FeedSort.NEWEST, FeedSort.POPULAR) },
+        searchHandler = { FeedPage(emptyList()) },
+    )
+
+    @Test
+    fun `blank search from site functions submits against its source even when another site is active`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val active = searchableSite(SiteId.R34V)
+        val source = searchableSite(SiteId.NHENTAI)
+        harness.preferencesRepository.setActiveSiteId(active.id)
+        val vm = harness.viewModel(listOf(active, source), RavenRoute.Search(sourceSiteId = source.id.value))
+
+        vm.updateQuery("source query")
+        vm.submitSearch()
+        advanceUntilIdle()
+
+        assertEquals("source query", source.searchRequests.single().query)
+        assertTrue(active.searchRequests.isEmpty())
+    }
+
+    @Test
+    fun `filter-only recipe opened from subscriptions submits the same request as the search shortcut`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val target = searchableComic(SiteId.NHENTAI)
+        val other = searchableSite(SiteId.R34V)
+        val recipe = harness.subscriptionRepository.saveSavedSearch(
+            SavedSearch(
+                id = "filters", name = "Only filters", siteIds = listOf(target.id),
+                scope = SearchScope.TAG, sort = FeedSort.POPULAR, language = ComicLanguage.JAPANESE,
+                mediaKind = MediaKind.COMIC,
+                filters = AdvancedSearchFilters(publishedFrom = "2024-01-01", publishedTo = "2024-12-31", year = 2024),
+            ),
+        )
+        harness.viewModel(listOf(target, other)).applySavedSearch(recipe, fromMode = SearchMode.SINGLE_SITE)
+        advanceUntilIdle()
+        val shortcutRequest = target.searchRequests.single()
+        target.searchRequests.clear()
+        harness.preferencesRepository.setActiveSiteId(other.id)
+
+        harness.viewModel(listOf(target, other), RavenRoute.Search(savedSearchId = recipe.id))
+        advanceUntilIdle()
+
+        val openedRequest = target.searchRequests.single()
+        assertEquals(shortcutRequest, openedRequest)
+        assertEquals(null, openedRequest.query)
+        assertEquals(recipe.scope, openedRequest.scope)
+        assertEquals(recipe.sort, openedRequest.sort)
+        assertEquals(recipe.language, openedRequest.language)
+        assertEquals(recipe.mediaKind, openedRequest.mediaKind)
+        assertEquals(recipe.filters, openedRequest.advancedFilters)
+        assertTrue(other.searchRequests.isEmpty())
+    }
+
+    @Test
+    fun `management restores every saved cross-site source and its filter settings`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val primary = searchableComic(SiteId.NHENTAI)
+        val secondary = searchableComic(SiteId.WNACG)
+        val excluded = searchableSite(SiteId.R34V)
+        val recipe = harness.subscriptionRepository.saveSavedSearch(
+            SavedSearch(
+                id = "cross", name = "Two sources", query = "portrait",
+                siteIds = listOf(primary.id, secondary.id), scope = SearchScope.TAG, sort = FeedSort.POPULAR,
+                filters = AdvancedSearchFilters(year = 2024, siteLanguages = mapOf(secondary.id to ComicLanguage.CHINESE)),
+            ),
+        )
+
+        harness.viewModel(listOf(primary, excluded, secondary), RavenRoute.Search(savedSearchId = recipe.id))
+        advanceUntilIdle()
+
+        assertTrue(excluded.searchRequests.isEmpty())
+        for (plugin in listOf(primary, secondary)) {
+            val request = plugin.searchRequests.single()
+            assertEquals(recipe.query, request.query)
+            assertEquals(recipe.scope, request.scope)
+            assertEquals(recipe.sort, request.sort)
+            assertEquals(recipe.filters, request.advancedFilters)
+            assertEquals(recipe.filters.siteLanguages[plugin.id] ?: ComicLanguage.ALL, request.language)
+        }
+    }
+
+    @Test
+    fun `management submits a saved language-only search`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val target = searchableComic(SiteId.NHENTAI)
+        val recipe = harness.subscriptionRepository.saveSavedSearch(
+            SavedSearch("language", "Japanese", siteIds = listOf(target.id), language = ComicLanguage.JAPANESE),
+        )
+
+        harness.viewModel(listOf(target), RavenRoute.Search(savedSearchId = recipe.id))
+        advanceUntilIdle()
+
+        assertEquals(listOf(ComicLanguage.JAPANESE), target.searchRequests.map { it.language })
+    }
 }
