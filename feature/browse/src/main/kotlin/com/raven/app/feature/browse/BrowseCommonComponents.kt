@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonRow
@@ -29,12 +30,14 @@ import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 
 @Composable
 internal fun AccessGateActions(
     onOpenAccount: () -> Unit,
     onRefreshStatus: () -> Unit,
+    isAgeConfirmation: Boolean,
 ) {
     RavenButtonRow(
         secondary = { buttonModifier ->
@@ -48,10 +51,11 @@ internal fun AccessGateActions(
             )
         },
         primary = { buttonModifier ->
+            val tag = if (isAgeConfirmation) "auth_gate_age_confirmation_button" else "auth_gate_login_button"
             RavenPrimaryButton(
-                text = "前往登录",
+                text = if (isAgeConfirmation) stringResource(R.string.browse_age_gate_action) else "前往登录",
                 onClick = onOpenAccount,
-                modifier = buttonModifier.testTag("auth_gate_login_button"),
+                modifier = buttonModifier.testTag(tag),
                 variant = RavenPrimaryButtonVariant.Cta,
                 contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
                 maxLines = 2,
@@ -73,10 +77,14 @@ internal fun BrowseAuthGateCard(
     detailMessage: String? = null,
 ) {
     val colors = LocalRavenColors.current
-    val accessNote = site.accessNote
-    val bodyText = detailMessage?.takeIf { it.isNotBlank() }
-        ?: accessNote?.takeIf { it.isNotBlank() }
-        ?: "该站点需要有效登录会话后才能浏览内容，请前往账号管理完成登录或导入 Cookie。"
+    val isAgeConfirmation = site.hasCapability(SiteCapability.AGE_CONFIRMATION)
+    val bodyText = if (isAgeConfirmation) {
+        stringResource(R.string.browse_age_gate_message)
+    } else {
+        detailMessage?.takeIf { it.isNotBlank() }
+            ?: site.accessNote?.takeIf { it.isNotBlank() }
+            ?: "该站点需要有效登录会话后才能浏览内容，请前往账号管理完成登录或导入 Cookie。"
+    }
 
     Column(
         modifier = modifier
@@ -107,7 +115,11 @@ internal fun BrowseAuthGateCard(
         }
 
         Text(
-            text = "${site.displayName} 需要登录验证",
+            text = if (isAgeConfirmation) {
+                stringResource(R.string.browse_age_gate_title, site.displayName)
+            } else {
+                "${site.displayName} 需要登录验证"
+            },
             style = MaterialTheme.typography.titleLarge,
             color = colors.inkPrimary,
             textAlign = TextAlign.Center,
@@ -122,6 +134,6 @@ internal fun BrowseAuthGateCard(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        AccessGateActions(onOpenAccount, onRefreshStatus)
+        AccessGateActions(onOpenAccount, onRefreshStatus, isAgeConfirmation)
     }
 }

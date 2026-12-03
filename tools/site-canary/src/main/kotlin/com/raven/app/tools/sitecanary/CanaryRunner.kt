@@ -80,6 +80,9 @@ internal class CanaryRunner(
     private suspend fun runSite(plugin: SitePlugin): SiteResult {
         val started = TimeSource.Monotonic.markNow()
         val descriptor = plugin.descriptor
+        if (descriptor.hasCapability(SiteCapability.AGE_CONFIRMATION)) {
+            return SiteResult(plugin.id.value, 0, STAGES.map { skipped(it, "age-confirmation-required") })
+        }
         if (descriptor.networkProfile.requiresAuthGate || plugin.authProvider.requiresAuthGate) {
             return SiteResult(plugin.id.value, 0, STAGES.map { skipped(it, "authentication-required", "AuthRequired") })
         }
@@ -97,8 +100,10 @@ internal class CanaryRunner(
             }
             items
         }
-        val search = measure("search", descriptor) {
-            val source = plugin.searchSource ?: throw SiteException.Unsupported("No search source", plugin.id)
+        val source = plugin.searchSource
+        val search = if (source == null) {
+            Measurement<List<MediaItem>>(skipped("search", "search-unavailable"))
+        } else measure("search", descriptor) {
             val scope = SearchScope.ALL.takeIf(source.supportedScopes::contains) ?: source.supportedScopes.first()
             val query = when (descriptor.primaryKind) {
                 MediaKind.VIDEO, MediaKind.COMIC, MediaKind.AUDIO -> "a"

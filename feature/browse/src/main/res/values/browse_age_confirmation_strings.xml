@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_age_gate_title">%1$s 需要确认年龄</string>
+    <string name="browse_age_gate_message">该站点仅面向成年人。请先确认年龄，再继续浏览。</string>
+    <string name="browse_age_gate_action">前往年龄确认</string>
+    <string name="browse_cross_site_age_gate_message">请按上方站点的提示确认年龄、登录或重试。</string>
+    <string name="browse_age_confirmation_label">年龄确认</string>
+    <string name="browse_age_confirmation_required">待确认年龄</string>
+    <string name="browse_age_confirmation_confirmed">年龄已确认</string>
+</resources>

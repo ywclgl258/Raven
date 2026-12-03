@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,7 @@ import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.model.SiteCapability
 
 @Composable
 internal fun CrossSiteSuccessCount(
@@ -111,14 +113,15 @@ internal fun CrossSiteStatusIndicator(
             )
         }
         CrossSiteStatus.AUTH_REQUIRED -> {
+            val isAgeConfirmation = bucket.site.hasCapability(SiteCapability.AGE_CONFIRMATION)
             Icon(
                 imageVector = RavenIcons.Outlined.Lock,
-                contentDescription = "需登录",
+                contentDescription = if (isAgeConfirmation) null else "需登录",
                 tint = colors.warning,
                 modifier = Modifier.size(13.dp),
             )
             Text(
-                text = "登录",
+                text = if (isAgeConfirmation) stringResource(R.string.browse_age_confirmation_label) else "登录",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.warning,
             )

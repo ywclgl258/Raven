@@ -24,6 +24,7 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -59,6 +60,10 @@ internal fun <T> SitePreferencePicker(
 @Composable
 internal fun SiteQuickStatus(site: SiteDescriptor, uiState: SiteFunctionsUiState) {
     val colors = LocalRavenColors.current
+    val isAgeConfirmation = site.hasCapability(SiteCapability.AGE_CONFIRMATION)
+    val accessLabel = if (uiState.supportsAuth || isAgeConfirmation) {
+        siteAccessStatusLabel(uiState.authState.isAuthenticated, isAgeConfirmation)
+    } else null
     // 镜像 / 访问状态快捷态（RavenBottomSheet 已提供 16.dp 水平内边距）
     Row(
         modifier = Modifier
@@ -79,9 +84,9 @@ internal fun SiteQuickStatus(site: SiteDescriptor, uiState: SiteFunctionsUiState
         Text(
             text = buildString {
                 append(if (site.mirrorHosts.isNotEmpty()) "${site.mirrorHosts.size + 1} 镜像节点" else "直连")
-                if (uiState.supportsAuth) {
+                if (accessLabel != null) {
                     append(" · ")
-                    append(if (uiState.authState.isAuthenticated) "已登录" else "未登录")
+                    append(accessLabel)
                 }
             },
             style = MaterialTheme.typography.bodySmall,

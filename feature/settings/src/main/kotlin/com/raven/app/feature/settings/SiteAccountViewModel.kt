@@ -7,6 +7,7 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
+import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
@@ -109,33 +110,39 @@ class SiteAccountViewModel(
             return
         }
 
-        viewModelScope.launch {
-            refreshJob?.cancel()
-            _uiState.update { it.copy(isLoading = false, isSubmitting = true, errorMessage = null, successMessage = null) }
-            try {
-                val state = withContext(dispatchers.io) {
-                    targetPlugin.authProvider.loginWithCredentials(username, password)
-                }
-                _uiState.update {
-                    it.copy(
-                        authState = state,
-                        usernameInput = state.username ?: username,
-                        passwordInput = "",
-                        isSubmitting = false,
-                        errorMessage = null,
-                        successMessage = "已成功登录 ${targetPlugin.descriptor.displayName}（会话已硬件级加密存储）",
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isSubmitting = false,
-                        errorMessage = e.message ?: "登录失败，请检查账号密码或网络代理",
-                    )
-                }
-            }
+        submitAuth(
+            current = current,
+            request = { targetPlugin.authProvider.loginWithCredentials(username, password) },
+            onFailure = { error -> copy(errorMessage = error.message ?: "登录失败，请检查账号密码或网络代理") },
+        ) { state ->
+            copy(
+                authState = state,
+                usernameInput = state.username ?: username,
+                passwordInput = "",
+                successMessage = "已成功登录 ${targetPlugin.descriptor.displayName}（会话已硬件级加密存储）",
+            )
+        }
+    }
+
+    fun confirmAge() {
+        if (!_uiState.value.authState.isAuthenticated) submitAgeAction { provider, _ -> provider.confirmAge() }
+    }
+
+    fun setAutomaticAgeConfirmation(enabled: Boolean) = submitAgeAction { provider, state ->
+        provider.setAutomaticAgeConfirmation(enabled)
+        state.copy(automaticAgeConfirmation = enabled)
+    }
+
+    private fun submitAgeAction(action: suspend (AuthProvider, AuthState) -> AuthState) {
+        val provider = plugin?.authProvider ?: return
+        val current = _uiState.value
+        if (current.authMode != AuthMode.AgeConfirmation || current.isLoading) return
+        submitAuth(
+            current = current,
+            request = { action(provider, current.authState) },
+            onFailure = { copy(ageConfirmationFailed = true) },
+        ) { state ->
+            copy(authState = state)
         }
     }
 
@@ -164,78 +171,77 @@ class SiteAccountViewModel(
             return
         }
 
-        viewModelScope.launch {
-            refreshJob?.cancel()
-            _uiState.update { it.copy(isLoading = false, isSubmitting = true, errorMessage = null, successMessage = null) }
-            try {
-                val verifiedState = withContext(dispatchers.io) {
-                    targetPlugin.authProvider.importCookies(parsed)
+        submitAuth(
+            current = current,
+            request = { targetPlugin.authProvider.importCookies(parsed) },
+            onFailure = { error ->
+                val message = if (error is SiteException.AuthRequired) {
+                    error.message.ifBlank {
+                        "Cookie 校验未通过或账号暂无 ${targetPlugin.descriptor.displayName} 访问权限，未保存任何会话"
+                    }
+                } else {
+                    error.message ?: "Cookie 验证失败，请检查网络连接"
                 }
-                _uiState.update {
-                    it.copy(
-                        authState = verifiedState,
-                        cookieInput = "",
-                        isSubmitting = false,
-                        errorMessage = null,
-                        successMessage = "已验证并安全导入 ${targetPlugin.descriptor.displayName} 会话",
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: SiteException.AuthRequired) {
-                _uiState.update {
-                    it.copy(
-                        isSubmitting = false,
-                        errorMessage = e.message.ifBlank {
-                            "Cookie 校验未通过或账号暂无 ${targetPlugin.descriptor.displayName} 访问权限，未保存任何会话"
-                        },
-                    )
-                }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isSubmitting = false,
-                        errorMessage = e.message ?: "Cookie 验证失败，请检查网络连接",
-                    )
-                }
-            }
+                copy(errorMessage = message)
+            },
+        ) { state ->
+            copy(
+                authState = state,
+                cookieInput = "",
+                successMessage = "已验证并安全导入 ${targetPlugin.descriptor.displayName} 会话",
+            )
         }
     }
 
     fun logout() {
-        val targetPlugin = plugin ?: return
-        if (_uiState.value.isSubmitting) return
+        val provider = plugin?.authProvider ?: return
+        submitAuth(
+            current = _uiState.value,
+            request = {
+                provider.logout()
+                provider.currentAuthState()
+            },
+            onFailure = { error -> copy(errorMessage = error.message ?: "退出登录失败，请重试") },
+        ) { state ->
+            copy(
+                authState = state,
+                passwordInput = "",
+                cookieInput = "",
+                successMessage = "已退出 $logoutSiteNames",
+            )
+        }
+    }
+
+    private fun submitAuth(
+        current: SiteAccountUiState,
+        request: suspend () -> AuthState,
+        onFailure: SiteAccountUiState.(Exception) -> SiteAccountUiState,
+        onSuccess: SiteAccountUiState.(AuthState) -> SiteAccountUiState,
+    ) {
+        if (current.isSubmitting) return
+        val pending = current.copy(
+            isLoading = false,
+            isSubmitting = true,
+            errorMessage = null,
+            successMessage = null,
+            ageConfirmationFailed = false,
+        )
+        if (!_uiState.compareAndSet(current, pending)) return
+        refreshJob?.cancel()
         viewModelScope.launch {
-            refreshJob?.cancel()
-            _uiState.update { it.copy(isLoading = false, isSubmitting = true, errorMessage = null, successMessage = null) }
             try {
-                val updatedState = withContext(dispatchers.io) {
-                    targetPlugin.authProvider.logout()
-                    targetPlugin.authProvider.currentAuthState()
-                }
-                _uiState.update {
-                    it.copy(
-                        authState = updatedState,
-                        passwordInput = "",
-                        cookieInput = "",
-                        isSubmitting = false,
-                        successMessage = "已退出 ${it.logoutSiteNames}",
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isSubmitting = false,
-                        errorMessage = e.message ?: "退出登录失败，请重试",
-                    )
-                }
+                val state = withContext(dispatchers.io) { request() }
+                _uiState.update { it.onSuccess(state).copy(isSubmitting = false) }
+            } catch (cancelled: CancellationException) {
+                _uiState.update { it.copy(isSubmitting = false) }
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.onFailure(error).copy(isSubmitting = false) }
             }
         }
     }
 
     fun clearMessages() {
-        _uiState.update { it.copy(errorMessage = null, successMessage = null) }
+        _uiState.update { it.copy(errorMessage = null, successMessage = null, ageConfirmationFailed = false) }
     }
 }

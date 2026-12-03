@@ -152,7 +152,7 @@ data class AppSettings(
         sectionOpenCounts[siteId]?.get(sectionId) ?: 0
 
     fun <T> sortSitesByUsage(sites: List<T>, siteIdSelector: (T) -> SiteId): List<T> {
-        if (siteOpenCounts.isEmpty() || sites.size <= 1) return sites
+        if (!dynamicSiteSorting || siteOpenCounts.isEmpty() || sites.size <= 1) return sites
         return sites.sortedByDescending { siteOpenCount(siteIdSelector(it)) }
     }
 

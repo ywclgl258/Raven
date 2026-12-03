@@ -1,0 +1,173 @@
+package com.raven.app.sites.video
+
+import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.model.DirectoryEntry
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.model.VideoStream
+import com.raven.app.core.sitespi.HtmlUrlCleaner
+import java.net.URI
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+
+internal object HohojParser {
+    const val HOST = "hohoj.tv"
+    const val BASE_URL = "https://$HOST"
+    const val IMAGE_HOST = "cdn-1.ggjav.com"
+    const val STREAM_HOST = "video-7.ggjav.com"
+
+    private val numericId = Regex("[0-9]+")
+    private val pageCall = Regex("""(?:javascript:\s*)?changePage\(\s*([0-9]+)\s*\)\s*;?""")
+
+    fun parseCards(doc: Document): List<MediaItem> = doc.select(".video-item > a[href]")
+        .mapNotNull(::parseCard)
+        .distinctBy { it.id }
+
+    private fun parseCard(anchor: Element): MediaItem? {
+        val id = videoId(resolvedSiteUri(anchor.attr("href"))) ?: return null
+        val title = HtmlUrlCleaner.cleanText(anchor.selectFirst(".video-item-title")?.text().orEmpty())
+        if (title.isBlank()) return null
+        return MediaItem(
+            siteId = SiteId.HOHOJ,
+            id = id,
+            url = videoUrl(id),
+            kind = MediaKind.VIDEO,
+            title = title,
+            coverUrl = coverUrl(anchor.selectFirst("img[src]")?.attr("src")),
+            rating = VideoSiteSupport.parseRatingStars(anchor.selectFirst(".video-item-rating")?.text()),
+        )
+    }
+
+    fun isEmptyListing(doc: Document): Boolean =
+        doc.selectFirst(".video-list") != null && doc.selectFirst(".video-item") == null
+
+    fun lastPage(doc: Document): Int? = doc.select("ul.pagination a.page-link").mapNotNull { link ->
+        listOf(link.attr("onclick"), link.attr("href")).firstNotNullOfOrNull { action ->
+            pageCall.matchEntire(action.trim())?.groupValues?.get(1)?.toIntOrNull()
+        }
+    }.maxOrNull()
+
+    data class Category(val id: String, val name: String) {
+        // Directory navigation must preserve the name the site expects alongside the numeric ID.
+        val key: String get() = "$id/$name"
+        val url: String get() = "$BASE_URL/main_ctg?id=$id&name=${HtmlUrlCleaner.encodeQueryParam(name)}"
+    }
+
+    fun parseCategories(doc: Document): List<DirectoryEntry> = doc.select("a[href*=/main_ctg?]")
+        .mapNotNull { anchor ->
+            val category = resolvedSiteUri(anchor.attr("href"))?.let(::categoryFromUri) ?: return@mapNotNull null
+            DirectoryEntry(
+                siteId = SiteId.HOHOJ,
+                id = category.key,
+                title = HtmlUrlCleaner.cleanText(category.name),
+                url = category.url,
+            )
+        }.distinctBy { it.id.substringBefore('/') }
+
+    fun categoryFromKey(key: String?): Category? =
+        category(key?.substringBefore('/'), key?.substringAfter('/', ""))
+
+    fun categoryFromUri(uri: URI): Category? {
+        if (uri.rawPath != "/main_ctg") return null
+        val params = VideoSiteSupport.parseQueryParams(uri)
+        return category(params["id"]?.singleOrNull(), params["name"]?.singleOrNull())
+    }
+
+    private fun category(id: String?, name: String?): Category? {
+        if (id == null || !numericId.matches(id) || name.isNullOrBlank()) return null
+        return Category(id, name)
+    }
+
+    fun videoUrl(id: String): String = "$BASE_URL/video?id=$id"
+
+    fun videoId(uri: URI?): String? = idAtPath(uri, "/video")
+
+    fun embedId(doc: Document): String? {
+        val src = doc.selectFirst("div.player-col > iframe.player[src]:not([srcdoc])")?.attr("src")
+        return playbackId(VideoSiteSupport.resolveAbsolute(BASE_URL, src), "/embed")
+    }
+
+    fun playbackId(url: String, path: String): String? =
+        idAtPath(webUri(url)?.takeIf { it.host.equals(HOST, ignoreCase = true) }, path)
+
+    private fun idAtPath(uri: URI?, path: String): String? {
+        if (uri == null || uri.rawPath != path) return null
+        return VideoSiteSupport.parseQueryParams(uri)["id"]?.singleOrNull()?.takeIf(numericId::matches)
+    }
+
+    fun parseStream(doc: Document): VideoStream? {
+        val src = doc.selectFirst("video#my-video[src]")?.attr("src")
+        val url = VideoSiteSupport.resolveAbsolute(BASE_URL, src)
+        val uri = webUri(url) ?: return null
+        if (!uri.host.equals(STREAM_HOST, ignoreCase = true) || !uri.rawPath.endsWith(".m3u8", ignoreCase = true)) {
+            return null
+        }
+        return VideoStream(
+            quality = "auto",
+            label = "自动",
+            url = HtmlUrlCleaner.stripFragment(url),
+            isHls = true,
+            mimeTypeHint = "application/vnd.apple.mpegurl",
+        )
+    }
+
+    fun parseDetail(doc: Document, id: String, stream: VideoStream): VideoDetail {
+        val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
+        val title = HtmlUrlCleaner.cleanText(doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty())
+            .ifBlank { jsonLd?.title.orEmpty() }
+            .ifBlank { HtmlUrlCleaner.cleanText(doc.title()) }
+        val cover = coverUrl(doc.selectFirst("meta[property=og:image]")?.attr("content"))
+            .ifBlank { coverUrl(jsonLd?.thumbnailUrl) }
+        val description = HtmlUrlCleaner.cleanText(
+            doc.selectFirst("meta[property=og:description]")?.attr("content").orEmpty(),
+        ).ifBlank { jsonLd?.description.orEmpty() }
+        val tags = doc.select("meta[property=video:tag][content]").mapNotNull { meta ->
+            val label = HtmlUrlCleaner.cleanText(meta.attr("content"))
+            label.takeIf { it.isNotEmpty() }?.let { TagRef(slug = it) }
+        }.distinctBy { it.slug }
+        return VideoDetail(
+            item = MediaItem(
+                siteId = SiteId.HOHOJ,
+                id = id,
+                url = videoUrl(id),
+                kind = MediaKind.VIDEO,
+                title = title.ifBlank { "作品 $id" },
+                coverUrl = cover,
+                durationSeconds = jsonLd?.durationSeconds,
+                views = jsonLd?.views,
+                dateLabel = jsonLd?.uploadDate,
+                tags = tags,
+            ),
+            description = description,
+            streams = listOf(stream),
+            tags = tags,
+            related = parseCards(doc).filter { it.id != id },
+        )
+    }
+
+    fun siteUri(url: String): URI? = webUri(url, allowHttp = true)?.takeIf {
+        it.host.equals(HOST, ignoreCase = true) || it.host.equals("www.$HOST", ignoreCase = true)
+    }
+
+    private fun resolvedSiteUri(raw: String): URI? = siteUri(VideoSiteSupport.resolveAbsolute(BASE_URL, raw))
+
+    private fun coverUrl(raw: String?): String {
+        val url = VideoSiteSupport.resolveAbsolute(BASE_URL, raw)
+        val host = webUri(url)?.host ?: return ""
+        return url.takeIf { host.equals(IMAGE_HOST, ignoreCase = true) || host.equals(HOST, ignoreCase = true) }.orEmpty()
+    }
+
+    private fun webUri(url: String, allowHttp: Boolean = false): URI? {
+        val uri = UrlSanitizer.parseUriOrNull(url) ?: return null
+        if (uri.host == null || uri.rawUserInfo != null) return null
+        val defaultPort = when {
+            uri.scheme.equals("https", ignoreCase = true) -> 443
+            allowHttp && uri.scheme.equals("http", ignoreCase = true) -> 80
+            else -> return null
+        }
+        return uri.takeIf { it.port == -1 || it.port == defaultPort }
+    }
+}

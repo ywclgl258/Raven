@@ -90,6 +90,7 @@ sealed interface AuthMode {
     data object None : AuthMode
     data object FormCredentials : AuthMode
     data object JwtBearer : AuthMode
+    data object AgeConfirmation : AuthMode
     data class WebViewCookie(
         val loginUrl: String,
         val targetUrl: String,
@@ -108,6 +109,7 @@ data class AuthState(
     val isAuthenticated: Boolean,
     val username: String? = null,
     val epoch: Long = 0L,
+    val automaticAgeConfirmation: Boolean = false,
 )
 
 interface AuthProvider {
@@ -125,6 +127,15 @@ interface AuthProvider {
 
     suspend fun importCookies(cookies: Map<String, String>): AuthState =
         throw SiteException.Unsupported("Cookie import is not supported for this site")
+
+    /** Called only after the user explicitly confirms the site's stated minimum age. */
+    suspend fun confirmAge(): AuthState =
+        throw SiteException.Unsupported("Age confirmation is not supported for this site")
+
+    /** Called by the user's site-specific automatic confirmation toggle. */
+    suspend fun setAutomaticAgeConfirmation(enabled: Boolean) {
+        throw SiteException.Unsupported("Automatic age confirmation is not supported for this site")
+    }
 
     suspend fun logout() {}
 

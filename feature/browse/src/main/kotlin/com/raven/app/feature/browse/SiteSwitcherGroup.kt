@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -42,32 +43,31 @@ internal class SiteTileOptions(
 }
 
 @Composable
-internal fun SiteSwitcherGroupSection(group: SiteSwitcherGroupSpec, columns: Int, tiles: SiteTileOptions) {
+internal fun SiteSwitcherGroupSection(group: SiteSwitcherGroup, columns: Int, tiles: SiteTileOptions, showHeading: Boolean) {
     val colors = LocalRavenColors.current
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 2.dp),
-        ) {
-            Icon(
-                imageVector = group.icon,
-                contentDescription = null,
-                tint = colors.inkSecondary,
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                text = group.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.inkSecondary,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = group.sites.size.toString(),
-                style = MaterialTheme.typography.labelSmall.tabular(),
-                color = colors.inkTertiary,
-            )
+        if (showHeading) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 2.dp),
+            ) {
+                group.category.icon?.let { icon ->
+                    Icon(icon, contentDescription = null, tint = colors.inkSecondary, modifier = Modifier.size(15.dp))
+                }
+                Text(
+                    text = stringResource(group.category.title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.inkSecondary,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    text = group.sites.size.toString(),
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = colors.inkTertiary,
+                )
+            }
         }
         SiteSwitcherCompactGrid(group.sites, columns, tiles)
     }

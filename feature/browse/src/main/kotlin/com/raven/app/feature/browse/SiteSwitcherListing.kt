@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -8,88 +9,85 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 
-private fun SiteDescriptor.matchesSwitcherFilter(normalizedQuery: String): Boolean =
-    shortName.contains(normalizedQuery, ignoreCase = true) ||
-        displayName.contains(normalizedQuery, ignoreCase = true) ||
-        defaultHost.contains(normalizedQuery, ignoreCase = true)
+internal enum class SiteSwitcherCategory(
+    @param:StringRes val title: Int,
+    val icon: ImageVector?,
+    private val kind: MediaKind? = null,
+) {
+    ALL(R.string.site_switcher_category_all, null),
+    AV(R.string.site_switcher_category_av, RavenIcons.Outlined.Movie, MediaKind.VIDEO),
+    VIDEO(R.string.site_switcher_category_video, RavenIcons.Outlined.Movie, MediaKind.VIDEO),
+    PHOTO(R.string.site_switcher_category_photo, RavenIcons.Outlined.PhotoLibrary, MediaKind.PHOTO),
+    ASMR(R.string.site_switcher_category_asmr, RavenIcons.Outlined.Headphones, MediaKind.AUDIO),
+    COMIC(R.string.site_switcher_category_comic, RavenIcons.AutoMirrored.MenuBook, MediaKind.COMIC),
+    SERIAL_COMIC(R.string.site_switcher_category_serial_comic, RavenIcons.Outlined.AutoStories, MediaKind.SERIAL_COMIC);
 
-internal data class SiteSwitcherGroupSpec(
-    val kind: MediaKind,
-    val title: String,
-    val icon: ImageVector,
-    val sites: List<SiteDescriptor> = emptyList(),
-)
+    fun includes(site: SiteDescriptor): Boolean {
+        if (this == ALL) return true
+        if (this == ASMR) return site.primaryKind.isAudio || site.id in SiteId.ASMR_VIDEO_SITES
+        if (site.primaryKind != kind) return false
+        return kind != MediaKind.VIDEO ||
+            (site.id !in SiteId.ASMR_VIDEO_SITES && (this == AV) == (site.id in SiteId.AV_SITES))
+    }
+}
+
+internal data class SiteSwitcherGroup(val category: SiteSwitcherCategory, val sites: List<SiteDescriptor>)
 
 internal data class SiteSwitcherListing(
     val defaultName: String?,
     val pinned: List<SiteDescriptor>,
-    val groups: List<SiteSwitcherGroupSpec>,
-    val showEmpty: Boolean,
+    val groups: List<SiteSwitcherGroup>,
 )
 
 @Composable
 internal fun rememberSiteListing(
-    sites: List<SiteDescriptor>, pinnedSiteIds: List<SiteId>, startupDefaultSiteId: SiteId?,
-    siteOpenCounts: Map<SiteId, Int>, dynamicSiteSorting: Boolean, normalizedFilter: String, dragOrder: List<SiteId>?,
-): SiteSwitcherListing {
-    val sitesById = remember(sites) { sites.associateBy { it.id } }
-    val startupDefaultSiteName = remember(startupDefaultSiteId, sitesById) {
-        startupDefaultSiteId?.let { id -> sitesById[id]?.shortName ?: id.value }
-    }
-    val visibleSites = remember(sites, normalizedFilter) {
-        if (normalizedFilter.isEmpty()) {
-            sites
-        } else {
-            sites.filter { it.matchesSwitcherFilter(normalizedFilter) }
-        }
-    }
-    // Usage-sorted projection of the pinned ids (stable base order when usage ranking is disabled).
-    val pinnedSites = remember(pinnedSiteIds, sitesById, siteOpenCounts, normalizedFilter, dynamicSiteSorting) {
-        val resolved = pinnedSiteIds.mapNotNull { sitesById[it] }
-            .filter { normalizedFilter.isEmpty() || it.matchesSwitcherFilter(normalizedFilter) }
-        if (!dynamicSiteSorting || siteOpenCounts.isEmpty()) {
-            resolved
-        } else {
-            resolved.sortedByDescending { siteOpenCounts[it.id] ?: 0 }
-        }
-    }
-    val displayedPinnedSites = remember(pinnedSites, dragOrder, sitesById, normalizedFilter) {
-        val order = dragOrder
-        if (order == null) pinnedSites
-        else order.mapNotNull { sitesById[it] }
-            .filter { normalizedFilter.isEmpty() || it.matchesSwitcherFilter(normalizedFilter) }
-    }
-    val groups = remember(visibleSites, siteOpenCounts, dynamicSiteSorting) {
-        orderedGroups(visibleSites, siteOpenCounts, dynamicSiteSorting)
-    }
-    return SiteSwitcherListing(startupDefaultSiteName, displayedPinnedSites, groups, normalizedFilter.isNotEmpty() && visibleSites.isEmpty())
-}
-
-private val switcherGroups = listOf(
-    SiteSwitcherGroupSpec(MediaKind.VIDEO, "视频", RavenIcons.Outlined.Movie),
-    SiteSwitcherGroupSpec(MediaKind.COMIC, "漫画", RavenIcons.AutoMirrored.MenuBook),
-    SiteSwitcherGroupSpec(MediaKind.SERIAL_COMIC, "连载漫画", RavenIcons.Outlined.AutoStories),
-    SiteSwitcherGroupSpec(MediaKind.PHOTO, "写真", RavenIcons.Outlined.PhotoLibrary),
-    SiteSwitcherGroupSpec(MediaKind.AUDIO, "音声", RavenIcons.Outlined.Headphones),
-)
-
-private fun orderedGroups(
-    visibleSites: List<SiteDescriptor>,
+    sites: List<SiteDescriptor>,
+    pinnedSiteIds: List<SiteId>,
+    startupDefaultSiteId: SiteId?,
     siteOpenCounts: Map<SiteId, Int>,
     dynamicSiteSorting: Boolean,
-): List<SiteSwitcherGroupSpec> {
-    val byKind = visibleSites.groupBy { it.primaryKind }
-    val baseGroups = switcherGroups.mapNotNull { group ->
-        val members = byKind[group.kind] ?: return@mapNotNull null
-        group.copy(sites = if (dynamicSiteSorting && siteOpenCounts.isNotEmpty()) {
-            members.sortedByDescending { siteOpenCounts[it.id] ?: 0 }
-        } else members)
+    category: SiteSwitcherCategory,
+    query: String,
+    showPins: Boolean,
+    dragOrder: List<SiteId>?,
+): SiteSwitcherListing {
+    val sitesById = remember(sites) { sites.associateBy { it.id } }
+    val orderedPins = remember(pinnedSiteIds, sitesById, siteOpenCounts, dynamicSiteSorting) {
+        rankSites(pinnedSiteIds.mapNotNull(sitesById::get), siteOpenCounts, dynamicSiteSorting)
     }
-    return if (!dynamicSiteSorting || siteOpenCounts.isEmpty()) {
-        baseGroups
-    } else {
-        baseGroups.sortedByDescending { spec ->
-            spec.sites.sumOf { (siteOpenCounts[it.id] ?: 0).toLong() }
+    val pinned = when {
+        !showPins -> emptyList()
+        dragOrder != null -> remember(dragOrder, sitesById) { dragOrder.mapNotNull(sitesById::get) }
+        else -> orderedPins
+    }
+    val groups = remember(sites, siteOpenCounts, dynamicSiteSorting, category, query) {
+        val matches = sites.filter { category.includes(it) && it.matchesSwitcherQuery(query) }
+        val visibleGroups = SiteSwitcherCategory.entries.drop(1).mapNotNull { group ->
+            val members = matches.filter(group::includes)
+            if (members.isEmpty()) null else SiteSwitcherGroup(group, rankSites(members, siteOpenCounts, dynamicSiteSorting))
+        }
+        if (dynamicSiteSorting && siteOpenCounts.isNotEmpty()) {
+            visibleGroups.sortedByDescending { group -> group.sites.sumOf { (siteOpenCounts[it.id] ?: 0).toLong() } }
+        } else {
+            visibleGroups
         }
     }
+    val defaultName = startupDefaultSiteId?.let(sitesById::get)?.shortName
+    return SiteSwitcherListing(defaultName, pinned, groups)
+}
+
+private fun SiteDescriptor.matchesSwitcherQuery(query: String): Boolean =
+    shortName.contains(query, ignoreCase = true) ||
+        displayName.contains(query, ignoreCase = true) ||
+        id.value.contains(query, ignoreCase = true) ||
+        allHosts.any { it.contains(query, ignoreCase = true) }
+
+private fun rankSites(
+    sites: List<SiteDescriptor>,
+    siteOpenCounts: Map<SiteId, Int>,
+    dynamicSiteSorting: Boolean,
+): List<SiteDescriptor> = if (dynamicSiteSorting && siteOpenCounts.isNotEmpty()) {
+    sites.sortedByDescending { siteOpenCounts[it.id] ?: 0 }
+} else {
+    sites
 }

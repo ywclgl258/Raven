@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="site_switcher_title">切换站点</string>
+    <string name="site_switcher_manage">管理</string>
+    <string name="site_switcher_done">完成</string>
+    <string name="site_switcher_edit_hint">点击站点添加或取消置顶</string>
+    <string name="site_switcher_startup_hint">选择 APP 启动时打开的站点</string>
+    <string name="site_switcher_search_hint">搜索站点名称或域名</string>
+    <string name="site_switcher_no_matches">没有匹配「%1$s」的站点</string>
+    <string name="site_switcher_no_sites">暂无可见站点</string>
+    <string name="site_switcher_category_all">全部</string>
+    <string name="site_switcher_category_av">AV</string>
+    <string name="site_switcher_category_video">视频</string>
+    <string name="site_switcher_category_photo">写真</string>
+    <string name="site_switcher_category_asmr">ASMR</string>
+    <string name="site_switcher_category_comic">漫画</string>
+    <string name="site_switcher_category_serial_comic">连载漫画</string>
+</resources>

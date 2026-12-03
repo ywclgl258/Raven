@@ -41,7 +41,7 @@ class VideoSitesModuleTest {
 
 
     @Test
-    fun `videoSitesModule registers all 7 video SitePlugins cleanly in Koin and SiteRegistry`() {
+    fun `videoSitesModule registers all video SitePlugins cleanly in Koin and SiteRegistry`() {
         val fakeHttp = FakeHttpClientAdapter()
         val sessionStore = InMemorySiteSessionStore()
         val app = koinApplication {
@@ -55,11 +55,10 @@ class VideoSitesModuleTest {
         }
         try {
             val plugins = app.koin.getAll<SitePlugin>()
-            assertEquals(7, plugins.size)
+            assertEquals(SiteId.VIDEO_SITES.size, plugins.size)
             assertEquals(SiteId.VIDEO_SITES.toSet(), plugins.map { it.id }.toSet())
 
             val registry = SiteRegistry(plugins)
-            assertEquals(7, registry.size)
 
             // Verify special plugin contracts
             val iwara = registry.require(SiteId.IWARA)

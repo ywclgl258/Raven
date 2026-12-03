@@ -95,17 +95,20 @@ internal object VideoSiteSupport {
         response: SiteHttpResponse,
         siteId: SiteId,
         checkChallenge: Boolean = true,
+        recognizesPage: ((String) -> Boolean)? = null,
     ): String {
         val text = response.bodyText()
         if (response.isSuccessful) {
-            if (checkChallenge && isRateLimitHtml(text)) {
+            val challengeHeader = response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true
+            val checkPage = checkChallenge && (challengeHeader || recognizesPage?.invoke(text) != true)
+            if (checkPage && isRateLimitHtml(text)) {
                 throw SiteException.RateLimited(
                     retryAfterSeconds = response.retryAfterSeconds,
                     message = "站点请求触发限流，建议切换代理路线/节点或稍后重试",
                     siteId = siteId,
                 )
             }
-            if (checkChallenge && isChallengeResponse(response, text)) {
+            if (checkPage && isChallengeResponse(response, text)) {
                 throw SiteException.Forbidden(
                     isChallenge = true,
                     message = "站点要求浏览器验证，请稍后重试或切换代理路线/节点",
@@ -169,6 +172,8 @@ internal object VideoSiteSupport {
         headers: Map<String, String> = emptyMap(),
         allowCache: Boolean = true,
         rateLimitBackoffMs: Long = 1_000L,
+        recognizesPage: ((String) -> Boolean)? = null,
+        allowCookies: Boolean = true,
     ): Pair<SiteHttpResponse, String> {
         for (attempt in 1..2) {
             val response = try {
@@ -179,6 +184,7 @@ internal object VideoSiteSupport {
                         method = SiteHttpMethod.GET,
                         kind = SiteRequestKind.PAGE,
                         headers = headers,
+                        allowCookies = allowCookies,
                         allowCache = allowCache,
                     ),
                 )
@@ -195,7 +201,7 @@ internal object VideoSiteSupport {
                 if (waitMs > 0L) delay(waitMs)
                 continue
             }
-            val text = ensureSuccess(response, siteId, checkChallenge = true)
+            val text = ensureSuccess(response, siteId, recognizesPage = recognizesPage)
             return response to text
         }
         throw SiteException.RateLimited(

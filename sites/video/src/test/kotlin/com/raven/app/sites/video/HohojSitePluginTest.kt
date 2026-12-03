@@ -1,0 +1,219 @@
+package com.raven.app.sites.video
+
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SiteHttpMethod
+import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HohojSitePluginTest {
+    @Test
+    fun homeKeepsUniqueCanonicalCards() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onGet(
+            "$SITE/",
+            body = """
+                <div class="video-list">
+                    $CARD
+                    <div class="video-item"><a href="/video?id=101&amp;ref=home">
+                        <div class="video-item-title">Duplicate</div>
+                    </a></div>
+                    <div class="video-item"><a href="https://example.test/video?id=303">
+                        <div class="video-item-title">Off-site card</div>
+                    </a></div>
+                </div>
+            """.trimIndent(),
+        )
+        val plugin = HohojSitePlugin(http)
+        val home = plugin.feedSource.loadHome()
+        val item = home.heroItems.single()
+
+        assertEquals("Sample & Clip", item.title)
+        assertEquals("101", item.id)
+        assertEquals(DETAIL_URL, item.url)
+        assertEquals("https://cdn-1.ggjav.com/samples/cover.jpg", item.coverUrl)
+        assertEquals(listOf(item), home.sections.single().items)
+        assertFalse(requireNotNull(home.primaryFeedPage).hasMore)
+        assertEquals(listOf("$SITE/"), http.requests.map { it.url })
+    }
+
+    @Test
+    fun typeListingPaginatesAndSearchEncodesLiteralSymbols() = runTest {
+        val http = FakeHttpClientAdapter()
+        val typeUrl = "$SITE/search?type=censored"
+        http.onGet(
+            typeUrl,
+            body = """
+                $CARD
+                <ul class="pagination">
+                    <li><a class="page-link" href="javascript:changePage(2)">2</a></li>
+                    <li><a class="page-link" href="#" onclick="changePage(3);">3</a></li>
+                </ul>
+            """.trimIndent(),
+        )
+        http.onGet("$typeUrl&p=2", body = RELATED_CARD)
+        http.onGet("$SITE/search?order=latest", body = CARD)
+        http.onGet("$SITE/search?text=sample+%2B+%26+clip", body = "<div class='video-list'>找不到相關影片</div>")
+        val plugin = HohojSitePlugin(http)
+        val type = FeedRequest(SiteId.HOHOJ, section = "censored")
+        val first = plugin.feedSource.loadFeed(type)
+        assertEquals(2, first.nextPage)
+        assertEquals(3, first.totalPages)
+        assertEquals("日本有码", first.title)
+        assertEquals("202", plugin.feedSource.loadFeed(type.copy(page = requireNotNull(first.nextPage))).items.single().id)
+        assertEquals("101", plugin.feedSource.loadFeed(type.copy(section = "latest")).items.single().id)
+
+        val search = plugin.searchSource.search(FeedRequest(SiteId.HOHOJ, query = "sample + & clip"))
+        assertTrue(search.items.isEmpty())
+        assertFalse(search.hasMore)
+        assertEquals(
+            ResolvedLink.Feed(FeedRequest(SiteId.HOHOJ, query = "sample + & clip", page = 2)),
+            plugin.linkResolver.resolve("$SITE/search?text=sample+%2B+%26+clip&p=2"),
+        )
+    }
+
+    @Test
+    fun directoryPreservesBothCategoryParameters() = runTest {
+        val http = FakeHttpClientAdapter()
+        val categoryUrl = "$SITE/main_ctg?id=12&name=Samples+%2F+Extras"
+        http.onGet(
+            "$SITE/",
+            body = """
+                <a href="/main_ctg?id=12&amp;name=Samples+%2F+Extras">Samples / Extras</a>
+                <a href="https://example.test/main_ctg?id=13&amp;name=Extras">Off-site category</a>
+            """.trimIndent(),
+        )
+        http.onGet("$categoryUrl&p=2", body = CARD)
+        val plugin = HohojSitePlugin(http)
+        val section = plugin.directorySource.directorySections().single()
+        val entry = plugin.directorySource.loadDirectory(section.id, query = "extras").single()
+        assertEquals("Samples / Extras", entry.title)
+        assertEquals(categoryUrl, entry.url)
+
+        val link = plugin.linkResolver.resolve("${entry.url}&p=2") as ResolvedLink.Feed
+        assertEquals("12/Samples / Extras", link.request.category)
+        assertEquals(2, link.request.page)
+        assertEquals("101", plugin.feedSource.loadFeed(link.request).items.single().id)
+    }
+
+    @Test
+    fun canonicalizesOnlyUnambiguousVideoLinks() {
+        val resolver = HohojSitePlugin(FakeHttpClientAdapter()).linkResolver
+        val shared = "http://www.hohoj.tv/video?ref=sample&id=101#player"
+        assertEquals(ResolvedLink.Video(SiteId.HOHOJ, "101", DETAIL_URL), resolver.resolve(shared))
+        assertEquals(DETAIL_URL, resolver.canonicalize(shared))
+        val invalid = listOf(
+            "https://hohoj.tv.example.test/video?id=101",
+            "https://sample@hohoj.tv/video?id=101",
+            "https://hohoj.tv:8443/video?id=101",
+            "$SITE/video?id=101&id=202",
+            "$SITE/video?id=ABC",
+            EMBED_URL,
+        )
+        for (url in invalid) {
+            assertNull(url, resolver.resolve(url))
+            assertNull(url, resolver.canonicalize(url))
+        }
+    }
+
+    @Test
+    fun loadsMetadataAndHlsFromTheMatchingEmbed() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onGet(
+            DETAIL_URL,
+            body = """
+                <meta property="og:title" content="Sample &amp; Clip">
+                <meta property="og:image" content="/samples/poster.jpg">
+                <meta property="og:description" content="A sample clip">
+                <meta property="video:tag" content="Sample">
+                <script type="application/ld+json">
+                    {"@type":"VideoObject","duration":"PT1M15S","interactionCount":42}
+                </script>
+                <iframe src="https://example.test/embed?id=101"></iframe>
+                ${player("/embed?id=101")}
+                $CARD
+                $RELATED_CARD
+            """.trimIndent(),
+        )
+        http.onGet(EMBED_URL, body = """<video id="my-video" src="$STREAM_URL?sample=1&amp;part=2"></video>""")
+        val detail = HohojSitePlugin(http).videoSource.loadVideoDetail("$DETAIL_URL&ref=sample")
+        val stream = detail.streams.single()
+
+        assertEquals("Sample & Clip", detail.item.title)
+        assertEquals("$SITE/samples/poster.jpg", detail.item.coverUrl)
+        assertEquals("A sample clip", detail.description)
+        assertEquals(75, detail.item.durationSeconds)
+        assertEquals(42L, detail.item.views)
+        assertEquals("Sample", detail.tags.single().label)
+        assertEquals("202", detail.related.single().id)
+        assertEquals("$STREAM_URL?sample=1&part=2", stream.url)
+        assertEquals("application/vnd.apple.mpegurl", stream.mimeTypeHint)
+        assertTrue(stream.isHls)
+        assertEquals(listOf(DETAIL_URL, EMBED_URL), http.requests.map { it.url })
+        assertTrue(http.requests.all { it.method == SiteHttpMethod.GET && !it.followRedirects && !it.allowCookies })
+        assertFalse(http.requests.last().allowCache)
+    }
+
+    @Test
+    fun rejectsForeignOrMismatchedIframesBeforeRequestingThem() = runTest {
+        val invalid = listOf(
+            "/embed?id=202",
+            "/embed?id=101&amp;id=202",
+            "https://example.test/embed?id=101",
+            "http://hohoj.tv/embed?id=101",
+            "https://www.hohoj.tv/embed?id=101",
+        )
+        for (src in invalid) {
+            val http = FakeHttpClientAdapter()
+            http.onGet(DETAIL_URL, body = player(src))
+            val result = suspendRunCatching { HohojSitePlugin(http).videoSource.loadVideoDetail(DETAIL_URL) }
+            assertTrue(src, result.exceptionOrNull() is SiteException.ParseError)
+            assertEquals(listOf(DETAIL_URL), http.requests.map { it.url })
+        }
+    }
+
+    @Test
+    fun rejectsUnexpectedEmbedFinalUrlAndUnapprovedStreams() = runTest {
+        val http = FakeHttpClientAdapter()
+        val source = HohojSitePlugin(http).videoSource
+        http.onGet(DETAIL_URL, body = player("/embed?id=101"))
+        http.onGet(
+            EMBED_URL,
+            body = """<video id="my-video" src="$STREAM_URL"></video>""",
+            finalUrl = "$SITE/embed?id=202",
+        )
+        assertTrue(suspendRunCatching { source.loadVideoDetail(DETAIL_URL) }.exceptionOrNull() is SiteException.ParseError)
+
+        http.onGet(EMBED_URL, body = """<video id="my-video" src="https://example.test/sample.m3u8"></video>""")
+        assertTrue(suspendRunCatching { source.loadVideoDetail(DETAIL_URL) }.exceptionOrNull() is SiteException.ParseError)
+
+        http.onGet(EMBED_URL, code = 403)
+        assertTrue(suspendRunCatching { source.loadVideoDetail(DETAIL_URL) }.exceptionOrNull() is SiteException.Forbidden)
+    }
+
+    companion object {
+        private const val SITE = "https://hohoj.tv"
+        private const val DETAIL_URL = "$SITE/video?id=101"
+        private const val EMBED_URL = "$SITE/embed?id=101"
+        private const val STREAM_URL = "https://video-7.ggjav.com/samples/master.m3u8"
+        private val CARD = """
+            <div class="video-item"><a href="/video?id=101">
+                <img src="//cdn-1.ggjav.com/samples/cover.jpg">
+                <div class="video-item-title">Sample &amp; Clip</div>
+            </a></div>
+        """.trimIndent()
+        private val RELATED_CARD = """
+            <div class="video-item"><a href="/video?id=202"><div class="video-item-title">Another sample</div></a></div>
+        """.trimIndent()
+
+        private fun player(src: String): String =
+            """<div class="player-col"><iframe class="player" src="$src"></iframe></div>"""
+    }
+}

@@ -69,16 +69,18 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 
 ---
 
-## 支持的 26 个在线站点（+ 本地库）
+## 支持的 34 个在线站点（+ 本地库）
 
 | 类别 | 数量 | 站点列表 |
 |---|---|---|
-| **视频（Video）** | 7 | `R34Video` · `Hanime1` · `Iwara`（双媒体：视频 + 图集）· `MissAV` · `Jable` · `Rou.video`（PNG-HLS 协议）· `Pornhub` |
+| **视频（Video）** | 12 | `R34Video` · `Hanime1` · `Iwara`（双媒体：视频 + 图集）· `MissAV` · `Jable` · `Rou.video`（PNG-HLS 协议）· `Pornhub` · `HohoJ` · `LeakGallery` · `JavMenu` · `Cospie` · `ASMRPleasure`（ASMR 视频） |
 | **漫画（Comic）** | 6 | `E-Hentai` · `ExHentai`（官方 WebView 登录态门禁）· `nhentai` · `Hitomi.la`（Nozomi + B-Tree）· `WNACG` · `JMComic`（镜像租约 + 条带还原） |
 | **连载漫画（Serial Comic）** | 6 | `拷贝漫画`（镜像 + API 列表）· `热辣漫画`（HotManga 同源 API）· `漫蛙2`（动态主机 + AES 图页）· `包子漫畫`（多镜像 + 章节分页）· `嬉皮漫畫`（双读图线路）· `瓜子漫画`（章节图页直读） |
-| **写真（Photo / Gallery）** | 6 | `4KHD` · `Everia` · `4KUP` · `GalleryEpic` · `CosplayTele`（双媒体：图集 + Cossora AES HLS）· `Cosers爱`（Astro + 可见安全验证 C1 + AVIF） |
+| **写真（Photo / Gallery）** | 9 | `4KHD` · `Everia` · `4KUP` · `GalleryEpic` · `CosplayTele`（双媒体：图集 + Cossora AES HLS）· `Cosers爱`（Astro + 可见安全验证 C1 + AVIF）· `FoamGirl` · `XXCosplay` · `NudeBird` |
 | **音声（Audio / ASMR）** | 1 | `ASMR-100`（音声专辑与在线/离线播放） |
 | **本地源（Local）** | 1 | 支持通过 SAF 导入本地 CBZ / ZIP 漫画包、图片目录与视频文件离线管理 |
+
+首页、发现和单站搜索的切站面板展示原生站点，支持按类型筛选、搜索站名或域名，以及长按置顶。
 
 ---
 

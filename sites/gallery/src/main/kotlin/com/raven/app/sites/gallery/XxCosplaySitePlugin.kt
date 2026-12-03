@@ -1,0 +1,163 @@
+package com.raven.app.sites.gallery
+
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.DirectoryEntry
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSection
+import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.DirectorySource
+import com.raven.app.core.sitespi.FeedSource
+import com.raven.app.core.sitespi.GallerySource
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.LinkResolver
+import com.raven.app.core.sitespi.LruCache
+import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.getHtmlPage
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+
+class XxCosplaySitePlugin(
+    private val httpClient: HttpClientAdapter,
+) : SitePlugin, FeedSource, SearchSource, GallerySource, DirectorySource {
+    override val descriptor: SiteDescriptor = DESCRIPTOR
+    override val feedSource: FeedSource = this
+    override val searchSource: SearchSource = this
+    override val gallerySource: GallerySource = this
+    override val directorySource: DirectorySource = this
+    override val linkResolver: LinkResolver = XxCosplayRoutes
+
+    private val galleries = LruCache<String, GalleryDetail>(maxEntries = 16)
+
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+        val request = FeedRequest(siteId = id, section = XxCosplayRoutes.LATEST, language = language)
+        val page = loadFeed(request)
+        return HomeFeed(
+            siteId = id,
+            heroItems = page.items.take(5),
+            sections = listOf(FeedSection(LATEST_SECTION.id, LATEST_SECTION.title, items = page.items, seeAllRequest = request)),
+            primaryFeedPage = page,
+            fromCache = page.fromCache,
+        )
+    }
+
+    override suspend fun loadFeed(request: FeedRequest): FeedPage {
+        val url = XxCosplayRoutes.feedUrl(request)
+            ?: throw SiteException.Unsupported("XXCosplay 列表路由不可用", id)
+        val (document, fromCache) = fetchDocument(url)
+        return XxCosplayParser.feed(document, request, fromCache)
+    }
+
+    override suspend fun search(request: FeedRequest): FeedPage =
+        if (request.query.isNullOrBlank()) FeedPage(items = emptyList()) else loadFeed(request)
+
+    override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
+        val url = XxCosplayRoutes.directoryUrl(section, page)
+            ?: throw SiteException.Unsupported("XXCosplay 目录分区不可用", id)
+        val (document, _) = fetchDocument(url)
+        val entries = XxCosplayParser.directory(document, section)
+        val filter = query?.trim().orEmpty()
+        return entries.filter { it.title.contains(filter, ignoreCase = true) || it.id.contains(filter, ignoreCase = true) }
+    }
+
+    override fun directorySections(): List<SiteSectionSpec> = DIRECTORY_SECTIONS
+
+    override suspend fun loadGalleryDetail(url: String): GalleryDetail =
+        fetchGallery(requireAlbum(url), allowCache = true)
+
+    override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean): GalleryPage {
+        if (pageIndex < 1) throw SiteException.ParseError("图集页码无效 $pageIndex", id)
+        if (!forceReload) {
+            detail.pages.firstOrNull { it.index == pageIndex && it.imageUrl.isNotBlank() }?.let { return it }
+        }
+        return findPage(requireAlbum(detail.item.url), pageIndex, forceReload)
+    }
+
+    override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean): GalleryPage {
+        val album = requireAlbum(pageUrl)
+        return findPage(album, album.pageIndex ?: 1, forceReload)
+    }
+
+    private suspend fun findPage(album: ResolvedLink.Gallery, pageIndex: Int, forceReload: Boolean): GalleryPage {
+        val cached = if (forceReload) null else galleries.get(album.canonicalUrl)
+        val detail = cached ?: fetchGallery(album, allowCache = !forceReload)
+        return detail.pages.getOrNull(pageIndex - 1)
+            ?: throw SiteException.ParseError("图集第 $pageIndex 页不存在", id)
+    }
+
+    private suspend fun fetchGallery(album: ResolvedLink.Gallery, allowCache: Boolean): GalleryDetail {
+        val (document, _) = fetchDocument(album.canonicalUrl, allowCache)
+        return XxCosplayParser.detail(document, album).also { galleries.put(album.canonicalUrl, it) }
+    }
+
+    private fun requireAlbum(url: String): ResolvedLink.Gallery =
+        (linkResolver.resolve(url) as? ResolvedLink.Gallery)
+            ?: throw SiteException.ParseError("无法识别 XXCosplay 图集地址", id)
+
+    private suspend fun fetchDocument(url: String, allowCache: Boolean = true): Pair<Document, Boolean> {
+        val response = httpClient.getHtmlPage(url, descriptor, allowCache = allowCache)
+        val body = response.bodyText()
+        val challenged = GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))
+        if (challenged || response.code == 403) {
+            throw SiteException.Forbidden(
+                isChallenge = challenged,
+                message = if (challenged) "XXCosplay 触发浏览器验证" else "XXCosplay 访问被拒绝 (HTTP 403)",
+                siteId = id,
+            )
+        }
+        if (!response.isSuccessful) {
+            throw when (response.code) {
+                401 -> SiteException.AuthRequired("XXCosplay 需要登录 (HTTP 401)", id)
+                404 -> SiteException.NotFound("XXCosplay 页面不存在 (HTTP 404)", id)
+                429 -> SiteException.RateLimited(response.retryAfterSeconds, "XXCosplay 请求过于频繁 (HTTP 429)", id)
+                else -> SiteException.Network("XXCosplay 请求失败 (HTTP ${response.code})", id)
+            }
+        }
+        val finalUrl = response.finalUrl.ifBlank { url }
+        if (XxCosplayRoutes.siteUri(finalUrl) == null) {
+            throw SiteException.ParseError("XXCosplay 返回了无法识别的页面地址", id)
+        }
+        return Jsoup.parse(body, finalUrl) to response.fromCache
+    }
+
+    companion object {
+        private val LATEST_SECTION = SiteSectionSpec(XxCosplayRoutes.LATEST, "最新图集", mediaKind = MediaKind.PHOTO)
+        private val DIRECTORY_SECTIONS = listOf(
+            SiteSectionSpec(XxCosplayRoutes.ARTISTS, "Coser 目录", mediaKind = MediaKind.PHOTO, isDirectory = true),
+            SiteSectionSpec(XxCosplayRoutes.TAGS, "标签目录", mediaKind = MediaKind.PHOTO, isDirectory = true),
+        )
+
+        val DESCRIPTOR = SiteDescriptor(
+            id = SiteId.XXCOSPLAY,
+            displayName = "XXCosplay",
+            primaryKind = MediaKind.PHOTO,
+            defaultHost = XxCosplayRoutes.HOST,
+            capabilities = setOf(
+                SiteCapability.FEED,
+                SiteCapability.EXPLORE,
+                SiteCapability.SEARCH,
+                SiteCapability.DIRECTORY,
+                SiteCapability.AUTHORS,
+                SiteCapability.TAGS,
+                SiteCapability.RELATED,
+            ),
+            sections = listOf(LATEST_SECTION) + DIRECTORY_SECTIONS,
+            networkProfile = SiteNetworkProfile(
+                referer = "${XxCosplayRoutes.ORIGIN}/",
+                mediaReferer = "${XxCosplayRoutes.ORIGIN}/",
+                mediaDomains = setOf(XxCosplayParser.MEDIA_HOST),
+            ),
+        )
+    }
+}

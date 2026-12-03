@@ -70,7 +70,7 @@ class AlertStateTests(unittest.TestCase):
             {"stage": "search", "outcome": "passed"},
             {"stage": "detail", "outcome": "skipped", "reason": "request-budget-exhausted"},
         ]
-        rows = [{"siteId": f"site{index}", "probes": probes} for index in range(26)]
+        rows = [{"siteId": f"site{index}", "probes": probes} for index in range(alerts.EXPECTED_SITE_COUNT)]
         report_path.write_text(json.dumps({"sites": rows}), encoding="utf-8")
         self.assertIsNone(alerts.read_report(report_path)["site0"])
         probes[1].update(outcome="failed", siteException="Network", http=[{"status": 503}])
@@ -84,7 +84,7 @@ class AlertStateTests(unittest.TestCase):
             {"stage": "search", "outcome": "skipped", "reason": "challenge-verification-required"},
             {"stage": "detail", "outcome": "passed"},
         ]
-        rows = [{"siteId": f"site{index}", "probes": probes} for index in range(26)]
+        rows = [{"siteId": f"site{index}", "probes": probes} for index in range(alerts.EXPECTED_SITE_COUNT)]
 
         def read_site():
             report_path.write_text(json.dumps({"sites": rows}), encoding="utf-8")
@@ -104,7 +104,7 @@ class AlertStateTests(unittest.TestCase):
     def test_report_rejects_duplicate_or_missing_sites(self):
         report = self.path.with_name("report.json")
         sample = {"siteId": "missav", "probes": [{"stage": stage, "outcome": "skipped"} for stage in alerts.STAGES]}
-        for rows in ([sample], [sample] * 26):
+        for rows in ([sample], [sample] * alerts.EXPECTED_SITE_COUNT):
             with self.subTest(count=len(rows)), self.assertRaises(ValueError):
                 report.write_text(json.dumps({"sites": rows}), encoding="utf-8")
                 alerts.read_report(report)

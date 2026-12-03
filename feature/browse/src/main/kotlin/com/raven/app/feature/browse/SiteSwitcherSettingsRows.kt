@@ -30,11 +30,32 @@ import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
 
-/**
- * Setting rows shown above the grouped site list in the site switcher: usage-based ordering and
- * the APP startup-site picker. Extracted from `SiteSwitcherSheet.kt` to keep that file focused on
- * the sheet layout and site grid.
- */
+@Composable
+internal fun SiteSwitcherManagement(
+    startupDefaultSiteName: String?,
+    startupSiteMode: Boolean,
+    dynamicSiteSorting: Boolean,
+    pinnedCount: Int,
+    safeCoverMode: Boolean,
+    onToggleStartupSiteMode: () -> Unit,
+    onResetStartupDefault: () -> Unit,
+    onDynamicSiteSortingChange: (Boolean) -> Unit,
+    onToggleSafeCoverMode: (() -> Unit)?,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        StartupDefaultSiteActionBar(
+            startupDefaultSiteName = startupDefaultSiteName,
+            hasCustomStartupSite = startupDefaultSiteName != null,
+            startupSiteMode = startupSiteMode,
+            onToggleMode = onToggleStartupSiteMode,
+            onResetDefault = onResetStartupDefault,
+        )
+        if (!startupSiteMode) {
+            SiteOrderingModeRow(dynamicSiteSorting, pinnedCount, onDynamicSiteSortingChange)
+            onToggleSafeCoverMode?.let { SafeCoverModeSwitcherRow(safeCoverMode, it) }
+        }
+    }
+}
 
 /** Toggle row that switches site ordering between usage frequency and the manual registry order. */
 @Composable

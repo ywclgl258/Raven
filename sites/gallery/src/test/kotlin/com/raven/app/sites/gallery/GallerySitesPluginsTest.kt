@@ -438,7 +438,7 @@ class GallerySitesPluginsTest {
     // ============================================================================================
 
     @Test
-    fun gallerySitesModuleRegistersAllSixPhotoPluginsIntoSiteRegistry() {
+    fun gallerySitesModuleRegistersPhotoPluginsIntoSiteRegistry() {
         val fakeHttp = FakeHttpClientAdapter()
         val koinApp = koinApplication {
             modules(
@@ -448,7 +448,7 @@ class GallerySitesPluginsTest {
         }
         try {
             val plugins = koinApp.koin.getAll<SitePlugin>()
-            assertEquals(6, plugins.size)
+            assertEquals(SiteId.PHOTO_SITES.size, plugins.size)
             assertEquals(SiteId.PHOTO_SITES.toSet(), plugins.map { it.id }.toSet())
 
             val order = SiteId.ALL_LIVE.withIndex().associate { (i, id) -> id to i }

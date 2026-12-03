@@ -79,7 +79,7 @@ internal fun LazyListScope.accountSignInOptions(
             }
         }
 
-        AuthMode.None -> Unit
+        AuthMode.None, AuthMode.AgeConfirmation -> Unit
     }
 }
 

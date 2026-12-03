@@ -1,0 +1,105 @@
+package com.raven.app.sites.video
+
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.RequestSessionScope
+import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AsmrPleasureSitePluginTest {
+    @Test
+    fun apiPaginatesOnlyPublicVideosAndUsesSlugIdentity() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onGet("$API/videos?page=1&per_page=30&vip_filter=free", body = """
+            {"videos":[
+              {"slug":"sample%20clip","title":{"rendered":"Sample &amp; Clip"},"acf":{"is_vip":false,"featured_media_url":"https://api.asmrpleasure.com/cover.webp"}},
+              {"slug":"members","title":{"rendered":"Members"},"acf":{"is_vip":true}}
+            ],"pagination":{"currentPage":1,"totalPages":3}}
+        """.trimIndent())
+        val plugin = AsmrPleasureSitePlugin(http)
+        val page = plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMRPLEASURE))
+        assertEquals(2, page.nextPage)
+        assertEquals(3, page.totalPages)
+        val sample = page.items.single()
+        assertEquals("Sample & Clip", sample.title)
+        assertEquals("sample clip", sample.id)
+        assertEquals("sample clip", requireNotNull(plugin.linkResolver.resolve(sample.url) as? com.raven.app.core.sitespi.ResolvedLink.Video).id)
+    }
+
+    @Test
+    fun nativePlaybackUsesThePublicPackedHlsSource() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onGet(DETAIL_API, body = detailJson())
+        http.onGet(EMBED, body = packedPlayer(STREAM))
+        val detail = AsmrPleasureSitePlugin(http).videoSource.loadVideoDetail(DETAIL)
+        val stream = detail.streams.single()
+        assertTrue(stream.isHls)
+        assertEquals("application/vnd.apple.mpegurl", stream.mimeTypeHint)
+        assertEquals(STREAM, stream.url)
+        assertEquals("https://shounen.xyz/", stream.headers["Referer"])
+        assertEquals(listOf(DETAIL_API, EMBED), http.requests.map { it.url })
+        assertTrue(http.requests.all { it.sessionScope == RequestSessionScope.ISOLATED && !it.allowCookies })
+        assertTrue(detail.externalPlayers.isEmpty())
+    }
+
+    @Test
+    fun followsAPlayerRedirectOnlyOnTheExpectedHost() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onGet(DETAIL_API, body = detailJson())
+        val redirected = "$EMBED/"
+        http.onGet(EMBED, code = 302, headers = mapOf("Location" to listOf("/v/Demo/")))
+        http.onGet(redirected, body = packedPlayer(STREAM))
+        val plugin = AsmrPleasureSitePlugin(http)
+        assertEquals(STREAM, plugin.videoSource.loadVideoDetail(DETAIL).streams.single().url)
+        assertEquals(listOf(DETAIL_API, EMBED, redirected), http.requests.map { it.url })
+
+        val foreign = "https://example.test/v/Demo/"
+        http.onGet(EMBED, code = 302, headers = mapOf("Location" to listOf(foreign)))
+        val failure = suspendRunCatching { plugin.videoSource.loadVideoDetail(DETAIL) }.exceptionOrNull()
+        assertTrue(failure is SiteException.ParseError)
+        assertFalse(http.requests.any { it.url == foreign })
+    }
+
+    @Test
+    fun restrictedDetailsNeverRequestAnEmbed() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onGet(DETAIL_API, body = detailJson(isVip = true, access = false))
+        val failure = suspendRunCatching { AsmrPleasureSitePlugin(http).videoSource.loadVideoDetail(DETAIL) }.exceptionOrNull()
+        assertTrue(failure is SiteException.Unsupported)
+        assertEquals(listOf(DETAIL_API), http.requests.map { it.url })
+    }
+
+    @Test
+    fun rejectsThirdPartyPlayerAndManifestHosts() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = AsmrPleasureSitePlugin(http)
+        http.onGet(DETAIL_API, body = detailJson(embed = "https://shounen.xyz.example.test/v/Demo"))
+        assertTrue(suspendRunCatching { plugin.videoSource.loadVideoDetail(DETAIL) }.exceptionOrNull() is SiteException.ParseError)
+        assertFalse(http.requests.any { it.url == EMBED })
+        http.onGet(DETAIL_API, body = detailJson())
+        http.onGet(EMBED, body = packedPlayer("https://example.test/hls/example/manifest"))
+        assertTrue(suspendRunCatching { plugin.videoSource.loadVideoDetail(DETAIL) }.exceptionOrNull() is SiteException.ParseError)
+    }
+
+    private companion object {
+        const val API = "https://api.asmrpleasure.com/wp-json/asmr/v1"
+        const val DETAIL = "https://asmrpleasure.com/video/sample%20clip"
+        const val DETAIL_API = "$API/video/sample%20clip?_auth=0"
+        const val EMBED = "https://shounen.xyz/v/Demo"
+        const val STREAM = "https://fontgoogleapi.shounen.xyz/hls/sample/manifest"
+
+        fun detailJson(isVip: Boolean = false, access: Boolean = true, embed: String = EMBED) = """
+            {"slug":"sample%20clip","title":"Sample Clip","is_vip":$isVip,"user_has_access":$access,
+             "video_embed_url":"<iframe src=\"$embed\"></iframe>"}
+        """.trimIndent()
+
+        fun packedPlayer(file: String) = """
+            <script>eval(function(p,a,c,k,e,d){return p}('jwplayer("jw_player").setup({playlist:[{sources:[{"file":"$file"}]}]})',62,1,'unused'.split('|'),0,{}))</script>
+        """.trimIndent()
+    }
+}

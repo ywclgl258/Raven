@@ -64,10 +64,10 @@ flowchart LR
   }
   ```
 
-- **`SiteDescriptor` 与 `SiteNetworkProfile`**（`core/model/src/main/kotlin/com/raven/app/core/model/SiteModels.kt`）  
+- **`SiteDescriptor` 与 `SiteNetworkProfile`**（`core/model/src/main/kotlin/com/raven/app/core/model/SiteDescriptor.kt`）
   声明式描述一个站点的全部静态元信息，驱动站点切换器、探索分区、搜索过滤、网络限速与域名隔离：
-  - `id: SiteId`：`@JvmInline value class`，内置 24 个在线常量（`VIDEO_SITES` 7 个，首站为 `HANIME1` + `COMIC_SITES` 6 个 + `SERIAL_COMIC_SITES` 6 个 + `PHOTO_SITES` 5 个 = `ALL_LIVE`）、本地库 `SiteId.LOCAL`，以及 7 个历史退役占位（`RETIRED_KBJ` / `RETIRED_KBJFREE` / `RETIRED_NETFLAV` / `RETIRED_HDOUJIN` / `RETIRED_MH160` / `RETIRED_MYCOMIC` / `RETIRED_VOMIC`，仅保留用于旧备份和历史记录识别）。
-  - **新站收录硬约束**：今后**不再收录必须登录才能浏览或阅读正文内容的站点**（此前如 `vomic` 因正文章节强制要求登录而被移除并迁入退役列表）。
+  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 34 个原生站点（12 视频、6 漫画、6 连载漫画、9 写真、1 音声），首站为 `HANIME1`。`SiteId.LOCAL` 和历史退役标识继续用于片库和备份识别。
+  - **新站收录硬约束**：切站面板收录提供原生浏览及播放或阅读的站点。今后**不再收录必须登录才能浏览或阅读正文内容的站点**（此前如 `vomic` 因正文章节强制要求登录而被移除并迁入退役列表）。
   - `primaryKind: MediaKind` & `supportedKinds: Set<MediaKind>`：支持单媒（`VIDEO` / `COMIC` / `PHOTO`）或双媒（如 `iwara` 与 `cosplaytele` 同时支持 `VIDEO` 和 `PHOTO`）。
   - `defaultHost` / `mirrorHosts` / `allHosts`：主域名与镜像域名列表；提供 `matchesHost(hostname)`、`matchesRequestHost(hostname)`（含 `apiHosts`）、`matchesMediaHost(hostname)`（含 `mediaDomains` 及其子域）。
   - `capabilities: Set<SiteCapability>`：18 种声明式能力标签（`FEED`、`EXPLORE`、`SEARCH`、`ADVANCED_SEARCH`、`DIRECTORY`、`TAGS`、`AUTHORS`、`CHARACTERS`、`COMMENTS`、`RELATED`、`AUTH`、`COOKIE_IMPORT`、`MIRRORS`、`LANGUAGE_FILTER`、`ORIGINAL_IMAGES`、`STREAM_QUALITIES`、`DUAL_MEDIA`、`PREVIEW_ONLY`）。
@@ -141,9 +141,9 @@ flowchart LR
 
 ---
 
-## 3. 全部 26 个在线站点维护总表
+## 3. 全部 34 个在线站点维护总表
 
-### 3.1 视频站点（`:sites:video`，7 站）
+### 3.1 视频站点（`:sites:video`，12 站）
 
 | `SiteId` | 实现类（`sites/video/src/main/kotlin/com/raven/app/sites/video/`） | 主域名 / 镜像 & 媒体域 | 认证方式 | 暴露能力接口 | 核心解析与特殊协议要点 |
 |---|---|---|---|---|---|
@@ -154,6 +154,11 @@ flowchart LR
 | `jable` | `JableSitePlugin.kt` | `jable.vip` / 镜像识别 `jable.tv`；媒体：`senlin2026.com`, `sl260204.top` | `None` | `Feed`, `Video`, `Search`, `Link` | MacCMS SSR；详情路径 `/vodplay/<id>-1-1/`；用 `JsExtractor.extractBraceObject(html, "player_aaaa")` 抽 `"url"` 并反转义为 HLS；无 `<h1>` 时优先从 `<title>` 的 `《...》` 提取纯净标题；识别分享的旧 `jable.tv/videos/<slug>/` 并转站内搜索 |
 | `rouvideo` | `RouvideoSitePlugin.kt` | `rou.video`；媒体：`rn221.xyz`, `rn252.xyz` | `None` | `Feed`, `Video`, `Search`, `Directory`, `MediaTransportHook`, `Link` | TanStack Start SSR；详情页用 `RouPngProtocol.extractEvFromHtml` + `decodeEv`（Base64 后逐字节减偏移 `k`）解出 `/api/hls/<id>` 与 `thumbVTTUrl`；**挂载 `RouPngProtocol.transportHook`**，由播放器 DataSource 透明剥离 PNG `roUd` 壳并 zlib 解压 m3u8/TS |
 | `pornhub` | `PornhubSitePlugin.kt` | `www.pornhub.com` / `pornhub.com`；媒体：`*.phncdn.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | 双 DOM 解析：优先桌面端 `li.pcVideoListItem`，自动回退移动端 `li[data-video-vkey]`；详情从 `flashvars_*` 的 `mediaDefinitions` 数组（`JsExtractor.extractBalanced(..., '[', ']')` + 正则兜底）提取多档 HLS/MP4，排序 HLS 优先、高分辨率优先；目录支持 `/categories` 与 `/pornstars` |
+| `hohoj` | `HohojSitePlugin.kt` | `hohoj.tv`，媒体域 `cdn-1.ggjav.com` 与 `video-7.ggjav.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | `p` 分页，验证同源播放器及作品 ID 后读取 HLS 清单 |
+| `leakgallery` | `LeakGallerySitePlugin.kt` | `leakgallery.com`，媒体域 `cdn.leakgallery.com` | `None` | `Feed`, `Video`, `Search`, `Link` | 读取公开列表的首批视频、关键词与标签结果，从匹配作品记录的播放器标签提取 MP4 |
+| `javmenu` | `JavMenuSitePlugin.kt` | `javmenu.com`，主播放器使用 `*.cdn2020.com` HLS | 应用内安全验证 | `Feed`, `Video`, `Search`, `Link` | 分类 `/censored/filter` 等用 `page` 分页，关键词 `/search?wd=`，支持 `/zh` 链接。详情读取主播放器的 `data-m3u8`。验证会话限定于 JavMenu 主站 |
+| `cospie` | `CospieSitePlugin.kt` | `cospie.xyz` | 应用内年龄确认 | `Feed`, `Video`, `Search`, `Link` | 用户确认年龄后由站点发放会话。可授权 Raven 在 365 天内自动恢复本站访问，也可随时撤销。列表用 `page` 分页和 `q` 搜索，作品 `/watch/<id>` 使用匹配同一 ID 的站内 MP4 |
+| `asmrpleasure` | `AsmrPleasureSitePlugin.kt` | `asmrpleasure.com`、`api.asmrpleasure.com`，公开播放器 `shounen.xyz` | `None` | `Feed`, `Video`, `Link` | 免费视频 API 分页。校验详情访问标记后读取公开播放器声明的 HLS。界面归在 ASMR 分类，媒体类型为视频 |
 
 ### 3.2 漫画站点（`:sites:comic`，6 站）
 
@@ -179,7 +184,7 @@ flowchart LR
 
 > 连载漫画统一使用 `MediaKind.SERIAL_COMIC`，在站点切换器、媒体筛选与 `LibraryMediaFilter` 中单独成组。
 
-### 3.4 写真站点（`:sites:gallery`，6 站：前 5 站由 `WordPressPhotoEngine` 驱动，`coserslove` 独立 Astro 解析）
+### 3.4 写真站点（`:sites:gallery`，9 站）
 
 | `SiteId` | 实现类（`sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/`） | 主域名 & 媒体域 | 认证方式 | 暴露能力接口 | 核心解析与特殊协议要点 |
 |---|---|---|---|---|---|
@@ -189,6 +194,13 @@ flowchart LR
 | `galleryepic` | `GalleryEpicSitePlugin.kt` | `galleryepic.com`；媒体：`static.galleryepic.xyz` | `None` | `Feed`, `Gallery`, `Search`（**目录搜索**）, `Directory`, `Link` | Next.js 站点，`PhotoRouteScheme.GalleryEpicRoutes`（`/en/cosplays/N`、`/en/coser/<id>/N`、`/en/character/<id>`、`/en/parody/<id>`）；`SearchSource.isDirectorySearch = true`，搜索查 `/en/cosers/N?coserName=<q>`；详情用 `ImageExtractionSpec.NextJsRscUuidPayload` 从 RSC `"images":[...]` 抽出全部 UUID 拼为 `https://static.galleryepic.xyz/image/<uuid>`（绕过仅 12 张 HTML 预览限制）；`<dl><dt>/<dd>` 抽 Cosplayer/Character/Series/Contents；Coser 分页器严格限定前缀 `/en/coser/<id>/` |
 | `cosplaytele` | `CosplayteleSitePlugin.kt` | `cosplaytele.com`；媒体：`*.cossora.stream`（视频） | `None` | `Feed`, `Gallery`, `Video`（**双媒**）, `Search`, `MediaTransportHook`, `Link` | 标准 `WordPressPath`；`strictPrimaryContainer = true` 锁定 `div#gallery-1` 隔离底部 `.crp_related` 推荐缩略图；`blockquote` 解析 Cosplayer/Character/Series；内置 `CossoraAesProtocol` 扫描并解密 `https://cossora.stream/embed/<uuid>` AES-256-CBC 加密的 HLS 视频，通过 `GalleryDetail.embeddedVideos` 独立呈现，并通过 `VideoSource` + `MediaTransportHook`（补 `Referer: https://cossora.stream/`）在播放器中直接播放 |
 | `coserslove` | `CosersloveSitePlugin.kt`（配套 `CosersloveParser.kt`） | `coserslove.com`；媒体：`img.coserslove.com`（`.avif`） | `None`（支持 `CHALLENGE_VERIFICATION` 可见人工过检 C1） | `Feed`, `Gallery`, `Search`, `Directory`, `Link` | Astro SSR；`div.masonry-grid article.masonry-item` 列表卡与 `nav[aria-label=Pagination]` 分页；`/album/{uuid}` 严格按 `/pic/{albumUuid}/{imgUuid}/{variant}.{ext}` 隔离图页与相关推荐并解析 Astro props/DOM 高清变体；支持 `/search?q=` 与 `/cosers`、`/categories`、`/tags` 目录；遇 CF 挑战抛出 `Forbidden(isChallenge = true)` 唤醒应用内可见 WebView 人工安全验证通道，请求固定 `allowCookies = false` 避免账号 `CookieJar` 覆盖 `cf_clearance` |
+| `foamgirl` | `FoamGirlSitePlugin.kt` | `foamgirl.net`，媒体域 `cdn.foamgirl.net` | `None` | `Feed`, `Gallery`, `Link` | `/page/N` 归档与 `/<id>_<page>.html` 图集内分页，使用 `WordPressPhotoEngine` |
+| `xxcosplay` | `XxCosplaySitePlugin.kt` | `xxcosplay.com`，媒体域 `media.xxcosplay.com` | `None` | `Feed`, `Gallery`, `Search`, `Directory`, `Link` | `/albums/<slug>` 图集，按灯箱中的顺序读取图页，`/search?q=` 支持分页 |
+| `nudebird` | `NudeBirdSitePlugin.kt` | `nudebird.biz` | `None` | `Feed`, `Gallery`, `Search`, `Link` | `/latest-posts/` 和分类分页，WordPress 关键词搜索，图集按正文灯箱链接读取站内原图 |
+
+### 3.5 音声站点
+
+音声插件 `ASMR-100` 通过 `:sites:audio` 注册，使用原生音声播放链路。
 
 ---
 

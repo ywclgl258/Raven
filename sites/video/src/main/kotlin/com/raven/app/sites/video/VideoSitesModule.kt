@@ -6,7 +6,7 @@ import org.koin.dsl.bind
 import org.koin.dsl.module
 
 /**
- * Koin module registering all 7 video [SitePlugin] implementations via multi-binding.
+ * Koin module registering the video [SitePlugin] implementations via multi-binding.
  * Depends solely on injected `HttpClientAdapter` and `SiteSessionStore` from `:core:site-spi`.
  */
 val videoSitesModule: Module = module {
@@ -17,4 +17,9 @@ val videoSitesModule: Module = module {
     single { JableSitePlugin(http = get()) } bind SitePlugin::class
     single { RouvideoSitePlugin(http = get()) } bind SitePlugin::class
     single { PornhubSitePlugin(http = get()) } bind SitePlugin::class
+    single { HohojSitePlugin(get()) } bind SitePlugin::class
+    single { LeakGallerySitePlugin(get()) } bind SitePlugin::class
+    single { JavMenuSitePlugin(get()) } bind SitePlugin::class
+    single { CospieSitePlugin(get(), get()) } bind SitePlugin::class
+    single { AsmrPleasureSitePlugin(get()) } bind SitePlugin::class
 }

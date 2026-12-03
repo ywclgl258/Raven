@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="site_account_back">返回</string>
+    <string name="site_age_confirmation_title">%1$s · 年龄确认</string>
+    <string name="site_age_confirmation_disclosure">此站点包含仅面向成年人的内容。继续即表示你已满 18 岁，并确认你所在地的法律允许你观看此类内容。</string>
+    <string name="site_age_confirmation_accept">我已满 18 岁，进入</string>
+    <string name="site_age_confirmation_cancel">取消</string>
+    <string name="site_age_confirmation_required">待确认年龄</string>
+    <string name="site_age_confirmation_confirmed">年龄已确认</string>
+    <string name="site_age_confirmation_complete_message">返回后可刷新站点内容。</string>
+    <string name="site_age_confirmation_retry_message">未能更新年龄确认状态，请重试。</string>
+    <string name="site_age_confirmation_automatic">自动确认年龄</string>
+    <string name="site_age_confirmation_automatic_description">授权 Raven 在 365 天内自动复用你对本站年龄和访问条件的确认。可随时关闭。</string>
+    <string name="settings_site_access_title">管理站点访问</string>
+    <string name="settings_site_access_subtitle">管理各站点的登录或年龄确认</string>
+    <string name="settings_site_access_status">%1$d / %2$d 已登录或确认</string>
+</resources>

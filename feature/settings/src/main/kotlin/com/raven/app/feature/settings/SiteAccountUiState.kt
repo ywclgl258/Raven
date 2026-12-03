@@ -21,12 +21,13 @@ data class SiteAccountUiState(
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null,
     val successMessage: String? = null,
+    val ageConfirmationFailed: Boolean = false,
 ) {
     val supportsCredentialForm: Boolean
         get() = authMode is AuthMode.FormCredentials ||
             authMode is AuthMode.JwtBearer ||
             // WebView-first sites may still expose a working credential fast path (e.g. Hanime1).
-            credentialFallbackSupported
+            (authMode != AuthMode.AgeConfirmation && credentialFallbackSupported)
 
     val supportsWebViewLogin: Boolean
         get() = authMode is AuthMode.WebViewCookie

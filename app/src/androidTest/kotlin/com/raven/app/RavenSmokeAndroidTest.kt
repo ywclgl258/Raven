@@ -3,6 +3,7 @@ package com.raven.app
 import android.Manifest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
@@ -14,6 +15,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.raven.app.core.database.repository.HistoryRepository
@@ -91,18 +95,38 @@ class RavenSmokeAndroidTest {
         waitForTag("site_switcher_sheet")
         composeRule.onNodeWithTag("site_switcher_content").assertIsDisplayed()
 
-        // Verify all 3 media groups render (VIDEO / COMIC / PHOTO)
-        composeRule.onNodeWithText("视频").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("site_tile_r34v").performScrollTo().assertIsDisplayed()
+        val categoryBar = composeRule.onNodeWithTag("site_switcher_categories")
+        fun selectCategory(label: String) {
+            categoryBar.performScrollToNode(hasText(label))
+            composeRule.onNode(hasText(label) and hasAnyAncestor(hasTestTag("site_switcher_categories")))
+                .performClick()
+        }
 
-        composeRule.onNodeWithText("漫画").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("site_tile_nhentai").performScrollTo().assertIsDisplayed()
+        selectCategory("AV")
+        composeRule.onNodeWithTag("site_tile_hohoj").assertIsDisplayed()
+        composeRule.onNodeWithTag("site_tile_javmenu").assertIsDisplayed()
+        val filter = composeRule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("site_switcher_filter")))
+        selectCategory("视频")
+        filter.performTextInput("LEAKGALLERY.COM")
+        composeRule.onNodeWithTag("site_tile_leakgallery").assertIsDisplayed()
+        filter.performTextReplacement("COSPIE.XYZ")
+        composeRule.onNodeWithTag("site_tile_cospie").assertIsDisplayed()
+        filter.performTextClearance()
+        selectCategory("ASMR")
+        composeRule.onNodeWithTag("site_tile_asmr100").assertIsDisplayed()
+        composeRule.onNodeWithTag("site_tile_asmrpleasure").assertIsDisplayed()
+        selectCategory("写真")
+        composeRule.onNodeWithTag("site_tile_4khd").assertIsDisplayed()
+        filter.performTextInput("FOAMGIRL.NET")
+        composeRule.onNodeWithTag("site_tile_foamgirl").assertIsDisplayed()
+        filter.performTextReplacement("NUDEBIRD.BIZ")
+        composeRule.onNodeWithTag("site_tile_nudebird").assertIsDisplayed()
+        filter.performTextReplacement("no-such-site")
+        composeRule.onNodeWithTag("site_switcher_no_results").assertIsDisplayed()
+        filter.performTextClearance()
 
-        composeRule.onNodeWithText("写真").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("site_tile_4khd").performScrollTo().assertIsDisplayed()
-
-        // Switch to comic site (nhentai) and verify sheet closes cleanly
-        composeRule.onNodeWithTag("site_tile_nhentai").performScrollTo().performClick()
+        selectCategory("漫画")
+        composeRule.onNodeWithTag("site_tile_nhentai").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000L) {
             composeRule.onAllNodesWithTag("site_switcher_sheet").fetchSemanticsNodes().isEmpty()
         }
@@ -111,7 +135,8 @@ class RavenSmokeAndroidTest {
         // Switch back to default video site (r34v) to keep state clean
         siteSwitcherPill().performClick()
         waitForTag("site_switcher_sheet")
-        composeRule.onNodeWithTag("site_tile_r34v").performScrollTo().performClick()
+        selectCategory("视频")
+        composeRule.onNodeWithTag("site_tile_r34v").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000L) {
             composeRule.onAllNodesWithTag("site_switcher_sheet").fetchSemanticsNodes().isEmpty()
         }

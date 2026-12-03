@@ -12,6 +12,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 STAGES = {"home", "search", "detail"}
+EXPECTED_SITE_COUNT = 34
 OUTCOMES = {"passed", "failed", "skipped"}
 INCONCLUSIVE_SKIP_REASONS = {"request-budget-exhausted", "challenge-verification-required"}
 SITE_ID = re.compile(r"[a-z0-9]{1,32}")
@@ -20,8 +21,8 @@ EXCEPTION = re.compile(r"[A-Za-z][A-Za-z0-9]{0,39}")
 
 def read_report(path):
     rows = json.loads(path.read_text(encoding="utf-8"))["sites"]
-    if not isinstance(rows, list) or len(rows) != 26:
-        raise ValueError("Expected one result for each of the 26 live sites")
+    if not isinstance(rows, list) or len(rows) != EXPECTED_SITE_COUNT:
+        raise ValueError(f"Expected one result for each of the {EXPECTED_SITE_COUNT} live sites")
     sites = {}
     for row in rows:
         site = row["siteId"]

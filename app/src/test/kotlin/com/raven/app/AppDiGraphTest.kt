@@ -89,11 +89,12 @@ class AppDiGraphTest {
         val registry = buildSiteKoinRegistry()
         val orderedIds = registry.allPlugins().map { it.id }
 
-        assertEquals(26, registry.size)
+        assertEquals(orderedIds.size, registry.size)
         assertEquals(SiteId.ALL_LIVE, orderedIds)
         assertEquals(SiteId.HANIME1, orderedIds.first())
         assertEquals(SiteId.ASMR100, orderedIds.last())
         assertEquals(orderedIds.size, orderedIds.toSet().size)
+        assertEquals(orderedIds, registry.allDescriptors().map { it.id })
 
         assertEquals(
             SiteId.VIDEO_SITES,

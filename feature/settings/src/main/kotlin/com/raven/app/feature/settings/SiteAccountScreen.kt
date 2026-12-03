@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -41,13 +42,17 @@ internal fun AccountToolbar(
     site: SiteDescriptor?,
 ) {
     RavenTopBar(
-        title = site?.let { "${it.displayName} 账号" } ?: "站点账号",
+        title = if (site != null && uiState.authMode == AuthMode.AgeConfirmation) {
+            stringResource(R.string.site_age_confirmation_title, site.displayName)
+        } else {
+            site?.let { "${it.displayName} 账号" } ?: "站点账号"
+        },
         subtitle = site?.defaultHost ?: uiState.siteId.value,
         navigationIcon = {
             RavenIconButton(
                 onClick = navigator::navigateBack,
                 modifier = Modifier.testTag("site_account_back_button"),
-                contentDescription = "返回",
+                contentDescription = stringResource(R.string.site_account_back),
             ) {
                 Icon(
                     imageVector = RavenIcons.AutoMirrored.ArrowBack,
@@ -84,6 +89,8 @@ fun SiteAccountScreen(
         onCookieInputChange = viewModel::updateCookieInput,
         onImportCookies = { viewModel.importManualCookies() },
         onLogout = viewModel::logout,
+        onConfirmAge = viewModel::confirmAge,
+        onAutomaticAgeConfirmationChange = viewModel::setAutomaticAgeConfirmation,
         modifier = modifier,
     )
 }
@@ -98,7 +105,61 @@ fun SiteAccountScreenContent(
     onCookieInputChange: (String) -> Unit,
     onImportCookies: () -> Unit,
     onLogout: () -> Unit,
+    onConfirmAge: () -> Unit,
     modifier: Modifier = Modifier,
+    onAutomaticAgeConfirmationChange: (Boolean) -> Unit = {},
+) {
+    val colors = LocalRavenColors.current
+    val site = uiState.site
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+            .testTag("site_account_screen"),
+    ) {
+        AccountToolbar(colors, uiState, navigator, site)
+
+        when {
+            site == null || uiState.authMode == AuthMode.None -> UnavailableAccount(uiState, site)
+            uiState.authMode == AuthMode.AgeConfirmation -> SiteAgeConfirmationContent(
+                isConfirmed = uiState.authState.isAuthenticated,
+                isLoading = uiState.isLoading || uiState.isSubmitting,
+                hasError = uiState.ageConfirmationFailed,
+                automaticConfirmation = uiState.authState.automaticAgeConfirmation,
+                onAutomaticConfirmationChange = onAutomaticAgeConfirmationChange,
+                onConfirm = onConfirmAge,
+                onBack = navigator::navigateBack,
+                modifier = Modifier.weight(1f),
+            )
+            else -> SiteAccountSignInContent(
+                uiState = uiState,
+                site = site,
+                navigator = navigator,
+                onUsernameChange = onUsernameChange,
+                onPasswordChange = onPasswordChange,
+                onLogin = onLogin,
+                onCookieInputChange = onCookieInputChange,
+                onImportCookies = onImportCookies,
+                onLogout = onLogout,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SiteAccountSignInContent(
+    uiState: SiteAccountUiState,
+    site: SiteDescriptor,
+    navigator: SettingsNavigator,
+    onUsernameChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onLogin: () -> Unit,
+    onCookieInputChange: (String) -> Unit,
+    onImportCookies: () -> Unit,
+    onLogout: () -> Unit,
+    modifier: Modifier,
 ) {
     val colors = LocalRavenColors.current
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
@@ -107,7 +168,6 @@ fun SiteAccountScreenContent(
     val onImport = { dialog = AccountDialog.COOKIES }
     val onAskLogout = { dialog = AccountDialog.LOGOUT }
     val onDismiss = { dialog = null }
-
 
     LaunchedEffect(uiState.successMessage, uiState.isSubmitting) {
         if (!uiState.isSubmitting && !uiState.successMessage.isNullOrBlank()) {
@@ -118,53 +178,34 @@ fun SiteAccountScreenContent(
     // Apply FLAG_SECURE whenever sensitive credentials or cookie import inputs are on screen.
     SecureWindowEffect(enabled = uiState.supportsCredentialForm || dialog == AccountDialog.COOKIES)
 
-    val site = uiState.site
     val authModeLabel = authModeLabels.getValue(uiState.authMode::class)
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.canvas)
-            .testTag("site_account_screen"),
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = modifier.fillMaxWidth(),
     ) {
-        AccountToolbar(colors, uiState, navigator, site)
-
-        if (site == null || uiState.authMode == AuthMode.None) {
-            UnavailableAccount(uiState, site)
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) {
-                accountStatus(colors, uiState, site, authModeLabel)
-                accountFeedback(uiState)
-
-                accountSignInOptions(
-                    colors,
-                    uiState,
-                    navigator,
-                    onUsernameChange,
-                    onPasswordChange,
-                    onLogin,
-                    site,
-                    passwordVisible,
-                    onTogglePassword,
-                    onImport,
-                )
-
-                accountSessionControls(uiState, site, onAskLogout)
-            }
-        }
+        accountStatus(colors, uiState, site, authModeLabel)
+        accountFeedback(uiState)
+        accountSignInOptions(
+            colors,
+            uiState,
+            navigator,
+            onUsernameChange,
+            onPasswordChange,
+            onLogin,
+            site,
+            passwordVisible,
+            onTogglePassword,
+            onImport,
+        )
+        accountSessionControls(uiState, site, onAskLogout)
     }
 
-    if (dialog == AccountDialog.COOKIES && uiState.supportsCookieImport && site != null) {
+    if (dialog == AccountDialog.COOKIES && uiState.supportsCookieImport) {
         AccountCookieImport(uiState, onCookieInputChange, onImportCookies, site, onDismiss)
     }
 
-    if (dialog == AccountDialog.LOGOUT && site != null) {
+    if (dialog == AccountDialog.LOGOUT) {
         ConfirmAccountLogout(uiState, onLogout, site, onDismiss)
     }
 }

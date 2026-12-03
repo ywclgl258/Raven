@@ -4,34 +4,31 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 
-/**
- * Reusable compact adaptive site switcher content grouped by `VIDEO / COMIC / SERIAL_COMIC / PHOTO`
- * with a collapsible **常用站点 (Pinned)** section.
- *
- * When [dynamicSiteSorting] is `true` both the pinned section and the category groups are ordered
- * descending by local visit frequency. When it is `false` the pinned section preserves the stored
- * [pinnedSiteIds] manual order, the groups preserve registry order, and pinned tiles become
- * long-press draggable.
- */
 @Composable
 fun SiteSwitcherDrawerContent(
     sites: List<SiteDescriptor>,
@@ -54,71 +51,131 @@ fun SiteSwitcherDrawerContent(
     safeCoverMode: Boolean = false,
     onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
-    var pinnedExpanded by rememberSaveable { mutableStateOf(true) }
-    var siteFilterQuery by rememberSaveable { mutableStateOf("") }
-    var dragOrder by remember(pinnedSiteIds) { mutableStateOf<List<SiteId>?>(null) }
-    val filter = siteFilterQuery.trim()
-    val listing = rememberSiteListing(sites, pinnedSiteIds, startupDefaultSiteId, siteOpenCounts, dynamicSiteSorting, filter, dragOrder)
+    var selectedCategory by rememberSaveable { mutableStateOf(SiteSwitcherCategory.ALL) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val categories = remember(sites) {
+        SiteSwitcherCategory.entries.filter { category -> sites.any(category::includes) }
+    }
+    val category = selectedCategory.takeIf { categories.size > 2 && it in categories } ?: SiteSwitcherCategory.ALL
     val tiles = SiteTileOptions(
         activeSiteId, startupDefaultSiteId, remember(pinnedSiteIds) { pinnedSiteIds.toSet() }, editPinsMode, startupSiteMode,
         authenticatedSiteIds, unhealthySiteIds, onSelectSite, onSelectStartupDefaultSite, onTogglePinSite,
     )
-    BoxWithConstraints(modifier = modifier.testTag("site_switcher_content")) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SiteSwitcherFilters(query, { query = it }, categories, category, { selectedCategory = it })
+        SiteSwitcherResults(
+            sites, pinnedSiteIds, siteOpenCounts, dynamicSiteSorting, category, query.trim(), tiles,
+            onReorderPinnedSites, Modifier.weight(1f),
+            management = { defaultName ->
+                SiteSwitcherManagement(
+                    defaultName, startupSiteMode, dynamicSiteSorting, pinnedSiteIds.size, safeCoverMode,
+                    onToggleStartupSiteMode, { onSelectStartupDefaultSite(null) },
+                    onDynamicSiteSortingChange, onToggleSafeCoverMode,
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun SiteSwitcherFilters(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    categories: List<SiteSwitcherCategory>,
+    category: SiteSwitcherCategory,
+    onCategoryChange: (SiteSwitcherCategory) -> Unit,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    Box(modifier = Modifier.fillMaxWidth().testTag("site_switcher_filter")) {
+        RavenSearchField(
+            query = query,
+            onQueryChange = onQueryChange,
+            placeholder = stringResource(R.string.site_switcher_search_hint),
+            onClear = { onQueryChange("") },
+            onSearch = { keyboard?.hide() },
+        )
+    }
+    if (categories.size > 2) {
+        val labels = categories.associateWith { stringResource(it.title) }
+        RavenFilterChipRow(
+            items = categories,
+            selectedItem = category,
+            labelProvider = { labels.getValue(it) },
+            onItemSelected = onCategoryChange,
+            keyProvider = { it.name },
+            contentPadding = PaddingValues(horizontal = 2.dp),
+            modifier = Modifier.testTag("site_switcher_categories"),
+        )
+    }
+}
+
+@Composable
+private fun SiteSwitcherResults(
+    sites: List<SiteDescriptor>,
+    pinnedSiteIds: List<SiteId>,
+    siteOpenCounts: Map<SiteId, Int>,
+    dynamicSiteSorting: Boolean,
+    category: SiteSwitcherCategory,
+    query: String,
+    tiles: SiteTileOptions,
+    onReorderPinnedSites: (List<SiteId>) -> Unit,
+    modifier: Modifier,
+    management: @Composable (String?) -> Unit,
+) {
+    var pinnedExpanded by rememberSaveable { mutableStateOf(true) }
+    var dragOrder by remember(pinnedSiteIds) { mutableStateOf<List<SiteId>?>(null) }
+    val showPins = category == SiteSwitcherCategory.ALL && query.isEmpty() && !tiles.startupSiteMode
+    val listing = rememberSiteListing(
+        sites, pinnedSiteIds, tiles.startupDefaultSiteId, siteOpenCounts, dynamicSiteSorting, category, query, showPins, dragOrder,
+    )
+    val listState = rememberLazyListState()
+    LaunchedEffect(category, query, tiles.editPinsMode, tiles.startupSiteMode) { listState.scrollToItem(0) }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().testTag("site_switcher_content")) {
         val columns = computeSiteSwitcherColumns(maxWidth.value.toInt())
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (sites.size > 12) SiteSwitcherFilter(siteFilterQuery) { siteFilterQuery = it }
-            StartupDefaultSiteActionBar(
-                startupDefaultSiteName = listing.defaultName, hasCustomStartupSite = startupDefaultSiteId != null,
-                startupSiteMode = startupSiteMode, onToggleMode = onToggleStartupSiteMode,
-                onResetDefault = { onSelectStartupDefaultSite(null) },
-            )
-            SiteOrderingModeRow(
-                dynamicSiteSorting = dynamicSiteSorting, pinnedCount = pinnedSiteIds.size,
-                onDynamicSiteSortingChange = onDynamicSiteSortingChange,
-            )
-            if (onToggleSafeCoverMode != null) SafeCoverModeSwitcherRow(safeCoverMode = safeCoverMode, onToggleSafeCoverMode = onToggleSafeCoverMode)
-            if (listing.pinned.isNotEmpty() || (filter.isEmpty() && editPinsMode)) {
-                PinnedSiteSection(
-                    listing.pinned, columns, tiles, pinnedExpanded, { pinnedExpanded = !pinnedExpanded },
-                    !dynamicSiteSorting && filter.isEmpty() && !startupSiteMode && listing.pinned.size > 1,
-                    onReorder = { order ->
-                        val ids = order.map { it.id }
-                        val next = SiteOrdering.applyVisibleReorder(
-                            storedIds = SiteOrdering.ensureAllPinned(pinnedSiteIds, ids),
-                            visibleIds = listing.pinned.map { it.id },
-                            reorderedVisibleIds = ids,
-                        )
-                        if (next != pinnedSiteIds) onReorderPinnedSites(next)
-                    },
-                    onDragOrderChanged = { dragOrder = it },
-                )
+            if (tiles.editPinsMode || tiles.startupSiteMode) {
+                item(key = "management", contentType = "management") { management(listing.defaultName) }
             }
-            if (listing.showEmpty) SiteSwitcherEmpty(filter)
-            listing.groups.forEach { SiteSwitcherGroupSection(it, columns, tiles) }
+            if (showPins && (listing.pinned.isNotEmpty() || tiles.editPinsMode)) {
+                item(key = "pinned", contentType = "pinned") {
+                    PinnedSiteSection(
+                        listing.pinned, columns, tiles, pinnedExpanded, { pinnedExpanded = !pinnedExpanded },
+                        reorderEnabled = !dynamicSiteSorting && listing.pinned.size > 1,
+                        onReorder = { order ->
+                            val ids = order.map { it.id }
+                            val updated = SiteOrdering.applyVisibleReorder(
+                                storedIds = SiteOrdering.ensureAllPinned(pinnedSiteIds, ids),
+                                visibleIds = listing.pinned.map { it.id },
+                                reorderedVisibleIds = ids,
+                            )
+                            if (updated != pinnedSiteIds) onReorderPinnedSites(updated)
+                        },
+                        onDragOrderChanged = { dragOrder = it },
+                    )
+                }
+            }
+            items(listing.groups, key = { it.category.name }, contentType = { "group" }) { group ->
+                SiteSwitcherGroupSection(group, columns, tiles, showHeading = category == SiteSwitcherCategory.ALL)
+            }
+            if (listing.groups.isEmpty()) {
+                item(key = "empty", contentType = "empty") { SiteSwitcherEmpty(query) }
+            }
         }
     }
 }
 
 @Composable
-private fun SiteSwitcherFilter(query: String, onChange: (String) -> Unit) {
-    Box(modifier = Modifier.fillMaxWidth().testTag("site_switcher_filter")) {
-        RavenSearchField(query = query, onQueryChange = onChange, placeholder = "搜索站点名称或域名", onClear = { onChange("") })
-    }
-}
-
-@Composable
-private fun SiteSwitcherEmpty(normalizedFilter: String) {
-    val colors = LocalRavenColors.current
+private fun SiteSwitcherEmpty(query: String) {
+    val message = if (query.isEmpty()) stringResource(R.string.site_switcher_no_sites)
+    else stringResource(R.string.site_switcher_no_matches, query)
     Text(
-        text = "没有匹配「$normalizedFilter」的站点",
+        text = message,
         style = MaterialTheme.typography.bodySmall,
-        color = colors.inkTertiary,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 8.dp)
-            .testTag("site_switcher_no_results"),
+        color = LocalRavenColors.current.inkTertiary,
+        modifier = Modifier.fillMaxWidth().testTag("site_switcher_no_results"),
     )
 }

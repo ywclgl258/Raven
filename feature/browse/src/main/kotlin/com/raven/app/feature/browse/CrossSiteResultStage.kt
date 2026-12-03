@@ -7,11 +7,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.res.stringResource
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -49,8 +51,15 @@ internal fun ColumnScope.CrossSiteResultStage(
             }
         }
         uiState.crossSiteMediaItems.isEmpty() && !hasAnyDirectoryJumps && allCrossFailed -> {
+            val needsAgeConfirmation = uiState.crossSiteBuckets.any {
+                it.status == CrossSiteStatus.AUTH_REQUIRED && it.site.hasCapability(SiteCapability.AGE_CONFIRMATION)
+            }
             RavenErrorState(
-                message = "所选站点请求失败或需要登录，请点击上方站点胶囊单独重试或登录后再搜",
+                message = if (needsAgeConfirmation) {
+                    stringResource(R.string.browse_cross_site_age_gate_message)
+                } else {
+                    "所选站点请求失败或需要登录，请点击上方站点胶囊单独重试或登录后再搜"
+                },
                 onRetry = onRetryAll,
             )
         }
