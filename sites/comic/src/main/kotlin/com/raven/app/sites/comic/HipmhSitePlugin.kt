@@ -347,8 +347,7 @@ class HipmhSitePlugin(
             params += "keyword=${encode(query)}"
         } else {
             when (val id = section?.trim()?.lowercase().orEmpty()) {
-                "popular" -> params += "sort=popular"
-                "weekly" -> params += "sort=popular"
+                "popular", "weekly" -> params += "sort=popular"
                 "new" -> params += "sort=latest"
                 "ongoing" -> {
                     params += "status=ongoing"
@@ -658,8 +657,10 @@ class HipmhSitePlugin(
         val mangaSlug: String = "",
     )
 
-    private fun sectionTitle(section: String?): String =
-        SECTIONS.firstOrNull { it.id.equals(section, ignoreCase = true) }?.title ?: "最近更新"
+    private fun sectionTitle(section: String?): String {
+        val channel = if (section.equals("weekly", ignoreCase = true)) "popular" else section
+        return SECTIONS.firstOrNull { it.id.equals(channel, ignoreCase = true) }?.title ?: "最近更新"
+    }
 
     private fun encode(raw: String): String = HtmlUrlCleaner.encodeQueryParam(raw)
 
@@ -684,9 +685,6 @@ class HipmhSitePlugin(
         internal val SECTIONS: List<SiteSectionSpec> = listOf(
             SiteSectionSpec("latest", "最近更新", defaultSort = FeedSort.NEWEST),
             SiteSectionSpec("popular", "人氣", defaultSort = FeedSort.POPULAR),
-            // The "weekly" entry degrades to sort=popular upstream; advertising TRENDING would
-            // promise a ranking the API never returns.
-            SiteSectionSpec("weekly", "本週熱門", defaultSort = FeedSort.POPULAR),
             SiteSectionSpec("new", "最新上架", defaultSort = FeedSort.NEWEST),
             SiteSectionSpec("ongoing", "連載中"),
             SiteSectionSpec("completed", "已完結"),

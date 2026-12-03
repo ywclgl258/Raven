@@ -22,6 +22,10 @@ internal class SiteFeedRequests(
     val mediaKind: MediaKind? = route.mediaKind
         ?.let { name -> MediaKind.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
     private val filters = AdvancedSearchFilters(includeTags = route.includeTags.map(String::trim).filter(String::isNotEmpty))
+    private val sections = plugin?.descriptor?.sections.orEmpty()
+    val section = sections.firstOrNull { !it.isDirectory && it.id == route.section }
+        ?: sections.firstOrNull { !it.isDirectory && !route.category.isNullOrBlank() && it.category == route.category }
+    val requiresAuth = plugin?.authProvider?.requiresAuthGate == true || section?.requiresAuth == true
 
     fun build(
         sort: FeedSort,
@@ -29,10 +33,6 @@ internal class SiteFeedRequests(
         page: Int,
         cursor: String?,
     ): FeedRequest {
-        val matchedSection = plugin?.descriptor?.sections?.firstOrNull { spec ->
-            (!route.section.isNullOrBlank() && spec.id == route.section) ||
-                (!route.category.isNullOrBlank() && spec.category == route.category)
-        }
         return FeedRequest(
             siteId = siteId ?: SiteId.of("unknown"),
             section = route.section,
@@ -43,7 +43,7 @@ internal class SiteFeedRequests(
             cursor = cursor,
             query = querySlug,
             scope = scope,
-            mediaKind = mediaKind ?: matchedSection?.mediaKind,
+            mediaKind = mediaKind ?: section?.mediaKind,
             advancedFilters = filters,
         )
     }

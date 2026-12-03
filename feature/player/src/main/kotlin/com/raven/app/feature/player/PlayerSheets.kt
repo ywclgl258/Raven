@@ -53,6 +53,7 @@ internal fun PlayerModalHost(
         is PlayerSheet.TagActions -> PlayerTagActionsDestination(viewModel, navigator, uiState, overlay, activeSheet)
         PlayerSheet.Download -> PlayerDownloadSheet(
             uiState = uiState,
+            hasVideoDownloadSource = uiState.url.isNotBlank() && viewModel.hasVideoDownloadSource(uiState.siteId),
             onDismiss = overlay::dismiss,
             onEnqueue = { stream, group ->
                 viewModel.enqueueDownload(stream, group)

@@ -10,11 +10,13 @@ import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteCapability
-import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
-import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.directorySections
+import com.raven.app.core.sitespi.feedSections
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -29,6 +31,7 @@ internal class ExploreFeedStateFlow(
     private val sites: BrowseSiteSelection,
     private val requests: ExploreFeedRequests,
     private val tagDictionary: TagDictionary,
+    private val sessionStore: SiteSessionStore?,
 ) {
     fun observe(
         settings: Flow<AppSettings>,
@@ -52,7 +55,7 @@ internal class ExploreFeedStateFlow(
                 shelves.observeShelfItemKeys(Shelf.WATCH_LATER_ID),
                 revision,
             ) { watches, readingMap, watchLater, rev ->
-                LocalContext(watches.associate { it.mediaId to it.progressFraction }, readingMap, watchLater, rev)
+                LocalContext(siteId, watches.associate { it.mediaId to it.progressFraction }, readingMap, watchLater, rev)
             }
         }
         return combine(settings, sites.visibility, loadKey, local, loadState, ::build)
@@ -70,9 +73,9 @@ internal class ExploreFeedStateFlow(
         }
         val plugin = registry.get(key.siteId)
         val descriptor = plugin?.descriptor
-        val declared = descriptor?.sections?.filterNot { it.isDirectory }.orEmpty()
+        val declared = plugin?.feedSections().orEmpty()
         val sections = settings.sortSectionsByUsage(key.siteId, declared) { it.id }
-        val directories = settings.sortSectionsByUsage(key.siteId, directorySections(plugin)) { it.id }
+        val directories = settings.sortSectionsByUsage(key.siteId, plugin?.directorySections().orEmpty()) { it.id }
         val requestedSection = declared.firstOrNull { !key.filter.section.isNullOrBlank() && it.id == key.filter.section }
             ?: declared.firstOrNull()
         val sorts = requests.supportedSorts(plugin, key.siteId, key.filter)
@@ -82,11 +85,9 @@ internal class ExploreFeedStateFlow(
         } else {
             declaredFilters
         }
-        val selectedSpec = sections.firstOrNull { spec ->
-            (!key.filter.section.isNullOrBlank() && spec.id == key.filter.section) ||
-                (!key.filter.category.isNullOrBlank() && spec.category == key.filter.category)
-        }
-        val aligned = network.loadedKey == key
+        val selectedSpec = requests.section(plugin, key.filter)
+        val aligned = network.loadedKey == key && key.authEpoch == sessionStore.browseEpoch(plugin)
+        val localAligned = local.siteId == key.siteId
         val advanced = key.filter.advancedFilters
         val items = if (aligned) {
             val visible = if (advanced.hasDateFilter) network.rawItems.filter { advanced.matchesPublishedDate(it) } else network.rawItems
@@ -112,8 +113,8 @@ internal class ExploreFeedStateFlow(
                 (declaredFilters.isEmpty() && descriptor?.hasCapability(SiteCapability.ADVANCED_SEARCH) == true),
             effectiveMediaKind = selectedSpec?.mediaKind ?: descriptor?.primaryKind ?: MediaKind.VIDEO,
             items = items,
-            watchProgressMap = local.watchProgressMap,
-            readingProgressMap = local.readingProgressMap,
+            watchProgressMap = if (localAligned) local.watchProgressMap else emptyMap(),
+            readingProgressMap = if (localAligned) local.readingProgressMap else emptyMap(),
             watchLaterKeys = local.watchLaterKeys,
             isLoading = !aligned || network.isLoading,
             isRefreshing = aligned && network.isRefreshing,
@@ -128,13 +129,8 @@ internal class ExploreFeedStateFlow(
         )
     }
 
-    private fun directorySections(plugin: SitePlugin?): List<SiteSectionSpec> {
-        if (plugin == null) return emptyList()
-        val fromSource = plugin.directorySource?.directorySections().orEmpty()
-        return fromSource.ifEmpty { plugin.descriptor.sections.filter { it.isDirectory } }
-    }
-
     private data class LocalContext(
+        val siteId: SiteId,
         val watchProgressMap: Map<String, Float>,
         val readingProgressMap: Map<String, Float>,
         val watchLaterKeys: Set<String>,

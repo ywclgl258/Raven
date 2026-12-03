@@ -64,7 +64,6 @@ import com.raven.app.core.database.entity.TimeBookmarkEntity
 import com.raven.app.core.database.entity.InboxDismissedEntity
 import com.raven.app.core.database.entity.UpdateInboxEntity
 import com.raven.app.core.database.entity.WatchProgressEntity
-import com.raven.app.core.model.Shelf
 
 @Database(
     entities = [
@@ -133,7 +132,7 @@ abstract class RavenDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME: String = "raven.db"
-        const val SCHEMA_VERSION: Int = 12
+        const val SCHEMA_VERSION: Int = 13
         const val DEFAULT_WATCH_LATER_NAME: String = "稍后看"
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -371,19 +370,9 @@ abstract class RavenDatabase : RoomDatabase() {
             }
         }
 
-        private val watchLaterSeedCallback = object : Callback() {
-            override fun onCreate(db: SupportSQLiteDatabase) {
-                super.onCreate(db)
-                LibrarySearchIndex.installTriggers(db)
-                val now = System.currentTimeMillis()
-                db.execSQL(
-                    """
-                    INSERT OR IGNORE INTO shelves
-                    (id, name, note, is_pinned, is_system, cover_composite_key, created_at, modified_at)
-                    VALUES (?, ?, '', 0, 1, NULL, ?, ?)
-                    """.trimIndent(),
-                    arrayOf<Any>(Shelf.WATCH_LATER_ID, DEFAULT_WATCH_LATER_NAME, now, now),
-                )
+        val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `download_items` ADD COLUMN `is_site_download` INTEGER")
             }
         }
 
@@ -407,6 +396,7 @@ abstract class RavenDatabase : RoomDatabase() {
                     MIGRATION_9_10,
                     MIGRATION_10_11,
                     MIGRATION_11_12,
+                    MIGRATION_12_13,
                 )
                 .addCallback(watchLaterSeedCallback)
                 .build()

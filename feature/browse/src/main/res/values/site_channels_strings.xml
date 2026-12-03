@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_site_channels">本站频道</string>
+    <string name="browse_site_all_channels">全部频道</string>
+    <string name="browse_site_feed_channels">内容频道</string>
+    <string name="browse_site_directory_channels">目录索引</string>
+    <string name="browse_site_search">搜索本站</string>
+    <string name="browse_site_quick_preferences">站点快捷偏好</string>
+    <string name="browse_site_back">返回</string>
+    <string name="browse_site_channel_sign_in">需登录</string>
+    <string name="browse_site_personal">我的本站</string>
+    <string name="browse_site_favorites">本站收藏</string>
+    <string name="browse_site_downloads">本站下载</string>
+    <string name="browse_download_methods">下载</string>
+    <string name="browse_native_video_methods">原站视频下载</string>
+    <string name="browse_native_video_select">选择作品，在视频下载面板查看可用清晰度</string>
+    <string name="browse_native_video_preferred">优先使用原站下载源，按偏好清晰度加入队列</string>
+    <string name="browse_native_original_images">原图下载</string>
+    <string name="browse_native_archives">原图与原站归档</string>
+    <string name="browse_native_gallery_select">选择图集，在作品的下载面板查看可用方式</string>
+    <string name="browse_native_audio_action">保存原站音轨</string>
+    <string name="browse_native_audio_files">选择音轨并保存到文件</string>
+    <string name="browse_native_audio_browse">打开音声列表，选择作品后保存音轨到文件</string>
+    <string name="browse_site_subscriptions">本站订阅</string>
+    <string name="browse_site_account">站点账号</string>
+    <string name="browse_site_tag_settings">登录与原站标签设置</string>
+    <string name="browse_site_see_all">查看全部</string>
+    <string name="browse_channel_login_title">「%1$s」需要登录</string>
+    <string name="browse_channel_login_message">登录 %1$s 后，返回即可查看此频道。</string>
+    <string name="browse_site_channels_missing_description">返回后可以选择其他站点。</string>
+    <string name="browse_site_channels_missing">站点不可用</string>
+</resources>

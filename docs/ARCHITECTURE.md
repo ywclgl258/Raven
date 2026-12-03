@@ -107,7 +107,7 @@ All four `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | Composable `SitePlugin` SPI, `SitePacingPolicy`, `HttpClientAdapter`, immutable `SiteRegistry`, pure-Kotlin `SiteKit` utilities | **LOCKED by Foundation Lead** |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `SessionVault`, `PrivacyLockStore`, `WebDavCredentialStore`, `LanSyncCrypto`, `BackupCodec` (`RVNBK02` export and legacy restore) | Core Infra Builder |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | Shared `RavenOkHttpPool` (8 primary clients: `page`/`api`/`image`/`media`/`probe`/`lan` + isolated `externalApi`/`externalDownload`), coroutine `HostPacer` (driven by `SitePacingPolicy`), `Ipv4FirstDns`, `SystemProxySelector`, `MediaRedirectCache`, encrypted `SiteCookieJar`, `SiteHttpClient`, single Coil3 `ImageLoader` | Core Infra Builder |
-| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 27 Room entities (schema v12), FTS4 library index, 15 repositories, `PrivateLibraryAccess`, and `SettingsDataStore` with incognito write guards | Core Infra Builder |
+| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 27 Room entities (schema v13), FTS4 library index, 15 repositories, `PrivateLibraryAccess`, and `SettingsDataStore` with incognito write guards | Core Infra Builder |
 | 7 | `:core:designsystem` | Android Lib + Compose | `com.raven.app.core.designsystem` | Raven Obsidian × Apple HIG × Netflix Cinema tokens (incl. AA `CrimsonFill`/`ErrorFill`/`InkTertiary`), V2 adaptive shell (`>= 1200dp` permanent Drawer + incognito `consumeWindowInsets`), `LocalSafeCoverMode` (Boss Key), `RavenFloatingToolbar`, `Modifier.ravenDragMultiSelect`, `extractAmbientCoverColor`, sheets & HUD | Design System Builder |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `StreamSelection`, 4-tier caches, `RouPngDataSource`, `GalleryPageRepository` (with in-memory incognito cache), JMComic unscrambler, `DownloadCoordinator`, `OfflineAutoCleanup` (`pinnedKeep` + `sourceRoot` + series retention), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 12 video plugins with JVM fixture tests | Video Sites Builder |
@@ -350,7 +350,7 @@ sealed interface RavenRoute {
 
 Replaces R34V's monolithic single-key `SharedPreferences` JSON blob (`personal_library_v1`) and 13 blocking `.commit()` calls with normalized **Room SQLite (`2.8.5`)** + **Preferences DataStore (`1.3.0`)**.
 
-### 6.1 Room Database (`RavenDatabase`, Schema v12, 27 Entities)
+### 6.1 Room Database (`RavenDatabase`, Schema v13, 27 Entities)
 
 | Table Name | Primary Key | Key Indices | Purpose |
 |---|---|---|---|
@@ -371,7 +371,7 @@ Replaces R34V's monolithic single-key `SharedPreferences` JSON blob (`personal_l
 | `inbox_dismissed` | `entry_key` | `(source_kind, source_id)` | Tombstones for inbox entries the user dismissed, so re-syncs never resurrect them |
 | `blocked_terms` | `(site_id, term)` | `(site_id)` | Legacy records retained for backup and restore |
 | `search_history` | `(site_id, query, scope)` | `(site_id, searched_at DESC)` | Recent 30 searches per site |
-| `download_items` | `id` | `(status, priority DESC, updated_at DESC)`, `(site_id, media_id)` | Unified projection table for Video (Media3) & Gallery downloads (incl. `pinned_keep` protection flag) |
+| `download_items` | `id` | `(status, priority DESC, updated_at DESC)`, `(site_id, media_id)` | Unified projection table for Video (Media3) & Gallery downloads, including `pinned_keep` and the recorded video source type |
 | `playback_preferences` | `site_id` (`"*"` for global) | — | Per-site speed, long-press speed, seek step, sensitivity, quality |
 | `reader_preferences` | `(site_id, media_id)` (`""` for site default) | `(site_id)` | 3-tier reader config: mode, fit, crop, color filter/intensity, auto-trim, auto-scroll speed, spread offset/shift & solo wide pages, `tap_zone_preset`, `strip_page_gap_dp`, `smart_edge_background`, `auto_webtoon_detect` |
 | `browse_positions` | `position_key` | `(updated_at DESC)` | Last 32 cross-process scroll restoration anchors (`workId`, `throughPage`, `shelfId`) |
@@ -384,7 +384,7 @@ Replaces R34V's monolithic single-key `SharedPreferences` JSON blob (`personal_l
 
 All DAOs expose `Flow<List<T>>` / `Flow<T?>` so Compose screens react atomically with zero `revision++` hacks.
 
-`RavenDatabase.build()` explicitly installs one deterministic migration per schema step (`1 -> 2` through `10 -> 11`): `MIGRATION_1_2` creates `tag_translations` and `media_tag_cache`; `MIGRATION_2_3` adds shelf-item and inbox lookup indices; `MIGRATION_3_4` creates `media_likes`; `MIGRATION_4_5` adds `shelf_items.completion_changed_at` and creates `backup_restore_journal`; `MIGRATION_5_6` creates `series_follows`; `MIGRATION_6_7` adds reading-progress series columns and backfills `seriesId:chapterId`; `MIGRATION_7_8` creates `inbox_dismissed`; `MIGRATION_8_9` adds reader color-filter/auto-trim columns and builds `library_search_fts`; `MIGRATION_9_10` adds `smart_shelves.filter_json`, `time_bookmarks.end_position_ms`, `reader_preferences` auto-scroll/spread columns, `shelves.is_hidden`, `series_follows.auto_download`, `download_items.pinned_keep`, and creates `local_media_metadata`; `MIGRATION_10_11` adds smart cadence columns to `tag_subscriptions` (`last_checked_at`, `avg_update_interval_ms`, `next_check_after_ms`) and `series_follows` (`avg_update_interval_ms`, `next_check_after_ms`), adds `reader_preferences` ergonomics columns (`spread_page_shift`, `tap_zone_preset`, `strip_page_gap_dp`, `smart_edge_background`, `auto_webtoon_detect`), creates `series_skip_rules`, and rebuilds `library_search_fts` with `notindexed=sync_key` and 1-based `image_favorites` page indexing. Exported schemas `1.json` … `12.json` are present under `core/database/schemas/com.raven.app.core.database.RavenDatabase/`.
+`RavenDatabase.build()` registers a migration for each schema step from v1 through v13. Schema v12 tracks the first successful saved search for each site and updates the audio-progress search index. Schema v13 records the selected video download source so retry can recover it from Room. Exported schemas `1.json` … `13.json` are present under `core/database/schemas/com.raven.app.core.database.RavenDatabase/`. [Migration history](DATA_MEDIA_SECURITY.md#14-当前-schema-v13-与迁移链)
 
 ### 6.2 Preferences DataStore (`raven_settings.preferences_pb`)
 

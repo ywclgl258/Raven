@@ -61,7 +61,7 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 | | `:sites:audio` | 1 个音声站点插件，提供作品和音轨列表 |
 | **Core Engine** | `:core:media` | Media3 播放控制器、4 级缓存、`RouPngDataSource`、局域网投屏、图集页缓存与 JMComic 反混淆渲染、统一视频/图集下载引擎、存储迁移与去重扫描 |
 | | `:core:designsystem` | Dark Obsidian × Apple HIG × Netflix Cinema 令牌、等宽数字排版、`RavenAdaptiveScaffold`（支持 `>= 1200dp` Drawer）、影院/图集卡片、分组列表与底部表单 |
-| | `:core:database` | Room 27 表（Schema v12，含片库 FTS4 索引与片头跳过规则）、Preferences DataStore 与领域仓储 |
+| | `:core:database` | Room 27 表（Schema v13，含片库 FTS4 索引与片头跳过规则）、Preferences DataStore 与领域仓储 |
 | | `:core:network` | 共享 OkHttp 连接池、IPv4 优先 DNS、系统代理监听、`HostPacer` 协程限速、302 媒体重定向缓存、加密 CookieJar、单实例分站 Coil 3 `ImageLoader` |
 | | `:core:security` | `SessionVault`、`PrivacyLockStore`、`WebDavCredentialStore`、`BackupCodec` 与 `BackupValidator` |
 | **Pure JVM SPI** | `:core:site-spi` | 组合式 `SitePlugin` SPI、不可变 `SiteRegistry`、9 个站点协议工具（`Base62Packer`、`RouPngProtocol`、`CossoraAesProtocol`、`JmcomicStripMath`、`MirrorLeaseRouter` 等） |

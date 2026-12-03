@@ -1,4 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="player_dlna_cleartext_notice">DLNA 投屏使用未加密的 HTTP，局域网内的其他设备可能看到视频内容。</string>
+    <string name="audio_download_title">保存音频</string>
+    <string name="audio_download_choose_track">选择音轨，然后选择保存文件夹。</string>
+    <string name="audio_download_track">音轨</string>
+    <string name="audio_download_no_tracks">该作品没有可保存的音频文件。</string>
+    <string name="audio_download_saving">正在保存音频…</string>
+    <string name="audio_download_cancel">取消保存</string>
+    <string name="audio_download_saved">音频已保存。</string>
+    <string name="audio_download_source_unavailable">该音频文件已无法从站点获取。</string>
+    <string name="audio_download_failed">无法保存音频。请选择音轨重试。</string>
+    <string name="audio_download_cancelled">已取消保存音频。</string>
+    <string name="audio_download_picker_unavailable">无法打开 Android 文件夹选择器。</string>
+    <string name="player_video_download_title">下载离线视频</string>
+    <string name="player_video_download_already_offline">该视频已有离线版本，可下载其他清晰度</string>
+    <string name="player_video_download_choose_quality">选择要下载的视频清晰度</string>
+    <string name="player_video_download_group">下载分组（可选）</string>
+    <string name="player_video_download_preferred_quality">按默认偏好清晰度加入下载</string>
+    <string name="player_video_download_default_quality">默认清晰度</string>
+    <string name="player_video_download_site_files">站点文件下载</string>
+    <string name="player_video_download_playback_streams">播放流离线缓存</string>
+    <string name="player_video_download_unavailable">没有可用的视频下载来源</string>
 </resources>

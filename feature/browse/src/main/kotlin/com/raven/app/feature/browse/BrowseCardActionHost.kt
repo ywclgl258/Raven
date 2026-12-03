@@ -6,12 +6,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
+import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteDescriptor
 
 /**
  * Single-screen Apple HIG action sheet shown on long-press of any media card.
@@ -23,6 +26,8 @@ import com.raven.app.core.model.Shelf
 @Composable
 internal fun MediaCardActionAndShelfHost(
     targetItem: MediaItem?,
+    site: SiteDescriptor?,
+    navigator: BrowseNavigator,
     watchLaterKeys: Set<String>,
     shelves: List<ShelfWithSummary>,
     selectedShelfIds: Set<String>,
@@ -41,8 +46,7 @@ internal fun MediaCardActionAndShelfHost(
     var shelfPickerItem by remember { mutableStateOf<MediaItem?>(null) }
 
     if (targetItem != null) {
-        val downloadKind = resolveMediaCardDownloadKind(targetItem.kind)
-        val downloadState = downloadStateByKey[targetItem.compositeKey] ?: MediaCardDownloadState()
+        val download = mediaDownloadAction(targetItem, site, navigator, downloadStateByKey[targetItem.compositeKey], onDownload)
         MediaCardActionSheet(
             item = targetItem,
             isInWatchLater = targetItem.compositeKey in watchLaterKeys,
@@ -59,10 +63,10 @@ internal fun MediaCardActionAndShelfHost(
                 null
             },
             onToggleFavorite = onToggleFavorite?.let { toggle -> { toggle(targetItem) } },
-            onDownload = onDownload?.takeIf { downloadKind != null }?.let { enqueue -> { enqueue(targetItem) } },
-            downloadLabel = downloadKind?.actionLabel,
-            downloadSubtitle = downloadState.subtitleFor(downloadKind),
-            downloadIsActive = downloadState.isActive,
+            onDownload = download?.onClick,
+            downloadLabel = download?.title,
+            downloadSubtitle = download?.subtitle,
+            downloadIsActive = download?.isActive == true,
             onSearchSimilar = onSearchSimilar,
         )
     }
@@ -95,6 +99,44 @@ internal fun MediaCardActionAndShelfHost(
     }
 }
 
+private data class MediaDownloadAction(
+    val title: String,
+    val subtitle: String,
+    val isActive: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun mediaDownloadAction(
+    item: MediaItem,
+    site: SiteDescriptor?,
+    navigator: BrowseNavigator,
+    downloadState: MediaCardDownloadState?,
+    onEnqueue: ((MediaItem) -> Unit)?,
+): MediaDownloadAction? {
+    if (item.isDirectoryEntryItem()) return null
+    val source = site?.takeIf { it.id == item.siteId }
+    if (item.kind.isAudio && source?.hasCapability(SiteCapability.NATIVE_AUDIO_DOWNLOADS) == true) {
+        return MediaDownloadAction(
+            title = stringResource(R.string.browse_native_audio_action),
+            subtitle = stringResource(R.string.browse_native_audio_files),
+            onClick = {
+                navigator.openAudioWork(item.siteId, item.id, item.url, item.title, item.coverUrl, showDownloadOptions = true)
+            },
+        )
+    }
+    val kind = resolveMediaCardDownloadKind(item.kind) ?: return null
+    val enqueue = onEnqueue ?: return null
+    val state = downloadState ?: MediaCardDownloadState()
+    val prefersNativeVideo = kind == MediaCardDownloadKind.VIDEO && source?.hasCapability(SiteCapability.NATIVE_VIDEO_DOWNLOADS) == true
+    val subtitle = if (prefersNativeVideo && !state.isActive && !state.isCompleted) {
+        stringResource(R.string.browse_native_video_preferred)
+    } else {
+        state.subtitleFor(kind)
+    }
+    return MediaDownloadAction(kind.actionLabel, subtitle, state.isActive) { enqueue(item) }
+}
+
 internal val NOOP_CREATE_SHELF: (String, MediaItem) -> Unit = { _, _ -> }
 
 /** Resolved download affordance for a media card long-press action. */
@@ -103,12 +145,7 @@ enum class MediaCardDownloadKind(val actionLabel: String) {
     GALLERY("下载图集"),
 }
 
-/**
- * Whether the existing download APIs can service this [MediaKind]. Videos go through
- * [DownloadCoordinator.enqueueVideoWithPreferredQuality], everything else through
- * [DownloadCoordinator.enqueueGallery]; both are supported, so this returns non-null for all
- * current kinds. Returning null for an unknown future kind keeps the row hidden instead of failing.
- */
+/** Downloads that can be enqueued directly. Native audio files use their own file picker. */
 fun resolveMediaCardDownloadKind(kind: MediaKind): MediaCardDownloadKind? = when {
     kind.isVideo -> MediaCardDownloadKind.VIDEO
     kind.isGallery -> MediaCardDownloadKind.GALLERY

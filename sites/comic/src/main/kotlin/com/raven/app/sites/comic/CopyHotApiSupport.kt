@@ -7,6 +7,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -95,6 +96,8 @@ internal object CopyHotApiSupport {
         "zhiyu" to "治愈",
         "jiecao" to "节操",
     )
+
+    val CATALOG_SECTIONS: List<SiteSectionSpec> = buildCopyHotCatalogSections(THEMES)
 
     data class ComicMetadata(
         val authors: List<AuthorRef>,
@@ -303,16 +306,7 @@ internal object CopyHotApiSupport {
             val aId = a.safeString("path_word").ifBlank { aName }
             AuthorRef(id = aId, name = aName)
         }
-        val tags = buildList {
-            for (field in listOf("theme", "females", "males")) {
-                obj.safeArray(field).orEmpty().forEach { el ->
-                    val t = el as? JsonObject ?: return@forEach
-                    val tName = t.safeString("name").takeIf { it.isNotBlank() } ?: return@forEach
-                    val tSlug = t.safeString("path_word").ifBlank { tName }
-                    add(TagRef(slug = tSlug, label = HtmlUrlCleaner.cleanText(tName)))
-                }
-            }
-        }.distinctBy { it.slug }
+        val tags = parseComicTags(obj)
         val popular = obj.safeLong("popular")?.takeIf { it > 0 }
         val updated = obj.safeString("datetime_updated").takeIf { it.isNotBlank() }
         return MediaItem(
@@ -336,16 +330,7 @@ internal object CopyHotApiSupport {
             val aId = a.safeString("path_word").ifBlank { aName }
             AuthorRef(id = aId, name = HtmlUrlCleaner.cleanText(aName))
         }
-        val tags = buildList {
-            for (field in listOf("theme", "females", "males")) {
-                comic.safeArray(field).orEmpty().forEach { el ->
-                    val t = el as? JsonObject ?: return@forEach
-                    val label = t.safeString("name").takeIf { it.isNotBlank() } ?: return@forEach
-                    val slug = t.safeString("path_word").ifBlank { label }
-                    add(TagRef(slug = slug, label = HtmlUrlCleaner.cleanText(label)))
-                }
-            }
-        }.distinctBy { it.slug }
+        val tags = parseComicTags(comic)
 
         val statusLabel = comic.safeObject("status")?.safeString("display")?.takeIf { it.isNotBlank() }
         val regionLabel = comic.safeObject("region")?.safeString("display")?.takeIf { it.isNotBlank() }
@@ -383,6 +368,19 @@ internal object CopyHotApiSupport {
             categories = categories,
         )
     }
+
+    private val COMIC_TAG_FIELDS = listOf("theme", "females", "males")
+
+    private fun parseComicTags(comic: JsonObject): List<TagRef> = buildList {
+        for (field in COMIC_TAG_FIELDS) {
+            comic.safeArray(field).orEmpty().forEach { element ->
+                val tag = element as? JsonObject ?: return@forEach
+                val name = tag.safeString("name").takeIf { it.isNotBlank() } ?: return@forEach
+                val slug = tag.safeString("path_word").ifBlank { name }
+                add(TagRef(slug = slug, label = HtmlUrlCleaner.cleanText(name)))
+            }
+        }
+    }.distinctBy { it.slug }
 
     /**
      * Extracts chapter image URLs and restores real page order when the API provides

@@ -9,6 +9,7 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -25,6 +26,7 @@ internal class SearchSession(
     private val history: SearchHistoryRepository,
     private val privateLibrary: PrivateLibraryAccess?,
     private val sites: SearchSites,
+    sessionStore: SiteSessionStore?,
 ) {
     val input = MutableStateFlow(
         SearchInputState(
@@ -36,11 +38,12 @@ internal class SearchSession(
     private var generation = 0L
     private var submitJob: Job? = null
     val single = SingleSiteSearchRunner(
-        scope, dispatchers, registry, currentGeneration = { generation },
+        scope, dispatchers, registry, currentGeneration = { generation }, sessionStore = sessionStore,
     )
     val cross = CrossSiteSearchRunner(
         scope, dispatchers, registry, preferences,
         inputState = { input.value }, currentGeneration = { generation },
+        sessionStore = sessionStore,
     )
 
     fun cancelPending() {

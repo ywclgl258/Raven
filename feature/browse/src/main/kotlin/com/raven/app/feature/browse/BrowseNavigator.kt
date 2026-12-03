@@ -32,6 +32,7 @@ interface BrowseNavigator {
         url: String,
         title: String = "",
         coverUrl: String = "",
+        showDownloadOptions: Boolean = false,
     )
 
     fun openGallery(

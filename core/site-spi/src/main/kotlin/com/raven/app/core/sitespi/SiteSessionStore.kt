@@ -1,6 +1,7 @@
 package com.raven.app.core.sitespi
 
 import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Isolated non-account anti-bot challenge session (Strategy C1).
@@ -137,6 +138,9 @@ interface SiteSessionStore {
     /** Monotonically increasing per-site auth mutation counter (shared by EH/EX via [SiteId.accountId]). */
     fun authEpoch(siteId: SiteId): Long
 
+    /** Emits the current credential version and subsequent account mutations. */
+    fun authEpochFlow(siteId: SiteId): Flow<Long>
+
     /** True when [siteId] holds any cookie or bearer token, i.e. requests may be user-specific. */
     fun hasSession(siteId: SiteId): Boolean =
         getCookies(siteId).isNotEmpty() || !getBearerToken(siteId).isNullOrBlank()
@@ -152,149 +156,4 @@ interface SiteSessionStore {
 
     /** Lists all [SiteId]s that currently hold an active [ChallengeSession]. */
     fun listChallengeSiteIds(): Set<SiteId> = emptySet()
-}
-
-/**
- * Thread-safe pure-JVM implementation of [SiteSessionStore] for unit tests and offline fixtures.
- */
-class InMemorySiteSessionStore : SiteSessionStore {
-    private class SiteBucket {
-        val cookies = LinkedHashMap<String, String>()
-        var bearerToken: String? = null
-        var username: String? = null
-        val secrets = LinkedHashMap<String, String>()
-        var epoch: Long = 0L
-    }
-
-    private val lock = Any()
-    private val buckets = HashMap<SiteId, SiteBucket>()
-    private val challengeSessions = HashMap<SiteId, ChallengeSession>()
-
-    // All keys normalize to accountId so EH/EX share one bucket and one epoch, exactly like SessionVault.
-    private fun bucket(siteId: SiteId): SiteBucket = buckets.getOrPut(siteId.accountId) { SiteBucket() }
-
-    override fun getCookies(siteId: SiteId): Map<String, String> = synchronized(lock) {
-        buckets[siteId.accountId]?.cookies?.toMap().orEmpty()
-    }
-
-    override fun saveCookies(siteId: SiteId, cookies: Map<String, String>) {
-        synchronized(lock) {
-            if (cookies.isEmpty()) return
-            val b = bucket(siteId)
-            b.cookies.putAll(cookies)
-            b.epoch++
-        }
-    }
-
-    override fun removeCookies(siteId: SiteId, names: Set<String>) {
-        synchronized(lock) {
-            if (names.isEmpty()) return
-            val b = buckets[siteId.accountId] ?: return
-            var removedAny = false
-            for (name in names) {
-                if (b.cookies.remove(name) != null) removedAny = true
-            }
-            if (removedAny) b.epoch++
-        }
-    }
-
-    override fun getBearerToken(siteId: SiteId): String? = synchronized(lock) {
-        buckets[siteId.accountId]?.bearerToken
-    }
-
-    override fun saveBearerToken(siteId: SiteId, token: String, username: String?) {
-        synchronized(lock) {
-            val b = bucket(siteId)
-            b.bearerToken = token
-            if (username != null) b.username = username
-            b.epoch++
-        }
-    }
-
-    override fun getUsername(siteId: SiteId): String? = synchronized(lock) {
-        buckets[siteId.accountId]?.username
-    }
-
-    override fun saveUsername(siteId: SiteId, username: String?) {
-        synchronized(lock) {
-            val b = bucket(siteId)
-            b.username = username
-        }
-    }
-
-    override fun getSecret(siteId: SiteId, key: String): String? = synchronized(lock) {
-        buckets[siteId.accountId]?.secrets?.get(key)
-    }
-
-    override fun saveSecret(siteId: SiteId, key: String, value: String?) {
-        synchronized(lock) {
-            val b = bucket(siteId)
-            if (value == null) {
-                if (b.secrets.remove(key) != null) b.epoch++
-            } else {
-                b.secrets[key] = value
-                b.epoch++
-            }
-        }
-    }
-
-    override fun clearSite(siteId: SiteId) {
-        synchronized(lock) {
-            val b = bucket(siteId)
-            b.cookies.clear()
-            b.bearerToken = null
-            b.username = null
-            b.secrets.clear()
-            b.epoch++
-        }
-    }
-
-    override fun authEpoch(siteId: SiteId): Long = synchronized(lock) {
-        buckets[siteId.accountId]?.epoch ?: 0L
-    }
-
-    override fun getChallengeSession(siteId: SiteId): ChallengeSession? = synchronized(lock) {
-        challengeSessions[siteId]?.takeIf { it.isValid() }
-    }
-
-    override fun saveChallengeSession(siteId: SiteId, session: ChallengeSession) {
-        synchronized(lock) {
-            if (session.isValid()) {
-                challengeSessions[siteId] = session
-            } else {
-                challengeSessions.remove(siteId)
-            }
-        }
-    }
-
-    override fun clearChallengeSession(siteId: SiteId) {
-        synchronized(lock) {
-            challengeSessions.remove(siteId)
-        }
-    }
-
-    override fun listChallengeSiteIds(): Set<SiteId> = synchronized(lock) {
-        challengeSessions.filterValues { it.isValid() }.keys.toSet()
-    }
-
-    /**
-     * Single locked write: cookie summary + secrets refresh with NO epoch increment.
-     * The caller guarantees the summary is value-identical (expiry-only renewal).
-     */
-    override fun updateSessionSnapshotWithoutEpochBump(
-        siteId: SiteId,
-        cookies: Map<String, String>,
-        secrets: Map<String, String?>,
-    ) {
-        synchronized(lock) {
-            val b = bucket(siteId)
-            if (cookies != b.cookies) {
-                b.cookies.clear()
-                b.cookies.putAll(cookies)
-            }
-            for ((key, value) in secrets) {
-                if (value == null) b.secrets.remove(key) else b.secrets[key] = value
-            }
-        }
-    }
 }

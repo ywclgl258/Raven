@@ -88,27 +88,25 @@ class BaozimhSitePlugin(
 
     override val feedSource: FeedSource = object : FeedSource {
         override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-            val newest = runCatching {
-                loadFeed(FeedRequest(siteId = SiteId.BAOZIMH, section = "new", page = 1))
-            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-            val popular = loadFeed(FeedRequest(siteId = SiteId.BAOZIMH, section = "popular", page = 1))
-            val sections = buildList {
-                if (newest != null && newest.items.isNotEmpty()) {
-                    add(
-                        FeedSection(
-                            id = "new",
-                            title = "最新上架",
-                            items = newest.items,
-                            seeAllRequest = FeedRequest(siteId = SiteId.BAOZIMH, section = "new"),
-                        ),
-                    )
-                }
+            val newRequest = FeedRequest(siteId = SiteId.BAOZIMH, section = "new")
+            val newest = runCatching { loadFeed(newRequest) }
+                .onFailure { if (it is CancellationException) throw it }.getOrNull()
+            val popularRequest = FeedRequest(siteId = SiteId.BAOZIMH, section = "popular", sort = FeedSort.POPULAR)
+            val popular = loadFeed(popularRequest)
+            val newSection = newest?.takeIf { it.items.isNotEmpty() }?.let { page ->
+                FeedSection(
+                    id = "new",
+                    title = "最新上架",
+                    items = page.items,
+                    seeAllRequest = newRequest,
+                )
             }
             return HomeFeed(
                 siteId = SiteId.BAOZIMH,
                 heroItems = popular.items.take(6),
-                sections = sections,
+                sections = listOfNotNull(newSection),
                 primaryFeedPage = popular,
+                primaryFeedRequest = popularRequest,
             )
         }
 

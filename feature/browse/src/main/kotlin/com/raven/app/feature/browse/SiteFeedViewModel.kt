@@ -24,6 +24,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -71,6 +72,7 @@ class SiteFeedViewModel(
     favoriteRepository: FavoriteRepository? = null,
     downloadStateRepository: DownloadStateRepository? = null,
     downloadEnqueuer: BrowseDownloadEnqueuer? = null,
+    sessionStore: SiteSessionStore? = null,
 ) : ViewModel() {
     val siteId: SiteId? = runCatching { SiteId.of(route.siteId) }.getOrNull()
     val plugin: SitePlugin? = siteId?.let(siteRegistry::get)
@@ -85,6 +87,7 @@ class SiteFeedViewModel(
     private val loader = SiteFeedLoader(
         viewModelScope, dispatchers, siteId, plugin, requests, preferencesRepository, supportsLanguage,
         initialPage = (route.page ?: 1).coerceAtLeast(1), selectedSort = selectedSort,
+        sessionStore = sessionStore,
     )
     private val cards = BrowseCardController(
         viewModelScope, dispatchers.io, shelfRepository, favoriteRepository, downloadStateRepository, downloadEnqueuer,
@@ -101,16 +104,19 @@ class SiteFeedViewModel(
         .map { if (supportsLanguage && siteId != null) it.languageFor(siteId) else ComicLanguage.ALL }
         .distinctUntilChanged()
 
+    private val loadKey = combine(selectedSort, languageFlow, sessionStore.browseEpochFlow(plugin), ::SiteFeedKey)
+        .distinctUntilChanged()
+
     val uiState = SiteFeedStateFlow(route, siteId, plugin, scope, querySlug, canSubscribe, supportsLanguage, requests, tagDictionary)
         .observe(
-            preferencesRepository.settings, selectedSort, loader.state, historyRepository,
+            preferencesRepository.settings, loadKey, loader.state, historyRepository,
             shelfRepository, subscriptionRepository, tagDictionaryRepository,
         ).observeFeedRequests(
-            combine(selectedSort, languageFlow, ::Pair).distinctUntilChanged(),
+            loadKey,
             loader::loadIfNeeded, loader::stop,
         ).stateIn(
             viewModelScope,
-            SharingStarted.WhileSubscribed(5_000L),
+            SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
             SiteFeedUiState(site = plugin?.descriptor, title = route.title ?: plugin?.descriptor?.displayName ?: route.siteId),
         )
 

@@ -69,7 +69,7 @@ fun SiteQuickPrefsSheetHost(
 }
 
 /**
- * 轻量站点快捷偏好弹窗（原 `SiteFunctionsScreen` 降级版）：
+ * 轻量站点快捷偏好弹窗。
  * 语言筛选 / 默认阅读模式 / 标签翻译 / 按站点无痕 / 账号直达 / 镜像与访问状态 / 设为启动默认站点。
  */
 @OptIn(ExperimentalMaterial3Api::class)

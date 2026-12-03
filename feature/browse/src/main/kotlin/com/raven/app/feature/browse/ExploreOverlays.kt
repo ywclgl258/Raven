@@ -15,6 +15,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteId
 
 internal enum class ExploreSheetKind {
     NONE,
@@ -33,12 +34,12 @@ internal class ExploreOverlays(switcher: MutableState<Boolean>, sheet: MutableSt
 }
 
 @Composable
-internal fun rememberExploreOverlays(): ExploreOverlays {
+internal fun rememberExploreOverlays(siteId: SiteId?): ExploreOverlays {
     val switcher = rememberSaveable { mutableStateOf(false) }
-    val sheet = rememberSaveable(saver = enumStateSaver(ExploreSheetKind.entries)) {
+    val sheet = rememberSaveable(siteId?.value, saver = enumStateSaver(ExploreSheetKind.entries)) {
         mutableStateOf(ExploreSheetKind.NONE)
     }
-    return remember { ExploreOverlays(switcher, sheet) }
+    return remember(siteId) { ExploreOverlays(switcher, sheet) }
 }
 
 @Composable
@@ -77,13 +78,16 @@ internal fun ExploreMediaSheet(
     navigator: BrowseNavigator,
     overlays: ExploreOverlays,
 ) {
+    val target = overlays.actionTargetItem
     BrowseMediaSheet(
         media = media,
-        target = overlays.actionTargetItem,
+        target = target,
+        site = uiState.activeSite,
+        navigator = navigator,
         watchLaterKeys = uiState.watchLaterKeys,
         onDismiss = { overlays.actionTargetItem = null },
         onOpen = { navigator.openMedia(it) },
-        onSearchSimilar = { slug -> navigator.openSearch(initialQuery = slug, crossSite = false) },
+        onSearchSimilar = { slug -> navigator.openSearch(initialQuery = slug, sourceSiteId = target?.siteId) },
     )
 }
 

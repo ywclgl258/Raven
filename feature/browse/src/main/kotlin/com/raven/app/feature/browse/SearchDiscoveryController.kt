@@ -10,21 +10,27 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Discovery sidebar data with a 10-minute per-site cache that respects [PrivateLibraryVisibility].
- */
-data class SiteDiscoverySnapshot(
+internal data class SiteDiscoveryKey(val siteId: SiteId, val authEpoch: Long)
+
+internal data class SiteDiscoverySnapshot(
+    val key: SiteDiscoveryKey,
     val works: List<MediaItem> = emptyList(),
     val isLoading: Boolean = false,
     val fetchedAtMs: Long = 0L,
@@ -36,59 +42,66 @@ internal class SearchDiscoveryController(
     private val siteRegistry: SiteRegistry,
     private val activeSiteIdFlow: Flow<SiteId>,
     private val visibilityFlow: Flow<PrivateLibraryVisibility?> = flowOf(null),
+    private val sessionStore: SiteSessionStore? = null,
 ) {
-    private val cache = ConcurrentHashMap<SiteId, SiteDiscoverySnapshot>()
+    private val cache = HashMap<SiteDiscoveryKey, SiteDiscoverySnapshot>()
 
-    fun evictHiddenSites(policy: PrivateLibraryVisibility?) {
-        if (policy == null) return
-        val iterator = cache.keys.iterator()
-        while (iterator.hasNext()) {
-            val siteId = iterator.next()
-            if (!policy.allowsSite(siteId)) {
-                iterator.remove()
-            }
-        }
+    private data class Target(val key: SiteDiscoveryKey, val policy: PrivateLibraryVisibility?)
+
+    private val targets = combine(activeSiteIdFlow, visibilityFlow, ::Pair)
+        .flatMapLatest { (siteId, policy) ->
+            sessionStore.browseEpochFlow(siteRegistry.get(siteId))
+                .map { Target(SiteDiscoveryKey(siteId, it), policy) }
+        }.buffer(0).distinctUntilChanged()
+
+    internal fun cachedSiteIdsForTest(): Set<SiteId> = synchronized(cache) {
+        cache.keys.mapTo(HashSet()) { it.siteId }
     }
 
-    internal fun cachedSiteIdsForTest(): Set<SiteId> = cache.keys.toSet()
+    fun snapshotFor(siteId: SiteId, snapshot: SiteDiscoverySnapshot): SiteDiscoverySnapshot? =
+        snapshot.takeIf { it.key.siteId == siteId && it.key.isCurrent() }
 
-    val flow: Flow<SiteDiscoverySnapshot> = combine(
-        activeSiteIdFlow,
-        visibilityFlow,
-    ) { siteId, policy ->
-        evictHiddenSites(policy)
-        siteId to policy
-    }.distinctUntilChanged().flatMapLatest { (siteId, policy) ->
-        flow {
-            if (policy != null && !policy.allowsSite(siteId)) {
-                emit(SiteDiscoverySnapshot(works = emptyList(), isLoading = false))
-                return@flow
+    val flow: Flow<SiteDiscoverySnapshot> = channelFlow {
+        var load: Job? = null
+        targets.collect { (key, policy) ->
+            if (!key.isCurrent()) return@collect
+            // Publish the new site's or account's state even if the previous fetch is still unwinding.
+            load?.cancel()
+            val cached = cachedSnapshot(key, policy)
+            val plugin = siteRegistry.get(key.siteId)
+            when {
+                policy?.allowsSite(key.siteId) == false || plugin?.feedSource == null ->
+                    send(SiteDiscoverySnapshot(key))
+                cached != null && System.currentTimeMillis() - cached.fetchedAtMs < SearchViewModel.DISCOVERY_CACHE_TTL_MS ->
+                    send(cached)
+                else -> {
+                    send(SiteDiscoverySnapshot(key, works = cached?.works.orEmpty(), isLoading = true))
+                    load = launch { loadSnapshot(key, plugin)?.let { send(it) } }
+                }
             }
-            val now = System.currentTimeMillis()
-            val cached = cache[siteId]
-            if (cached != null && (now - cached.fetchedAtMs) < SearchViewModel.DISCOVERY_CACHE_TTL_MS) {
-                emit(cached)
-                return@flow
-            }
-            val plugin = siteRegistry.get(siteId)
-            if (plugin?.feedSource == null) {
-                emit(SiteDiscoverySnapshot(works = emptyList(), isLoading = false, fetchedAtMs = now))
-                return@flow
-            }
-            emit(SiteDiscoverySnapshot(works = cached?.works.orEmpty(), isLoading = true, fetchedAtMs = 0L))
-            val fetched = withContext(dispatchers.io) {
-                fetchWorks(plugin)
-            }
-            val snapshot = SiteDiscoverySnapshot(
-                works = fetched,
-                isLoading = false,
-                fetchedAtMs = System.currentTimeMillis(),
-            )
-            if (fetched.isNotEmpty() && policy?.allowsSite(siteId) != false) {
-                cache[siteId] = snapshot
-            }
-            emit(snapshot)
         }
+    }.buffer(0)
+
+    private fun SiteDiscoveryKey.isCurrent(): Boolean = authEpoch == sessionStore.browseEpoch(siteRegistry.get(siteId))
+
+    private fun cachedSnapshot(key: SiteDiscoveryKey, policy: PrivateLibraryVisibility?): SiteDiscoverySnapshot? =
+        synchronized(cache) {
+            cache.keys.removeAll { cached ->
+                (cached.siteId == key.siteId && cached != key) || policy?.allowsSite(cached.siteId) == false
+            }
+            cache[key]
+        }
+
+    private suspend fun loadSnapshot(key: SiteDiscoveryKey, plugin: SitePlugin): SiteDiscoverySnapshot? {
+        val works = withContext(dispatchers.io) { fetchWorks(plugin) }
+        if (!key.isCurrent()) return null
+        val snapshot = SiteDiscoverySnapshot(key, works = works, fetchedAtMs = System.currentTimeMillis())
+        val context = currentCoroutineContext()
+        synchronized(cache) {
+            context.ensureActive()
+            if (works.isNotEmpty()) cache[key] = snapshot
+        }
+        return snapshot
     }
 
     private suspend fun fetchWorks(plugin: SitePlugin): List<MediaItem> {

@@ -1,6 +1,7 @@
 package com.raven.app.core.media.download
 
 import com.raven.app.core.media.reader.GalleryStorageException
+import com.raven.app.core.media.reader.OriginalImageDownloadFailure
 import com.raven.app.core.model.DownloadErrorCategory
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.toDownloadErrorCategory
@@ -44,6 +45,13 @@ object DownloadErrorClassifier {
         stage: DownloadStage = DownloadStage.DOWNLOADING_PAGE,
         nowMs: Long = System.currentTimeMillis(),
     ): ClassifiedDownloadFailure {
+        // The original-image origin may already have charged for a failed request.
+        if (error is OriginalImageDownloadFailure) {
+            val cause = error.siteError
+            return classifySiteException(cause, cause.message.orEmpty(), nowMs)
+                .copy(retryable = false, retryAtEpochMs = null)
+        }
+
         val rawMessage = error.message?.trim().orEmpty()
 
         if (error is SiteException) {

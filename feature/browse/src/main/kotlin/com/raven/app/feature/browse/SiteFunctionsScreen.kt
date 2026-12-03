@@ -1,28 +1,43 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenGroupedDivider
+import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenSectionHeader
+import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
-private enum class SiteFunctionsSheetKind {
-    NONE,
-    LANGUAGE,
-    READER_MODE,
-}
-
-/**
- * `RavenRoute.SiteFunctions` 的路由兼容宿主：原整页「站点功能」已降级为轻量 [SiteQuickPrefsSheet]，
- * 旧入口（统计页站点行、外部深链）落到弹窗，关闭即返回上一页。
- */
 @Composable
 fun SiteFunctionsScreen(
     route: RavenRoute.SiteFunctions,
@@ -34,42 +49,156 @@ fun SiteFunctionsScreen(
     ),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val colors = LocalRavenColors.current
-
-    androidx.compose.runtime.LaunchedEffect(route.siteId) {
-        viewModel.refreshAuthState()
+    if (uiState.supportsAuth || uiState.requiresAuthGate) {
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshAuthState() }
     }
-
-    androidx.compose.runtime.LaunchedEffect(uiState.site) {
-        if (uiState.site == null) {
-            navigator.navigateBack()
+    var showPreferences by rememberSaveable(route.siteId) { mutableStateOf(false) }
+    SiteChannelsContent(uiState, navigator, { showPreferences = true }, modifier)
+    if (showPreferences) {
+        uiState.site?.id?.let { siteId ->
+            SiteQuickPrefsSheetHost(siteId, navigator, onDismiss = { showPreferences = false })
         }
     }
+}
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.canvas)
-            .testTag("site_functions_screen"),
-    )
+@Composable
+private fun SiteChannelsContent(
+    uiState: SiteFunctionsUiState,
+    navigator: BrowseNavigator,
+    onOpenPreferences: () -> Unit,
+    modifier: Modifier,
+) {
+    val site = uiState.site
+    Column(modifier.fillMaxSize().background(LocalRavenColors.current.canvas).testTag("site_functions_screen")) {
+        SiteChannelsTopBar(site?.id, site?.displayName, uiState.canSearch, navigator, onOpenPreferences)
+        if (site == null) {
+            RavenEmptyState(
+                title = stringResource(R.string.browse_site_channels_missing),
+                message = stringResource(R.string.browse_site_channels_missing_description),
+                actionLabel = stringResource(R.string.browse_site_back),
+                onActionClick = navigator::navigateBack,
+            )
+        } else {
+            SiteChannelList(site, uiState, navigator)
+        }
+    }
+}
 
-    val resolvedSiteId = uiState.site?.id ?: return
-    SiteQuickPrefsSheet(
-        uiState = uiState,
-        onActivateSite = viewModel::activateSite,
-        onSelectLanguage = viewModel::setComicLanguage,
-        onSelectReaderMode = viewModel::setReaderMode,
-        onToggleTranslateTags = viewModel::setTranslateTags,
-        onToggleSiteIncognito = viewModel::setSiteIncognito,
-        onSetStartupDefaultSite = viewModel::setStartupDefaultSite,
-        onOpenSiteAccount = {
-            navigator.navigateBack()
-            navigator.openSiteAccount(resolvedSiteId)
+@Composable
+private fun SiteChannelsTopBar(
+    siteId: SiteId?,
+    siteName: String?,
+    canSearch: Boolean,
+    navigator: BrowseNavigator,
+    onOpenPreferences: () -> Unit,
+) {
+    val ink = LocalRavenColors.current.inkPrimary
+    RavenTopBar(
+        title = siteName ?: stringResource(R.string.browse_site_channels),
+        subtitle = if (siteName != null) stringResource(R.string.browse_site_all_channels) else null,
+        navigationIcon = {
+            RavenIconButton(onClick = navigator::navigateBack, contentDescription = stringResource(R.string.browse_site_back)) {
+                Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = null, tint = ink)
+            }
         },
-        onOpenDiagnostics = {
-            navigator.navigateBack()
-            navigator.openNetworkDiagnostics(resolvedSiteId)
+        actions = {
+            if (siteId != null && canSearch) {
+                RavenIconButton(
+                    onClick = { navigator.openSearch(sourceSiteId = siteId) },
+                    contentDescription = stringResource(R.string.browse_site_search),
+                ) {
+                    Icon(RavenIcons.Outlined.Search, contentDescription = null, tint = ink)
+                }
+            }
+            if (siteId != null) {
+                RavenIconButton(
+                    onClick = onOpenPreferences,
+                    contentDescription = stringResource(R.string.browse_site_quick_preferences),
+                ) {
+                    Icon(RavenIcons.Outlined.Tune, contentDescription = null, tint = ink)
+                }
+            }
         },
-        onDismiss = navigator::navigateBack,
     )
+}
+
+@Composable
+private fun SiteChannelList(site: SiteDescriptor, uiState: SiteFunctionsUiState, navigator: BrowseNavigator) {
+    val siteId = site.id
+    val feedGroups = remember(uiState.feedSections) { uiState.feedSections.groupBy { it.groupTitle } }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("site_channel_list"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "site_downloads", contentType = "site_downloads") { SiteDownloadActions(site, uiState, navigator) }
+        feedGroups.forEach { (group, channels) ->
+            channelGroup("feeds:$group", R.string.browse_site_feed_channels, channels, uiState, group) {
+                navigator.openChannel(siteId, it)
+            }
+        }
+        channelGroup("directories", R.string.browse_site_directory_channels, uiState.directorySections, uiState) {
+            navigator.openChannel(siteId, it)
+        }
+        item(key = "site_personal", contentType = "personal") { SitePersonalActions(siteId, uiState, navigator) }
+    }
+}
+
+private fun LazyListScope.channelGroup(
+    key: String,
+    title: Int,
+    sections: List<SiteSectionSpec>,
+    uiState: SiteFunctionsUiState,
+    groupTitle: String? = null,
+    onOpen: (SiteSectionSpec) -> Unit,
+) {
+    if (sections.isEmpty()) return
+    item(key = key, contentType = "heading") {
+        RavenSectionHeader(title = groupTitle ?: stringResource(title))
+    }
+    items(sections, key = { it.channelKey }, contentType = { "channel" }) { section ->
+        val locked = !uiState.authState.isAuthenticated && (uiState.requiresAuthGate || section.requiresAuth)
+        RavenGroupedSection {
+            RavenGroupedRow(
+                title = section.title,
+                subtitle = section.subtitle.ifBlank { null },
+                value = if (locked) stringResource(R.string.browse_site_channel_sign_in) else null,
+                icon = section.channelIcon(locked),
+                showChevron = true,
+                onClick = { onOpen(section) },
+                modifier = Modifier.testTag("site_channel_${section.channelKey}"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SitePersonalActions(siteId: SiteId, uiState: SiteFunctionsUiState, navigator: BrowseNavigator) {
+    RavenGroupedSection(title = stringResource(R.string.browse_site_personal)) {
+        RavenGroupedRow(
+            title = stringResource(R.string.browse_site_favorites),
+            value = uiState.favoriteCount.takeIf { it > 0 }?.toString(),
+            icon = RavenIcons.Outlined.FavoriteBorder,
+            showChevron = true,
+            onClick = { navigator.openFavorites(siteId) },
+        )
+        RavenGroupedDivider(insetWithIcon = true)
+        RavenGroupedRow(
+            title = stringResource(R.string.browse_site_subscriptions),
+            value = uiState.subscriptionCount.takeIf { it > 0 }?.toString(),
+            icon = RavenIcons.Outlined.Notifications,
+            showChevron = true,
+            onClick = { navigator.openSubscriptions(siteId) },
+        )
+        if (uiState.supportsAuth) {
+            RavenGroupedDivider(insetWithIcon = true)
+            RavenGroupedRow(
+                title = stringResource(R.string.browse_site_account),
+                subtitle = uiState.site?.nativeTagSettingsUrl?.let { stringResource(R.string.browse_site_tag_settings) },
+                icon = RavenIcons.Outlined.ManageAccounts,
+                showChevron = true,
+                onClick = { navigator.openSiteAccount(siteId) },
+            )
+        }
+    }
 }

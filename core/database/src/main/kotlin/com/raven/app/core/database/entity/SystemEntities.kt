@@ -48,6 +48,7 @@ data class DownloadItemEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "pinned_keep", defaultValue = "0") val pinnedKeep: Boolean = false,
+    @ColumnInfo(name = "is_site_download") val isSiteDownload: Boolean? = null,
 )
 
 @Entity(

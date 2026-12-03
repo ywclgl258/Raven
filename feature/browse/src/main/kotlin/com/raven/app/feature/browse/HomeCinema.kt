@@ -36,6 +36,7 @@ import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteCapability
 
 /** 影院式视频首页：全出血 Hero 轮播、继续观看、Top 10 与横向片单货架。从 `HomeScreen.kt` 拆出，包名与 `testTag` 契约不变。 */
 
@@ -75,7 +76,7 @@ internal fun CinemaVideoHome(
         scrollTo = { if (motionReduced) listState.scrollToItem(it) else listState.animateScrollToItem(it) },
     ) { index, columns ->
         val headers = listOf(showSiteSwitchCard, uiState.restoredPosition != null,
-            uiState.continueWatching.isNotEmpty()).count { it }
+            uiState.continueWatching.isNotEmpty(), uiState.featuredSections.isNotEmpty()).count { it }
         2 + headers + uiState.sections.size + index / columns
     }
     Box(modifier = Modifier.fillMaxSize()) {
@@ -141,7 +142,7 @@ internal fun BoxScope.CinemaTopBar(
             }
         },
         actions = {
-            HomeTopBarActions(navigator, safeCoverMode, onToggleSafeCoverMode) { showQuickPrefsSheet.value = true }
+            HomeTopBarActions(activeSite, navigator, safeCoverMode, onToggleSafeCoverMode) { showQuickPrefsSheet.value = true }
         },
         modifier = Modifier.align(Alignment.TopCenter),
     )
@@ -149,6 +150,7 @@ internal fun BoxScope.CinemaTopBar(
 
 @Composable
 internal fun HomeTopBarActions(
+    site: SiteDescriptor,
     navigator: BrowseNavigator,
     safeCoverMode: Boolean,
     onToggleSafeCoverMode: (() -> Unit)?,
@@ -161,6 +163,7 @@ internal fun HomeTopBarActions(
             onToggle = onToggleSafeCoverMode,
         )
     }
+    AllSiteChannelsButton(site.id, navigator)
     RavenIconButton(
         onClick = onQuickPreferences,
         modifier = Modifier.testTag("home_site_functions_button"),
@@ -173,8 +176,9 @@ internal fun HomeTopBarActions(
             modifier = Modifier.size(22.dp),
         )
     }
+    if (!site.hasCapability(SiteCapability.SEARCH)) return
     RavenIconButton(
-        onClick = { navigator.openSearch() },
+        onClick = { navigator.openSearch(sourceSiteId = site.id) },
         modifier = Modifier.testTag("home_search_button"),
         contentDescription = "搜索",
     ) {

@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.media.download.GalleryDownloadQuality
 import com.raven.app.core.media.storage.DiskSidecarRecord
 import com.raven.app.core.media.storage.DuplicateBookCandidate
 import com.raven.app.core.media.storage.LocalLibraryImporter
@@ -13,6 +14,7 @@ import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
@@ -72,7 +74,6 @@ class GalleryPageRepository(
         storage = storageRootManager,
         json = json,
         requireAndroidImageDecoder = requireAndroidImageDecoder,
-        defaultLayout = ::downloadLayout,
         bookFolder = ::bookFolder,
         resolveReadingRoot = ::resolveReadingRoot,
         readDiskBook = ::readDiskBook,
@@ -96,6 +97,14 @@ class GalleryPageRepository(
         requireAndroidImageDecoder = requireAndroidImageDecoder,
         hostPacer = hostPacer,
         errorReporter = errorReporter,
+    )
+    private val pageDownloader = GalleryPageDownloader(
+        imageFetcher = imageFetcher,
+        readingCacheRoot = readingCacheBaseDir,
+        isIncognito = isIncognito,
+        requireAndroidImageDecoder = requireAndroidImageDecoder,
+        json = json,
+        rememberDownloadLink = ::rememberDownloadLink,
     )
 
     private fun readingCacheDir(siteId: SiteId): File =
@@ -153,7 +162,12 @@ class GalleryPageRepository(
     }
 
     /** Fast O(1) manifest & metadata offline check (avoids decoding every image on hot list paths). */
-    fun isDownloaded(siteId: SiteId, mediaId: String, sourceRoot: String = ""): Boolean {
+    fun isDownloaded(
+        siteId: SiteId,
+        mediaId: String,
+        sourceRoot: String = "",
+        quality: GalleryDownloadQuality? = null,
+    ): Boolean {
         if (siteId.isLocal) return localLibraryImporter.hasLocalComicManifest(mediaId)
         val layouts = if (sourceRoot.isBlank()) {
             storageRootManager.readableLayouts()
@@ -162,7 +176,8 @@ class GalleryPageRepository(
         }
         return layouts.any { layout ->
             val folder = runCatching { bookFolder(siteId, mediaId, layout) }.getOrNull() ?: return@any false
-            readDiskBook(folder, expectedSiteId = siteId, expectedMediaId = mediaId)?.hasCompleteManifest() == true
+            val book = readDiskBook(folder, expectedSiteId = siteId, expectedMediaId = mediaId) ?: return@any false
+            (quality == null || book.downloadQuality == quality) && book.hasCompleteManifest()
         }
     }
 
@@ -424,9 +439,11 @@ class GalleryPageRepository(
         if (!forceReload || offlineOnly) {
             val layout = storageRootManager.resolveSourceLayout(resolvedRoot)
             val bookDir = bookFolder(item.siteId, item.id, layout)
-            val downloadUrl = readLinksMap(bookDir)[pageIndex] ?: knownPageUrl
+            val pageIndexManifest = readPageIndex(bookDir, json)
+            val downloadUrl = pageIndexManifest.links[pageIndex] ?: knownPageUrl
             if (!downloadUrl.isNullOrBlank()) {
-                val saved = readSavedPage(bookDir, downloadUrl, expectedIndex = pageIndex, json = json)
+                val quality = GalleryDownloadQuality.fromValue(pageIndexManifest.downloadQuality)
+                val saved = readDownloadedPage(bookDir, downloadUrl, pageIndex, json, quality)
                 if (saved != null) {
                     saved.readOriginal(requireAndroidImageDecoder)?.let { return@withContext it }
                     if (offlineOnly) {
@@ -745,14 +762,42 @@ class GalleryPageRepository(
 
     // ---- Permanent Download Operations (used by GalleryDownloadEngine) ----
 
+    internal fun resolveNewDownloadQuality(item: MediaItem, requested: GalleryDownloadQuality?): GalleryDownloadQuality? {
+        if (siteRegistryProvider().get(item.siteId)?.descriptor?.hasCapability(SiteCapability.ORIGINAL_IMAGES) != true) {
+            require(requested == null) { "此站点不支持选择下载图页画质" }
+            return null
+        }
+        var quality = requested
+        var hasLegacyPages = false
+        for (layout in storageRootManager.readableLayouts()) {
+            val folder = bookFolder(item.siteId, item.id, layout)
+            val index = readPageIndex(folder, json)
+            val savedQuality = GalleryDownloadQuality.fromValue(index.downloadQuality)
+            quality = quality ?: savedQuality
+            check(savedQuality == null || savedQuality == quality) { DOWNLOAD_QUALITY_CONFLICT }
+            hasLegacyPages = hasLegacyPages || (savedQuality == null && hasSavedDownloadPages(folder, index))
+        }
+        check(quality == null || !hasLegacyPages) { DOWNLOAD_QUALITY_CONFLICT }
+        return quality
+    }
+
+    private fun hasSavedDownloadPages(folder: File, index: KnownPageLinks): Boolean =
+        index.links.isNotEmpty() || folder.listFiles()?.any { it.name.endsWith(".image") } == true
+
     suspend fun prepareDownload(
         item: MediaItem,
         layout: StorageLayout = downloadLayout(),
+        quality: GalleryDownloadQuality? = null,
     ): GalleryDetail = withContext(dispatchers.io) {
         val folder = bookFolder(item.siteId, item.id, layout)
+        val existing = readDiskBook(folder, expectedSiteId = item.siteId, expectedMediaId = item.id)
+        val index = existing?.pageIndex ?: readPageIndex(folder, json)
+        val savedQuality = GalleryDownloadQuality.fromValue(index.downloadQuality)
+        check(savedQuality == quality || (savedQuality == null && !hasSavedDownloadPages(folder, index))) {
+            DOWNLOAD_QUALITY_CONFLICT
+        }
         folder.listFiles().orEmpty().filter { it.name.endsWith(".part") }.forEach { it.delete() }
-        val existing = readDiskBook(folder, expectedSiteId = item.siteId, expectedMediaId = item.id)?.detail
-        val detail = existing ?: run {
+        val detail = existing?.detail ?: run {
             val plugin = siteRegistryProvider().require(item.siteId)
             val source = plugin.gallerySource
                 ?: throw SiteException.Unsupported("站点 ${item.siteId.value} 不支持图集下载", siteId = item.siteId)
@@ -761,6 +806,9 @@ class GalleryPageRepository(
         check(detail.pageCount in 1..MAX_PAGE_NUMBER) { "图集页数无效：${detail.pageCount}" }
         if (existing == null) {
             atomicWriteBytes(File(folder, "book.json"), json.encodeToString(GalleryDetail.serializer(), detail).toByteArray())
+        }
+        if (quality != null && savedQuality == null) {
+            writePageIndex(folder, index.copy(downloadQuality = quality.value), json)
         }
         if (layout.location == com.raven.app.core.model.StorageLocation.SHARED) {
             storageRootManager.noteSharedGallery("${item.siteId.value}/${folder.name}")
@@ -776,68 +824,17 @@ class GalleryPageRepository(
         pageIndex: Int,
         layout: StorageLayout = downloadLayout(),
         preferOriginal: Boolean = false,
+        quality: GalleryDownloadQuality? = null,
     ): Pair<GalleryPage, Long> = withContext(dispatchers.io) {
         val item = detail.item
-        val siteId = item.siteId
-        val folder = bookFolder(siteId, item.id, layout)
-        val plugin = siteRegistryProvider().require(siteId)
-        val gallerySource = plugin.gallerySource
-            ?: throw SiteException.Unsupported("站点 ${siteId.value} 不支持图集下载", siteId = siteId)
-
-        val existingLink = readLinksMap(folder)[pageIndex]
-            ?: detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl
-        if (!existingLink.isNullOrBlank()) {
-            val saved = readSavedPage(folder, existingLink, expectedIndex = pageIndex, json = json)
-            if (saved != null && saved.isValid(requireAndroidImageDecoder)) {
-                rememberDownloadLink(folder, saved.page)
-                return@withContext saved.page to saved.file.length()
-            }
-        }
-
-        // Reuse already-cached reading copy if valid (without creating a site cache dir in incognito).
-        val cacheDir = File(readingCacheBaseDir, siteId.value)
-        val cachedPage = existingLink?.takeIf { !isIncognito(siteId) && cacheDir.isDirectory }?.let {
-            readSavedPage(
-                folder = cacheDir,
-                pageUrl = it,
-                expectedIndex = pageIndex,
-                json = json,
-                preferOriginal = preferOriginal,
-            )
-        }?.takeIf { it.isValid(requireAndroidImageDecoder) }
-        val cachedBytes = cachedPage?.let { readBytesBounded(it.file, MAX_GALLERY_IMAGE_BYTES) }
-
-        val (finalPage, bytes) = if (cachedPage != null && cachedBytes != null) {
-            cachedPage.page to cachedBytes
-        } else {
-            val resolved = if (!existingLink.isNullOrBlank()) {
-                val inline = detail.pages.firstOrNull { it.index == pageIndex && it.imageUrl.isNotBlank() }
-                inline ?: gallerySource.resolvePageImage(existingLink, preferOriginal = preferOriginal, forceReload = false)
-            } else {
-                val loaded = gallerySource.loadGalleryPage(detail, pageIndex, forceReload = false)
-                if (loaded.imageUrl.isBlank()) {
-                    gallerySource.resolvePageImage(loaded.pageUrl, preferOriginal = preferOriginal, forceReload = false)
-                } else {
-                    loaded
-                }
-            }
-            check(resolved.index == pageIndex) { "原站返回了错误的图页编号（期望 $pageIndex，实际 ${resolved.index}）" }
-            imageFetcher.fetchAndUnscrambleWithReload(
-                siteId = siteId,
-                initialPage = resolved,
-                gallerySource = gallerySource,
-                imageUnscrambler = plugin.imageUnscrambler,
-                preferOriginal = preferOriginal,
-                refererHint = detail.item.extra["imageReferer"],
-            )
-        }
-
-        val canonicalPageUrl = existingLink ?: finalPage.pageUrl
-        val normalized = finalPage.copy(pageUrl = canonicalPageUrl)
-        val key = pageFileKey(normalized.pageUrl, normalized.index)
-        writeSavedPage(folder, key, normalized, bytes, json)
-        rememberDownloadLink(folder, normalized)
-        normalized to bytes.size.toLong()
+        pageDownloader.download(
+            detail = detail,
+            pageIndex = pageIndex,
+            folder = bookFolder(item.siteId, item.id, layout),
+            plugin = siteRegistryProvider().require(item.siteId),
+            preferOriginal = preferOriginal,
+            quality = quality,
+        )
     }
 
     suspend fun auditDownload(
@@ -850,14 +847,16 @@ class GalleryPageRepository(
         siteId: SiteId,
         mediaId: String,
         layout: StorageLayout = downloadLayout(),
-    ): GalleryAudit? = downloadAudit.auditWriteTarget(siteId, mediaId, layout)
+        quality: GalleryDownloadQuality? = null,
+    ): GalleryAudit? = downloadAudit.auditWriteTarget(siteId, mediaId, layout, quality)
 
     suspend fun commitDownload(
         siteId: SiteId,
         mediaId: String,
         layout: StorageLayout,
         requestedPages: Set<Int>,
-    ): GalleryAudit = downloadAudit.commit(siteId, mediaId, layout, requestedPages)
+        quality: GalleryDownloadQuality? = null,
+    ): GalleryAudit = downloadAudit.commit(siteId, mediaId, layout, requestedPages, quality)
 
     suspend fun removeDownload(
         siteId: SiteId,
@@ -912,15 +911,15 @@ class GalleryPageRepository(
     private fun readDiskBook(folder: File, expectedSiteId: SiteId? = null, expectedMediaId: String? = null): DiskBook? =
         readBookDisk(folder, expectedSiteId, expectedMediaId, json, requireAndroidImageDecoder)
 
-    private fun readLinksMap(folder: File): Map<Int, String> = readKnownLinks(folder, json)
+    private fun readLinksMap(folder: File): Map<Int, String> = readPageIndex(folder, json).links
 
     @Synchronized
     private fun rememberDownloadLink(folder: File, page: GalleryPage) = appendDownloadLink(folder, page, json)
 
     @Synchronized
     private fun mergeDownloadLinks(folder: File, added: Map<Int, String>) {
-        val links = KnownPageLinks(readKnownLinks(folder, json) + added)
-        atomicWriteBytes(File(folder, "links.json"), json.encodeToString(KnownPageLinks.serializer(), links).toByteArray())
+        val pageIndex = readPageIndex(folder, json)
+        writePageIndex(folder, pageIndex.copy(links = pageIndex.links + added), json)
     }
 
     @Synchronized
@@ -955,8 +954,8 @@ class GalleryPageRepository(
                 "complete   整本下载完成标记\n\n" +
                 "把整个文件夹放回 Raven/comics/<站点>/ 之下，应用重装后可自动识别恢复。"
 
-        internal fun pageFileKey(pageUrl: String, pageIndex: Int): String =
-            downloadPageFileKey(pageUrl, pageIndex)
+        internal fun pageFileKey(pageUrl: String, pageIndex: Int, quality: GalleryDownloadQuality? = null): String =
+            downloadPageFileKey(pageUrl, pageIndex, quality)
 
         internal fun <T> readJsonFile(
             file: File,

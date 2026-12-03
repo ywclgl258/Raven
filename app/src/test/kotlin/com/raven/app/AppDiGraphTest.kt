@@ -266,6 +266,7 @@ class AppDiGraphTest {
             RavenRoute.Favorites(siteId = SiteId.R34V.value),
             RavenRoute.History,
             RavenRoute.ImageFavorites,
+            RavenRoute.AudioWork(SiteId.ASMR100.value, "RJ100", "https://example.test/work/RJ100", showDownloadOptions = true),
             RavenRoute.Subscriptions(siteId = SiteId.IWARA.value),
             RavenRoute.GlobalInbox,
             RavenRoute.LocalLibrary,

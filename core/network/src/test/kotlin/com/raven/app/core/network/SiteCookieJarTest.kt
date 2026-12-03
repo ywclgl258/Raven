@@ -242,6 +242,7 @@ class SiteCookieJarTest {
             override fun saveSecret(siteId: SiteId, key: String, value: String?) {}
             override fun clearSite(siteId: SiteId) {}
             override fun authEpoch(siteId: SiteId): Long = 0L
+            override fun authEpochFlow(siteId: SiteId) = kotlinx.coroutines.flow.flowOf(0L)
         }
         val jar = ScopedJarRequests(SiteCookieJar(brokenStore, registry), brokenStore)
         val cookie = Cookie.Builder()

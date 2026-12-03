@@ -10,6 +10,9 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.directorySections
+import com.raven.app.core.sitespi.feedSections
+import com.raven.app.core.sitespi.featuredSections
 import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.gallerySitesModule
@@ -80,12 +83,22 @@ class SitePluginContractTest {
                 MediaKind.AUDIO -> assertNotNull("Missing videoSource for ${plugin.id}", plugin.videoSource)
             }
 
+            val feeds = plugin.feedSections()
+            val directories = plugin.directorySections()
+            val catalogue = feeds + directories
+            val featured = plugin.featuredSections()
+            assertTrue("No native content channel on ${plugin.id}", feeds.isNotEmpty())
+            assertTrue("Non-directory in directory channels on ${plugin.id}", directories.all { it.isDirectory })
+            assertTrue("Blank channel identity or label on ${plugin.id}", catalogue.none { it.id.isBlank() || it.title.isBlank() })
+            assertEquals("Duplicate channel on ${plugin.id}", catalogue.size, catalogue.map { it.isDirectory to it.id }.distinct().size)
+            assertTrue("Missing or unreachable home channels on ${plugin.id}", featured.isNotEmpty() && catalogue.containsAll(featured))
+            assertEquals(desc.featuredSectionIds, featured.take(desc.featuredSectionIds.size).map { it.id })
+
             if (desc.hasCapability(SiteCapability.FEED)) {
                 assertNotNull("FEED capability without feedSource on ${plugin.id}", plugin.feedSource)
             }
-            if (desc.hasCapability(SiteCapability.SEARCH)) {
-                assertNotNull("SEARCH capability without searchSource on ${plugin.id}", plugin.searchSource)
-            }
+            assertEquals("Search declaration differs from its implementation on ${plugin.id}",
+                plugin.searchSource != null, desc.hasCapability(SiteCapability.SEARCH))
             if (desc.hasCapability(SiteCapability.DIRECTORY)) {
                 assertNotNull("DIRECTORY capability without directorySource on ${plugin.id}", plugin.directorySource)
             }

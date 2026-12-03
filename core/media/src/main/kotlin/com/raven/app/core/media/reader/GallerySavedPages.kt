@@ -1,11 +1,16 @@
 package com.raven.app.core.media.reader
 
+import com.raven.app.core.media.download.GalleryDownloadQuality
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_BOOK_JSON_BYTES
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_GALLERY_IMAGE_BYTES
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_PAGE_NUMBER
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.readJsonFile
 import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SitePlugin
 import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -22,9 +27,11 @@ private data class SavedPageMeta(
 internal fun readingCacheKey(pageUrl: String, pageIndex: Int, preferOriginal: Boolean): String =
     StorageRootManager.sha256Hex("${pageUrl.substringBefore('?')}#$pageIndex|orig=$preferOriginal")
 
-/** The page index distinguishes pages whose URLs differ only in the query string. */
-internal fun downloadPageFileKey(pageUrl: String, pageIndex: Int): String =
-    StorageRootManager.sha256Hex("${pageUrl.substringBefore('?')}#$pageIndex")
+/** The index distinguishes query-only page URLs, and explicit downloads use a quality-specific key. */
+internal fun downloadPageFileKey(pageUrl: String, pageIndex: Int, quality: GalleryDownloadQuality? = null): String {
+    val base = "${pageUrl.substringBefore('?')}#$pageIndex"
+    return StorageRootManager.sha256Hex(if (quality == null) base else "$base|${quality.value}")
+}
 
 private fun legacyReadingCacheKey(pageUrl: String, preferOriginal: Boolean): String =
     StorageRootManager.sha256Hex("${pageUrl.substringBefore('?')}|orig=$preferOriginal")
@@ -60,6 +67,18 @@ internal fun readSavedPage(
     }
     null
 }.getOrNull()
+
+internal fun readDownloadedPage(
+    folder: File,
+    url: String,
+    index: Int,
+    json: Json,
+    quality: GalleryDownloadQuality?,
+): SavedPageFile? = if (quality == null) {
+    readSavedPage(folder, url, index, json)
+} else {
+    readSavedPageAt(folder, url, index, json, downloadPageFileKey(url, index, quality))
+}
 
 private fun readSavedPageAt(
     folder: File,
@@ -97,8 +116,10 @@ internal fun readStoredThumbnailPage(
     preferOriginal: Boolean,
     requireAndroidDecoder: Boolean,
 ): OriginalGalleryPage? {
-    val downloadUrl = readKnownLinks(bookDir, json)[pageIndex] ?: knownPageUrl
-    val downloaded = readSavedPage(bookDir, downloadUrl, pageIndex, json)?.readOriginal(requireAndroidDecoder)
+    val pageIndexManifest = readPageIndex(bookDir, json)
+    val downloadUrl = pageIndexManifest.links[pageIndex] ?: knownPageUrl
+    val quality = GalleryDownloadQuality.fromValue(pageIndexManifest.downloadQuality)
+    val downloaded = readDownloadedPage(bookDir, downloadUrl, pageIndex, json, quality)?.readOriginal(requireAndroidDecoder)
     if (downloaded != null || cacheDir == null) return downloaded
     return readSavedPage(cacheDir, knownPageUrl, pageIndex, json, preferOriginal)?.readOriginal(requireAndroidDecoder)
 }
@@ -127,5 +148,83 @@ internal fun finishedReadingCacheEntries(dir: File, urls: Set<String>, cutoffMs:
         }
         yield(File(dir, "$galleryKey.gallery.json"))
         if (!hasRecentPages) yield(linksFile)
+    }
+}
+
+internal class GalleryPageDownloader(
+    private val imageFetcher: GalleryImageFetcher,
+    private val readingCacheRoot: File,
+    private val isIncognito: (SiteId?) -> Boolean,
+    private val requireAndroidImageDecoder: Boolean,
+    private val json: Json,
+    private val rememberDownloadLink: (File, GalleryPage) -> Unit,
+) {
+    suspend fun download(
+        detail: GalleryDetail,
+        pageIndex: Int,
+        folder: File,
+        plugin: SitePlugin,
+        preferOriginal: Boolean,
+        quality: GalleryDownloadQuality?,
+    ): Pair<GalleryPage, Long> {
+        val item = detail.item
+        val siteId = item.siteId
+        val gallerySource = plugin.gallerySource
+            ?: throw SiteException.Unsupported("站点 ${siteId.value} 不支持图集下载", siteId = siteId)
+        val pageLinks = readPageIndex(folder, json)
+        check(quality == GalleryDownloadQuality.fromValue(pageLinks.downloadQuality)) { DOWNLOAD_QUALITY_CONFLICT }
+        val inline = detail.pages.firstOrNull { it.index == pageIndex }
+        val existingLink = pageLinks.links[pageIndex] ?: inline?.pageUrl
+        if (!existingLink.isNullOrBlank()) {
+            val saved = readDownloadedPage(folder, existingLink, pageIndex, json, quality)
+            if (saved != null && saved.isValid(requireAndroidImageDecoder)) {
+                rememberDownloadLink(folder, saved.page)
+                return saved.page to saved.file.length()
+            }
+        }
+
+        val requireOriginal = quality == GalleryDownloadQuality.ORIGINAL
+        val useOriginal = quality?.preferOriginal ?: preferOriginal
+        // A reader's original preference can cache standard bytes when the source falls back.
+        // An explicit download only reuses pages already saved for its quality.
+        val cachedPage = existingLink?.takeIf { quality == null && !isIncognito(siteId) }?.let { link ->
+            val cacheDir = File(readingCacheRoot, siteId.value)
+            if (!cacheDir.isDirectory) return@let null
+            readSavedPage(cacheDir, link, pageIndex, json, useOriginal)
+        }?.takeIf { it.isValid(requireAndroidImageDecoder) }
+        val cachedBytes = cachedPage?.let { readBoundedBytes(it.file, MAX_GALLERY_IMAGE_BYTES) }
+        val (finalPage, bytes) = if (cachedPage != null && cachedBytes != null) {
+            cachedPage.page to cachedBytes
+        } else {
+            val resolved = inline?.takeIf {
+                it.imageUrl.isNotBlank() && (!requireOriginal || !it.originalImageUrl.isNullOrBlank())
+            } ?: imageFetcher.resolveOnlineGalleryPage(
+                detail = detail,
+                pageIndex = pageIndex,
+                hintPageUrl = existingLink,
+                gallerySource = gallerySource,
+                preferOriginal = useOriginal,
+                forceReload = false,
+            )
+            imageFetcher.fetchAndUnscrambleWithReload(
+                siteId = siteId,
+                initialPage = resolved,
+                gallerySource = gallerySource,
+                imageUnscrambler = plugin.imageUnscrambler,
+                preferOriginal = useOriginal,
+                refererHint = item.extra["imageReferer"],
+                requireOriginal = requireOriginal,
+            )
+        }
+
+        val normalized = if (existingLink == null || existingLink == finalPage.pageUrl) {
+            finalPage
+        } else {
+            finalPage.copy(pageUrl = existingLink)
+        }
+        val key = GalleryPageRepository.pageFileKey(normalized.pageUrl, normalized.index, quality)
+        writeSavedPage(folder, key, normalized, bytes, json)
+        rememberDownloadLink(folder, normalized)
+        return normalized to bytes.size.toLong()
     }
 }

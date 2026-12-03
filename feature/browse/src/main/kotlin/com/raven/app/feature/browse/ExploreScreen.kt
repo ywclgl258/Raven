@@ -37,6 +37,7 @@ fun ExploreScreen(
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val recommendations by recommendationsViewModel.uiState.collectAsStateWithLifecycle()
+    val siteId = uiState.activeSite?.id
 
     ExploreScreenContent(
         uiState = uiState,
@@ -51,13 +52,13 @@ fun ExploreScreen(
         onReorderPinnedSites = viewModel::reorderPinnedSites,
         onSetDynamicSiteSorting = viewModel::setDynamicSiteSorting,
         onSelectStartupDefaultSite = viewModel::setStartupDefaultSiteId,
-        onSelectSection = viewModel::selectSection,
-        onSelectSort = viewModel::selectSort,
-        onSelectLanguage = viewModel::selectLanguage,
-        onClearFilters = viewModel::clearFilters,
-        onApplyAdvancedFilters = viewModel::applyAdvancedFilters,
-        onResetAdvancedFilters = viewModel::resetAdvancedFilters,
-        onApplyDateRange = viewModel::setDateRange,
+        onSelectSection = { viewModel.selectSection(it, siteId) },
+        onSelectSort = { viewModel.selectSort(it, siteId) },
+        onSelectLanguage = { viewModel.selectLanguage(it, siteId) },
+        onClearFilters = { viewModel.clearFilters(siteId) },
+        onApplyAdvancedFilters = { filters, language -> viewModel.applyAdvancedFilters(filters, language, siteId) },
+        onResetAdvancedFilters = { viewModel.resetAdvancedFilters(siteId) },
+        onApplyDateRange = { from, to -> viewModel.setDateRange(from, to, siteId) },
         onRefresh = viewModel::refresh,
         onLoadNextPage = viewModel::loadNextPage,
         onToggleWatchLater = viewModel::toggleWatchLater,

@@ -19,6 +19,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
 import java.util.zip.ZipFile
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -346,6 +347,8 @@ class GalleryDetailViewModelTest {
 
         // Open sheet & enter invalid range -> validation error blocks submit
         viewModel.openDownloadSheet()
+        assertFalse(viewModel.uiState.value.supportsOriginalDownloads)
+        viewModel.setDownloadPreferOriginal(true)
         viewModel.updateDownloadRangeInput("1, 15-20")
         assertNotNull(viewModel.uiState.value.downloadSheet.validationError)
         viewModel.confirmDownload()
@@ -360,6 +363,7 @@ class GalleryDetailViewModelTest {
         advanceUntilIdle()
         assertEquals(1, downloadGateway.calls.size)
         assertEquals(listOf(1, 3, 5, 6, 7, 8), downloadGateway.calls.single().selectedPages)
+        assertNull(downloadGateway.calls.single().preferOriginal)
         assertFalse(viewModel.uiState.value.downloadSheet.visible)
 
         // Whole book download -> selectedPages = null
@@ -369,6 +373,59 @@ class GalleryDetailViewModelTest {
         advanceUntilIdle()
         assertEquals(2, downloadGateway.calls.size)
         assertNull(downloadGateway.calls.last().selectedPages)
+    }
+
+    @Test
+    fun `download quality is per work and a failed submit keeps the selection`() = runTest(mainDispatcherRule.dispatcher) {
+        val gateway = FakeGalleryDownloadGateway()
+        val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+        val detail = sampleGalleryDetail(SiteId.EHENTAI, pageCount = 3)
+        var state = GalleryDetailUiState(
+            siteId = detail.item.siteId,
+            mediaId = detail.item.id,
+            url = detail.item.url,
+            siteDescriptor = sampleSiteDescriptor(SiteId.EHENTAI, capabilities = setOf(SiteCapability.ORIGINAL_IMAGES)),
+            detail = detail,
+        )
+        val planner = GalleryDownloadPlanner(this, harness.dispatchers, gateway, { false }, { state }, { state = it(state) }, {})
+
+        planner.openDownloadSheet()
+        assertTrue(state.supportsOriginalDownloads)
+        planner.setPreferOriginal(true)
+        gateway.enqueueError = IllegalStateException("existing download uses different quality")
+        planner.confirmDownload()
+        advanceUntilIdle()
+        assertTrue(state.downloadSheet.visible)
+        assertEquals("existing download uses different quality", state.downloadSheet.submitError)
+        assertNull(state.downloadSheet.validationError)
+        assertEquals(true, state.downloadSheet.preferOriginal)
+        assertNull(gateway.calls.single().selectedPages)
+        assertEquals(true, gateway.calls.single().preferOriginal)
+
+        gateway.enqueueError = null
+        planner.updateDownloadRangeInput("2-3")
+        planner.confirmDownload()
+        advanceUntilIdle()
+        assertEquals(listOf(2, 3), gateway.calls.last().selectedPages)
+        assertEquals(true, gateway.calls.last().preferOriginal)
+
+        val queued = gateway.observeByMedia(detail.item.siteId, detail.item.id).first().single()
+        state = state.copy(activeDownload = queued)
+        planner.openDownloadSheet()
+        assertTrue(state.downloadSheet.qualityLocked)
+        planner.setPreferOriginal(false)
+        assertEquals(true, state.downloadSheet.preferOriginal)
+
+        val second = sampleGalleryDetail(SiteId.EHENTAI, mediaId = "another-gallery")
+        state = state.copy(mediaId = second.item.id, url = second.item.url, detail = second)
+        planner.openDownloadSheet()
+        assertFalse(state.downloadSheet.qualityLocked)
+        assertNull(state.downloadSheet.preferOriginal)
+        planner.setPreferOriginal(false)
+        planner.confirmDownload()
+        advanceUntilIdle()
+        assertEquals(second.item.id, gateway.calls.last().item.id)
+        assertEquals(false, gateway.calls.last().preferOriginal)
     }
 
     @Test

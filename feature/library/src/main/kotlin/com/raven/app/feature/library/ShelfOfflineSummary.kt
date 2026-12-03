@@ -21,12 +21,17 @@ internal fun computeOfflinePrepSummary(entries: List<ShelfEntryUi>): OfflinePrep
     val ready = mutableListOf<ShelfEntryUi>()
     val queued = mutableListOf<ShelfEntryUi>()
     val missing = mutableListOf<ShelfEntryUi>()
+    var fileOnlyAudioCount = 0
     for (entry in entries) {
+        if (entry.mediaItem.kind.isAudio) {
+            fileOnlyAudioCount++
+            continue
+        }
         when {
             entry.isOfflineReady -> ready += entry
             entry.downloadStatus?.isInProgressBucket() == true -> queued += entry
             else -> missing += entry
         }
     }
-    return OfflinePreparationSummary(ready, queued, missing)
+    return OfflinePreparationSummary(ready, queued, missing, fileOnlyAudioCount)
 }

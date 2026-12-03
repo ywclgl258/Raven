@@ -84,52 +84,24 @@ class HitomiSitePlugin(
                     page = 1,
                 ),
             )
-            val popular = runCatching {
-                loadFeed(
-                    FeedRequest(
-                        siteId = SiteId.HITOMI,
-                        section = "popular_today",
-                        sort = FeedSort.POPULAR,
-                        language = language,
-                        page = 1,
-                    ),
+            suspend fun loadRanking(section: String): FeedSection? {
+                val request = FeedRequest(SiteId.HITOMI, section = section, sort = FeedSort.POPULAR, language = language)
+                val rankedPage = runCatching { loadFeed(request) }
+                    .onFailure { if (it is CancellationException) throw it }.getOrNull()
+                    ?.takeIf { it.items.isNotEmpty() } ?: return null
+                return FeedSection(
+                    id = section,
+                    title = rankedPage.title ?: feedHeading(request),
+                    items = rankedPage.items,
+                    seeAllRequest = request,
+                    isRanked = true,
                 )
-            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-                ?.takeIf { it.items.isNotEmpty() }
-                ?: runCatching {
-                    loadFeed(
-                        FeedRequest(
-                            siteId = SiteId.HITOMI,
-                            section = "popular",
-                            sort = FeedSort.POPULAR,
-                            language = language,
-                            page = 1,
-                        ),
-                    )
-                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-
-            val sections = buildList {
-                if (popular != null && popular.items.isNotEmpty()) {
-                    add(
-                        FeedSection(
-                            id = "popular_today",
-                            title = popular.title ?: "今日热门",
-                            items = popular.items,
-                            seeAllRequest = FeedRequest(
-                                siteId = SiteId.HITOMI,
-                                section = "popular_today",
-                                sort = FeedSort.POPULAR,
-                                language = language,
-                            ),
-                            isRanked = true,
-                        ),
-                    )
-                }
             }
+            val ranking = loadRanking("popular_today") ?: loadRanking("popular")
             return HomeFeed(
                 siteId = SiteId.HITOMI,
-                heroItems = popular?.items?.take(6).orEmpty(),
-                sections = sections,
+                heroItems = ranking?.items?.take(6).orEmpty(),
+                sections = listOfNotNull(ranking),
                 primaryFeedPage = page,
             )
         }

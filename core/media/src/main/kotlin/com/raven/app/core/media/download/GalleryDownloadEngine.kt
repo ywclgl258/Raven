@@ -9,8 +9,6 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.reader.GalleryAudit
 import com.raven.app.core.media.reader.GalleryPageRepository
-import com.raven.app.core.media.reader.GalleryStorageException
-import com.raven.app.core.media.storage.DiskSidecarRecord
 import com.raven.app.core.media.storage.StorageLayout
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadErrorCategory
@@ -94,6 +92,7 @@ class GalleryDownloadEngine(
         groupName: String = "",
         recheckSavedPages: Boolean = false,
         keepQueuedOnFailure: Boolean = false,
+        preferOriginal: Boolean? = null,
     ): DownloadItem = withContext(dispatchers.io) {
         galleryPageRepository.checkDownloadsAllowed()
         require(item.kind.isGallery && item.id.isNotBlank()) { "仅支持图集或写真作品下载" }
@@ -105,11 +104,16 @@ class GalleryDownloadEngine(
 
         val id = downloadId(item)
         val kind = if (item.kind == MediaKind.PHOTO) DownloadKind.PHOTO else DownloadKind.COMIC
+        val requestedQuality = GalleryDownloadQuality.fromPreference(preferOriginal)
 
         val queuedItem = stateMutationLock.withLock {
             galleryPageRepository.checkDownloadsAllowed()
             check(id !in removingIds) { "正在删除此图集，请稍后重试" }
             val previous = getTask(id)
+            val previousQuality = GalleryDownloadQuality.fromValue(previous?.quality)
+            check(previous == null || requestedQuality == null || requestedQuality == previousQuality) {
+                "此图集已有使用其他画质的下载任务，请先删除该任务再更改画质"
+            }
             if (previous != null && (previous.status in ACTIVE_STATUSES || activeJobs.containsKey(id))) {
                 val existingSelection = previous.selectedPages.takeIf { it.isNotEmpty() }
                 check(previous.status in ACTIVE_STATUSES && normalizedPages == existingSelection) {
@@ -121,9 +125,14 @@ class GalleryDownloadEngine(
                 normalizedPages == null &&
                 previous?.status == DownloadStatus.COMPLETED &&
                 previous.selectedPages.isEmpty() &&
-                galleryPageRepository.isDownloaded(item.siteId, item.id)
+                galleryPageRepository.isDownloaded(item.siteId, item.id, quality = previousQuality)
             ) {
                 return@withLock previous
+            }
+            val quality = if (previous == null) {
+                galleryPageRepository.resolveNewDownloadQuality(item, requestedQuality)
+            } else {
+                previousQuality
             }
 
             retryTimerJobs.remove(id)?.cancel()
@@ -138,6 +147,7 @@ class GalleryDownloadEngine(
                 coverUrl = item.coverUrl,
                 kind = kind,
                 status = DownloadStatus.QUEUED,
+                quality = quality?.value,
                 groupName = requestedGroup,
                 progressFraction = previous?.progressFraction ?: 0f,
                 completedUnits = previous?.completedUnits ?: 0,
@@ -297,9 +307,10 @@ class GalleryDownloadEngine(
             val task = getTask(id) ?: error("下载任务不存在")
             check(activeJobs[id]?.isActive != true) { "请先暂停当前任务再修复" }
             val layout = galleryPageRepository.downloadLayout()
-            val item = task.toMediaItem()
+            val item = task.toGalleryMediaItem()
             val selectedPages = task.selectedPages.distinct().sorted()
-            val audit = galleryPageRepository.auditWriteTarget(task.siteId, task.mediaId, layout)
+            val quality = GalleryDownloadQuality.fromValue(task.quality)
+            val audit = galleryPageRepository.auditWriteTarget(task.siteId, task.mediaId, layout, quality)
                 ?: return@withLock enqueue(
                     item,
                     selectedPages = selectedPages.takeIf { it.isNotEmpty() },
@@ -335,6 +346,7 @@ class GalleryDownloadEngine(
             mediaId = task.mediaId,
             layout = layout,
             requestedPages = if (selection.isEmpty()) audit.validPages.toSet() else selection.toSet(),
+            quality = GalleryDownloadQuality.fromValue(task.quality),
         )
         writeCompletedSidecar(task, audit, layout, completedPages = completedUnits)
         val repaired = task.copy(
@@ -439,7 +451,7 @@ class GalleryDownloadEngine(
 
     private suspend fun executeTask(task: DownloadItem, layout: StorageLayout) {
         var stage = DownloadStage.PREPARING
-        val mediaItem = task.toMediaItem()
+        val mediaItem = task.toGalleryMediaItem()
         try {
             val job = currentCoroutineContext()[Job]
             val isCurrent = stateMutationLock.withLock {
@@ -448,8 +460,9 @@ class GalleryDownloadEngine(
             }
             if (!isCurrent) return
             currentCoroutineContext().ensureActive()
+            val quality = GalleryDownloadQuality.fromValue(task.quality)
             val detail = retryTransient(task.id, stage) {
-                galleryPageRepository.prepareDownload(mediaItem, layout)
+                galleryPageRepository.prepareDownload(mediaItem, layout, quality)
             }
             val requestedPages = if (task.selectedPages.isNotEmpty()) {
                 task.selectedPages.distinct().sorted()
@@ -459,7 +472,7 @@ class GalleryDownloadEngine(
             check(requestedPages.isNotEmpty() && requestedPages.all { it in 1..detail.pageCount }) {
                 "所选页码超出本图集范围 (1..${detail.pageCount})"
             }
-            val preferOriginal = try {
+            val preferOriginal = quality?.preferOriginal ?: try {
                 preferOriginalProvider(mediaItem)
             } catch (ce: CancellationException) {
                 throw ce
@@ -504,6 +517,7 @@ class GalleryDownloadEngine(
                                     pageIndex = pageIndex,
                                     layout = layout,
                                     preferOriginal = preferOriginal,
+                                    quality = quality,
                                 )
                             }
                             progressLock.withLock {
@@ -534,6 +548,7 @@ class GalleryDownloadEngine(
                 mediaId = task.mediaId,
                 layout = layout,
                 requestedPages = requestedPages.toSet(),
+                quality = quality,
             )
             if (audit.isComplete) {
                 runCatching { writeCompletedSidecar(task, audit, layout) }
@@ -725,25 +740,10 @@ class GalleryDownloadEngine(
         audit: GalleryAudit,
         layout: StorageLayout,
         completedPages: Int = audit.validPages.size,
-    ) {
-        storageRootManager.writeComicSidecar(
-            DiskSidecarRecord(
-                kind = task.kind,
-                siteId = task.siteId,
-                mediaId = task.mediaId,
-                title = task.title,
-                url = task.url,
-                coverUrl = task.coverUrl,
-                totalPages = audit.totalPages,
-                completedPages = completedPages,
-                bytes = audit.totalBytes,
-                updatedAt = clockMs(),
-                status = DownloadStatus.COMPLETED,
-                sourceRoot = layout.root.absolutePath,
-            ),
-            layout = layout,
-        )
-    }
+    ) = storageRootManager.writeComicSidecar(
+        task.completedGallerySidecar(audit, completedPages, clockMs(), layout.root.absolutePath),
+        layout = layout,
+    )
 
     private fun startForegroundWorker(keepQueuedOnFailure: Boolean = false): Boolean {
         serviceStarter?.let {
@@ -774,16 +774,6 @@ class GalleryDownloadEngine(
             false
         }
     }
-
-    private fun DownloadItem.toMediaItem(): MediaItem = MediaItem(
-        siteId = siteId,
-        id = mediaId,
-        url = url,
-        kind = if (kind == DownloadKind.PHOTO) MediaKind.PHOTO else MediaKind.COMIC,
-        title = title,
-        coverUrl = coverUrl,
-        pageCount = totalUnits.takeIf { it > 0 },
-    )
 
     companion object {
         private val ACTIVE_STATUSES = setOf(

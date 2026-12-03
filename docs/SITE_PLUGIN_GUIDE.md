@@ -1,7 +1,7 @@
-# Raven（渡鸦）站点插件架构、24 站维护手册与新站接入指南
+# Raven（渡鸦）站点插件架构、34 站维护手册与新站接入指南
 
-> 适用范围：`:core:model`、`:core:site-spi`、`:sites:video`、`:sites:comic`、`:sites:gallery`、`:app`（Koin 装配）。  
-> 关联文档：[ARCHITECTURE.md](ARCHITECTURE.md) · [ONBOARDING.md](ONBOARDING.md) · [DATA_MEDIA_SECURITY.md](DATA_MEDIA_SECURITY.md) · [DESIGN_AND_UI_GUIDE.md](DESIGN_AND_UI_GUIDE.md)
+> 适用范围包括 `:core:model`、`:core:site-spi`、四个 `:sites:*` 模块及 `:app` 的 Koin 装配。  
+> [站点频道与能力总表](SITE_CHANNELS.md) · [架构](ARCHITECTURE.md) · [接手指南](ONBOARDING.md) · [数据、媒体与安全](DATA_MEDIA_SECURITY.md) · [设计与界面](DESIGN_AND_UI_GUIDE.md)
 
 ---
 
@@ -21,9 +21,10 @@ flowchart LR
     end
 
     subgraph Sites["Pure JVM 站点实现层 (:sites:*)"]
-        SV[":sites:video (7 站)\nvideoSitesModule"]
+        SV[":sites:video (12 站)\nvideoSitesModule"]
         SC[":sites:comic (12 站 = 6 + 6)\ncomicSitesModule"]
-        SG[":sites:gallery (5 站)\ngallerySitesModule"]
+        SG[":sites:gallery (9 站)\ngallerySitesModule"]
+        SA[":sites:audio (1 站)\naudioSitesModule"]
     end
 
     subgraph Runtime["生产实现层 (:core:network / :core:security / :app)"]
@@ -34,18 +35,18 @@ flowchart LR
 
     SHC -.实现.-> HTTP
     SVLT -.实现.-> SESS
-    SV & SC & SG -->|"bind SitePlugin::class"| APP
+    SV & SC & SG & SA -->|"bind SitePlugin::class"| APP
     APP --> SR
-    SV & SC & SG --> HTTP & SESS & SK
+    SV & SC & SG & SA --> HTTP & SESS & SK
     SP --> SD
 ```
 
-三个 `:sites:*` 均为 **Pure JVM** 模块；其 Gradle 项目依赖只有 `:core:model`、`:core:site-spi`、`:core:common`，**不依赖 `:core:network`**。站点协议代码通过 SPI 使用 HTTP/Session 接口，直接通过 `test` 在桌面 JVM 上执行契约测试。
+四个 `:sites:*` 均为纯 JVM 模块，站点协议通过 SPI 访问 HTTP 和会话接口。各模块可在桌面 JVM 上运行契约测试。
 
 ### 1.1 核心入口：`SitePlugin` 与 `SiteDescriptor`
 
 - **`SitePlugin`**（`core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SitePlugin.kt`）  
-  每个站点实现一个 `SitePlugin`，声明不可变的 `descriptor: SiteDescriptor`，并按需暴露 10 个能力属性。**未实现的能力在类型层面返回 `null` 或 `None` 空对象**：
+  每个站点实现一个 `SitePlugin`，通过不可变的 `descriptor: SiteDescriptor` 声明元数据，并按需提供能力。可选能力的默认值为 `null` 或 `None`。
   ```kotlin
   interface SitePlugin {
       val descriptor: SiteDescriptor
@@ -56,11 +57,13 @@ flowchart LR
       val gallerySource: GallerySource? get() = null
       val searchSource: SearchSource? get() = null
       val directorySource: DirectorySource? get() = null
+      val seriesSource: SeriesSource? get() = null
       val authProvider: AuthProvider get() = AuthProvider.None
       val linkResolver: LinkResolver? get() = null
       val hostRouter: HostRouter get() = HostRouter.Standard(descriptor.allHosts)
       val mediaTransportHook: MediaTransportHook get() = MediaTransportHook.None
       val imageUnscrambler: ImageUnscrambler get() = ImageUnscrambler.None
+      val pacingPolicy: SitePacingPolicy get() = SitePacingPolicy.Default
   }
   ```
 
@@ -68,21 +71,22 @@ flowchart LR
   声明式描述一个站点的全部静态元信息，驱动站点切换器、探索分区、搜索过滤、网络限速与域名隔离：
   - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 34 个原生站点（12 视频、6 漫画、6 连载漫画、9 写真、1 音声），首站为 `HANIME1`。`SiteId.LOCAL` 和历史退役标识继续用于片库和备份识别。
   - **新站收录硬约束**：切站面板收录提供原生浏览及播放或阅读的站点。今后**不再收录必须登录才能浏览或阅读正文内容的站点**（此前如 `vomic` 因正文章节强制要求登录而被移除并迁入退役列表）。
-  - `primaryKind: MediaKind` & `supportedKinds: Set<MediaKind>`：支持单媒（`VIDEO` / `COMIC` / `PHOTO`）或双媒（如 `iwara` 与 `cosplaytele` 同时支持 `VIDEO` 和 `PHOTO`）。
+  - `primaryKind` 和 `supportedKinds` 描述视频、漫画、连载漫画、写真或音声。Iwara 和 Cosplaytele 同时支持 `VIDEO` 和 `PHOTO`。
   - `defaultHost` / `mirrorHosts` / `allHosts`：主域名与镜像域名列表；提供 `matchesHost(hostname)`、`matchesRequestHost(hostname)`（含 `apiHosts`）、`matchesMediaHost(hostname)`（含 `mediaDomains` 及其子域）。
-  - `capabilities: Set<SiteCapability>`：18 种声明式能力标签（`FEED`、`EXPLORE`、`SEARCH`、`ADVANCED_SEARCH`、`DIRECTORY`、`TAGS`、`AUTHORS`、`CHARACTERS`、`COMMENTS`、`RELATED`、`AUTH`、`COOKIE_IMPORT`、`MIRRORS`、`LANGUAGE_FILTER`、`ORIGINAL_IMAGES`、`STREAM_QUALITIES`、`DUAL_MEDIA`、`PREVIEW_ONLY`）。
-  - `sections: List<SiteSectionSpec>`、`feedSorts: List<FeedSort>`、`searchScopes: List<SearchScope>`、`supportedFilters: Set<AdvancedFilterField>`、`accessNote: String?`。
-  - 原站提供账号级隐藏标签时，通过 `nativeTagSettingsUrl` 指向官方设置页面。单站搜索根据 `SearchSource.supportsExcludeTags(scope)` 提供排除标签，并将参数交由相应站点处理。
+  - `capabilities` 声明浏览、搜索、目录、标签、登录、原图和多媒体等能力。详情可展示解析得到的作者、角色、评论和相关推荐。
+  - `sections: List<SiteSectionSpec>` 声明频道 ID、默认排序、分类、媒体类型与目录属性。`featuredSectionIds` 排列首页快捷入口，`requiresAuth` 标明单个频道的账号要求，`groupTitle` 为一组相关内容频道设置名称。
+  - `feedSorts`、`searchScopes` 和 `supportedFilters` 提供排序、搜索范围与筛选选项。`accessNote` 说明访问条件。
+  - `nativeTagSettingsUrl` 指向站点账号中的原站标签设置。E-Hentai 和 ExHentai 的账号入口打开各自的 `/mytags` 页面。单站搜索根据 `SearchSource.supportsExcludeTags(scope)` 提供排除标签，并由站点处理参数。
   - `networkProfile: SiteNetworkProfile`：指定 `userAgent`（默认 `DEFAULT_MOBILE_UA`、桌面 `DESKTOP_WINDOWS_UA`、API `RAVEN_API_UA`）、`referer`、`mediaReferer`、`apiBase`、`apiHosts`、`mediaDomains`、`pageIntervalMs`（默认 `400L`）、`imageIntervalMs`（默认 `150L`）、`disableFeedSnapshot`（`ExHentai` 为 `true`）、`requiresAuthGate`。
 
-### 1.2 10 个能力接口速查
+### 1.2 能力接口速查
 
 全部定义于 `core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteCapabilities.kt`：
 
 | 序号 | 接口名 | 默认值 | 核心方法 / 属性 | 典型用途 |
 |---:|---|---|---|---|
 | 1 | `FeedSource` | `null` | `loadHome(language)`, `loadFeed(request)`, `supportedSorts(request)` | 首页 Hero/榜单/主列表及分页、分区、排序加载 |
-| 2 | `VideoSource` | `null` | `loadVideoDetail(url)`, `refreshStreams(url)` | 解析视频详情、清晰度流、评论、相关推荐与过期流刷新 |
+| 2 | `VideoSource` | `null` | `loadVideoDetail(url)`, `refreshStreams(url)`, `refreshDownloadStreams(url)` | 解析视频详情、清晰度流、评论、相关推荐与过期的播放和下载地址 |
 | 3 | `GallerySource` | `null` | `loadGalleryDetail(url)`, `loadGalleryPage(detail, pageIndex, forceReload)`, `resolvePageImage(pageUrl, preferOriginal, forceReload)`, `reloadUrlOnError(cause, page)`, `rejectCrossHostImageRedirect` | 漫画/写真详情、按页解析、原图切换、跨站重定向拒收与错误换线自愈（EH `?nl=`） |
 | 4 | `SearchSource` | `null` | `search(request)`, `supportedScopes`, `supportedFilters`, `supportsExcludeTags`, `isDirectorySearch` | 关键字/标签/作者/角色搜索、高级筛选与目录式搜索（GalleryEpic） |
 | 5 | `DirectorySource` | `null` | `loadDirectory(section, page, query)`, `directorySections()` | 分类、标签、作者/女优/演员、Coser、作品/系列目录页 |
@@ -91,12 +95,15 @@ flowchart LR
 | 8 | `HostRouter` | `HostRouter.Standard(allHosts)` | `activeHost(routeKey)`, `candidateHosts()`, `rewriteUrl(url, host)`, `reportHostFailure`, `reportHostSuccess` | 多镜像站点的路由选择与故障切换（MissAV、JMComic 使用 `MirrorLeaseRouter`） |
 | 9 | `MediaTransportHook` | `MediaTransportHook.None` | `isHlsUrl(url)`, `requiresFullResponseUnwrap(url)`, `unwrapMediaBytes(url, bytes)`, `extraMediaHeaders(url)` | 播放器底层解包/自定义媒体请求头（`rou.video` PNG `roUd` 解包、`cosplaytele` `cossora.stream` Referer） |
 | 10 | `ImageUnscrambler` | `ImageUnscrambler.None` | `computeStripCount(chapterId, scrambleId, filenameStem)`, `computeSlicePlan(imageHeight, stripCount)` | 纯 Kotlin 图页条带反混淆几何计算（JMComic `JmcomicStripMath`） |
+| 11 | `SeriesSource` | `null` | `loadChapters(seriesId)` | 读取连载章节目录，供详情选集与作品订阅刷新使用 |
+
+有原站视频或音轨文件的插件声明 `NATIVE_VIDEO_DOWNLOADS` 或 `NATIVE_AUDIO_DOWNLOADS`，在作品的 `downloadStreams` 中用 `isSiteDownload` 标记站点提供的文件。`refreshDownloadStreams` 应返回刷新后的同类文件，以便保留任务原先的下载方式。图集支持原图时声明 `ORIGINAL_IMAGES`。如果直接下载原图需要独立的原站请求，可通过 `GallerySource.originalImageSource` 提供给明确选择原图的下载任务。有原站归档确认页时声明 `NATIVE_GALLERY_ARCHIVES` 并提供 `archiveDownloadUrl`。 [用户入口](SITE_CHANNELS.md#下载)
 
 ### 1.3 传输、会话与错误契约
 
 - **`HttpClientAdapter`**（`core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteHttp.kt`）  
   站点插件唯一允许使用的 HTTP 传输接口（生产由 `:core:network` 的 `SiteHttpClient` 实现，单测由 `FakeHttpClientAdapter` 实现）。提供底层 `execute(request: SiteHttpRequest): SiteHttpResponse`、`currentRouteKey(urls)` 以及便捷方法 `getText`、`getBytes`、`postForm`、`postJson`。  
-  `SiteHttpRequest` 携带 `siteId`、`method`（`GET`/`POST`/`HEAD`）、`kind`（`PAGE`/`API`/`IMAGE`/`MEDIA`/`PROBE`）、`headers`、`body`、`followRedirects`、`allowCookies`、`allowCache`、`allowRetry`、`rangeHeader`、`authEpoch`、`timeoutMs`。`SiteHttpResponse` 自带 `bodyText()`、大小写无关 `header()`/`headers()`、`contentRange`、`retryAfterSeconds`（同时解析秒数与 RFC HTTP-date）。
+  `SiteHttpRequest` 携带 `siteId`、`method`（`GET`/`POST`/`HEAD`）、`kind`（`PAGE`/`API`/`IMAGE`/`MEDIA`/`PROBE`）、`headers`、`body`、`followRedirects`、`allowCookies`、`allowCache`、`allowRetry`、`rangeHeader`、`authEpoch`、`timeoutMs` 和可选的 `maxResponseBytes`。`SiteHttpResponse` 自带 `bodyText()`、大小写无关 `header()`/`headers()`、`contentRange`、`retryAfterSeconds`（同时解析秒数与 RFC HTTP-date）。
 - **`SiteSessionStore`**（`core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteSessionStore.kt`）  
   按 `SiteId` 严格隔离的凭证存储接口（生产由 `:core:security` 的 `SessionVault` 实现，单测用 `InMemorySiteSessionStore`）。支持 Cookie（`getCookies`/`saveCookies`/`removeCookies`/`replaceCookies`）、Bearer Token、Username、通用 Secret，以及**每次凭证变更单调递增的 `authEpoch(siteId)`**，用于在并发登录/登出场景下终止过期的在途请求。
 - **`SiteException`**（`core/model/src/main/kotlin/com/raven/app/core/model/SiteException.kt`）  
@@ -109,10 +116,11 @@ flowchart LR
   - **刻意不保存任何可变 `current` 站点**；当前激活站点由 `SettingsDataStore` 与 UI ViewModel 响应式状态管理。
   - 提供查询：`allPlugins()`、`allDescriptors()`、`get(siteId)`、`require(siteId)`（对退役站点自动抛出带提示的 `SiteException.Unsupported`）、`byPrimaryKind(kind)`、`supportingKind(kind)`、`withCapability(cap)`、`findForHost`、`findForRequestHost`、`findForMediaHost`、`isRegisteredSiteHost`、`resolveLink(url)`、`resolveLinkFromText(text)`。
 - **Koin Multi-binding 自动装配**：
-  1. 三个站点模块各自通过 `bind SitePlugin::class` 注册单例：
-     - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，7 站，首站默认 `hanime1`）
+  1. 四个站点模块各自通过 `bind SitePlugin::class` 注册单例。
+     - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，12 站，首站默认 `hanime1`）
      - `sites/comic/src/main/kotlin/com/raven/app/sites/comic/ComicSitesModule.kt`（`comicSitesModule`，12 站：6 漫画 + 6 连载漫画）
-     - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，5 站）
+     - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，9 站）
+     - `sites/audio/src/main/kotlin/com/raven/app/sites/audio/AudioSitesModule.kt`（`audioSitesModule`，1 站）
   2. `app/src/main/kotlin/com/raven/app/AppModule.kt` 通过 `single<SiteRegistry> { createOrderedSiteRegistry(getAll<SitePlugin>()) }` 收集全部插件，按 `SiteId.ALL_LIVE` 严格排序并校验**零缺失、零重复、顺序完全一致**。
   3. `RavenApplication` 加载 `allRavenKoinModules`（共 13 个 Koin 模块），并由 `AppDiGraphTest` 在纯 JVM 单测中持续守卫。
 
@@ -135,21 +143,24 @@ flowchart LR
 | `CossoraAesProtocol` | `CossoraAesProtocol.kt` | `cosplaytele` 内嵌 `cossora.stream` 视频的 AES-256-CBC 解密器；载荷为 `Base64(iv[16] \|\| ciphertext)`，密钥为 HTML 中 32 字符 hex 口令的 UTF-8 原始字节（32 字节）；强制校验解密后 URL 为 `https://*.cossora.stream/...m3u8`；API：`extractEmbeds`、`parseEmbedHtml`、`decrypt`、`encrypt` | `CosplayteleSitePlugin` |
 | `JmcomicStripMath` | `JmcomicStripMath.kt` | 实现 `ImageUnscrambler` 的 JMComic 条带反混淆数学内核（对齐 `jquery.photo-0.4.js`）；阈值 `LEGACY_FIXED_TEN_THRESHOLD = 268_850L`、`MOD_EIGHT_THRESHOLD = 421_926L`，限制 `MAX_UNSCRAMBLE_PIXELS = 12_000_000L`、`MAX_GALLERY_IMAGE_BYTES = 24 MiB`；API：`computeStripCount`、`computeSlicePlan`、`validateDimensions` | `JmcomicSitePlugin`、`:core:media`（`JmcomicBitmapUnscrambler`） |
 
-> **站点模块内共享基础设施**：除 `SiteKit` 外，三个站点模块还各自封装了内部复用引擎，均位于各自模块包内：
+> 站点模块内的共享工具位于各自模块包中。
 > - `:sites:video`：`VideoSiteSupport`（统一 429 重试与 `Retry-After` 退避、镜像重试 `fetchHtmlWithMirror`、CF/DDoS-Guard 挑战检测、时长/播放量/星级解析、本地筛选与首页 `HomeFeed` 组装）。
 > - `:sites:comic`：`EhSharedEngine`（共享给 E-Hentai 与 ExHentai）、`CopyHotApiSupport`（拷贝与热辣漫画共享官方 3.1.1 签名头生成、设备身份派生、响应体/章节乱序重组解析）、`ComicUrl`（无 OkHttp 依赖的 RFC 感知 URL 构建/解析器，自动转义非 ASCII 与引号）；连载漫画（6 站）复用同一 `ComicUrl` 做主机校验与路径解析。
-> - `:sites:gallery`：`WordPressPhotoEngine`、`PhotoSiteConfig`、`PhotoPageAddress`、`GalleryUrlUtils`（一套声明式配置驱动写真与音声站点）。
+> - `:sites:gallery` 的 `WordPressPhotoEngine`、`PhotoSiteConfig`、`PhotoPageAddress` 和 `GalleryUrlUtils` 负责写真列表与详情的解析和路由。
+> - `:sites:audio` 的 `Asmr100QueryBuilder` 和 `Asmr100Parsers` 分别处理查询构造与响应解析。
 
 ---
 
 ## 3. 全部 34 个在线站点维护总表
+
+首页导航、原生能力与现有夹具核验记录见 [站点频道与能力总表](SITE_CHANNELS.md)。
 
 ### 3.1 视频站点（`:sites:video`，12 站）
 
 | `SiteId` | 实现类（`sites/video/src/main/kotlin/com/raven/app/sites/video/`） | 主域名 / 镜像 & 媒体域 | 认证方式 | 暴露能力接口 | 核心解析与特殊协议要点 |
 |---|---|---|---|---|---|
 | `r34v` | `R34vSitePlugin.kt` | `rule34video.com`（无镜像） | `FormCredentials`（`GET /login/` 取 `remember_me_csrf_token`，`POST /login/`，校验 `PHPSESSID`） | `Feed`, `Video`, `Search`, `Directory`, `Auth`, `Link` | KVS SSR；`div[data-video-card-id]` / `div.item.thumb` 卡片；详情用 `JsExtractor.extractBraceObject(..., "flashvars")` 提取 `video_url` / `video_alt_url[2..4]` 多清晰度 MP4 + `a[href*=download=true]` 下载流；支持 `categories`/`works`/`artists`/`models`/`tags`/`channels` 目录；时长/评分支持本地后置过滤 |
-| `hanime1` | `HanimeSitePlugin.kt` | `hanime1.me`（无镜像） | `FormCredentials`（Laravel `_token` 登录；登录后验证标准为 `GET /login` 返回 **HTTP 404**） | `Feed`, `Video`, `Search`, `Auth`, `Link` | Laravel SSR；所有浏览/分类/标签/年份/月份/品牌/搜索统一走 `/search?...`；卡片按 `a.video-link[href*=watch]` 过滤广告位；详情优先读 `video#player source[src]`（按 `size` 标清晰度），兜底 `JsExtractor.extractJsStringVar(html, "source")`；支持多标签包含 |
+| `hanime1` | `HanimeSitePlugin.kt` | `hanime1.me`（无镜像） | `WebViewCookie`，导入会话后解析用户 ID，供账号频道使用 | `Feed`, `Video`, `Search`, `Auth`, `Link` | Laravel SSR，公开浏览与搜索使用 `/search`，账号列表使用 `/user/<uid>/…`。详情优先读 `video#player source[src]`（按 `size` 标清晰度），兜底 `JsExtractor.extractJsStringVar(html, "source")`。支持多标签包含 |
 | `iwara` | `IwaraSitePlugin.kt` | `www.iwara.tv` / `iwara.tv`；API：`apiq.iwara.tv`, `api.iwara.tv`；媒体：`*.iwara.tv`（图片 `i.iwara.tv`，片源 `files[q].iwara.tv`） | `JwtBearer`（`POST /auth/login` 获 JWT；**`Authorization: Bearer` 严格仅发往 `API_HOSTS`**；`Origin`/`x-site` 发往 Iwara 域） | `Feed`, `Video`, `Gallery`（**双媒**）, `Search`, `Auth`, `Link` | REST JSON；0-based 分页（`page = request.page - 1`, `limit = 20`），每次响应动态重算 `totalPages`；搜索参数 `type` **强制复数** `videos`/`images`；`files*.iwara.tv` 必须附 `X-Version = SHA-1("${fileId}_${expires}_${salt}")`，缺失 `Source` 时热拉 `/main.*.js` 刷新盐值（10 分钟冷却、5 秒超时）；`/subscriptions/videos` 校验 `authEpoch` 防串号；`GallerySource` 自动剔除图集内的视频附件 |
 | `missav` | `MissavSitePlugin.kt` | `missav.ws` / 镜像 `missav.media`；媒体：`*.mrstcdn.store` | `None` | `Feed`, `Video`, `Search`, `Directory`, `HostRouter`, `Link` | `MirrorLeaseRouter` 驱动 `.ws`/`.media` 自动切镜像；链接规范化去除语言前缀（`/cn/`、`/ja/`）；详情用 `Base62Packer.unpackAll(html)` 单遍解包提取 UUID `playlist.m3u8`；目录支持 `/genres` 与 `/actresses` |
 | `jable` | `JableSitePlugin.kt` | `jable.vip` / 镜像识别 `jable.tv`；媒体：`senlin2026.com`, `sl260204.top` | `None` | `Feed`, `Video`, `Search`, `Link` | MacCMS SSR；详情路径 `/vodplay/<id>-1-1/`；用 `JsExtractor.extractBraceObject(html, "player_aaaa")` 抽 `"url"` 并反转义为 HLS；无 `<h1>` 时优先从 `<title>` 的 `《...》` 提取纯净标题；识别分享的旧 `jable.tv/videos/<slug>/` 并转站内搜索 |
@@ -172,6 +183,8 @@ flowchart LR
 | `wnacg` | `WnacgSitePlugin.kt` | `www.wnacg.com`；封面：`t2/t3.wnimg1.ru`, `t4.qy0.ru`；图源：`img2/img5.wnimg1.ru`, `img5.qy0.ru` | `None` | `Feed`, `Gallery`, `Search`, `Link` | **全请求强制 `DESKTOP_WINDOWS_UA`**（移动与桌面 DOM 不同）；按语言映射分类 ID（如汉化 `5->1`, `6->9`, `7->10`, `19->20`，日语 `5->12` 等），中日双语走 `DualLanguageMerger`；阅读页 `/photos-gallery-aid-<id>.html` 解包 `document.writeln(...)` 内的 `imglist = [...]`，自动剔除尾部广告图 `/themes/weitu/images/bg/shoucang.jpg` 并严格比对声明页数与白名单主机 |
 | `jmcomic` | `JmcomicSitePlugin.kt` | `jmcomic-zzz.one` / 镜像 `18comic.ink`, `jmcomic-zzz.org`, `18comic.vip`；CDN：`cdn-msp[2\|3].(18comic.ink\|jmcomic-zzz.one)` | `None` | `Feed`, `Gallery`, `Search`, `HostRouter`, `ImageUnscrambler`, `Link` | 4 镜像 10 分钟租约 `MirrorLeaseRouter`（按 `routeKey` 变更自动失效，单次探活 5s、手动限 3 次重定向校验同站点）；支持多章节漫画（`#chapters` 虚拟流）；阅读页解析脚本变量 `scramble_id`/`aid`/`speed`，通过 `JmcomicStripMath` 计算 `stripCount` 与 `unscrambleSeed`（`"$chapterId:$scrambleId:$filenameStem"`），由 `:core:media` 的 `JmcomicBitmapUnscrambler` 重组位图 |
 
+Hitomi 的首页榜单优先显示今日热门。回退时展示年度热门，「查看全部」使用年度榜请求。
+
 ### 3.3 连载漫画站点（`:sites:comic`，6 站）
 
 | `SiteId` | 实现类（`sites/comic/src/main/kotlin/com/raven/app/sites/comic/`） | 主域名 / 镜像 & 媒体域 | 认证方式 | 暴露能力接口 | 核心解析与特殊协议要点 |
@@ -179,7 +192,7 @@ flowchart LR
 | `mangacopy` | `MangacopySitePlugin.kt` | `www.mangacopy.com`；镜像 `copymanga.com` / `www.copy4000.com`；API：`api.copy202601.com` 等（`MirrorLeaseRouter` 动态刷新 `network2`）；热辣兜底簇：`mapi.hotmangasg.com` 等；桌面 HTML AES 兜底 | `JwtBearer`（`POST /api/v3/login` 密码加盐后传参，token 附带 `Token <token>`） | `Feed`, `Gallery`, `Search`, `Auth`, `Link`, `Mirrors` | 复刻 CopyManga 3.1.1（85）完整握手头（`COPY/3.1.1`、`X-Auth-Timestamp`/`X-Auth-Signature` HMAC-SHA256、`umstring`、`dt`、稳定 `device`/`pseudoid`）；三层抗 210 容灾链：官方 App API（`chapter2` 按 `words` 索引重排）→ 热辣同源 API 簇 → 桌面端 HTML AES-CBC；内置 `LruCache` 缓减高频限流，支持 `homeIndex2`、榜单/完结/推荐、作者搜索与完整分页 |
 | `relamanhua` | `RelamanhuaSitePlugin.kt` | `m.relamanhua.org`；镜像 `www.relamanhua.com` / `www.hotmangasd.com` / `2024manga.com`；API：`mapi.hotmangasg.com` / `api.manga2026.xyz` / `mapi.fgjfghkk.club`（`MirrorLeaseRouter`） | `JwtBearer` | `Feed`, `Gallery`, `Search`, `Auth`, `Link`, `Mirrors` | 与拷贝同源的热辣漫画（HotManga）独立插件，复刻 HotManga 客户端签名头；支持 `discoverIndex` 首页、`freeComic`/更新/人气/题材/推荐分区、直接 `/chapter/` JSON 免重排读图、作者/关键字搜索、登录与 `LruCache` |
 | `guazimanhua` | `GuazimanhuaSitePlugin.kt` | `www.guazimanhua.com`；图源 `img.guazicdn.com` | `None` | `Feed`, `Gallery`, `Search` | 列表 `/update.php`、`/category.php`、搜索 `/search.php`；详情 `/comic.php?id=` 用 `application/ld+json` 递归抽取章节目录；阅读页 `/chapter.php?id=` 图页 URL 内嵌 HTML，直接正则收集并按序分页 |
-| `hipmh` | `HipmhSitePlugin.kt` | `m.hipmh.com`；镜像 `hipmh.com`；API：`hipapi1.s3file.top`；阅读器 `reader.hipmh.top` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 列表与搜索优先走 `/v1/search` 并在缺省时兜底 `/v1/mangas`；支持热门/最新/完结/连载中分区；完整拉取多页章节目录及作者/标签/别名/简介元数据；`decodeImages` 校验 `Vx`/`pL0` 哨兵并支持 `hip-tx-*` ↔ `hip-cf-*` 双读图线路错误自动换线（`reloadUrlOnError`） |
+| `hipmh` | `HipmhSitePlugin.kt` | `m.hipmh.com` / `hipmh.com`，API `hipapi1.s3file.top`，阅读器 `reader.hipmh.top` | `None` | `Feed`, `Gallery`, `Search`, `Link`, `Series` | 分类列表使用 `/v1/mangas`，关键词优先走 `/v1/search`。旧 `weekly` 请求继续走人气列表。章节目录可跨页读取，图源出错时可切换 `hip-tx-*` 与 `hip-cf-*` 线路 |
 | `manwa2` | `Manwa2SitePlugin.kt` | `manwari.cc` → `manwauu.cc` 等（302 自动跟随解析真实主机）；图源：`*.manwamh.com` 等 | `None` | `Feed`, `Gallery`, `Search`, `Link`, `Mirrors` | 进入前先通过 302 跳转解析真实可用主机，避免 `POST /api/cate` 被重定向为 `GET 405`；支持 `/api/cate` 与 HTML 兜底、`/api/search`、详情/章节/图页 JSON、`base.js` 动态提取 `AES_KEY`、多 CDN 线路自动轮换（`reloadUrlOnError`），并通过 `ManwaImageAesProtocol` 在 `:core:network` 透明解密 `/en_images/` AES-256-CBC 图页 |
 | `baozimh` | `BaozimhSitePlugin.kt` | `tw.webmota.com` / `www.baozimh.com` / `cn.baozimh.com` / `www.twmanga.com`（`MirrorLeaseRouter`） | `None` | `Feed`, `Gallery`, `Search`, `Link`, `Mirrors` | 支持 `/api/bzmhq/amp_comic_list` JSON 分类接口、`/list/new` 与 `/search`；对 `page_direct` 缩略图规整与多分页章节（`章节_N.html`）自动拼接；遇到 `404` 自动尝试 `CHAPTER_FALLBACK_HOSTS`（`www.webmota.com` 等）；支持阅读图源 CDN 自动切线与人机验证拦截显式报错（不绕过） |
 

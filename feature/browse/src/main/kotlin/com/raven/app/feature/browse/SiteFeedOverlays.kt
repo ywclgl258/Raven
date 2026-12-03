@@ -77,6 +77,8 @@ internal fun SiteFeedCardActions(
 ) {
     MediaCardActionAndShelfHost(
         targetItem = actionTargetItem.value,
+        site = plugin?.descriptor,
+        navigator = navigator,
         watchLaterKeys = uiState.watchLaterKeys,
         shelves = shelves,
         selectedShelfIds = selectedShelfIds,

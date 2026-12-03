@@ -8,6 +8,7 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -17,8 +18,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal data class SiteFeedKey(val sort: FeedSort, val language: ComicLanguage, val authEpoch: Long)
+
 internal data class SiteFeedNetworkState(
-    val loadedKey: Pair<FeedSort, ComicLanguage>? = null,
+    val loadedKey: SiteFeedKey? = null,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
@@ -43,6 +46,7 @@ internal class SiteFeedLoader(
     private val supportsLanguage: Boolean,
     private val initialPage: Int,
     private val selectedSort: MutableStateFlow<FeedSort>,
+    private val sessionStore: SiteSessionStore?,
 ) {
     val state = MutableStateFlow(SiteFeedNetworkState())
     private var loadJob: Job? = null
@@ -51,9 +55,9 @@ internal class SiteFeedLoader(
     // Consume the share link's starting page after its first successful fetch.
     private var initialPageConsumed = false
 
-    fun loadIfNeeded(key: Pair<FeedSort, ComicLanguage>) {
+    fun loadIfNeeded(key: SiteFeedKey) {
         val current = state.value
-        if (current.loadedKey != key || (current.isLoading && loadJob?.isActive != true)) load(key.first, key.second, isRefresh = false)
+        if (current.loadedKey != key || (current.isLoading && loadJob?.isActive != true)) load(key, isRefresh = false)
     }
 
     fun stop() {
@@ -67,11 +71,14 @@ internal class SiteFeedLoader(
         val targetId = siteId ?: return
         scope.launch {
             val language = if (supportsLanguage) preferences.currentSettings().languageFor(targetId) else ComicLanguage.ALL
-            load(selectedSort.value, language, isRefresh = state.value.rawItems.isNotEmpty())
+            val key = SiteFeedKey(selectedSort.value, language, sessionStore.browseEpoch(plugin))
+            val previous = state.value
+            load(key, isRefresh = previous.loadedKey == key && previous.rawItems.isNotEmpty())
         }
     }
 
-    fun load(sort: FeedSort, language: ComicLanguage, isRefresh: Boolean) {
+    private fun load(key: SiteFeedKey, isRefresh: Boolean) {
+        val (sort, language) = key
         val generation = ++requestGeneration
         loadJob?.cancel()
         paginateJob?.cancel()
@@ -80,21 +87,21 @@ internal class SiteFeedLoader(
             val targetPlugin = plugin
             val targetId = siteId
             if (targetPlugin == null || targetId == null || (targetPlugin.feedSource == null && targetPlugin.searchSource == null)) {
-                state.value = SiteFeedNetworkState(loadedKey = sort to language, isLoading = false, errorMessage = "未找到对应站点或该站点不支持列表浏览")
+                state.value = SiteFeedNetworkState(loadedKey = key, isLoading = false, errorMessage = "未找到对应站点或该站点不支持列表浏览")
                 return@launch
             }
             state.update { current ->
-                if (isRefresh && current.rawItems.isNotEmpty()) {
+                if (isRefresh && current.loadedKey == key && current.rawItems.isNotEmpty()) {
                     current.copy(isRefreshing = true, isLoading = false, errorMessage = null, isLoadingMore = false)
                 } else {
-                    SiteFeedNetworkState(loadedKey = sort to language)
+                    SiteFeedNetworkState(loadedKey = key)
                 }
             }
             try {
-                if (targetPlugin.authProvider.requiresAuthGate &&
+                if (requests.requiresAuth &&
                     !withContext(dispatchers.io) { targetPlugin.authProvider.currentAuthState() }.isAuthenticated
                 ) {
-                    state.value = SiteFeedNetworkState(loadedKey = sort to language, isLoading = false, authGateRequired = true)
+                    state.value = SiteFeedNetworkState(loadedKey = key, isLoading = false, authGateRequired = true)
                     return@launch
                 }
                 val start = if (!isRefresh && !initialPageConsumed) initialPage else 1
@@ -105,11 +112,11 @@ internal class SiteFeedLoader(
                     },
                 )
                 ensureActive()
-                if (generation != requestGeneration) return@launch
+                if (generation != requestGeneration || !matchesSession(key)) return@launch
                 initialPageConsumed = true
                 state.value = SiteFeedNetworkState(
                     isLoading = false,
-                    loadedKey = sort to language,
+                    loadedKey = key,
                     rawItems = paging.items,
                     serverTitle = paging.title,
                     currentPage = paging.page,
@@ -127,7 +134,7 @@ internal class SiteFeedLoader(
                     if (isRefresh && current.rawItems.isNotEmpty() && !isAuth) {
                         current.copy(isLoading = false, isRefreshing = false, errorMessage = error.toBrowseErrorMessage())
                     } else {
-                        SiteFeedNetworkState(loadedKey = sort to language, isLoading = false, authGateRequired = isAuth, errorMessage = error.toBrowseErrorMessage())
+                        SiteFeedNetworkState(loadedKey = key, isLoading = false, authGateRequired = isAuth, errorMessage = error.toBrowseErrorMessage())
                     }
                 }
             }
@@ -137,7 +144,8 @@ internal class SiteFeedLoader(
     fun loadNextPage() {
         if (loadJob?.isActive == true || paginateJob?.isActive == true) return
         val snap = state.value
-        val (sort, language) = snap.loadedKey ?: return
+        val key = snap.loadedKey?.takeIf(::matchesSession) ?: return
+        val (sort, language) = key
         if (snap.isLoading || snap.isRefreshing || snap.isLoadingMore || snap.authGateRequired || !snap.hasMore) return
         val targetPlugin = plugin ?: return
         val generation = requestGeneration
@@ -150,7 +158,7 @@ internal class SiteFeedLoader(
                     fetch = { page, cursor -> fetch(targetPlugin, sort, language, page, cursor) },
                 )
                 ensureActive()
-                if (generation == requestGeneration) publishAppend(paging, null)
+                if (generation == requestGeneration && matchesSession(key)) publishAppend(paging, null)
             } catch (error: CancellationException) {
                 if (generation == requestGeneration) state.update { it.copy(isLoadingMore = false) }
                 throw error
@@ -159,6 +167,8 @@ internal class SiteFeedLoader(
             }
         }
     }
+
+    private fun matchesSession(key: SiteFeedKey): Boolean = key.authEpoch == sessionStore.browseEpoch(plugin)
 
     private fun publishAppend(paging: BrowseFeedPaging, error: Throwable?) {
         state.update {

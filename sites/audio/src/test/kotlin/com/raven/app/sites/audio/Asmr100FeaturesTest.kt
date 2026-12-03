@@ -1,5 +1,6 @@
 package com.raven.app.sites.audio
 
+import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
@@ -727,9 +728,13 @@ class Asmr100FeaturesTest {
         assertEquals("MP3", detail.streams.first().quality)
         assertEquals("MP3 · Track01.mp3 [字幕] (05:42)", detail.streams.first().label)
         assertNotNull(detail.streams.first().bandwidthBps)
-        // Download stream prefers lossless WAV download URL.
-        assertEquals(1, detail.downloadStreams.size)
-        assertEquals("WAV", detail.downloadStreams.first().quality)
+        assertTrue(plugin.descriptor.hasCapability(SiteCapability.NATIVE_AUDIO_DOWNLOADS))
+        assertFalse(detail.streams.single().isSiteDownload)
+        assertEquals(listOf("WAV", "MP3"), detail.downloadStreams.map { it.quality })
+        assertTrue(detail.downloadStreams.all { it.isSiteDownload })
+        assertTrue(detail.downloadStreams.all { stream ->
+            UrlSanitizer.extractHost(stream.url)?.let(plugin.descriptor::matchesMediaHost) == true
+        })
         assertEquals("https://raw.kiko-play-niptan.one/dl/Track01.wav", detail.downloadStreams.first().url)
         // Clean deduplicated Chinese tags on detail (no duplicate English/Japanese chips).
         assertEquals(listOf("纯爱/甜蜜", "ASMR"), detail.tags.map { it.label })
@@ -751,6 +756,34 @@ class Asmr100FeaturesTest {
         val refreshed = plugin.videoSource.refreshStreams("https://www.asmr-100.com/work/BJ01164695")
         assertEquals(1, refreshed.size)
         assertEquals(searchCallsBefore, http.requests.count { it.url.endsWith("/api/search/") })
+    }
+
+    @Test
+    fun `only supplied HTTPS audio files are offered as native downloads`() {
+        val media = "https://raw.kiko-play-niptan.one"
+        val audio = listOf(
+            "Original.mp3" to "$media/download/Original.flac?signature=fixture",
+            "Opaque.wav" to "$media/api/media/download/2",
+            "Stream-only.mp3" to null,
+            "Cleartext.mp3" to "http://raw.kiko-play-niptan.one/dl/Cleartext.mp3",
+            "Playlist.mp3" to "$media/dl/Playlist.m3u8",
+            "Video.mp3" to "$media/dl/Video.mp4",
+        ).map { (title, downloadUrl) ->
+            buildJsonObject {
+                put("type", "audio")
+                put("title", title)
+                put("mediaStreamUrl", "$media/stream/$title")
+                downloadUrl?.let { put("mediaDownloadUrl", it) }
+            }
+        }
+        val summary = Asmr100TrackParser.parseTrackTree(audio)
+
+        assertEquals(audio.size, summary.streams.size)
+        assertTrue(summary.streams.none { it.isSiteDownload })
+        val native = summary.downloadStreams.filter { it.isSiteDownload }
+        assertEquals(listOf("Original", "Opaque"), native.map { it.label })
+        assertEquals(listOf("audio/flac", "audio/wav"), native.map { it.mimeTypeHint })
+        assertEquals("$media/download/Original.flac?signature=fixture", native.first().url)
     }
 
     // ---- link resolver & failover ----

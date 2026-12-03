@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -27,20 +28,33 @@ import com.raven.app.core.model.VideoStream
 @Composable
 internal fun PlayerDownloadSheet(
     uiState: PlayerUiState,
+    hasVideoDownloadSource: Boolean,
     onDismiss: () -> Unit,
     onEnqueue: (VideoStream?, String) -> Unit,
 ) {
-    val candidates = remember(uiState.detail, uiState.availableStreams) {
-        uiState.detail?.downloadStreams.orEmpty().ifEmpty { uiState.availableStreams }
-    }
     var groupName by remember { mutableStateOf("") }
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
-        title = "下载离线视频",
-        subtitle = if (uiState.isOfflineDownloaded) "该视频已有离线版本，可下载其他清晰度" else "选择要下载的视频清晰度",
+        title = stringResource(R.string.player_video_download_title),
+        subtitle = if (hasVideoDownloadSource) {
+            stringResource(
+                if (uiState.isOfflineDownloaded) R.string.player_video_download_already_offline
+                else R.string.player_video_download_choose_quality,
+            )
+        } else null,
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_DOWNLOAD_SHEET),
     ) {
+        if (!hasVideoDownloadSource) {
+            Text(stringResource(R.string.player_video_download_unavailable))
+            return@RavenBottomSheet
+        }
+        val (siteFiles, offlineStreams) = remember(uiState.detail, uiState.availableStreams, uiState.isOffline) {
+            playerVideoDownloadOptions(
+                uiState.detail,
+                uiState.availableStreams.takeUnless { uiState.isOffline }.orEmpty(),
+            ).partition { it.isSiteDownload }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -50,32 +64,48 @@ internal fun PlayerDownloadSheet(
             RavenTextField(
                 value = groupName,
                 onValueChange = { groupName = it },
-                label = { Text("下载分组（可选）") },
+                label = { Text(stringResource(R.string.player_video_download_group)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            RavenGroupedSection(title = "选择清晰度") {
-                if (candidates.isEmpty()) {
+            if (siteFiles.isEmpty() && offlineStreams.isEmpty()) {
+                RavenGroupedSection {
                     RavenGroupedRow(
-                        title = "按默认偏好清晰度加入下载",
+                        title = stringResource(R.string.player_video_download_preferred_quality),
                         icon = RavenIcons.Outlined.Download,
                         onClick = { onEnqueue(null, groupName) },
                     )
-                } else {
-                    candidates.forEachIndexed { index, stream ->
-                        if (index > 0) RavenGroupedDivider(insetWithIcon = true)
-                        val label = stream.label.ifBlank { stream.quality.ifBlank { "默认清晰度" } }
-                        RavenGroupedRow(
-                            title = label,
-                            subtitle = if (stream.isHls) "HLS 流媒体离线缓存" else "MP4 完整缓存（支持进度条缩略图预览）",
-                            icon = RavenIcons.Outlined.Download,
-                            showChevron = true,
-                            onClick = { onEnqueue(stream, groupName) },
-                        )
-                    }
+                }
+            } else {
+                PlayerDownloadOptionsSection(stringResource(R.string.player_video_download_site_files), siteFiles) {
+                    onEnqueue(it, groupName)
+                }
+                PlayerDownloadOptionsSection(stringResource(R.string.player_video_download_playback_streams), offlineStreams) {
+                    onEnqueue(it, groupName)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PlayerDownloadOptionsSection(
+    title: String,
+    streams: List<VideoStream>,
+    onEnqueue: (VideoStream) -> Unit,
+) {
+    if (streams.isEmpty()) return
+    RavenGroupedSection(title = title) {
+        streams.forEachIndexed { index, stream ->
+            if (index > 0) RavenGroupedDivider(insetWithIcon = true)
+            val label = stream.label.ifBlank { stream.quality }
+            RavenGroupedRow(
+                title = label.ifBlank { stringResource(R.string.player_video_download_default_quality) },
+                icon = RavenIcons.Outlined.Download,
+                showChevron = true,
+                onClick = { onEnqueue(stream) },
+            )
         }
     }
 }

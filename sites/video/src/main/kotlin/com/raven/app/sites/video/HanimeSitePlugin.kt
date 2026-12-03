@@ -541,7 +541,6 @@ class HanimeSitePlugin(
             displayName = "Hanime1",
             shortName = "Hanime1",
             primaryKind = MediaKind.VIDEO,
-            supportedKinds = setOf(MediaKind.VIDEO),
             defaultHost = "hanime1.me",
             capabilities = setOf(
                 SiteCapability.FEED,
@@ -572,9 +571,9 @@ class HanimeSitePlugin(
                 SiteSectionSpec("liked", "讚好比例", defaultSort = FeedSort.LIKES),
                 SiteSectionSpec("watching", "他們在看", defaultSort = FeedSort.POPULAR),
                 // Native account surfaces (require sign-in), mirroring Han1meViewer's MyList types.
-                SiteSectionSpec("my_likes", "我喜欢的影片", subtitle = "需登录 Hanime1 账号"),
-                SiteSectionSpec("my_saves", "稍后再看", subtitle = "需登录 Hanime1 账号"),
-                SiteSectionSpec("my_subscriptions", "我的订阅", subtitle = "需登录 Hanime1 账号"),
+                SiteSectionSpec("my_likes", "我喜欢的影片", subtitle = "需登录 Hanime1 账号", requiresAuth = true),
+                SiteSectionSpec("my_saves", "稍后再看", subtitle = "需登录 Hanime1 账号", requiresAuth = true),
+                SiteSectionSpec("my_subscriptions", "我的订阅", subtitle = "需登录 Hanime1 账号", requiresAuth = true),
                 SiteSectionSpec("裏番", "裏番", category = "裏番"),
                 SiteSectionSpec("泡麵番", "泡麵番", category = "泡麵番"),
                 SiteSectionSpec("Motion Anime", "Motion Anime", category = "Motion Anime"),
@@ -586,6 +585,7 @@ class HanimeSitePlugin(
                 SiteSectionSpec("Cosplay", "Cosplay", category = "Cosplay"),
                 SiteSectionSpec("新番預告", "新番預告", category = "新番預告"),
             ),
+            featuredSectionIds = listOf("recent", "today", "my_likes", "my_saves", "my_subscriptions"),
             searchScopes = listOf(
                 SearchScope.ALL,
                 SearchScope.TAG,

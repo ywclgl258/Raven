@@ -11,11 +11,15 @@ import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.model.ImageFavorite
 import com.raven.app.core.model.PageBookmark
+import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TimeBookmark
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+
+class ImageFavoriteLimitReachedException(val limit: Int) :
+    IllegalStateException("Image favorites limit reached ($limit)")
 
 /**
  * Manages comic/photo page bookmarks, video time bookmarks, and single-page image favorites
@@ -26,7 +30,7 @@ class BookmarkRepository(
     private val timeBookmarkDao: TimeBookmarkDao,
     private val imageFavoriteDao: ImageFavoriteDao,
     private val transactionRunner: DatabaseTransactionRunner,
-    private val maxImageFavorites: Int = ImageFavoriteDao.MAX_IMAGE_FAVORITES,
+    private val maxImageFavorites: Int = RavenBackupPayload.MAX_IMAGE_FAVORITES,
     private val clock: () -> Long = System::currentTimeMillis,
     private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
@@ -163,6 +167,7 @@ class BookmarkRepository(
             }
     }
 
+    /** Updates an existing favorite or throws [ImageFavoriteLimitReachedException] when full. */
     suspend fun saveImageFavorite(favorite: ImageFavorite): ImageFavorite {
         require(favorite.mediaId.isNotBlank()) { "ImageFavorite.mediaId must not be blank" }
         require(favorite.pageIndex >= 0) { "ImageFavorite.pageIndex must be >= 0" }
@@ -173,20 +178,14 @@ class BookmarkRepository(
                 favorite.mediaId,
                 normalizedPage,
             )
-            val prepared = favorite.copy(
-                id = existing?.id ?: favorite.id.trim().ifBlank { UUID.randomUUID().toString() },
-                pageIndex = normalizedPage,
-                addedAt = favorite.addedAt.takeIf { it > 0L } ?: clock(),
-            )
-            imageFavoriteDao.upsert(prepared.toEntity())
-            imageFavoriteDao.prune(maxImageFavorites)
-            prepared
+            upsertImageFavorite(favorite, normalizedPage, existing?.id)
         }
     }
 
     /**
      * Toggles a single-page image favorite by `(siteId, mediaId, pageIndex)`.
-     * Returns `true` if added, `false` if removed.
+     * Returns `true` if added, `false` if removed. Throws [ImageFavoriteLimitReachedException]
+     * when adding a new favorite would exceed capacity.
      */
     suspend fun toggleImageFavorite(favorite: ImageFavorite): Boolean {
         require(favorite.mediaId.isNotBlank()) { "ImageFavorite.mediaId must not be blank" }
@@ -202,16 +201,33 @@ class BookmarkRepository(
                 imageFavoriteDao.deleteById(existing.id)
                 false
             } else {
-                val prepared = favorite.copy(
-                    id = favorite.id.trim().ifBlank { UUID.randomUUID().toString() },
-                    pageIndex = normalizedPage,
-                    addedAt = favorite.addedAt.takeIf { it > 0L } ?: clock(),
-                )
-                imageFavoriteDao.upsert(prepared.toEntity())
-                imageFavoriteDao.prune(maxImageFavorites)
+                upsertImageFavorite(favorite, normalizedPage)
                 true
             }
         }
+    }
+
+    private suspend fun upsertImageFavorite(
+        favorite: ImageFavorite,
+        pageIndex: Int,
+        existingId: String? = null,
+    ): ImageFavorite {
+        if (existingId == null && imageFavoriteDao.count() >= maxImageFavorites) {
+            throw ImageFavoriteLimitReachedException(maxImageFavorites)
+        }
+        val prepared = favorite.copy(
+            id = existingId ?: newImageFavoriteId(favorite.id),
+            pageIndex = pageIndex,
+            addedAt = favorite.addedAt.takeIf { it > 0L } ?: clock(),
+        )
+        imageFavoriteDao.upsert(prepared.toEntity())
+        return prepared
+    }
+
+    private suspend fun newImageFavoriteId(id: String): String {
+        val requestedId = id.trim()
+        return requestedId.takeIf { it.isNotEmpty() && !imageFavoriteDao.existsById(it) }
+            ?: UUID.randomUUID().toString()
     }
 
     suspend fun deleteImageFavorite(id: String) {

@@ -14,6 +14,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.SearchSource
@@ -41,6 +42,7 @@ internal class CopyCatalogSource(
         clockMs = clockMs,
     )
     override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+        val latestRequest = FeedRequest(siteId = SiteId.MANGACOPY, section = "latest", sort = FeedSort.NEWEST)
         val homeData = runCatching {
             apiCopyOrHot("h5/homeIndex2", listOf("platform" to "3"))
         }.onFailure { if (it is CancellationException) throw it }.getOrNull()
@@ -57,59 +59,40 @@ internal class CopyCatalogSource(
             val finished = parseSummaryList(homeData.safeObject("finishComics")?.safeArray("list"))
 
             val sections = buildList {
-                if (recs.isNotEmpty()) {
+                fun addShelf(
+                    id: String,
+                    title: String,
+                    items: List<MediaItem>,
+                    isRanked: Boolean = false,
+                ) {
+                    if (items.isEmpty()) return
+                    val request = latestRequest.takeIf { it.section == id }
+                        ?: FeedRequest(siteId = SiteId.MANGACOPY, section = id)
                     add(
-                        FeedSection(
-                            id = "recs",
-                            title = "推荐漫画",
-                            items = recs,
-                            seeAllRequest = FeedRequest(siteId = SiteId.MANGACOPY, section = "recs"),
-                        ),
+                        FeedSection(id = id, title = title, items = items, seeAllRequest = request, isRanked = isRanked),
                     )
                 }
-                if (rankDay.isNotEmpty()) {
-                    add(
-                        FeedSection(
-                            id = "rank_day",
-                            title = "日榜热门",
-                            items = rankDay,
-                            seeAllRequest = FeedRequest(siteId = SiteId.MANGACOPY, section = "rank_day"),
-                            isRanked = true,
-                        ),
-                    )
-                }
-                if (newest.isNotEmpty()) {
-                    add(
-                        FeedSection(
-                            id = "latest",
-                            title = "最近更新",
-                            items = newest,
-                            seeAllRequest = FeedRequest(siteId = SiteId.MANGACOPY, section = "latest"),
-                        ),
-                    )
-                }
-                if (finished.isNotEmpty()) {
-                    add(
-                        FeedSection(
-                            id = "finish",
-                            title = "已完结",
-                            items = finished,
-                            seeAllRequest = FeedRequest(siteId = SiteId.MANGACOPY, section = "finish"),
-                        ),
-                    )
-                }
+
+                addShelf("recs", "推荐漫画", recs)
+                addShelf("rank_day", "日榜热门", rankDay, isRanked = true)
+                addShelf("latest", "最近更新", newest)
+                addShelf("finish", "已完结", finished)
             }
-            val primary = loadFeed(FeedRequest(siteId = SiteId.MANGACOPY, section = "latest", page = 1))
+            val primary = loadFeed(latestRequest)
             return HomeFeed(
                 siteId = SiteId.MANGACOPY,
                 heroItems = banners.ifEmpty { recs.take(6) },
                 sections = sections,
                 primaryFeedPage = primary,
+                primaryFeedRequest = latestRequest,
             )
         }
 
-        val page = loadFeed(FeedRequest(siteId = SiteId.MANGACOPY, section = "latest", page = 1))
-        return HomeFeed(siteId = SiteId.MANGACOPY, primaryFeedPage = page)
+        return HomeFeed(
+            siteId = SiteId.MANGACOPY,
+            primaryFeedPage = loadFeed(latestRequest),
+            primaryFeedRequest = latestRequest,
+        )
     }
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
@@ -377,5 +360,21 @@ internal class CopyCatalogSource(
     private companion object {
         private const val PAGE_SIZE = 30
         private const val DETAIL_CACHE_TTL_MS = 5 * 60 * 1_000L
+    }
+}
+
+internal fun buildCopyHotCatalogSections(themes: List<Pair<String, String>>): List<SiteSectionSpec> = buildList {
+    add(SiteSectionSpec("latest", "最近更新", defaultSort = FeedSort.NEWEST))
+    add(SiteSectionSpec("popular", "人气", defaultSort = FeedSort.POPULAR))
+    add(SiteSectionSpec("recs", "推荐", defaultSort = FeedSort.POPULAR))
+    add(SiteSectionSpec("finish", "已完结", defaultSort = FeedSort.NEWEST))
+    val rankingGroup = "排行榜"
+    add(SiteSectionSpec("rank_day", "日榜", defaultSort = FeedSort.POPULAR, groupTitle = rankingGroup))
+    add(SiteSectionSpec("rank_week", "周榜", defaultSort = FeedSort.POPULAR, groupTitle = rankingGroup))
+    add(SiteSectionSpec("rank_month", "月榜", defaultSort = FeedSort.POPULAR, groupTitle = rankingGroup))
+    add(SiteSectionSpec("rank_total", "总榜", defaultSort = FeedSort.POPULAR, groupTitle = rankingGroup))
+    themes.forEach { (slug, title) ->
+        val id = "theme_$slug"
+        add(SiteSectionSpec(id, title, category = id, groupTitle = "题材"))
     }
 }

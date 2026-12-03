@@ -75,11 +75,10 @@ internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewMo
         val favoriteBurst = rememberRavenLikeBurst()
         RavenIconButton(
             onClick = {
-                if (!uiState.isCurrentPageImageFavorited) favoriteBurst?.play()
-                feedback.perform(
-                    if (uiState.isCurrentPageImageFavorited) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
-                )
-                viewModel.toggleCurrentPageImageFavorite()
+                viewModel.toggleCurrentPageImageFavorite { added ->
+                    if (added) favoriteBurst?.play()
+                    feedback.perform(if (added) RavenFeedbackEffect.FAVORITE else RavenFeedbackEffect.TOGGLE_OFF)
+                }
             },
             contentDescription = if (uiState.isCurrentPageImageFavorited) "取消收藏单图" else "收藏单图",
         ) {

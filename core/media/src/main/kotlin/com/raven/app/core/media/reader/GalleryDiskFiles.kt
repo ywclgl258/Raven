@@ -1,5 +1,6 @@
 package com.raven.app.core.media.reader
 
+import com.raven.app.core.media.download.GalleryDownloadQuality
 import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.GalleryDetail
@@ -11,9 +12,12 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+internal const val DOWNLOAD_QUALITY_CONFLICT = "此图集已有其他画质的图页，请先删除该下载再更改画质"
+
 @Serializable
 internal data class KnownPageLinks(
     val links: Map<Int, String> = emptyMap(),
+    val downloadQuality: String? = null,
 )
 
 @Serializable
@@ -40,14 +44,17 @@ internal data class SavedPageFile(
 internal class DiskBook(
     val folder: File,
     val detail: GalleryDetail,
-    val links: Map<Int, String>,
+    val pageIndex: KnownPageLinks,
     val selection: List<Int>,
     val hasCompleteMarker: Boolean,
     private val json: Json,
     private val requireAndroidDecoder: Boolean,
 ) {
+    val links: Map<Int, String> get() = pageIndex.links
+    val downloadQuality: GalleryDownloadQuality? = GalleryDownloadQuality.fromValue(pageIndex.downloadQuality)
+
     fun page(index: Int): SavedPageFile? = links[index]?.let { url ->
-        readSavedPage(folder, url, expectedIndex = index, json = json)
+        readDownloadedPage(folder, url, index, json, downloadQuality)
     }
 
     fun hasCompleteManifest(): Boolean =
@@ -132,7 +139,7 @@ internal fun readBookDisk(
     return DiskBook(
         folder = folder,
         detail = detail,
-        links = readKnownLinks(folder, json),
+        pageIndex = readPageIndex(folder, json),
         selection = selection,
         hasCompleteMarker = markerCount == detail.pageCount,
         json = json,
@@ -140,25 +147,25 @@ internal fun readBookDisk(
     )
 }
 
-internal fun readKnownLinks(folder: File, json: Json): Map<Int, String> =
+internal fun readPageIndex(folder: File, json: Json): KnownPageLinks =
     GalleryPageRepository.readJsonFile(
         File(folder, "links.json"),
         KnownPageLinks.serializer(),
         GalleryPageRepository.MAX_BOOK_JSON_BYTES,
         json,
-    )?.links.orEmpty()
+    ) ?: emptyPageIndex
+
+private val emptyPageIndex = KnownPageLinks()
+
+internal fun writePageIndex(folder: File, pageIndex: KnownPageLinks, json: Json) = writeBytesAtomic(
+    File(folder, "links.json"),
+    json.encodeToString(KnownPageLinks.serializer(), pageIndex).toByteArray(),
+)
 
 internal fun appendDownloadLink(folder: File, page: GalleryPage, json: Json) {
-    val file = File(folder, "links.json")
-    val current = readKnownLinks(folder, json)
-    if (current[page.index] != page.pageUrl) {
-        writeBytesAtomic(
-            file,
-            json.encodeToString(
-                KnownPageLinks.serializer(),
-                KnownPageLinks(current + (page.index to page.pageUrl)),
-            ).toByteArray(),
-        )
+    val current = readPageIndex(folder, json)
+    if (current.links[page.index] != page.pageUrl) {
+        writePageIndex(folder, current.copy(links = current.links + (page.index to page.pageUrl)), json)
     }
 }
 

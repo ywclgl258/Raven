@@ -163,7 +163,6 @@ class GalleryDetailViewModel(
         }
     }
 
-    /** Selective download sheet + page-range validation (see [GalleryDownloadPlanner]). */
     private val downloadPlanner = GalleryDownloadPlanner(
         scope = viewModelScope,
         dispatchers = dispatchers,
@@ -173,7 +172,6 @@ class GalleryDetailViewModel(
         update = { transform -> _uiState.update(transform) },
         snackbar = ::emitSnackbar,
     )
-
 
     /** Tag and author actions for the detail sheet. */
     private val tagActions = GalleryTagActionController(
@@ -718,6 +716,8 @@ class GalleryDetailViewModel(
     fun dismissDownloadSheet() = downloadPlanner.dismissDownloadSheet()
 
     fun setDownloadAll(downloadAll: Boolean) = downloadPlanner.setDownloadAll(downloadAll)
+
+    fun setDownloadPreferOriginal(preferOriginal: Boolean?) = downloadPlanner.setPreferOriginal(preferOriginal)
 
     fun updateDownloadRangeInput(raw: String) = downloadPlanner.updateDownloadRangeInput(raw)
 

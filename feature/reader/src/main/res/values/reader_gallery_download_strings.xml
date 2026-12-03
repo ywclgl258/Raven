@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gallery_download_quality">Image quality</string>
+    <string name="gallery_download_quality_reader">Reader setting</string>
+    <string name="gallery_download_quality_standard">Standard</string>
+    <string name="gallery_download_quality_original">Original</string>
+    <string name="gallery_download_quality_locked">Remove the existing download to change its image quality.</string>
+    <string name="gallery_download_quality_quota">Original images may use more site quota or incur site charges.</string>
+</resources>

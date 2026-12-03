@@ -370,6 +370,8 @@ internal class FakeImageFavoriteDao : ImageFavoriteDao {
     override suspend fun getByMediaAndPage(siteId: String, mediaId: String, pageIndex: Int): ImageFavoriteEntity? =
         rows.value.firstOrNull { it.siteId == siteId && it.mediaId == mediaId && it.pageIndex == pageIndex }
     override suspend fun getAll(): List<ImageFavoriteEntity> = rows.value
+    override suspend fun count(): Int = rows.value.size
+    override suspend fun existsById(id: String): Boolean = rows.value.any { it.id == id }
     override suspend fun upsert(entity: ImageFavoriteEntity) = upsertAll(listOf(entity))
     override suspend fun upsertAll(entities: List<ImageFavoriteEntity>) {
         rows.update { current ->
@@ -381,7 +383,6 @@ internal class FakeImageFavoriteDao : ImageFavoriteDao {
     }
     override suspend fun deleteById(id: String) { rows.update { list -> list.filterNot { it.id == id } } }
     override suspend fun deleteAll() { rows.value = emptyList() }
-    override suspend fun prune(limit: Int) = Unit
 }
 
 internal class FakeTagSubscriptionDao : TagSubscriptionDao {

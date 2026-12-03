@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -53,6 +54,12 @@ internal fun CinemaFeedList(
                 actions, uiState, navigator, activeHeroIndex, isAudioSite, heroAmbientTint, hasHero,
             )
 
+            if (uiState.featuredSections.isNotEmpty()) {
+                item(key = "home_site_channels", contentType = "site_channels") {
+                    HomeChannelShortcuts(activeSite.id, uiState.featuredSections, navigator)
+                }
+            }
+
             cinemaNotices(actions, uiState, showSiteSwitchCard, onRestore, gridColumns)
 
             continueWatchingShelf(actions, uiState, navigator)
@@ -92,32 +99,11 @@ internal fun CinemaStream(
             modifier = Modifier.fillMaxSize(),
             label = "cinemaHomeStageCrossfade",
         ) { stage ->
-            when (stage) {
-                HomeStreamStage.AUTH_GATE -> {
-                    CinemaStateFrame {
-                        BrowseAuthGateCard(
-                            site = activeSite,
-                            detailMessage = uiState.errorMessage,
-                            onOpenAccount = { navigator.openSiteAccount(activeSite.id) },
-                            onRefreshStatus = actions.onRefresh,
-                        )
-                    }
-                }
-                HomeStreamStage.LOADING -> {
-                    CinemaHomeSkeleton()
-                }
-                HomeStreamStage.ERROR -> {
-                    CinemaErrorState(actions, uiState, activeSite, navigator)
-                }
-                HomeStreamStage.EMPTY -> {
-                    CinemaEmptyState(actions, isAudioSite)
-                }
-                HomeStreamStage.CONTENT -> {
-                    CinemaFeedList(
-                        actions, uiState, activeSite, navigator, listState, activeHeroIndex,
-                        showSiteSwitchCard, isAudioSite, heroAmbientTint, onRestore,
-                    )
-                }
+            HomeChannelStage(stage, uiState, activeSite, navigator, actions.onRefresh, Modifier.statusBarsPadding().padding(top = 64.dp)) {
+                CinemaFeedList(
+                    actions, uiState, activeSite, navigator, listState, activeHeroIndex,
+                    showSiteSwitchCard, isAudioSite, heroAmbientTint, onRestore,
+                )
             }
         }
         BrowseRefreshFeedback(

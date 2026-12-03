@@ -59,6 +59,7 @@ internal class EhLinkResolver(
             )
         }
         val segments = parsed.pathSegments
+        if (segments.singleOrNull() == "mytags") return null
         if (segments.firstOrNull() == "tag" && segments.size >= 2) {
             val tag = segments.drop(1).joinToString("/").replace('+', ' ')
             if (tag.isNotBlank()) {
@@ -93,9 +94,6 @@ internal class EhLinkResolver(
         }
         if (parsed.encodedPath == "/watched" || parsed.encodedPath == "/watched/") {
             return ResolvedLink.Feed(FeedRequest(siteId = siteId, section = "watched"))
-        }
-        if (parsed.encodedPath == "/mytags" || parsed.encodedPath == "/mytags/") {
-            return ResolvedLink.Feed(FeedRequest(siteId = siteId, section = "mytags"))
         }
         parsed.queryParameter("f_search")?.takeIf { it.isNotBlank() }?.let { query ->
             val uploaderMatch = UPLOADER_QUERY_REGEX.matchEntire(query.trim())

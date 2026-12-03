@@ -124,39 +124,46 @@ class BrowseWave3FixesTest {
         }
 
     @Test
-    fun `P0-10 removing a merged history chip deletes matching query and scope across all sites without resurrection`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
-            harness.preferencesRepository.setActiveSiteId(SiteId.R34V)
-            harness.searchHistoryRepository.recordSearch(SiteId.R34V, "blonde", SearchScope.ALL)
-            harness.nowMs += 1_000
-            harness.searchHistoryRepository.recordSearch(SiteId.NHENTAI, "blonde", SearchScope.ALL)
-            harness.nowMs += 1_000
-            harness.searchHistoryRepository.recordSearch(SiteId.GLOBAL, "blonde", SearchScope.ALL)
-
-            val vm = SearchViewModel(
-                siteRegistry = SiteRegistry(emptyList()),
-                preferencesRepository = harness.preferencesRepository,
-                searchHistoryRepository = harness.searchHistoryRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                historyRepository = harness.historyRepository,
-                shelfRepository = harness.shelfRepository,
-                dispatchers = harness.dispatchers,
-            )
-
-            vm.uiState.test {
-                advanceUntilIdle()
-                val before = expectMostRecentItem()
-                val chip = before.searchHistory.single { it.query == "blonde" }
-                vm.removeHistoryEntry(chip)
-                advanceUntilIdle()
-
-                val after = expectMostRecentItem()
-                assertTrue(after.searchHistory.none { it.query == "blonde" })
-                assertTrue(harness.searchHistoryRepository.observeAll(limit = 30).first().isEmpty())
-                cancelAndIgnoreRemainingEvents()
-            }
+    fun `P0-10 removing a history chip affects only the row's scope after a site switch`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val repository = harness.searchHistoryRepository
+        val siteIds = listOf(SiteId.R34V, SiteId.NHENTAI)
+        harness.preferencesRepository.setActiveSiteId(siteIds.first())
+        (siteIds + SiteId.GLOBAL).forEach { repository.recordSearch(it, "blonde") }
+        val plugins = siteIds.map { id ->
+            FakeSitePlugin(SiteDescriptor(id, id.value, primaryKind = MediaKind.VIDEO, defaultHost = "${id.value}.example"))
         }
+        val vm = SearchViewModel(
+            siteRegistry = SiteRegistry(plugins),
+            preferencesRepository = harness.preferencesRepository,
+            searchHistoryRepository = repository,
+            subscriptionRepository = harness.subscriptionRepository,
+            historyRepository = harness.historyRepository,
+            shelfRepository = harness.shelfRepository,
+            dispatchers = harness.dispatchers,
+        )
+
+        vm.uiState.test {
+            vm.setMode(SearchMode.CROSS_SITE)
+            advanceUntilIdle()
+            val crossChip = expectMostRecentItem().searchHistory.single()
+            assertEquals(SiteId.GLOBAL, crossChip.siteId)
+            vm.removeHistoryEntry(crossChip)
+            advanceUntilIdle()
+            assertEquals(siteIds.toSet(), repository.observeAll().first().map { it.siteId }.toSet())
+
+            vm.setMode(SearchMode.SINGLE_SITE)
+            advanceUntilIdle()
+            val siteChip = expectMostRecentItem().searchHistory.single()
+            assertEquals(SiteId.R34V, siteChip.siteId)
+            vm.selectActiveSite(SiteId.NHENTAI)
+            vm.removeHistoryEntry(siteChip)
+            advanceUntilIdle()
+            assertEquals(SiteId.NHENTAI, expectMostRecentItem().searchHistory.single().siteId)
+            assertEquals(listOf(SiteId.NHENTAI), repository.observeAll().first().map { it.siteId })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 
     @Test
     fun `P0-09 private space lock refreshes Home Explore Search visible sites and evicts discovery cache`() =

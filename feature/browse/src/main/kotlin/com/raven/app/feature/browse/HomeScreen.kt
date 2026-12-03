@@ -27,12 +27,13 @@ fun HomeScreen(
     safeCoverMode: Boolean = LocalSafeCoverMode.current,
     onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState = viewModel.uiState.collectAsStateWithLifecycle().value
     val shelves by viewModel.shelfPickerShelves.collectAsStateWithLifecycle()
     val inspectedShelfIds by viewModel.inspectedShelfIds.collectAsStateWithLifecycle()
     val favoriteKeys by viewModel.favoriteKeys.collectAsStateWithLifecycle()
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
+    val siteId = uiState.activeSite?.id
 
     HomeScreenContent(
         uiState = uiState,
@@ -42,15 +43,15 @@ fun HomeScreen(
         onReorderPinnedSites = viewModel::reorderPinnedSites,
         onSetDynamicSiteSorting = viewModel::setDynamicSiteSorting,
         onSelectStartupDefaultSite = viewModel::setStartupDefaultSiteId,
-        onSelectLanguage = viewModel::selectComicLanguage,
+        onSelectLanguage = { language -> viewModel.selectComicLanguage(language, siteId) },
         onRefresh = viewModel::refresh,
         onLoadNextPage = viewModel::loadNextPage,
         onToggleWatchLater = viewModel::toggleWatchLater,
         onDismissTutorial = viewModel::dismissSiteSwitchTutorial,
         onCompleteHomeTutorial = viewModel::completeHomeTutorial,
         onSkipAllTutorials = viewModel::skipAllTutorials,
-        onSaveBrowsePosition = viewModel::saveBrowsePosition,
-        onDismissRestoredPosition = viewModel::dismissRestoredPosition,
+        onSaveBrowsePosition = { work, page, shelf -> viewModel.saveBrowsePosition(work, page, shelf, uiState) },
+        onDismissRestoredPosition = { viewModel.dismissRestoredPosition(uiState) },
         shelves = shelves,
         selectedShelfIds = inspectedShelfIds,
         onInspectShelfTarget = viewModel::inspectShelfTarget,
@@ -102,7 +103,7 @@ fun HomeScreenContent(
     onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     val showSiteSwitcher = rememberSaveable { mutableStateOf(false) }
-    val actionTargetItem = remember { mutableStateOf<MediaItem?>(null) }
+    val actionTargetItem = remember(uiState.activeSite?.id) { mutableStateOf<MediaItem?>(null) }
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
 
     val activeSite = uiState.activeSite

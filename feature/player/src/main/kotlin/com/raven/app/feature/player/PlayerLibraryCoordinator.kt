@@ -228,10 +228,7 @@ internal class PlayerLibraryCoordinator(
         }
         session.scope.launch {
             runCatching {
-                val chosen = stream
-                    ?: session.localState.value.detail?.downloadStreams?.firstOrNull()
-                    ?: playback.state.value.currentStream
-                    ?: session.localState.value.detail?.streams?.firstOrNull()
+                val chosen = stream ?: preferredPlayerVideoDownloadOption(item, session, playback)
                 if (chosen != null) {
                     offline.enqueueVideo(item, chosen, groupName = groupName.trim())
                 } else {

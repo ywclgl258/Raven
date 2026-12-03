@@ -55,7 +55,7 @@ internal fun ExploreDestination(
     safeCoverMode: Boolean,
     onToggleSafeCoverMode: (() -> Unit)?,
 ) {
-    val overlays = rememberExploreOverlays()
+    val overlays = rememberExploreOverlays(uiState.activeSite?.id)
     var explorePane by rememberSaveable(saver = ExplorePaneSaver) { mutableStateOf(ExplorePane.DISCOVERY) }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle

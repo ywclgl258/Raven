@@ -58,6 +58,9 @@ internal fun GalleryMasonryHome(
     val restoring = remember(activeSite.id, uiState.comicLanguage) { mutableStateOf(false) }
     val aspectRatioCache = remember(activeSite.id) { mutableStateMapOf<String, Float>() }
     val showSiteSwitchCard = uiState.showSiteSwitchTutorial && !uiState.showHomeTutorial
+    val sectionPreviews = remember(uiState.sections, uiState.primaryFeedRequest) {
+        uiState.sections.filterNot { !it.isRanked && it.seeAllRequest != null && it.seeAllRequest == uiState.primaryFeedRequest }
+    }
 
     // Collapsible language bar state driven by vertical scroll direction; reset when switching language
     val languageBarVisible = rememberGalleryLanguageBarVisible(uiState, activeSite, gridState)
@@ -70,11 +73,12 @@ internal fun GalleryMasonryHome(
         scrollTo = { if (motionReduced) gridState.scrollToItem(it) else gridState.animateScrollToItem(it) },
     ) { index, _ ->
         index + listOf(showSiteSwitchCard, uiState.resumeReading != null,
-            uiState.continueReading.size > 1, uiState.restoredPosition != null).count { it }
+            uiState.continueReading.size > 1, uiState.restoredPosition != null,
+            uiState.featuredSections.isNotEmpty()).count { it } + sectionPreviews.size
     }
     val chrome = rememberGalleryChrome(uiState, activeSite)
 
-    val galleryStage = uiState.homeStreamStage(uiState.primaryItems.isEmpty())
+    val galleryStage = uiState.homeStreamStage(uiState.primaryItems.isEmpty() && sectionPreviews.isEmpty())
     val scrollFractionState = rememberRavenTopBarScrollFraction(gridState, thresholdDp = 56.dp)
     val effectiveScrollFractionProvider: () -> Float = remember(scrollFractionState, galleryStage) {
         { if (galleryStage == HomeStreamStage.CONTENT) scrollFractionState.value else 0f }
@@ -86,7 +90,8 @@ internal fun GalleryMasonryHome(
             .background(colors.canvas),
     ) {
         GalleryStream(
-            actions, uiState, activeSite, navigator, gridState, showSiteSwitchCard, galleryStage, aspectRatioCache, chrome, onRestore,
+            actions, uiState, activeSite, navigator, gridState, showSiteSwitchCard, galleryStage,
+            aspectRatioCache, chrome, onRestore, sectionPreviews,
         )
 
         // Floating frosted top bar and collapsible language strip overlaying the masonry grid
@@ -171,7 +176,7 @@ internal fun BoxScope.GalleryTopBar(
                 }
             },
             actions = {
-                HomeTopBarActions(navigator, safeCoverMode, onToggleSafeCoverMode) { showQuickPrefsSheet.value = true }
+                HomeTopBarActions(activeSite, navigator, safeCoverMode, onToggleSafeCoverMode) { showQuickPrefsSheet.value = true }
             },
             modifier = Modifier.onSizeChanged { size ->
                 if (size.height > 0) {

@@ -79,4 +79,5 @@ data class HomeFeed(
     val sections: List<FeedSection> = emptyList(),
     val primaryFeedPage: FeedPage? = null,
     val fromCache: Boolean = false,
+    val primaryFeedRequest: FeedRequest? = null,
 )

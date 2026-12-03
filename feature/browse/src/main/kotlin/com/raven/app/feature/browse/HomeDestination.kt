@@ -142,14 +142,17 @@ internal fun HomeMediaSheet(
     media: BrowseCardActions,
     actionTargetItem: MutableState<MediaItem?>,
 ) {
+    val target = actionTargetItem.value
     BrowseMediaSheet(
         media = media,
-        target = actionTargetItem.value,
+        target = target,
+        site = uiState.activeSite,
+        navigator = navigator,
         watchLaterKeys = uiState.watchLaterKeys,
         onDismiss = { actionTargetItem.value = null },
         onOpen = { navigator.openMedia(it) },
         onSearchSimilar = { tagSlug ->
-            navigator.openSearch(initialQuery = tagSlug, crossSite = false)
+            navigator.openSearch(initialQuery = tagSlug, sourceSiteId = target?.siteId)
         },
     )
 }

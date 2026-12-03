@@ -309,7 +309,7 @@ class SessionVault(
         epochFlows[siteId.accountId]?.value ?: 0L
     }
 
-    fun authEpochFlow(siteId: SiteId): StateFlow<Long> = synchronized(lock) {
+    override fun authEpochFlow(siteId: SiteId): StateFlow<Long> = synchronized(lock) {
         epochFlowLocked(siteId.accountId).asStateFlow()
     }
 

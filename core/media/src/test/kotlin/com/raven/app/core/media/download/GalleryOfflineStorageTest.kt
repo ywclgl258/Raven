@@ -7,6 +7,7 @@ import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.TestMediaFixtures
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.KnownPageLinks
+import com.raven.app.core.media.reader.OriginalImageDownloadFailure
 import com.raven.app.core.media.reader.downloadPageFileKey
 import com.raven.app.core.media.reader.writeSavedPage
 import com.raven.app.core.media.storage.DiskSidecarRecord
@@ -21,6 +22,7 @@ import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -29,6 +31,8 @@ import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,6 +49,7 @@ import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -68,34 +73,38 @@ class GalleryOfflineStorageTest {
         private val item: MediaItem,
         private val pageCount: Int,
         private val imageUrls: Map<Int, String>,
+        private val originalImageUrl: ((Int) -> String?)? = null,
+        private val previewPageCount: Int = pageCount,
     ) : SitePlugin {
         override val descriptor = SiteDescriptor(
             id = item.siteId,
             displayName = item.siteId.value,
             primaryKind = item.kind,
             defaultHost = "example.test",
+            capabilities = if (originalImageUrl == null) emptySet() else setOf(SiteCapability.ORIGINAL_IMAGES),
         )
         override val gallerySource = object : GallerySource {
             override suspend fun loadGalleryDetail(url: String): GalleryDetail = GalleryDetail(
                 item = item,
                 pageCount = pageCount,
-                pages = (1..pageCount).map { idx ->
-                    GalleryPage(
-                        index = idx,
-                        pageUrl = "${item.url}chapter.png?page=$idx",
-                        imageUrl = imageUrls.getValue(idx),
-                    )
-                },
+                pages = (1..previewPageCount).map { page(it) },
             )
 
             override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean): GalleryPage =
-                detail.pages.first { it.index == pageIndex }
+                page(pageIndex)
 
             override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean): GalleryPage {
                 val idx = pageUrl.substringAfter("page=").substringBefore('&').toInt()
-                return GalleryPage(index = idx, pageUrl = pageUrl, imageUrl = imageUrls.getValue(idx))
+                return page(idx).copy(pageUrl = pageUrl)
             }
         }
+
+        private fun page(index: Int) = GalleryPage(
+            index = index,
+            pageUrl = "${item.url}chapter.png?page=$index",
+            imageUrl = imageUrls.getValue(index),
+            originalImageUrl = originalImageUrl?.invoke(index),
+        )
     }
 
     private class Env(
@@ -105,6 +114,24 @@ class GalleryOfflineStorageTest {
         val plugin: SitePlugin,
         val item: MediaItem,
     )
+
+    private fun Env.qualityTestEngine(scope: CoroutineScope, readerPrefersOriginal: Boolean) = GalleryDownloadEngine(
+        context = null,
+        galleryPageRepository = repo,
+        storageRootManager = storage,
+        downloadStateRepository = stateRepo,
+        applicationScope = scope,
+        preferOriginalProvider = { readerPrefersOriginal },
+        concurrencyProvider = { 1 },
+    )
+
+    private fun MockWebServer.serveGalleryImages() {
+        dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                MockResponse().setBody(Buffer().write(TestMediaFixtures.validPng(request.path.orEmpty())))
+        }
+        start()
+    }
 
     private fun createEnv(
         item: MediaItem,
@@ -521,6 +548,139 @@ class GalleryOfflineStorageTest {
             engineScope.cancel()
             server.shutdown()
         }
+    }
+
+    @Test
+    fun `explicit download quality overrides reader preference for each selected page`() = runBlocking {
+        val server = MockWebServer()
+        server.serveGalleryImages()
+        try {
+            for ((iteration, choice) in listOf(true, false, null).withIndex()) {
+                val item = MediaItem(
+                    siteId = SiteId.EHENTAI, id = "quality-$iteration", url = "https://example.test/quality/$iteration/",
+                    kind = MediaKind.COMIC, title = "Quality $iteration", pageCount = 3,
+                )
+                val images = (1..3).associateWith { server.url("/standard/$it.png").toString() }
+                val plugin = QueryOnlyPageSource(
+                    item, 3, images,
+                    originalImageUrl = { server.url("/original/$it.png").toString() },
+                    previewPageCount = 1,
+                )
+                val env = createEnv(item, 3, images, item.id, plugin = plugin)
+                val engine = env.qualityTestEngine(this, readerPrefersOriginal = choice != true)
+                val queued = engine.enqueue(item, selectedPages = listOf(1, 3), preferOriginal = choice)
+                requireNotNull(engine.launchNext(this)).join()
+
+                val completed = requireNotNull(engine.getTask(queued.id))
+                assertEquals(DownloadStatus.COMPLETED, completed.status)
+                assertEquals(listOf(1, 3), completed.selectedPages)
+                assertEquals(choice, GalleryDownloadQuality.fromValue(completed.quality)?.preferOriginal)
+                val snapshot = env.repo.loadDetail(item.siteId, item.id, item.url, offlineOnly = true)
+                for (index in completed.selectedPages) {
+                    val variant = if (choice == false) "standard" else "original"
+                    val path = "/$variant/$index.png"
+                    assertEquals(path, server.takeRequest(1, TimeUnit.SECONDS)?.path)
+                    assertArrayEquals(
+                        TestMediaFixtures.validPng(path),
+                        env.repo.loadOriginalPage(snapshot.detail, index, offlineOnly = true).bytes,
+                    )
+                }
+                assertEquals((iteration + 1) * 2, server.requestCount)
+            }
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `original choice survives restart and retry without reusing standard bytes or requesting saved originals again`() = runBlocking {
+        val server = MockWebServer()
+        server.serveGalleryImages()
+        try {
+            val item = MediaItem(
+                siteId = SiteId.EHENTAI, id = "original-resume", url = "https://example.test/original/",
+                kind = MediaKind.COMIC, title = "Resume originals", pageCount = 3,
+            )
+            val images = (1..3).associateWith { server.url("/standard/$it.png").toString() }
+            val secondOriginalAvailable = AtomicBoolean(false)
+            val plugin = QueryOnlyPageSource(item, 3, images, originalImageUrl = { index ->
+                server.url("/original/$index.png").toString().takeIf { index != 2 || secondOriginalAvailable.get() }
+            })
+            val env = createEnv(item, 3, images, item.id, plugin = plugin)
+            val layout = env.storage.layout()
+            val detail = env.repo.loadDetail(item.siteId, item.id, item.url).detail
+            val readerFallback = env.repo.loadOriginalPage(detail, pageIndex = 2, preferOriginal = true)
+            assertArrayEquals(TestMediaFixtures.validPng("/standard/2.png"), readerFallback.bytes)
+            assertEquals("/standard/2.png", server.takeRequest(1, TimeUnit.SECONDS)?.path)
+
+            val selection = listOf(1, 2)
+            val engine = env.qualityTestEngine(this, readerPrefersOriginal = false)
+            val queued = engine.enqueue(item, selectedPages = selection, preferOriginal = true)
+            assertTrue(runCatching { engine.enqueue(item, selectedPages = selection, preferOriginal = false) }.isFailure)
+            assertTrue(runCatching { engine.enqueue(item, selectedPages = listOf(1), preferOriginal = true) }.isFailure)
+            engine.pause(queued.id)
+            val paused = requireNotNull(engine.getTask(queued.id))
+            assertEquals(DownloadStatus.PAUSED, paused.status)
+            assertTrue(runCatching { engine.enqueue(item, selectedPages = selection, preferOriginal = false) }.isFailure)
+
+            val reopened = createEnv(item, 3, images, item.id, reuseExisting = true, plugin = plugin)
+            reopened.stateRepo.upsert(paused)
+            val resumed = reopened.qualityTestEngine(this, readerPrefersOriginal = false)
+            assertTrue(resumed.resume(queued.id))
+            requireNotNull(resumed.launchNext(this)).join()
+            val failed = requireNotNull(resumed.getTask(queued.id))
+            assertEquals(DownloadStatus.FAILED, failed.status)
+            assertEquals(DownloadErrorCategory.NOT_FOUND, failed.errorCategory)
+            assertEquals("/original/1.png", server.takeRequest(1, TimeUnit.SECONDS)?.path)
+            assertEquals(2, server.requestCount)
+
+            val record = requireNotNull(reopened.repo.inspectDiskBookForRecovery(
+                item.siteId, reopened.repo.bookFolder(item.siteId, item.id, layout), layout.root.absolutePath,
+            ))
+            assertEquals(GalleryDownloadQuality.ORIGINAL.value, record.quality)
+            assertEquals(listOf(1), record.validPages)
+            assertEquals(selection, resolveGalleryScanProjection(record, failed).selectedPages)
+            val standardPage = detail.pages[1]
+            writeSavedPage(
+                reopened.repo.bookFolder(item.siteId, item.id, layout),
+                downloadPageFileKey(standardPage.pageUrl, standardPage.index),
+                standardPage,
+                readerFallback.bytes,
+                Json,
+            )
+
+            secondOriginalAvailable.set(true)
+            assertTrue(resumed.retryFailed(queued.id))
+            requireNotNull(resumed.launchNext(this)).join()
+            val completed = requireNotNull(resumed.getTask(queued.id))
+            assertEquals(DownloadStatus.COMPLETED, completed.status)
+            assertEquals(selection, completed.selectedPages)
+            assertEquals(GalleryDownloadQuality.ORIGINAL.value, completed.quality)
+            assertEquals("/original/2.png", server.takeRequest(1, TimeUnit.SECONDS)?.path)
+            assertEquals(3, server.requestCount)
+            assertArrayEquals(
+                TestMediaFixtures.validPng("/original/2.png"),
+                reopened.repo.loadOriginalPage(detail, 2, offlineOnly = true).bytes,
+            )
+
+            val requeued = resumed.enqueue(item, selectedPages = selection)
+            assertEquals(GalleryDownloadQuality.ORIGINAL.value, requeued.quality)
+            requireNotNull(resumed.launchNext(this)).join()
+            assertEquals(DownloadStatus.COMPLETED, resumed.getTask(requeued.id)?.status)
+            assertEquals(3, server.requestCount)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `a dispatched original request never schedules an automatic retry`() {
+        val rateLimited = SiteException.RateLimited(retryAfterSeconds = 90L, siteId = SiteId.EHENTAI)
+        val failure = DownloadErrorClassifier.classify(OriginalImageDownloadFailure(rateLimited))
+
+        assertEquals(DownloadErrorCategory.RATE_LIMITED, failure.category)
+        assertFalse(failure.retryable)
+        assertNull(failure.retryAtEpochMs)
     }
 
     @Test

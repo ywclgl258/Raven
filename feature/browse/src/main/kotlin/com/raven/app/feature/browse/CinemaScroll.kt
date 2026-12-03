@@ -41,6 +41,7 @@ internal fun ObserveCinemaFeed(
 
     // Persist browse position anchor when scrolling through primary stream.
     val current by rememberUpdatedState(uiState)
+    val savePosition by rememberUpdatedState(actions.onSaveBrowsePosition)
     LaunchedEffect(listState, activeSite.id) {
         snapshotFlow {
             listState.layoutInfo.visibleItemsInfo
@@ -53,7 +54,7 @@ internal fun ObserveCinemaFeed(
                 if (current.restoredPosition != null && current.currentPage <= 1) return@collect
                 val anchor = current.primaryItems.firstOrNull { rowKey.endsWith("_${it.compositeKey}") }
                     ?: return@collect
-                actions.onSaveBrowsePosition(anchor.id, current.currentPage, "latest")
+                savePosition(anchor.id, current.currentPage, "latest")
             }
     }
 }

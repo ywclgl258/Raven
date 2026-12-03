@@ -34,6 +34,7 @@ data class CrossSiteBucketState(
     val hasMore: Boolean = false,
     val isLoadingMore: Boolean = false,
     val errorMessage: String? = null,
+    internal val authEpoch: Long = 0L,
 )
 
 data class SearchUiState(
@@ -125,8 +126,13 @@ internal data class SearchBottomDbSlice(
     val dictRevision: Long,
 )
 
+internal data class SearchRecentHistory(
+    val siteId: SiteId,
+    val entries: List<SearchHistoryEntry> = emptyList(),
+)
+
 internal data class SearchDbContext(
-    val history: List<SearchHistoryEntry>,
+    val history: SearchRecentHistory?,
     val savedSearches: List<SavedSearch>,
     val cachedTagsByKey: Map<String, List<TagRef>>,
     val watchProgressMap: Map<String, Float>,

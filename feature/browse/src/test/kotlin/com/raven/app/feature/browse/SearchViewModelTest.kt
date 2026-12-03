@@ -270,7 +270,11 @@ class SearchViewModelTest {
                 descriptor = SiteDescriptor(SiteId.IWARA, "Iwara", primaryKind = MediaKind.VIDEO, defaultHost = "e.example"),
                 searchHandler = { req ->
                     trackConcurrency {
-                        FeedPage(items = listOf(sampleMediaItem(SiteId.IWARA, "e_1", MediaKind.VIDEO)))
+                        if (req.cursor == null) {
+                            FeedPage(items = emptyList(), nextCursor = "iwara-next", hasMore = true)
+                        } else {
+                            FeedPage(items = listOf(sampleMediaItem(SiteId.IWARA, "e_1", MediaKind.VIDEO)))
+                        }
                     }(req)
                 },
             )
@@ -332,14 +336,15 @@ class SearchViewModelTest {
                 assertEquals(CrossSiteStatus.ERROR, bucketsById[SiteId.HANIME1]?.status)
                 assertEquals(CrossSiteStatus.SUCCESS, bucketsById[SiteId.NHENTAI]?.status)
                 assertEquals(CrossSiteStatus.SUCCESS, bucketsById[SiteId.HITOMI]?.status)
-                assertEquals(CrossSiteStatus.SUCCESS, bucketsById[SiteId.IWARA]?.status)
+                assertEquals(CrossSiteStatus.EMPTY, bucketsById[SiteId.IWARA]?.status)
+                assertTrue(bucketsById[SiteId.IWARA]?.hasMore == true)
                 assertEquals(CrossSiteStatus.AUTH_REQUIRED, bucketsById[SiteId.EXHENTAI]?.status)
                 assertEquals(CrossSiteStatus.SUCCESS, bucketsById[SiteId.FOURKHD]?.status)
 
                 // Directory-only site isolated into crossSiteDirectoryBuckets, NOT mixed into media grid
                 assertEquals(listOf(SiteId.FOURKHD), completed.crossSiteDirectoryBuckets.map { it.site.id })
                 assertEquals(
-                    setOf("a_p1", "c_1", "d_1", "e_1"),
+                    setOf("a_p1", "c_1", "d_1"),
                     completed.crossSiteMediaItems.map { it.id }.toSet(),
                 )
 
@@ -361,6 +366,12 @@ class SearchViewModelTest {
                 val afterMore = expectMostRecentItem()
                 assertTrue(afterMore.crossSiteMediaItems.any { it.id == "a_p2" })
                 assertFalse(afterMore.crossSiteBuckets.first { it.site.id == SiteId.R34V }.hasMore)
+
+                vm.loadMoreCrossSite(SiteId.IWARA)
+                advanceUntilIdle()
+                val afterEmptyPage = expectMostRecentItem()
+                assertEquals(listOf(null, "iwara-next"), siteE.searchRequests.map { it.cursor })
+                assertTrue(afterEmptyPage.crossSiteMediaItems.any { it.id == "e_1" })
 
                 cancelAndIgnoreRemainingEvents()
             }

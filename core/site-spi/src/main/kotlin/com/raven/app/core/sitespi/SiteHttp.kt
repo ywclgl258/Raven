@@ -1,10 +1,6 @@
 package com.raven.app.core.sitespi
 
 import com.raven.app.core.model.SiteId
-import java.nio.charset.Charset
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -88,6 +84,8 @@ data class SiteHttpRequest(
      * epoch of) the currently signed-in session.
      */
     val sessionScope: RequestSessionScope = RequestSessionScope.SITE,
+    /** Optional body cap for requests whose response differs from the default for [kind]. */
+    val maxResponseBytes: Long? = null,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -106,7 +104,8 @@ data class SiteHttpRequest(
             rangeHeader == other.rangeHeader &&
             authEpoch == other.authEpoch &&
             timeoutMs == other.timeoutMs &&
-            sessionScope == other.sessionScope
+            sessionScope == other.sessionScope &&
+            maxResponseBytes == other.maxResponseBytes
     }
 
     override fun hashCode(): Int {
@@ -125,58 +124,7 @@ data class SiteHttpRequest(
         result = 31 * result + (authEpoch?.hashCode() ?: 0)
         result = 31 * result + (timeoutMs?.hashCode() ?: 0)
         result = 31 * result + sessionScope.hashCode()
-        return result
-    }
-}
-
-data class SiteHttpResponse(
-    val code: Int,
-    val finalUrl: String,
-    val headers: Map<String, List<String>> = emptyMap(),
-    val body: ByteArray = ByteArray(0),
-    val fromCache: Boolean = false,
-) {
-    val isSuccessful: Boolean get() = code in 200..299
-
-    fun bodyText(charset: Charset = Charsets.UTF_8): String = String(body, charset)
-
-    fun header(name: String): String? =
-        headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
-
-    fun headers(name: String): List<String> =
-        headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value.orEmpty()
-
-    val contentRange: String? get() = header("Content-Range")
-
-    val retryAfterSeconds: Long?
-        get() {
-            val raw = header("Retry-After")?.trim() ?: return null
-            raw.toLongOrNull()?.let { return it.coerceAtLeast(0L) }
-            return runCatching {
-                val parser = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("GMT")
-                }
-                val targetMs = parser.parse(raw)?.time ?: return null
-                ((targetMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
-            }.getOrNull()
-        }
-
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is SiteHttpResponse) return false
-        return code == other.code &&
-            finalUrl == other.finalUrl &&
-            headers == other.headers &&
-            body.contentEquals(other.body) &&
-            fromCache == other.fromCache
-    }
-
-    override fun hashCode(): Int {
-        var result = code
-        result = 31 * result + finalUrl.hashCode()
-        result = 31 * result + headers.hashCode()
-        result = 31 * result + body.contentHashCode()
-        result = 31 * result + fromCache.hashCode()
+        result = 31 * result + (maxResponseBytes?.hashCode() ?: 0)
         return result
     }
 }

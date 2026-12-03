@@ -15,13 +15,17 @@ import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.featuredSections
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -31,20 +35,22 @@ internal class HomeFeedStateFlow(
     private val registry: SiteRegistry,
     private val sites: BrowseSiteSelection,
     private val dictionary: TagDictionary,
+    private val sessionStore: SiteSessionStore?,
 ) {
     fun observe(
         settings: Flow<AppSettings>,
-        siteKey: Flow<Pair<SiteId, ComicLanguage>>,
+        siteKey: Flow<HomeFeedKey>,
         feed: Flow<HomeFeedLoadState>,
         tutorial: Flow<Boolean>,
-        dismissedRestoreKey: Flow<String?>,
+        dismissedKeys: Flow<Set<String>>,
         history: HistoryRepository,
         shelves: ShelfRepository,
         positions: BrowsePositionRepository,
         dictionaryRepository: TagDictionaryRepository?,
     ): Flow<HomeUiState> {
         val revision = dictionaryRepository?.observeRevision() ?: flowOf(0L)
-        val local = siteKey.flatMapLatest { (siteId, language) ->
+        val local = siteKey.map { it.siteId to it.language }.distinctUntilChanged().flatMapLatest { (siteId, language) ->
+            val featured = registry.get(siteId)?.featuredSections().orEmpty()
             val reading = history.observeReadingProgressBySite(siteId).map { it to it.latestReadingByWork() }
             combine(
                 history.observeWatchProgressBySite(siteId),
@@ -53,12 +59,12 @@ internal class HomeFeedStateFlow(
                 positions.observe(HomeViewModel.homePositionKey(siteId, language)),
                 revision,
             ) { watches, (raw, grouped), watchLater, position, rev ->
-                LocalContext(watches, raw, grouped, watchLater, position, rev, siteId to language)
+                LocalContext(watches, raw, grouped, watchLater, position, rev, siteId to language, featured)
             }
         }
-        return combine(combine(settings, sites.visibility, ::Pair), local, feed, tutorial, dismissedRestoreKey) {
-                (current, policy), localData, network, tutorialVisible, dismissedKey ->
-            build(current, policy, localData, network, tutorialVisible, dismissedKey)
+        return combine(combine(settings, sites.visibility, ::Pair), local, feed, tutorial, dismissedKeys) {
+                (current, policy), localData, network, tutorialVisible, dismissed ->
+            build(current, policy, localData, network, tutorialVisible, dismissed)
         }
     }
 
@@ -68,15 +74,16 @@ internal class HomeFeedStateFlow(
         cachedLocal: LocalContext,
         network: HomeFeedLoadState,
         tutorialVisible: Boolean,
-        dismissedKey: String?,
+        dismissedKeys: Set<String>,
     ): HomeUiState {
         val siteId = sites.resolve(settings.activeSiteId, policy)
         if (siteId.isGlobal) return HomeUiState(isLoading = false, errorMessage = "当前没有可见站点")
-        val descriptor = registry.get(siteId)?.descriptor
+        val plugin = registry.get(siteId)
+        val descriptor = plugin?.descriptor
         val supportsLanguage = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
         val language = if (supportsLanguage) settings.languageFor(siteId) else ComicLanguage.ALL
         val key = siteId to language
-        val aligned = network.loadedKey == key && cachedLocal.key == key
+        val aligned = network.loadedKey == HomeFeedKey(siteId, language, sessionStore.browseEpoch(plugin)) && cachedLocal.key == key
         val local = cachedLocal.takeIf { it.key == key } ?: LocalContext()
         val translateTags = settings.translateTags
         val primary = if (aligned) network.rawPrimaryItems.withLocalizedTags(dictionary, translateTags) else emptyList()
@@ -97,7 +104,7 @@ internal class HomeFeedStateFlow(
             local.readingHistory.forEach { put(it.workId, it.progressFraction) }
         }
         val positionKey = HomeViewModel.homePositionKey(siteId, language)
-        val restored = local.browsePosition?.takeIf { it.throughPage > 1 && dismissedKey != positionKey }
+        val restored = local.browsePosition?.takeIf { it.throughPage > 1 && positionKey !in dismissedKeys }
         return HomeUiState(
             activeSite = descriptor,
             allSites = settings.sortSitesByUsage(sites.visible(policy)) { it.id },
@@ -129,6 +136,9 @@ internal class HomeFeedStateFlow(
             showHomeTutorial = !settings.hasSeenTutorial(FeatureTutorialIds.HOME_BROWSE),
             restoredPosition = restored,
             fromCache = aligned && network.fromCache,
+            featuredSections = local.featuredSections,
+            primaryFeedRequest = network.paginationBaseRequest.takeIf { aligned && primary.isNotEmpty() },
+            isIncognito = settings.isIncognitoForSite(siteId),
         )
     }
 
@@ -150,5 +160,6 @@ internal class HomeFeedStateFlow(
         val browsePosition: BrowsePosition? = null,
         val dictRevision: Long = 0L,
         val key: Pair<SiteId, ComicLanguage>? = null,
+        val featuredSections: List<SiteSectionSpec> = emptyList(),
     )
 }

@@ -2,47 +2,48 @@ package com.raven.app.feature.browse
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 
+/** Plugin navigation stays available while the network feed loads, fails or needs an account. */
 @Composable
-internal fun CinemaErrorState(
-    actions: HomeFeedActions,
+internal fun HomeChannelStage(
+    stage: HomeStreamStage,
     uiState: HomeUiState,
-    activeSite: SiteDescriptor,
+    site: SiteDescriptor,
     navigator: BrowseNavigator,
+    onRefresh: () -> Unit,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
 ) {
-    CinemaStateFrame {
-        HomeFeedError(uiState, activeSite, navigator, actions.onRefresh)
+    val showChannels = stage != HomeStreamStage.CONTENT
+    Column(if (showChannels) modifier.fillMaxSize() else Modifier.fillMaxSize()) {
+        if (showChannels && uiState.featuredSections.isNotEmpty()) {
+            HomeChannelShortcuts(site.id, uiState.featuredSections, navigator)
+        }
+        when (stage) {
+            HomeStreamStage.AUTH_GATE -> BrowseAuthGateCard(
+                site = site,
+                detailMessage = uiState.errorMessage,
+                onOpenAccount = { navigator.openSiteAccount(site.id) },
+                onRefreshStatus = onRefresh,
+            )
+            HomeStreamStage.ERROR -> HomeFeedError(uiState, site, navigator, onRefresh)
+            HomeStreamStage.LOADING -> if (uiState.usesCinemaLayout) CinemaHomeSkeleton() else GalleryMasonrySkeleton()
+            HomeStreamStage.EMPTY -> RavenEmptyState(
+                title = if (uiState.isVideoHome) "暂无推荐视频" else "暂无作品",
+                message = if (uiState.supportsLanguageFilter) "当前语言下暂无内容，可切换语言或下拉刷新。" else "下拉可重新刷新。",
+                actionLabel = "重新加载",
+                onActionClick = onRefresh,
+            )
+            HomeStreamStage.CONTENT -> content()
+        }
     }
-}
-
-@Composable
-internal fun CinemaEmptyState(
-    actions: HomeFeedActions,
-    isAudioSite: Boolean,
-) {
-    CinemaStateFrame {
-        RavenEmptyState(
-            title = if (isAudioSite) "暂无推荐音声" else "暂无推荐视频",
-            message = "下拉可重新刷新。",
-            actionLabel = "重新加载",
-            onActionClick = actions.onRefresh,
-        )
-    }
-}
-
-@Composable
-internal fun CinemaStateFrame(content: @Composable () -> Unit) {
-    Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp)) { content() }
 }
 
 @Composable

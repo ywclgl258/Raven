@@ -13,7 +13,6 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
-import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
@@ -388,19 +387,7 @@ class MangacopySitePlugin(
                 SiteCapability.LISTING_TAGS,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.POPULAR),
-            sections = buildList {
-                add(SiteSectionSpec("latest", "最近更新", defaultSort = FeedSort.NEWEST))
-                add(SiteSectionSpec("popular", "人气", defaultSort = FeedSort.POPULAR))
-                add(SiteSectionSpec("recs", "推荐", defaultSort = FeedSort.POPULAR))
-                add(SiteSectionSpec("finish", "已完结", defaultSort = FeedSort.NEWEST))
-                add(SiteSectionSpec("rank_day", "日榜", defaultSort = FeedSort.POPULAR))
-                add(SiteSectionSpec("rank_week", "周榜", defaultSort = FeedSort.POPULAR))
-                add(SiteSectionSpec("rank_month", "月榜", defaultSort = FeedSort.POPULAR))
-                add(SiteSectionSpec("rank_total", "总榜", defaultSort = FeedSort.POPULAR))
-                CopyHotApiSupport.THEMES.forEach { (slug, title) ->
-                    add(SiteSectionSpec("theme_$slug", title, category = "theme_$slug"))
-                }
-            },
+            sections = CopyHotApiSupport.CATALOG_SECTIONS,
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
             supportedFilters = setOf(AdvancedFilterField.CATEGORY),
             networkProfile = SiteNetworkProfile(
@@ -421,6 +408,7 @@ class MangacopySitePlugin(
                 pageIntervalMs = 800L,
                 imageIntervalMs = 150L,
             ),
+            featuredSectionIds = listOf("latest", "rank_day", "finish", "recs"),
         )
     }
 }

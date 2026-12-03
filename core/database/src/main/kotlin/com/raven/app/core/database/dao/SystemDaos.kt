@@ -104,14 +104,15 @@ interface BrowsePositionDao {
     @Query(
         """
         DELETE FROM browse_positions
-        WHERE position_key NOT IN (
+        WHERE position_key IN (
             SELECT position_key FROM browse_positions
-            ORDER BY updated_at DESC
-            LIMIT :limit
+            WHERE site_id = :siteId
+            ORDER BY updated_at DESC, position_key ASC
+            LIMIT -1 OFFSET :limit
         )
         """,
     )
-    suspend fun prune(limit: Int = MAX_BROWSE_POSITIONS)
+    suspend fun pruneBySite(siteId: String, limit: Int = MAX_BROWSE_POSITIONS)
 
     companion object {
         const val MAX_BROWSE_POSITIONS: Int = 32

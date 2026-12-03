@@ -1,5 +1,6 @@
 package com.raven.app.sites.audio
 
+import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.JsonObject
@@ -15,9 +16,7 @@ internal data class Asmr100TrackSummary(
     val totalDurationSeconds: Int = 0,
 )
 
-/**
- * Pure parser for ASMR Online `/api/tracks/{id}?v=2` folder/audio/subtitle/script/image trees.
- */
+/** Pure parser for ASMR Online `/api/tracks/{id}?v=2` trees. */
 internal object Asmr100TrackParser {
 
     private val formatFolderNames = setOf(
@@ -35,6 +34,7 @@ internal object Asmr100TrackParser {
         val streamUrl: String,
         val downloadUrl: String,
         val extension: String,
+        val siteDownloadExtension: String?,
         val durationSeconds: Int,
         val sizeBytes: Long?,
         val order: Int,
@@ -56,21 +56,22 @@ internal object Asmr100TrackParser {
 
         val grouped = collector.audio.groupBy { it.folderGroup to it.stem }
         val streamBest = selectBestByPriority(grouped, streamExtensionPriority)
-        val downloadBest = selectBestByPriority(grouped, downloadExtensionPriority)
+        val downloadTracks = grouped.values.flatMap { group ->
+            group.filter { it.siteDownloadExtension != null }
+                .sortedBy { extensionRank(it.siteDownloadExtension, downloadExtensionPriority) }
+                .ifEmpty { listOf(group.minBy { extensionRank(it.extension, downloadExtensionPriority) }) }
+        }
 
         val groupCounts = grouped.keys.groupingBy { it.second.lowercase(Locale.ROOT) }.eachCount()
-        fun subtitlesFor(track: RawAudioTrack) = collector.subtitles.forTrack(
-            track.stem, track.folderPath, track.folderGroup, track.extension,
+        fun subtitlesFor(track: RawAudioTrack, extension: String = track.extension) = collector.subtitles.forTrack(
+            track.stem, track.folderPath, track.folderGroup, extension,
             uniqueGroup = groupCounts[track.stem.lowercase(Locale.ROOT)] == 1,
         )
 
         val streams = streamBest.map { track ->
             val subtitles = subtitlesFor(track)
-            val bandwidth = if (track.sizeBytes != null && track.durationSeconds > 0) {
-                (track.sizeBytes * 8L) / track.durationSeconds
-            } else {
-                null
-            }
+            val bandwidth = track.sizeBytes?.takeIf { track.durationSeconds > 0 }
+                ?.let { it * 8L / track.durationSeconds }
             VideoStream(
                 quality = track.extension.uppercase(Locale.ROOT).ifBlank { "AUDIO" },
                 label = formatTrackLabel(track, subtitles.isNotEmpty()),
@@ -82,15 +83,23 @@ internal object Asmr100TrackParser {
             )
         }
 
-        val downloadStreams = downloadBest.map { track ->
-            val subtitles = subtitlesFor(track)
+        val downloadStreams = downloadTracks.map { track ->
+            val nativeExtension = track.siteDownloadExtension
+            val extension = nativeExtension ?: track.extension
+            val subtitles = subtitlesFor(track, extension)
             VideoStream(
-                quality = track.extension.uppercase(Locale.ROOT).ifBlank { "AUDIO" },
-                label = formatTrackLabel(track, subtitles.isNotEmpty()),
+                quality = extension.uppercase(Locale.ROOT).ifBlank { "AUDIO" },
+                label = nativeExtension?.let { trackLabel(track, track.stem) }
+                    ?: formatTrackLabel(track, subtitles.isNotEmpty()),
                 url = track.downloadUrl,
                 isHls = false,
-                mimeTypeHint = audioMimeHint(track.extension),
+                mimeTypeHint = when (nativeExtension) {
+                    "aac" -> "audio/aac"
+                    "opus" -> "audio/opus"
+                    else -> audioMimeHint(extension)
+                },
                 subtitles = subtitles,
+                isSiteDownload = nativeExtension != null,
             )
         }
 
@@ -130,17 +139,18 @@ internal object Asmr100TrackParser {
         folderPath: String,
         collector: TrackTreeCollector,
     ) {
+        val providedDownloadUrl = node.stringField("mediaDownloadUrl")
+            ?.takeIf { UrlSanitizer.isSafeHttpUrl(it, allowHttp = true) }
         val streamUrl = node.stringField("mediaStreamUrl")
-            ?.takeIf { it.startsWith("http", ignoreCase = true) }
-            ?: node.stringField("mediaDownloadUrl")
-                ?.takeIf { it.startsWith("http", ignoreCase = true) }
-            ?: return
-        val downloadUrl = node.stringField("mediaDownloadUrl")
-            ?.takeIf { it.startsWith("http", ignoreCase = true) }
-            ?: streamUrl
-        val extension = extractExtension(streamUrl).ifBlank { extractExtension(title) }
-        val stem = if (extension.isNotBlank() && title.endsWith(".$extension", ignoreCase = true)) {
-            title.dropLast(extension.length + 1)
+            ?.takeIf { UrlSanitizer.isSafeHttpUrl(it, allowHttp = true) }
+            ?: providedDownloadUrl ?: return
+        val titleExtension = extractExtension(title)
+        val extension = extractUrlExtension(streamUrl).ifBlank { titleExtension }
+        val nativeExtension = providedDownloadUrl?.takeIf(UrlSanitizer::isHttpsUrl)?.let { url ->
+            extractUrlExtension(url).ifBlank { titleExtension }.takeIf { audioMimeHint(it) != null }
+        }
+        val stem = if (audioMimeHint(titleExtension) != null) {
+            title.dropLast(titleExtension.length + 1)
         } else {
             title
         }
@@ -152,8 +162,9 @@ internal object Asmr100TrackParser {
             folderGroup = normalizeFolderGroup(folderPath),
             stem = stem,
             streamUrl = streamUrl,
-            downloadUrl = downloadUrl,
+            downloadUrl = providedDownloadUrl ?: streamUrl,
             extension = extension,
+            siteDownloadExtension = nativeExtension,
             durationSeconds = durationSec,
             sizeBytes = sizeBytes,
             order = collector.nextOrder(),
@@ -178,11 +189,11 @@ internal object Asmr100TrackParser {
         grouped: Map<Pair<String, String>, List<RawAudioTrack>>,
         priority: List<String>,
     ): List<RawAudioTrack> = grouped.values.map { group ->
-        group.minByOrNull { track ->
-            val idx = priority.indexOf(track.extension)
-            if (idx >= 0) idx else priority.size
-        } ?: group.first()
+        group.minBy { extensionRank(it.extension, priority) }
     }.sortedBy { it.order }
+
+    private fun extensionRank(extension: String?, priority: List<String>): Int =
+        priority.indexOf(extension.orEmpty()).takeIf { it >= 0 } ?: priority.size
 
     private fun normalizeFolderGroup(folderPath: String): String {
         if (folderPath.isBlank()) return ""
@@ -196,15 +207,17 @@ internal object Asmr100TrackParser {
     }
 
     private fun formatTrackLabel(track: RawAudioTrack, matchedSubtitle: Boolean): String {
-        // Preserve single " · " between folder and title so AudioWorkViewModel.parseAudioTrackEntry
-        // cleanly splits folder and track display title.
+        // Keep the separator used by AudioWorkViewModel.parseAudioTrackEntry.
         val decoratedTitle = buildString {
             append(track.title)
             if (matchedSubtitle) append(" [字幕]")
             if (track.durationSeconds > 0) append(" (${formatClockDuration(track.durationSeconds)})")
         }
-        return if (track.folderPath.isBlank()) decoratedTitle else "${track.folderPath} · $decoratedTitle"
+        return trackLabel(track, decoratedTitle)
     }
+
+    private fun trackLabel(track: RawAudioTrack, title: String): String =
+        if (track.folderPath.isBlank()) title else "${track.folderPath} · $title"
 
     fun audioMimeHint(extension: String): String? = when (extension.lowercase(Locale.ROOT)) {
         "mp3" -> "audio/mpeg"
@@ -227,11 +240,11 @@ internal object Asmr100TrackParser {
         }
     }
 
-    private fun extractExtension(raw: String): String =
-        raw.substringBefore('?')
-            .substringBefore('#')
-            .substringAfterLast('.', "")
-            .lowercase(Locale.ROOT)
-            .takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }
-            ?: ""
+    private fun extractUrlExtension(url: String): String =
+        extractExtension(UrlSanitizer.parseUriOrNull(url)?.path?.substringAfterLast('/').orEmpty())
+
+    private fun extractExtension(raw: String): String = raw.substringAfterLast('.', "")
+        .lowercase(Locale.ROOT)
+        .takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }
+        .orEmpty()
 }

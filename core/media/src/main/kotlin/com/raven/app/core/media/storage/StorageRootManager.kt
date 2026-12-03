@@ -29,8 +29,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 
 /**
@@ -87,47 +85,6 @@ data class StorageMigrationResult(
     val summary: String,
     val videoCachesVerified: Boolean = false,
 )
-
-/**
- * Portable disk sidecar surviving uninstall/reinstall so downloads recover without Room/Media3 DBs.
- */
-@Serializable
-data class DiskSidecarRecord(
-    val schema: Int = SCHEMA_VERSION,
-    val kind: DownloadKind,
-    val siteId: SiteId,
-    val mediaId: String,
-    val quality: String = "",
-    val cacheKey: String = "",
-    val title: String = "",
-    val url: String = "",
-    val coverUrl: String = "",
-    val durationSeconds: Int? = null,
-    val totalPages: Int = 0,
-    val completedPages: Int = 0,
-    val bytes: Long = 0L,
-    val updatedAt: Long = 0L,
-    val status: DownloadStatus = DownloadStatus.COMPLETED,
-    val detail: String = "",
-    val versionCode: Int = 0,
-    @Transient val sourceRoot: String = "",
-    @Transient val intactSelection: List<Int> = emptyList(),
-    /** Pages the user explicitly picked, even when not all of them are on disk yet. */
-    @Transient val declaredSelection: List<Int> = emptyList(),
-    /** Verified page indices of a partial book, used to count progress for a selected subset. */
-    @Transient val validPages: List<Int> = emptyList(),
-) {
-    val compositeDownloadId: String
-        get() = if (kind == DownloadKind.VIDEO) {
-            "${siteId.value}:$mediaId:$quality"
-        } else {
-            "${siteId.value}:$mediaId"
-        }
-
-    companion object {
-        const val SCHEMA_VERSION: Int = 1
-    }
-}
 
 /**
  * Manages dual download roots (`PRIVATE` app sandbox `filesDir` and `SHARED` `/storage/emulated/0/Raven`

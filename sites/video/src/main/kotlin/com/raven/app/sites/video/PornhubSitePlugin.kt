@@ -434,7 +434,6 @@ class PornhubSitePlugin(
             displayName = "Pornhub",
             shortName = "Pornhub",
             primaryKind = MediaKind.VIDEO,
-            supportedKinds = setOf(MediaKind.VIDEO),
             defaultHost = "www.pornhub.com",
             mirrorHosts = listOf("pornhub.com"),
             capabilities = setOf(
@@ -471,6 +470,7 @@ class PornhubSitePlugin(
                 mediaReferer = "$BASE_URL/",
                 mediaDomains = setOf("phncdn.com"),
             ),
+            featuredSectionIds = listOf("newest", "featured", "categories", "pornstars", "channels"),
         )
 
         fun resolveFeedUrl(request: FeedRequest, baseUrl: String = BASE_URL): String {

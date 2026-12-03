@@ -305,6 +305,96 @@ class SiteHttpClientTest {
     }
 
     @Test
+    fun `a non-replayable API GET only sends one request after Retry-After zero`() = runTest {
+        val stack = buildTestStack()
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+            server.enqueue(MockResponse().setBody("A replay would have consumed this response"))
+            val result = runCatching {
+                stack.client.execute(
+                    SiteHttpRequest(
+                        url = server.url("/original").newBuilder().host("www.iwara.tv").build().toString(),
+                        siteId = SiteId.IWARA,
+                        kind = SiteRequestKind.API,
+                        followRedirects = false,
+                        allowRetry = false,
+                    ),
+                )
+            }
+
+            assertTrue(result.getOrNull()?.code == 503 || result.exceptionOrNull() is SiteException.Network)
+            assertEquals(1, server.requestCount)
+            assertEquals("GET", requireNotNull(server.takeRequest(2, TimeUnit.SECONDS)).method)
+        }
+    }
+
+    @Test
+    fun `account-scoped API redirects hand off without credentials and the image client stops the next hop`() = runTest {
+        val stack = buildTestStack()
+        stack.pool.cookieJar.replaceSiteCookies(SiteId.IWARA, listOf(Cookie.Builder()
+            .name("sid").value("origin-fixture").hostOnlyDomain("www.iwara.tv").build()))
+        stack.vault.saveBearerToken(SiteId.IWARA, "origin-fixture")
+        MockWebServer().use { server ->
+            server.start()
+            val site = server.url("/original").newBuilder().host("www.iwara.tv").build()
+            val cdn = server.url("/original.png").newBuilder().host("filesq.iwara.tv").build()
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", cdn.toString()))
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", site.toString()))
+            server.enqueue(MockResponse().setBody("An image follow-up would have consumed this response"))
+
+            val response = stack.client.execute(
+                SiteHttpRequest(
+                    url = site.toString(),
+                    siteId = SiteId.IWARA,
+                    kind = SiteRequestKind.API,
+                    followRedirects = false,
+                    allowRetry = false,
+                    authEpoch = stack.vault.authEpoch(SiteId.IWARA),
+                ),
+            )
+            assertEquals(302, response.code)
+            assertEquals(cdn.toString(), response.header("Location"))
+            assertEquals(1, server.requestCount)
+            val sentToOrigin = requireNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+            assertEquals("sid=origin-fixture", sentToOrigin.getHeader("Cookie"))
+            assertEquals("Bearer origin-fixture", sentToOrigin.getHeader("Authorization"))
+
+            val imageRequest = okhttp3.Request.Builder().url(cdn)
+                .tag(SiteRequestTag::class.java, SiteRequestTag(SiteId.IWARA))
+                .tag(NoImageRedirects::class.java, NoImageRedirects)
+                .build()
+            assertThrows(IOException::class.java) {
+                stack.pool.imageClient.newCall(imageRequest).execute().close()
+            }
+            assertEquals(2, server.requestCount)
+            val sentToCdn = requireNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+            assertNull(sentToCdn.getHeader("Cookie"))
+            assertNull(sentToCdn.getHeader("Authorization"))
+        }
+    }
+
+    @Test
+    fun `the API response body obeys a per-request byte budget`() = runTest {
+        val stack = buildTestStack()
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setBody("1234"))
+            server.enqueue(MockResponse().setBody("1234"))
+            val request = SiteHttpRequest(
+                url = server.url("/original").newBuilder().host("www.iwara.tv").build().toString(),
+                kind = SiteRequestKind.API,
+                maxResponseBytes = 4,
+            )
+
+            assertEquals("1234", stack.client.execute(request).bodyText())
+            val failure = runCatching { stack.client.execute(request.copy(maxResponseBytes = 3)) }.exceptionOrNull()
+            assertTrue(failure is SiteException.Network)
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
     fun `rejects stale authEpoch with SiteException Cancelled before hitting the network`() = runTest {
         val server = MockWebServer()
         server.start()

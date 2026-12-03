@@ -7,9 +7,12 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.raven.app.core.database.repository.DownloadStateRepository
+import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +41,51 @@ class RavenDatabaseMigrationTest {
     @Test fun migrateFrom9() = verifyUpgrade(9)
     @Test fun migrateFrom10() = verifyRecentSavedSearchUpgrade(10)
     @Test fun migrateFrom11() = verifyRecentSavedSearchUpgrade(11)
+
+    @Test
+    fun migrateFrom12PreservesDownloadsAndTheirNewSourceChoices() = runBlocking {
+        val context = instrumentation.targetContext
+        val name = "download-method-v12.db"
+        val legacyId = "r34v:demo:720p"
+        val otherId = "iwara:demo:720p"
+        try {
+            helper.createDatabase(name, 12).use { db ->
+                db.execSQL(
+                    """
+                    INSERT INTO download_items
+                    (id, site_id, media_id, url, title, cover_url, kind, status, quality, group_name,
+                     progress_fraction, completed_units, total_units, downloaded_bytes, selected_pages,
+                     priority, storage_location, created_at, updated_at)
+                    VALUES (?, 'r34v', 'demo', 'https://video.example/demo', 'Saved video', '',
+                            'VIDEO', 'FAILED', '720p', '', 0, 0, 1, 0, '[]', 0, 'PRIVATE', 1, 1)
+                    """.trimIndent(),
+                    arrayOf(legacyId),
+                )
+            }
+            val room = RavenDatabase.build(context, name)
+            try {
+                val repository = DownloadStateRepository(room.downloadItemDao())
+                val legacy = requireNotNull(repository.getById(legacyId))
+                assertEquals("Saved video", legacy.title)
+                assertEquals("720p", legacy.quality)
+                assertNull(legacy.isSiteDownload)
+                repository.upsert(legacy.copy(isSiteDownload = true))
+                repository.upsert(legacy.copy(id = otherId, siteId = SiteId.IWARA, isSiteDownload = false))
+            } finally {
+                room.close()
+            }
+            val reopened = RavenDatabase.build(context, name)
+            try {
+                val repository = DownloadStateRepository(reopened.downloadItemDao())
+                assertEquals(true, repository.getById(legacyId)?.isSiteDownload)
+                assertEquals(false, repository.getById(otherId)?.isSiteDownload)
+            } finally {
+                reopened.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
 
     private fun verifyRecentSavedSearchUpgrade(oldVersion: Int) {
         val context = instrumentation.targetContext
@@ -173,6 +221,7 @@ class RavenDatabaseMigrationTest {
                 RavenDatabase.MIGRATION_3_4, RavenDatabase.MIGRATION_4_5, RavenDatabase.MIGRATION_5_6, RavenDatabase.MIGRATION_6_7, RavenDatabase.MIGRATION_7_8,
                 RavenDatabase.MIGRATION_8_9, RavenDatabase.MIGRATION_9_10,
                 RavenDatabase.MIGRATION_10_11, RavenDatabase.MIGRATION_11_12,
+                RavenDatabase.MIGRATION_12_13,
             ).close()
             val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
             try {

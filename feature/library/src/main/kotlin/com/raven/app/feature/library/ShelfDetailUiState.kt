@@ -69,8 +69,9 @@ data class OfflinePreparationSummary(
     val readyItems: List<ShelfEntryUi> = emptyList(),
     val queuedItems: List<ShelfEntryUi> = emptyList(),
     val missingItems: List<ShelfEntryUi> = emptyList(),
+    val fileOnlyAudioCount: Int = 0,
 ) {
-    val totalCount: Int get() = readyItems.size + queuedItems.size + missingItems.size
+    val totalCount: Int get() = readyItems.size + queuedItems.size + missingItems.size + fileOnlyAudioCount
 }
 
 /** One-shot navigation event emitted when a sequential playback/reading queue starts. */

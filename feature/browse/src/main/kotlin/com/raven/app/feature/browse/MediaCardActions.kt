@@ -126,8 +126,8 @@ internal fun MediaDownloadAndShelfActions(
             icon = RavenIcons.Outlined.Download,
             enabled = !downloadIsActive,
             onClick = {
-                onDownload()
                 onDismiss()
+                onDownload()
             },
         )
     }

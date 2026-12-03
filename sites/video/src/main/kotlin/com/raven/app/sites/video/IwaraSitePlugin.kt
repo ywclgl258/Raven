@@ -38,7 +38,7 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.suspendRunCatching
-import com.raven.app.sites.video.IwaraPayloadParser.PAGE_LIMIT
+import com.raven.app.sites.video.IwaraFeed.PAGE_LIMIT
 import com.raven.app.sites.video.IwaraPayloadParser.arr
 import com.raven.app.sites.video.IwaraPayloadParser.bool
 import com.raven.app.sites.video.IwaraPayloadParser.idRegex
@@ -313,7 +313,7 @@ class IwaraSitePlugin(
             val (metadata, sources) = loadVideoMetadataAndSources(url)
             val downloads = IwaraPayloadParser.buildVideoStreams(metadata, sources, download = true)
             val playback = IwaraPayloadParser.buildVideoStreams(metadata, sources, download = false)
-            return (downloads + playback).distinctBy { it.url }
+            return (downloads + playback).distinct()
         }
     }
 
@@ -693,6 +693,10 @@ class IwaraSitePlugin(
         private val saltRegex = Regex(""""_"\+[\w$.]+expires\+"_([A-Za-z0-9]{16,})"""")
         private val dateParamRegex = Regex("^(\\d{4})(?:-(\\d{1,2}))?$")
 
+        private const val VIDEO_GROUP = "视频"
+        private const val GALLERY_GROUP = "图库"
+        private const val FOLLOWING_GROUP = "关注"
+
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             id = SiteId.IWARA,
             displayName = "Iwara",
@@ -712,6 +716,7 @@ class IwaraSitePlugin(
                 SiteCapability.RELATED,
                 SiteCapability.AUTH,
                 SiteCapability.STREAM_QUALITIES,
+                SiteCapability.NATIVE_VIDEO_DOWNLOADS,
                 SiteCapability.DUAL_MEDIA,
                 SiteCapability.LISTING_TAGS,
             ),
@@ -724,15 +729,29 @@ class IwaraSitePlugin(
                 FeedSort.LIKES,
             ),
             sections = listOf(
-                SiteSectionSpec("trending", "趋势榜", "看看最近受到关注的作品", defaultSort = FeedSort.TRENDING, mediaKind = MediaKind.VIDEO),
-                SiteSectionSpec("latest", "最新上传", defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.VIDEO),
-                SiteSectionSpec("images", "最新图库", "图片与图集，使用独立图库接口", defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.PHOTO),
-                SiteSectionSpec("image-likes", "图库点赞榜", defaultSort = FeedSort.LIKES, mediaKind = MediaKind.PHOTO),
-                SiteSectionSpec("popular", "热门榜", defaultSort = FeedSort.POPULAR, mediaKind = MediaKind.VIDEO),
-                SiteSectionSpec("liked", "点赞榜", defaultSort = FeedSort.LIKES, mediaKind = MediaKind.VIDEO),
-                SiteSectionSpec("views", "播放榜", defaultSort = FeedSort.VIEWS, mediaKind = MediaKind.VIDEO),
-                SiteSectionSpec("subscriptions", "关注动态", "已关注作者的最新作品，需要在设置中登录", defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.VIDEO),
-                SiteSectionSpec("subscriptions-images", "关注图库", "已关注作者的最新图库，需要在设置中登录", defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.PHOTO),
+                SiteSectionSpec(
+                    "trending", "趋势榜", "看看最近受到关注的作品",
+                    defaultSort = FeedSort.TRENDING, mediaKind = MediaKind.VIDEO, groupTitle = VIDEO_GROUP,
+                ),
+                SiteSectionSpec("latest", "最新上传", defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.VIDEO, groupTitle = VIDEO_GROUP),
+                SiteSectionSpec(
+                    "images", "最新图库", "图片与图集，使用独立图库接口",
+                    defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.PHOTO, groupTitle = GALLERY_GROUP,
+                ),
+                SiteSectionSpec("image-likes", "图库点赞榜", defaultSort = FeedSort.LIKES, mediaKind = MediaKind.PHOTO, groupTitle = GALLERY_GROUP),
+                SiteSectionSpec("popular", "热门榜", defaultSort = FeedSort.POPULAR, mediaKind = MediaKind.VIDEO, groupTitle = VIDEO_GROUP),
+                SiteSectionSpec("liked", "点赞榜", defaultSort = FeedSort.LIKES, mediaKind = MediaKind.VIDEO, groupTitle = VIDEO_GROUP),
+                SiteSectionSpec("views", "播放榜", defaultSort = FeedSort.VIEWS, mediaKind = MediaKind.VIDEO, groupTitle = VIDEO_GROUP),
+                SiteSectionSpec(
+                    "subscriptions", "关注动态", "已关注作者的最新作品",
+                    defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.VIDEO, requiresAuth = true,
+                    groupTitle = FOLLOWING_GROUP,
+                ),
+                SiteSectionSpec(
+                    "subscriptions-images", "关注图库", "已关注作者的最新图库",
+                    defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.PHOTO, requiresAuth = true,
+                    groupTitle = FOLLOWING_GROUP,
+                ),
             ),
             searchScopes = listOf(
                 SearchScope.ALL,
@@ -753,6 +772,7 @@ class IwaraSitePlugin(
                 apiHosts = API_HOSTS,
                 mediaDomains = setOf("iwara.tv"),
             ),
+            featuredSectionIds = listOf("latest", "images", "trending", "subscriptions", "subscriptions-images"),
         )
 
         fun isUserId(value: String): Boolean = uuidRegex.matches(value.trim())
@@ -804,8 +824,8 @@ class IwaraSitePlugin(
             if (request.scope == SearchScope.AUTHOR && query.isNotEmpty()) {
                 params.add("user" to query)
             }
-            resolveIwaraDateParam(request.advancedFilters)?.let { params.add("date" to it) }
-            resolveIwaraFeedSort(request, isSearch)?.let { params.add("sort" to it) }
+            IwaraFeed.resolveDateParam(request.advancedFilters)?.let { params.add("date" to it) }
+            IwaraFeed.resolveSort(request, isSearch)?.let { params.add("sort" to it) }
 
             val queryStr = params.joinToString("&") { (k, v) ->
                 "${HtmlUrlCleaner.encodeQueryParam(k)}=${HtmlUrlCleaner.encodeQueryParam(v)}"
@@ -863,10 +883,10 @@ class IwaraSitePlugin(
             saltRegex.find(script)?.groupValues?.get(1)
 
         fun parseVideoFeed(data: JsonElement, request: FeedRequest, fromCache: Boolean = false): FeedPage =
-            IwaraPayloadParser.parseVideoFeed(data, request, fromCache)
+            IwaraFeed.parseVideoFeed(data, request, fromCache)
 
         fun parseImageFeed(data: JsonElement, request: FeedRequest, fromCache: Boolean = false): FeedPage =
-            IwaraPayloadParser.parseImageFeed(data, request, fromCache)
+            IwaraFeed.parseImageFeed(data, request, fromCache)
 
         fun parseVideoItem(obj: JsonObject): MediaItem? = IwaraPayloadParser.parseVideoItem(obj)
 
@@ -916,25 +936,4 @@ class IwaraSitePlugin(
 
     private fun requireJsonArray(el: JsonElement): JsonArray =
         el as? JsonArray ?: throw SiteException.ParseError("站点返回了非 JSON 数组结构", siteId = SiteId.IWARA)
-}
-
-private fun resolveIwaraDateParam(filters: com.raven.app.core.model.AdvancedSearchFilters): String? {
-    val year = filters.year?.takeIf { it in 1900..2200 } ?: return null
-    val month = filters.month?.takeIf { it in 1..12 }
-    return if (month != null) "%04d-%02d".format(java.util.Locale.ROOT, year, month) else year.toString()
-}
-
-private fun resolveIwaraFeedSort(request: FeedRequest, isSearch: Boolean): String? = when {
-    request.section == "popular" -> "popularity"
-    request.section == "liked" || request.section == "image-likes" -> "likes"
-    request.section == "trending" -> "trending"
-    request.section == "views" -> "views"
-    isSearch && (request.sort == FeedSort.RELEVANCE || request.sort == FeedSort.DEFAULT) -> null
-    else -> when (request.sort) {
-        FeedSort.TRENDING -> "trending"
-        FeedSort.POPULAR -> "popularity"
-        FeedSort.VIEWS -> "views"
-        FeedSort.LIKES, FeedSort.RATING -> "likes"
-        else -> "date"
-    }
 }

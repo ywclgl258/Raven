@@ -34,7 +34,7 @@ internal class SiteFeedStateFlow(
 ) {
     fun observe(
         settings: Flow<AppSettings>,
-        sort: Flow<FeedSort>,
+        key: Flow<SiteFeedKey>,
         network: Flow<SiteFeedNetworkState>,
         history: HistoryRepository,
         shelves: ShelfRepository,
@@ -65,19 +65,17 @@ internal class SiteFeedStateFlow(
         ) { watches, readingMap, watchLater, isSubscribed, revision ->
             LocalData(watches.associate { it.mediaId to it.progressFraction }, readingMap, watchLater, isSubscribed, revision)
         }
-        return combine(settings, sort, local, network, ::build)
+        return combine(settings, key, local, network, ::build)
     }
 
-    private fun build(settings: AppSettings, sort: FeedSort, local: LocalData, net: SiteFeedNetworkState): SiteFeedUiState {
+    private fun build(settings: AppSettings, key: SiteFeedKey, local: LocalData, network: SiteFeedNetworkState): SiteFeedUiState {
+        val (sort, language) = key
+        val net = network.takeIf { it.loadedKey == key } ?: SiteFeedNetworkState()
         val descriptor = plugin?.descriptor
-        val language = if (supportsLanguage && siteId != null) settings.languageFor(siteId) else ComicLanguage.ALL
         val baseRequest = requests.build(sort, language, page = 1, cursor = null)
         val availableSorts = plugin?.feedSource?.supportedSorts(baseRequest)
             ?.takeIf { it.isNotEmpty() } ?: descriptor?.feedSorts.orEmpty()
-        val matchedSection = descriptor?.sections?.firstOrNull { spec ->
-            (!route.section.isNullOrBlank() && spec.id == route.section) ||
-                (!route.category.isNullOrBlank() && spec.category == route.category)
-        }
+        val matchedSection = requests.section
         val items = net.rawItems.withLocalizedTags(tagDictionary, settings.translateTags)
         val title = requests.displayTitle(
             explicitTitle = route.title,

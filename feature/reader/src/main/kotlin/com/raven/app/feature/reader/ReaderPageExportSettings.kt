@@ -37,7 +37,7 @@ internal fun ReaderCurrentPageActions(
     onDismiss: () -> Unit,
     uiState: ReaderUiState,
     onToggleBookmark: () -> Unit,
-    onToggleImageFavorite: () -> Unit,
+    onToggleImageFavorite: (onChanged: (Boolean) -> Unit) -> Unit,
     onExportCurrentPage: (ExportMode) -> Unit,
     activePageNum: Int,
 ) {
@@ -61,8 +61,7 @@ internal fun ReaderCurrentPageActions(
         title = if (uiState.isCurrentPageImageFavorited) "取消收藏当前单图" else "收藏当前单图",
         subtitle = "将第 $activePageNum 页加入单图收藏库",
         onClick = {
-            if (!uiState.isCurrentPageImageFavorited) favoriteBurst?.play()
-            onToggleImageFavorite()
+            onToggleImageFavorite { added -> if (added) favoriteBurst?.play() }
         },
         leadingIcon = {
             RavenMorphIcon(
@@ -104,7 +103,7 @@ internal fun ReaderPageExportSettings(
     onDismiss: () -> Unit,
     uiState: ReaderUiState,
     onToggleBookmark: () -> Unit,
-    onToggleImageFavorite: () -> Unit,
+    onToggleImageFavorite: (onChanged: (Boolean) -> Unit) -> Unit,
     onExportCurrentPage: (ExportMode) -> Unit,
     onExportCbz: (rawRangeOrNull: String?) -> Unit,
 ) {

@@ -27,6 +27,7 @@ internal fun ExploreToolbar(
     filters: ExploreFilterActions,
     feed: ExploreFeedActions,
     uiState: ExploreUiState,
+    navigator: BrowseNavigator,
     safeCoverMode: Boolean,
     onToggleSafeCoverMode: (() -> Unit)?,
     overlays: ExploreOverlays,
@@ -60,6 +61,7 @@ internal fun ExploreToolbar(
                     onToggle = onToggleSafeCoverMode,
                 )
             }
+            if (activeSite != null) AllSiteChannelsButton(activeSite.id, navigator)
             RavenIconButton(
                 onClick = feed.onRefresh,
                 modifier = Modifier.testTag("explore_refresh_button"),
@@ -118,7 +120,7 @@ internal fun BoxScope.ExploreFeedChrome(
             .align(Alignment.TopCenter),
     ) {
         ExploreToolbar(
-            filters, feed, uiState, safeCoverMode, onToggleSafeCoverMode, overlays, activeSite,
+            filters, feed, uiState, navigator, safeCoverMode, onToggleSafeCoverMode, overlays, activeSite,
             chrome,
         )
 

@@ -17,6 +17,7 @@ internal fun SiteFeedAuth(
     val activeSite = site ?: return
     BrowseAuthGateCard(
         site = activeSite,
+        channelTitle = uiState.title,
         detailMessage = uiState.errorMessage,
         onOpenAccount = { navigator.openSiteAccount(activeSite.id) },
         onRefreshStatus = onRefresh,

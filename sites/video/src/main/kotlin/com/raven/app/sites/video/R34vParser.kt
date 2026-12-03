@@ -10,7 +10,6 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
-import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.JsExtractor
 import org.jsoup.Jsoup
@@ -26,8 +25,6 @@ internal object R34vParser {
     private val pathPageRegex = Regex("/(\\d+)/?(?:\\?.*)?$")
     private val groupLinkRegex = Regex("/(characters|categories|models|tags|channels)/([^/?#]+)/?")
     private val durationClockRegex = Regex("\\d+:\\d{2}(:\\d{2})?")
-    private val downloadQualityRegex = Regex("(\\d{3,4})p?\\.mp4", RegexOption.IGNORE_CASE)
-    private val qualityTextRegex = Regex("\\d{3,4}p", RegexOption.IGNORE_CASE)
     private val flashvarFieldRegex = Regex("""([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(['"])((?:\\.|(?!\2).)*)\2""")
     private val viewsTextRegex = Regex("([\\d,]+(?:\\.\\d+)?\\s*[kKmMbB]?)\\s*(?:views|次)", RegexOption.IGNORE_CASE)
 
@@ -164,7 +161,7 @@ internal object R34vParser {
         if (id.isBlank()) {
             throw SiteException.ParseError("详情页无法识别：缺少视频 ID", siteId = SiteId.R34V)
         }
-        val streams = parseDetailStreams(fv, baseUrl)
+        val streams = parseR34vPlaybackStreams(fv, baseUrl)
         if (streams.isEmpty()) {
             throw SiteException.ParseError("详情页没有播放地址，可能触发站点限流、需要登录或站点已改版，建议切换代理路线/节点后重试", siteId = SiteId.R34V)
         }
@@ -220,7 +217,7 @@ internal object R34vParser {
         }
 
         val comments = parseDetailComments(doc, baseUrl)
-        val downloadStreams = parseDownloadStreams(doc, baseUrl)
+        val downloadStreams = parseR34vDownloadStreams(doc, baseUrl)
         val title = doc.selectFirst("h1").cleanText()
             .ifBlank { HtmlUrlCleaner.cleanText(fv["video_title"].orEmpty()) }
             .ifBlank { jsonLd?.title.orEmpty() }
@@ -259,24 +256,6 @@ internal object R34vParser {
             related = related,
             seekPreviewVttUrl = seekPreviewVttUrl,
         )
-    }
-
-    private fun parseDetailStreams(fv: Map<String, String>, baseUrl: String): List<VideoStream> {
-        val streamKeys = listOf("video_url", "video_alt_url", "video_alt_url2", "video_alt_url3", "video_alt_url4")
-        return streamKeys.mapNotNull { key ->
-            val rawUrl = fv[key]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, rawUrl)
-            if (resolved.isBlank()) return@mapNotNull null
-            val label = HtmlUrlCleaner.cleanText(fv["${key}_text"].orEmpty()).ifBlank { "原画" }
-            val isHls = resolved.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
-            VideoStream(
-                quality = label,
-                label = label,
-                url = resolved,
-                isHls = isHls,
-                mimeTypeHint = if (isHls) "application/vnd.apple.mpegurl" else "video/mp4",
-            )
-        }.distinctBy { it.label }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
     }
 
     private fun parseDetailTaxonomy(doc: Document, baseUrl: String): R34vTaxonomy {
@@ -415,20 +394,4 @@ internal object R34vParser {
                     likes = commentLikes,
                 )
             }.take(100)
-
-    private fun parseDownloadStreams(doc: Document, baseUrl: String): List<VideoStream> =
-        doc.select("a[href*=download=true]").mapNotNull { a ->
-            val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href"))
-            if (resolved.isBlank()) return@mapNotNull null
-            val label = downloadQualityRegex.find(a.attr("href"))?.groupValues?.get(1)?.let { "${it}p" }
-                ?: qualityTextRegex.find(a.text())?.value
-                ?: "原画"
-            VideoStream(
-                quality = label,
-                label = label,
-                url = resolved,
-                isHls = false,
-                mimeTypeHint = "video/mp4",
-            )
-        }.distinctBy { it.label }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
 }

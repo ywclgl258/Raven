@@ -38,6 +38,7 @@ internal fun AudioWorkViewport(
     density: Density,
     activeSheetState: MutableState<AudioWorkSheet?>,
     measuredTopBarHeightDpState: MutableState<Dp>,
+    canDownloadAudio: Boolean,
 ) {
     val colors = LocalRavenColors.current
     BoxWithConstraints(
@@ -75,6 +76,7 @@ internal fun AudioWorkViewport(
         AudioWorkTopBar(
             viewModel, onBack, onOpenQueueItem, ui, queue, effectiveAmbientTint,
             topBarFrostedFraction, density, activeSheetState, measuredTopBarHeightDpState,
+            canDownloadAudio = canDownloadAudio,
         )
 
         AudioSnackbar(snackbarHostState)

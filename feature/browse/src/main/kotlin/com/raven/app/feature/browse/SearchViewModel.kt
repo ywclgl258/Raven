@@ -29,6 +29,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -48,12 +49,13 @@ class SearchViewModel(
     downloadStateRepository: DownloadStateRepository? = null,
     downloadEnqueuer: BrowseDownloadEnqueuer? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
+    sessionStore: SiteSessionStore? = null,
 ) : ViewModel() {
     private val browseSites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
     private val sites = SearchSites(initialRoute, siteRegistry, browseSites, preferencesRepository, viewModelScope)
     private val session = SearchSession(
         initialRoute, viewModelScope, dispatchers, siteRegistry, preferencesRepository, searchHistoryRepository,
-        privateLibrary, sites,
+        privateLibrary, sites, sessionStore,
     )
     private val input = SearchInputEditor(session, siteRegistry, preferencesRepository, sites, viewModelScope)
     private val history = SearchHistoryActions(
@@ -67,6 +69,7 @@ class SearchViewModel(
         initialRoute, viewModelScope, dispatchers, siteRegistry, preferencesRepository, searchHistoryRepository,
         subscriptionRepository, historyRepository, shelfRepository, tagDictionary,
         mediaTagCacheRepository, tagDictionaryRepository, sites, session, hasPrivateLibrary = privateLibrary != null,
+        sessionStore = sessionStore,
     )
 
     val uiState: StateFlow<SearchUiState> = screen.state
@@ -110,10 +113,11 @@ class SearchViewModel(
 
     fun selectHistoryEntry(entry: SearchHistoryEntry) = history.selectHistoryEntry(entry)
     fun removeHistoryEntry(entry: SearchHistoryEntry) = history.removeHistoryEntry(entry)
-    fun clearSiteHistory() = history.clearSiteHistory()
+    fun clearSiteHistory(siteId: SiteId) = history.clearSiteHistory(siteId)
     fun saveCurrentSearch(rawName: String) = history.saveCurrentSearch(rawName)
     fun dismissSavedSearchNotice() = history.dismissSavedSearchNotice()
-    fun applySavedSearch(savedSearch: SavedSearch) = history.applySavedSearch(savedSearch)
+    fun applySavedSearch(savedSearch: SavedSearch, fromMode: SearchMode = session.input.value.mode) =
+        history.applySavedSearch(savedSearch, fromMode)
     fun deleteSavedSearch(id: String) = history.deleteSavedSearch(id)
 
     fun completeSearchTutorial() {

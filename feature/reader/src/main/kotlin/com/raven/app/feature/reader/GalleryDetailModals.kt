@@ -7,6 +7,7 @@ import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
 import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.model.SiteCapability
 
 @Composable
 internal fun GalleryTagAndAuthorSheets(
@@ -69,8 +70,13 @@ internal fun GalleryDetailModals(
             totalPages = activeDetail.pageCount,
             resumePage = uiState.readingProgress?.currentPage,
             sheetState = uiState.downloadSheet,
+            supportsOriginal = uiState.supportsOriginalDownloads,
+            archiveDetail = activeDetail.takeIf {
+                uiState.siteDescriptor?.hasCapability(SiteCapability.NATIVE_GALLERY_ARCHIVES) == true
+            },
             onDismiss = viewModel::dismissDownloadSheet,
             onSelectAll = viewModel::setDownloadAll,
+            onPreferOriginal = viewModel::setDownloadPreferOriginal,
             onRangeChange = viewModel::updateDownloadRangeInput,
             onConfirm = viewModel::confirmDownload,
         )

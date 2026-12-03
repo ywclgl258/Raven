@@ -617,8 +617,16 @@ internal class InMemoryBrowsePositionDao : BrowsePositionDao {
         rows.update { list -> list.filterNot { it.siteId == siteId } }
     }
     override suspend fun deleteAll() { rows.value = emptyList() }
-    override suspend fun prune(limit: Int) {
-        rows.update { list -> list.sortedByDescending { it.updatedAt }.take(limit) }
+    override suspend fun pruneBySite(siteId: String, limit: Int) {
+        rows.update { list ->
+            val overflow = list.asSequence()
+                .filter { it.siteId == siteId }
+                .sortedWith(compareByDescending(BrowsePositionEntity::updatedAt).thenBy(BrowsePositionEntity::positionKey))
+                .drop(limit)
+                .map(BrowsePositionEntity::positionKey)
+                .toSet()
+            list.filterNot { it.positionKey in overflow }
+        }
     }
 }
 

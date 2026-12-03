@@ -8,6 +8,7 @@ import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -17,7 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class ExploreLoadKey(val siteId: SiteId, val filter: ExploreFilterState)
+internal data class ExploreLoadKey(val siteId: SiteId, val filter: ExploreFilterState, val authEpoch: Long)
 
 internal data class ExploreLoadState(
     val loadedKey: ExploreLoadKey? = null,
@@ -42,6 +43,7 @@ internal class ExploreFeedLoader(
     private val sites: BrowseSiteSelection,
     private val requests: ExploreFeedRequests,
     private val preferences: PreferencesRepository,
+    private val sessionStore: SiteSessionStore?,
 ) {
     val state = MutableStateFlow(ExploreLoadState())
     private var loadJob: Job? = null
@@ -64,7 +66,9 @@ internal class ExploreFeedLoader(
         scope.launch {
             val settings = preferences.currentSettings()
             val siteId = sites.resolve(settings.activeSiteId)
-            val key = ExploreLoadKey(siteId, requests.normalize(registry.get(siteId), settings.exploreFilterFor(siteId), settings.languageFor(siteId)))
+            val plugin = registry.get(siteId)
+            val filter = requests.normalize(plugin, settings.exploreFilterFor(siteId), settings.languageFor(siteId))
+            val key = ExploreLoadKey(siteId, filter, sessionStore.browseEpoch(plugin))
             load(key, isRefresh = state.value.loadedKey == key && state.value.rawItems.isNotEmpty())
         }
     }
@@ -89,7 +93,8 @@ internal class ExploreFeedLoader(
                 }
             }
             try {
-                if (plugin.authProvider.requiresAuthGate &&
+                val needsAuth = plugin.authProvider.requiresAuthGate || requests.section(plugin, key.filter)?.requiresAuth == true
+                if (needsAuth &&
                     !withContext(dispatchers.io) { plugin.authProvider.currentAuthState() }.isAuthenticated
                 ) {
                     state.value = ExploreLoadState(loadedKey = key, isLoading = false, authGateRequired = true)
@@ -107,7 +112,7 @@ internal class ExploreFeedLoader(
                     },
                 )
                 ensureActive()
-                if (generation != requestGeneration) return@launch
+                if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@launch
                 state.value = ExploreLoadState(
                     loadedKey = key,
                     isLoading = false,
@@ -142,6 +147,7 @@ internal class ExploreFeedLoader(
         if (sites.visible().none { it.id == key.siteId }) return
         if (snapshot.isLoading || snapshot.isRefreshing || snapshot.isLoadingMore || snapshot.authGateRequired || !snapshot.hasMore) return
         val plugin = registry.get(key.siteId) ?: return
+        if (key.authEpoch != sessionStore.browseEpoch(plugin)) return
         val feedSource = plugin.feedSource ?: return
         val generation = requestGeneration
         state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
@@ -157,7 +163,9 @@ internal class ExploreFeedLoader(
                     countVisible = { items -> countVisible(items, key.filter.advancedFilters) },
                 )
                 ensureActive()
-                if (generation == requestGeneration) publishAppend(key, paging, null)
+                if (generation == requestGeneration && key.authEpoch == sessionStore.browseEpoch(plugin)) {
+                    publishAppend(key, paging, null)
+                }
             } catch (error: CancellationException) {
                 if (generation == requestGeneration) state.update { it.copy(isLoadingMore = false) }
                 throw error

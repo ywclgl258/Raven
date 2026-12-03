@@ -18,7 +18,6 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
-import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
@@ -202,6 +201,7 @@ class RelamanhuaSitePlugin(
 
     override val feedSource: FeedSource = object : FeedSource {
         override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+            val latestRequest = FeedRequest(siteId = SiteId.RELAMANHUA, section = "latest", sort = FeedSort.NEWEST)
             val discover = runCatching {
                 api("h5/discoverIndex/freeComic", listOf("platform" to "3", "_update" to "true"))
             }.onFailure { if (it is CancellationException) throw it }.getOrNull()
@@ -215,7 +215,7 @@ class RelamanhuaSitePlugin(
                 val recs = parseSummaryList(discover.safeObject("recs")?.safeArray("list"))
                 val rankDay = parseSummaryList(discover.safeObject("rankDayComics")?.safeArray("list"))
                 val finished = parseSummaryList(discover.safeObject("finishComics")?.safeArray("list"))
-                val primary = loadFeed(FeedRequest(siteId = SiteId.RELAMANHUA, section = "latest", page = 1))
+                val primary = loadFeed(latestRequest)
                 val sections = buildList {
                     if (recs.isNotEmpty()) {
                         add(
@@ -254,10 +254,14 @@ class RelamanhuaSitePlugin(
                     heroItems = banners.ifEmpty { recs.take(6) },
                     sections = sections,
                     primaryFeedPage = primary,
+                    primaryFeedRequest = latestRequest,
                 )
             }
-            val primary = loadFeed(FeedRequest(siteId = SiteId.RELAMANHUA, section = "latest", page = 1))
-            return HomeFeed(siteId = SiteId.RELAMANHUA, primaryFeedPage = primary)
+            return HomeFeed(
+                siteId = SiteId.RELAMANHUA,
+                primaryFeedPage = loadFeed(latestRequest),
+                primaryFeedRequest = latestRequest,
+            )
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
@@ -824,19 +828,7 @@ class RelamanhuaSitePlugin(
                 SiteCapability.LISTING_TAGS,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.POPULAR),
-            sections = buildList {
-                add(SiteSectionSpec("latest", "最近更新", defaultSort = FeedSort.NEWEST))
-                add(SiteSectionSpec("popular", "人气", defaultSort = FeedSort.POPULAR))
-                add(SiteSectionSpec("recs", "推荐", defaultSort = FeedSort.POPULAR))
-                add(SiteSectionSpec("finish", "已完结", defaultSort = FeedSort.NEWEST))
-                add(SiteSectionSpec("rank_day", "日榜", defaultSort = FeedSort.POPULAR))
-                add(SiteSectionSpec("rank_week", "周榜", defaultSort = FeedSort.POPULAR))
-                add(SiteSectionSpec("rank_month", "月榜", defaultSort = FeedSort.POPULAR))
-                add(SiteSectionSpec("rank_total", "总榜", defaultSort = FeedSort.POPULAR))
-                CopyHotApiSupport.THEMES.forEach { (slug, title) ->
-                    add(SiteSectionSpec("theme_$slug", title, category = "theme_$slug"))
-                }
-            },
+            sections = CopyHotApiSupport.CATALOG_SECTIONS,
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
             supportedFilters = setOf(AdvancedFilterField.CATEGORY),
             networkProfile = SiteNetworkProfile(

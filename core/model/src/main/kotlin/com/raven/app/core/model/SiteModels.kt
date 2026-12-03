@@ -186,6 +186,9 @@ enum class SiteCapability {
     PREVIEW_ONLY,
     LISTING_TAGS,
     SERVER_EXCLUDE_TAGS,
+    NATIVE_VIDEO_DOWNLOADS,
+    NATIVE_AUDIO_DOWNLOADS,
+    NATIVE_GALLERY_ARCHIVES,
 }
 
 @Serializable
@@ -242,4 +245,6 @@ data class SiteSectionSpec(
     val defaultSort: FeedSort = FeedSort.NEWEST,
     val mediaKind: MediaKind? = null,
     val isDirectory: Boolean = false,
+    val requiresAuth: Boolean = false,
+    val groupTitle: String? = null,
 )

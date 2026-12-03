@@ -58,6 +58,7 @@ class EhSitesPluginTest {
           <h1 id="gn">[Artist] Sample Gallery Title</h1>
           <h1 id="gj">[作者] サンプル画廊</h1>
           <div id="gd1"><div style="width:250px;height:354px;background:transparent url(https://ehgt.org/cover/$gid.jpg) 0 0 no-repeat"></div></div>
+          <a href="/archiver.php?gid=$gid&amp;token=$token">Archive Download</a>
           <div id="gdc"><div class="cs">Doujinshi</div></div>
           <div id="gdn"><a href="https://$host/uploader/TestUploader">TestUploader</a></div>
           <div id="rating_label">Average: 4.85</div>
@@ -313,6 +314,8 @@ class EhSitesPluginTest {
         assertEquals(4, detail.pageCount)
         assertEquals(2, detail.previewPageSize)
         assertEquals("42.5 MB", detail.fileSizeLabel)
+        val galleryToken = galleryUrl.trimEnd('/').substringAfterLast('/')
+        assertEquals("https://e-hentai.org/archiver.php?gid=2001001&token=$galleryToken", detail.archiveDownloadUrl)
         assertEquals("https://ehgt.org/cover/2001001.jpg", detail.item.coverUrl)
         assertTrue(detail.tags.any { it.slug == "female:big breasts" && it.namespace == "female" })
         assertTrue(detail.authors.any { it.name == "TestUploader" && it.role == "uploader" })
@@ -579,7 +582,7 @@ class EhSitesPluginTest {
         assertTrue("popular" in ids)
         assertTrue("toplist" in ids)
         assertTrue("watched" in ids)
-        assertTrue("mytags" in ids)
+        assertFalse("mytags" in ids)
 
         // Both hostnames share the same native surfaces.
         val eh = EhentaiSitePlugin(FakeHttpClientAdapter(), InMemorySiteSessionStore())
@@ -588,6 +591,9 @@ class EhSitesPluginTest {
         assertEquals(ids, ex.descriptor.sections.map { it.id }.toSet())
         assertEquals("https://e-hentai.org/mytags", eh.descriptor.nativeTagSettingsUrl)
         assertEquals("https://exhentai.org/mytags", ex.descriptor.nativeTagSettingsUrl)
+        assertEquals("https://e-hentai.org/mytags", eh.linkResolver.canonicalize("https://e-hentai.org/mytags"))
+        assertNull(eh.linkResolver.resolve("https://e-hentai.org/mytags/?f_search=artist"))
+        assertNull(ex.linkResolver.resolve("https://exhentai.org/mytags"))
 
         // Native sections resolve to the site's own endpoints rather than the default gallery list.
         val engine = EhSharedEngine(
@@ -602,8 +608,12 @@ class EhSitesPluginTest {
         assertTrue(toplist.contains("tl=1"))
         assertTrue(engine.resolveFeedUrl(FeedRequest(SiteId.EHENTAI, section = "watched"))
             .startsWith("https://e-hentai.org/watched"))
-        assertTrue(engine.resolveFeedUrl(FeedRequest(SiteId.EHENTAI, section = "mytags"))
-            .startsWith("https://e-hentai.org/mytags"))
+        assertTrue(runCatching {
+            engine.resolveFeedUrl(FeedRequest(SiteId.EHENTAI, section = "mytags"))
+        }.exceptionOrNull() is SiteException.Unsupported)
+        assertTrue(runCatching {
+            engine.resolveFeedUrl(FeedRequest(SiteId.EHENTAI, cursor = "https://e-hentai.org/mytags?p=2"))
+        }.exceptionOrNull() is SiteException.ParseError)
         assertTrue(engine.resolveFeedUrl(FeedRequest(SiteId.EHENTAI, section = "popular"))
             .startsWith("https://e-hentai.org/popular"))
     }

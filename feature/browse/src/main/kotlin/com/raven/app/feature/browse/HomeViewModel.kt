@@ -16,20 +16,26 @@ import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeatureTutorialIds
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -65,6 +71,9 @@ data class HomeUiState(
     val showHomeTutorial: Boolean = false,
     val restoredPosition: BrowsePosition? = null,
     val fromCache: Boolean = false,
+    val featuredSections: List<SiteSectionSpec> = emptyList(),
+    val isIncognito: Boolean = false,
+    val primaryFeedRequest: FeedRequest? = null,
 ) {
     val isVideoHome: Boolean get() = activeSite?.primaryKind == MediaKind.VIDEO
     val isAudioHome: Boolean get() = activeSite?.primaryKind == MediaKind.AUDIO
@@ -73,6 +82,7 @@ data class HomeUiState(
     val isEmpty: Boolean get() = heroItems.isEmpty() && sections.isEmpty() && primaryItems.isEmpty()
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
     private val siteRegistry: SiteRegistry,
     private val preferencesRepository: PreferencesRepository,
@@ -86,12 +96,13 @@ class HomeViewModel(
     downloadStateRepository: DownloadStateRepository? = null,
     downloadEnqueuer: BrowseDownloadEnqueuer? = null,
     privateLibrary: PrivateLibraryAccess? = null,
+    private val sessionStore: SiteSessionStore? = null,
 ) : ViewModel() {
     private val sites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
     private val loader = HomeFeedLoader(
-        viewModelScope, dispatchers, siteRegistry, sites, preferencesRepository,
+        viewModelScope, dispatchers, siteRegistry, sites, preferencesRepository, sessionStore,
     )
-    private val positions = HomeBrowsePosition(viewModelScope, siteRegistry, sites, preferencesRepository, browsePositionRepository)
+    private val positions = HomeBrowsePosition(viewModelScope, browsePositionRepository)
     private val showSiteSwitchTutorial = MutableStateFlow(false)
     private val cards = BrowseCardController(
         viewModelScope, dispatchers.io, shelfRepository, favoriteRepository, downloadStateRepository, downloadEnqueuer,
@@ -110,16 +121,18 @@ class HomeViewModel(
         val siteId = sites.resolve(settings.activeSiteId, policy)
         siteId to siteRegistry.homeLanguage(siteId, settings)
     }.distinctUntilChanged()
+        .flatMapLatest { (siteId, language) ->
+            sessionStore.browseEpochFlow(siteRegistry.get(siteId)).map { HomeFeedKey(siteId, language, it) }
+        }
 
-    val uiState = HomeFeedStateFlow(siteRegistry, sites, tagDictionary)
+    val uiState = HomeFeedStateFlow(siteRegistry, sites, tagDictionary, sessionStore)
         .observe(
-            preferencesRepository.settings, siteKeyFlow, loader.state, showSiteSwitchTutorial, positions.dismissedKey,
+            preferencesRepository.settings, siteKeyFlow, loader.state, showSiteSwitchTutorial, positions.dismissedKeys,
             historyRepository, shelfRepository, browsePositionRepository, tagDictionaryRepository,
         ).observeFeedRequests(siteKeyFlow, loader::loadIfNeeded, loader::stop)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0), HomeUiState())
 
     init {
-        viewModelScope.launch { positions.observeSettings() }
         viewModelScope.launch {
             val settings = preferencesRepository.settings.first()
             if (settings.siteSwitchTutorialSeen) return@launch
@@ -143,11 +156,9 @@ class HomeViewModel(
     fun setDynamicSiteSorting(enabled: Boolean) = sites.setDynamicSiteSorting(enabled)
     fun setStartupDefaultSiteId(siteId: SiteId?) = sites.setStartupDefaultSiteId(siteId)
 
-    fun selectComicLanguage(language: ComicLanguage) {
-        viewModelScope.launch {
-            val siteId = sites.resolve(preferencesRepository.currentSettings().activeSiteId)
-            if (!siteId.isGlobal) preferencesRepository.setSiteLanguage(siteId, language)
-        }
+    fun selectComicLanguage(language: ComicLanguage, siteId: SiteId? = uiState.value.activeSite?.id) {
+        val targetSite = siteId ?: return
+        viewModelScope.launch { preferencesRepository.setSiteLanguage(targetSite, language) }
     }
 
     fun refresh() = loader.refresh()
@@ -170,10 +181,14 @@ class HomeViewModel(
         viewModelScope.launch(dispatchers.io) { preferencesRepository.markTutorialsSeen(FeatureTutorialIds.ALL) }
     }
 
-    fun saveBrowsePosition(workId: String, throughPage: Int = loader.state.value.currentPage, shelfId: String = "") =
-        positions.save(workId, throughPage, shelfId) { uiState.value.restoredPosition }
+    fun saveBrowsePosition(
+        workId: String,
+        throughPage: Int = loader.state.value.currentPage,
+        shelfId: String = "",
+        origin: HomeUiState = uiState.value,
+    ) = positions.save(workId, throughPage, shelfId, origin)
 
-    fun dismissRestoredPosition() = positions.dismiss()
+    fun dismissRestoredPosition(origin: HomeUiState = uiState.value) = positions.dismiss(origin)
 
     companion object {
         const val CONTINUE_READING_LIMIT: Int = 12

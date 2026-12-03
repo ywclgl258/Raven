@@ -3,10 +3,8 @@ package com.raven.app.core.database
 import app.cash.turbine.test
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.datastore.SettingsDataStore
-import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.BookmarkRepository
-import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
@@ -203,7 +201,7 @@ class RepositoriesBehaviorTest {
         }
 
     @Test
-    fun `favorites, bookmarks, subscriptions, inbox, search history, downloads, and browse positions work end-to-end`() =
+    fun `favorites, bookmarks, subscriptions, inbox, search history, and downloads work end-to-end`() =
         runTest {
             val db = FakeRavenDb()
             var now = 10_000L
@@ -217,13 +215,12 @@ class RepositoriesBehaviorTest {
             assertFalse(favRepo.toggle(fav))
             assertFalse(favRepo.isFavorite(SiteId.IWARA, FavoriteKind.VIDEO, "vid1"))
 
-            // Bookmarks & capped image favorites
+            // Bookmarks
             val bookmarkRepo = BookmarkRepository(
                 db.pageBookmarks,
                 db.timeBookmarks,
                 db.imageFavorites,
                 db.transactionRunner,
-                maxImageFavorites = 3,
                 clock = clock,
             )
             val pb = PageBookmark("", SiteId.NHENTAI, "g1", "https://nhentai.net/g/1/", "Book", page = 7)
@@ -235,14 +232,6 @@ class RepositoriesBehaviorTest {
                 TimeBookmark("", SiteId.R34V, "v1", "https://rule34video.com/v1", "V1", positionMs = 42_000, label = "Scene"),
             )
             assertEquals(1, bookmarkRepo.observeTimeBookmarks(SiteId.R34V, "v1").first().size)
-
-            repeat(5) { idx ->
-                bookmarkRepo.saveImageFavorite(
-                    ImageFavorite("", SiteId.EVERIA, "m1", "Set", "https://everia.club/m1/#$idx", "https://img/$idx.jpg", pageIndex = idx, addedAt = (idx + 1) * 100L),
-                )
-            }
-            val imgFavs = bookmarkRepo.observeImageFavorites().first()
-            assertEquals(listOf(4, 3, 2), imgFavs.map { it.pageIndex })
 
             // Subscriptions reorder + inbox read preservation
             val subRepo = SubscriptionRepository(db.tagSubscriptions, db.savedSearches, db.updateInbox, db.transactionRunner, clock)
@@ -290,16 +279,6 @@ class RepositoriesBehaviorTest {
             assertEquals("Favorites", dl.groupName)
             assertEquals(DownloadStatus.RETRY_WAIT, dl.status)
             assertEquals(StorageLocation.SHARED, dl.storageLocation)
-
-            // Browse position 32-entry cap
-            val posRepo = BrowsePositionRepository(db.browsePositions, db.transactionRunner, maxPositions = 32, clock = clock)
-            repeat(40) { i ->
-                posRepo.save(BrowsePosition("key-$i", SiteId.R34V, "w-$i", throughPage = 2, updatedAt = (i + 1).toLong()))
-            }
-            val positions = posRepo.observeAll().first()
-            assertEquals(32, positions.size)
-            assertEquals("key-39", positions.first().positionKey)
-            assertNull(posRepo.get("key-0"))
         }
 
     @Test

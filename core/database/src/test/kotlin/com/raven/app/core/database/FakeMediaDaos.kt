@@ -246,12 +246,14 @@ internal class FakeBrowsePositionDao : BrowsePositionDao {
         rows.value = emptyMap()
     }
 
-    override suspend fun prune(limit: Int) {
-        val keep = rows.value.values
-            .sortedByDescending { it.updatedAt }
-            .take(limit)
-            .mapTo(mutableSetOf()) { it.positionKey }
-        rows.value = rows.value.filterKeys { it in keep }
+    override suspend fun pruneBySite(siteId: String, limit: Int) {
+        val overflow = rows.value.values.asSequence()
+            .filter { it.siteId == siteId }
+            .sortedWith(compareByDescending(BrowsePositionEntity::updatedAt).thenBy(BrowsePositionEntity::positionKey))
+            .drop(limit)
+            .map(BrowsePositionEntity::positionKey)
+            .toList()
+        if (overflow.isNotEmpty()) rows.value = rows.value - overflow
     }
 }
 

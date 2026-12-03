@@ -11,6 +11,7 @@ import com.raven.app.core.media.cast.LanCastDevice
 import com.raven.app.core.media.cast.LanCastManager
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.VideoStream
@@ -183,6 +184,7 @@ class PlayerViewModel internal constructor(
     fun setShelfMembership(shelfId: String, add: Boolean) = library.setShelfMembership(shelfId, add)
     fun createShelfAndAdd(name: String) = library.createShelfAndAdd(name)
     fun toggleFavorite() = library.toggleFavorite()
+    internal fun hasVideoDownloadSource(siteId: SiteId?): Boolean = mediaLoader.hasVideoDownloadSource(siteId)
     fun enqueueDownload(stream: VideoStream? = null, groupName: String = "") = library.enqueueDownload(stream, groupName)
     fun toggleLike() = library.toggleLike()
     fun toggleTagSubscription(tag: TagRef) = library.toggleTagSubscription(tag)

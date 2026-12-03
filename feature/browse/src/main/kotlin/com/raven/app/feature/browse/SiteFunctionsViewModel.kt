@@ -18,6 +18,8 @@ import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.directorySections
+import com.raven.app.core.sitespi.feedSections
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -47,6 +49,8 @@ data class SiteFunctionsUiState(
     val subscriptionCount: Int = 0,
     val feedSections: List<SiteSectionSpec> = emptyList(),
     val directorySections: List<SiteSectionSpec> = emptyList(),
+    val canSearch: Boolean = false,
+    val requiresAuthGate: Boolean = false,
 )
 
 internal data class SiteCounts(
@@ -68,6 +72,13 @@ class SiteFunctionsViewModel(
     val siteId: SiteId? = runCatching { SiteId.of(route.siteId) }.getOrNull()
     private val plugin: SitePlugin? = siteId?.let(siteRegistry::get)
     private val authStateFlow = MutableStateFlow(AuthState(isAuthenticated = false))
+    private val channelState = SiteFunctionsUiState(
+        site = plugin?.descriptor,
+        feedSections = plugin?.feedSections().orEmpty(),
+        directorySections = plugin?.directorySections().orEmpty(),
+        canSearch = plugin?.searchSource != null,
+        requiresAuthGate = plugin?.authProvider?.requiresAuthGate == true,
+    )
 
     private val countsFlow = if (siteId != null) {
         combine(
@@ -102,35 +113,18 @@ class SiteFunctionsViewModel(
         countsFlow,
         authStateFlow,
     ) { settings, readerPrefs, counts, auth ->
-        val descriptor = plugin?.descriptor
-        val supportsLang = siteId != null && descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
-        val supportsGallery = descriptor?.supportedKinds?.any { it.isGallery } == true
-        val supportsAuth = descriptor?.hasCapability(SiteCapability.AUTH) == true ||
-            descriptor?.hasCapability(SiteCapability.COOKIE_IMPORT) == true
+        val descriptor = plugin?.descriptor ?: return@combine channelState
+        val supportsLang = descriptor.hasCapability(SiteCapability.LANGUAGE_FILTER)
+        val supportsGallery = descriptor.supportedKinds.any { it.isGallery }
+        val supportsAuth = descriptor.hasCapability(SiteCapability.AUTH) || descriptor.hasCapability(SiteCapability.COOKIE_IMPORT)
 
-        val rawFeedSections = descriptor?.sections?.filterNot { it.isDirectory }.orEmpty()
-        val rawDirectorySections = buildList {
-            plugin?.directorySource?.directorySections()?.let(::addAll)
-            descriptor?.sections?.filter { it.isDirectory }?.forEach { spec ->
-                if (none { it.id == spec.id }) add(spec)
-            }
-        }
-        val feedSections = if (siteId != null) {
-            settings.sortSectionsByUsage(siteId, rawFeedSections) { it.id }
-        } else {
-            rawFeedSections
-        }
-        val directorySections = if (siteId != null) {
-            settings.sortSectionsByUsage(siteId, rawDirectorySections) { it.id }
-        } else {
-            rawDirectorySections
-        }
+        val feedSections = settings.sortSectionsByUsage(descriptor.id, channelState.feedSections) { it.id }
+        val directorySections = settings.sortSectionsByUsage(descriptor.id, channelState.directorySections) { it.id }
 
-        SiteFunctionsUiState(
-            site = descriptor,
+        channelState.copy(
             isActiveSite = siteId != null && settings.activeSiteId == siteId,
             supportsLanguageFilter = supportsLang,
-            comicLanguage = if (supportsLang) settings.languageFor(siteId) else ComicLanguage.ALL,
+            comicLanguage = if (supportsLang) settings.languageFor(descriptor.id) else ComicLanguage.ALL,
             supportsGalleryReader = supportsGallery,
             readerMode = readerPrefs.mode,
             translateTags = settings.translateTags,
@@ -146,7 +140,7 @@ class SiteFunctionsViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = SiteFunctionsUiState(site = plugin?.descriptor),
+        initialValue = channelState,
     )
 
     private var authRefresh: Job? = null

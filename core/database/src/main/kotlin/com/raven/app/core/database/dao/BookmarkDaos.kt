@@ -88,6 +88,12 @@ interface ImageFavoriteDao {
     @Query("SELECT * FROM image_favorites ORDER BY added_at DESC")
     suspend fun getAll(): List<ImageFavoriteEntity>
 
+    @Query("SELECT COUNT(*) FROM image_favorites")
+    suspend fun count(): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM image_favorites WHERE id = :id)")
+    suspend fun existsById(id: String): Boolean
+
     @Upsert
     suspend fun upsert(entity: ImageFavoriteEntity)
 
@@ -99,20 +105,4 @@ interface ImageFavoriteDao {
 
     @Query("DELETE FROM image_favorites")
     suspend fun deleteAll()
-
-    @Query(
-        """
-        DELETE FROM image_favorites
-        WHERE id NOT IN (
-            SELECT id FROM image_favorites
-            ORDER BY added_at DESC
-            LIMIT :limit
-        )
-        """,
-    )
-    suspend fun prune(limit: Int = MAX_IMAGE_FAVORITES)
-
-    companion object {
-        const val MAX_IMAGE_FAVORITES: Int = 20_000
-    }
 }

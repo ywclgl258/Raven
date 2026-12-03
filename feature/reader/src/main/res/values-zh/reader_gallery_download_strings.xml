@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gallery_download_quality">图页画质</string>
+    <string name="gallery_download_quality_reader">跟随阅读设置</string>
+    <string name="gallery_download_quality_standard">标准图</string>
+    <string name="gallery_download_quality_original">原图</string>
+    <string name="gallery_download_quality_locked">删除现有下载后可更改画质。</string>
+    <string name="gallery_download_quality_quota">原图可能消耗更多站点配额或产生站点费用。</string>
+</resources>

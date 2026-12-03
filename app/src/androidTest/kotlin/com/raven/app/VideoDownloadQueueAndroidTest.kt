@@ -73,6 +73,7 @@ class VideoDownloadQueueAndroidTest {
         val repository = DownloadStateRepository(db.downloadItemDao())
         val id = "r34v:repair:test"
         val url = "https://video.example/repair.mp4"
+        val nativeUrl = "https://video.example/site-file.mp4"
         val entered = CompletableDeferred<Unit>()
         val refreshed = CompletableDeferred<Unit>()
         val plugin = object : SitePlugin {
@@ -82,7 +83,7 @@ class VideoDownloadQueueAndroidTest {
                 override suspend fun refreshDownloadStreams(url: String): List<VideoStream> {
                     entered.complete(Unit)
                     refreshed.await()
-                    return listOf(VideoStream("test", "test", url))
+                    return listOf(VideoStream("test", "test", url), VideoStream("test", "test", nativeUrl, isSiteDownload = true))
                 }
             }
         }
@@ -127,6 +128,20 @@ class VideoDownloadQueueAndroidTest {
             assertEquals(1, submissions)
             assertEquals(0L, engine.generationGuard.currentGeneration(id))
             assertTrue(repository.getById(id) != null)
+
+            val roomOnlyId = "r34v:room-only:test"
+            repository.upsert(
+                DownloadItem(
+                    roomOnlyId, SiteId.R34V, "room-only", url, "Room only", kind = DownloadKind.VIDEO,
+                    status = DownloadStatus.FAILED, quality = "test", isSiteDownload = true,
+                ),
+            )
+            assertTrue(engine.retryFailed(roomOnlyId))
+            withTimeout(10_000) {
+                while (engine.manager.downloadIndex.getDownload(roomOnlyId)?.state != Download.STATE_STOPPED) delay(20)
+            }
+            assertEquals(nativeUrl, engine.manager.downloadIndex.getDownload(roomOnlyId)?.request?.uri.toString())
+            assertEquals(true, repository.getById(roomOnlyId)?.isSiteDownload)
         } finally {
             refreshed.complete(Unit)
             withContext(NonCancellable + Dispatchers.Main) { engine.manager.release() }

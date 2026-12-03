@@ -48,11 +48,11 @@ internal class SearchHistoryActions(
     }
 
     fun removeHistoryEntry(entry: SearchHistoryEntry) {
-        scope.launch { history.removeByQueryAndScope(entry.query, entry.scope) }
+        scope.launch { history.removeEntry(entry.siteId, entry.query, entry.scope) }
     }
 
-    fun clearSiteHistory() {
-        scope.launch { history.clearAll() }
+    fun clearSiteHistory(siteId: SiteId) {
+        scope.launch { history.clearSite(siteId) }
     }
 
     fun saveCurrentSearch(rawName: String) {
@@ -104,11 +104,15 @@ internal class SearchHistoryActions(
         input.update { it.copy(lastSavedNotice = null) }
     }
 
-    fun applySavedSearch(savedSearch: SavedSearch) {
+    fun applySavedSearch(savedSearch: SavedSearch, fromMode: SearchMode) {
         val allowedIds = sites.visibleSearchable().mapTo(HashSet()) { it.id }
         val validSites = savedSearch.siteIds.filter { it in allowedIds }
         if (savedSearch.siteIds.isNotEmpty() && validSites.isEmpty()) return
-        val targetMode = if (savedSearch.siteIds.size > 1) SearchMode.CROSS_SITE else SearchMode.SINGLE_SITE
+        val targetMode = when (savedSearch.siteIds.size) {
+            0 -> SearchMode.SINGLE_SITE
+            1 -> fromMode
+            else -> SearchMode.CROSS_SITE
+        }
         val source = validSites.singleOrNull()?.let { registry.get(it)?.searchSource }
         val supportsExcludeTags = targetMode == SearchMode.SINGLE_SITE &&
             source?.supportsExcludeTags(savedSearch.scope) == true

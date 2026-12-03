@@ -30,13 +30,14 @@ interface VideoSource {
     suspend fun refreshStreams(url: String): List<VideoStream> = loadVideoDetail(url).streams
     suspend fun refreshDownloadStreams(url: String): List<VideoStream> {
         val detail = loadVideoDetail(url)
-        return (detail.downloadStreams + detail.streams).distinctBy { it.url }
+        return (detail.downloadStreams + detail.streams).distinct()
     }
 }
 
 interface GallerySource {
     /** Whether online detail loading may reuse a saved gallery from a different session. */
     val allowsSharedDetailCache: Boolean get() = true
+    val originalImageSource: SiteOriginalImageSource? get() = null
 
     suspend fun loadGalleryDetail(url: String): GalleryDetail
     suspend fun loadGalleryPage(
@@ -274,7 +275,6 @@ interface ImageUnscrambler {
             if (imageHeight <= 0) emptyList() else listOf(StripSlice(0, 0, imageHeight))
     }
 }
-
 
 interface SeriesSource {
     suspend fun loadChapters(seriesId: String): List<MediaItem>

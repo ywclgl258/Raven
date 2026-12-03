@@ -130,29 +130,7 @@ class R34vSitePlugin(
             }
     }
 
-    override val videoSource: VideoSource = object : VideoSource {
-        override suspend fun loadVideoDetail(url: String): VideoDetail {
-            val target = VideoSiteSupport.resolveAbsolute(BASE_URL, url)
-                .takeIf { resolved ->
-                    val parsed = UrlSanitizer.parseUriOrNull(resolved)
-                    parsed != null && UrlSanitizer.isHttpsUrl(resolved) && descriptor.matchesHost(parsed.host.orEmpty())
-                }
-                ?: throw SiteException.ParseError("无法识别 Rule34Video 视频地址", siteId = SiteId.R34V)
-            val (response, html) = VideoSiteSupport.fetchHtml(
-                http = http,
-                siteId = SiteId.R34V,
-                url = target,
-                rateLimitBackoffMs = rateLimitBackoffMs,
-            )
-            inspectPageRestriction(
-                response = response,
-                html = html,
-                hasExpectedContent = html.contains("flashvars"),
-                authRequiredMessage = "此视频需要登录后观看",
-            )?.let { throw it }
-            return parseDetail(html, target, BASE_URL)
-        }
-    }
+    override val videoSource: VideoSource = R34vVideoSource(http, rateLimitBackoffMs)
 
     override val directorySource: DirectorySource = object : DirectorySource {
         override suspend fun loadDirectory(
@@ -630,6 +608,7 @@ class R34vSitePlugin(
                 SiteCapability.RELATED,
                 SiteCapability.AUTH,
                 SiteCapability.STREAM_QUALITIES,
+                SiteCapability.NATIVE_VIDEO_DOWNLOADS,
             ),
             feedSorts = listOf(
                 FeedSort.RELEVANCE,
@@ -670,6 +649,7 @@ class R34vSitePlugin(
                 pageIntervalMs = 1_200L,
                 imageIntervalMs = 350L,
             ),
+            featuredSectionIds = listOf("popular", "latest", "works", "artists", "tags"),
         )
 
         fun resolveFeedUrl(request: FeedRequest, baseUrl: String = BASE_URL): String {

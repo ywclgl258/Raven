@@ -1,12 +1,19 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.MediaDateParser
+import com.raven.app.core.common.SearchQueryTerms
 import com.raven.app.core.model.AdvancedSearchFilters
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteSessionStore
 
 /**
  * Pure search rules shared by [SearchViewModel] and its collaborators.
@@ -79,3 +86,43 @@ internal fun normalizeCrossSiteSelection(
     } else {
         ids
     }
+
+internal suspend fun SiteSessionStore?.searchAtEpoch(
+    plugin: SitePlugin,
+    epoch: Long,
+    source: SearchSource,
+    request: FeedRequest,
+): FeedPage? {
+    if (browseEpoch(plugin) != epoch) return null
+    return source.search(request).takeIf { browseEpoch(plugin) == epoch }
+}
+
+internal fun buildSingleSiteRequest(
+    plugin: SitePlugin,
+    searchSource: SearchSource,
+    terms: SearchQueryTerms,
+    inputSnapshot: SearchInputState,
+    siteLanguage: ComicLanguage,
+): FeedRequest {
+    val effectiveScope = searchSource.resolveSearchScope(inputSnapshot.scope)
+    val effectiveLanguage = requestLanguage(plugin, inputSnapshot, siteLanguage)
+    val nativeSorts = SearchViewModel.resolveNativeSearchSorts(plugin, effectiveScope)
+    val requestedSort = if (inputSnapshot.sort == FeedSort.DEFAULT) nativeSorts.first() else inputSnapshot.sort
+    val effectiveSort = SearchViewModel.resolveCompatibleServerSort(nativeSorts, requestedSort)
+    val supportsExcludeTags = searchSource.supportsExcludeTags(effectiveScope)
+    val filters = inputSnapshot.advancedFilters.withExcludeTagSupport(supportsExcludeTags)
+    val effectiveFilters = if (supportsExcludeTags && terms.excludeTags.isNotEmpty()) {
+        filters.copy(excludeTags = (filters.excludeTags + terms.excludeTags).distinct())
+    } else {
+        filters
+    }
+    return FeedRequest(
+        siteId = plugin.id,
+        category = effectiveFilters.category?.takeIf { it.isNotBlank() },
+        sort = effectiveSort,
+        language = effectiveLanguage,
+        query = terms.query.ifBlank { null },
+        scope = effectiveScope,
+        advancedFilters = effectiveFilters,
+    )
+}

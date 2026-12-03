@@ -164,6 +164,14 @@ class ShelfDetailViewModelTest {
                     title = "Missing Video",
                     coverUrl = "https://rule34video.com/m3.jpg",
                 ),
+                ShelfItem(
+                    shelfId = shelf.id,
+                    siteId = SiteId.ASMR100,
+                    mediaId = "RJ1234",
+                    url = "https://www.asmr-100.com/work/RJ1234",
+                    kind = MediaKind.AUDIO,
+                    title = "File export only",
+                ),
             ),
         )
         harness.downloadStateRepository.upsert(
@@ -203,6 +211,7 @@ class ShelfDetailViewModelTest {
             assertEquals(listOf("ready-1"), state.offlinePrep.readyItems.map { it.mediaId })
             assertEquals(listOf("queued-2"), state.offlinePrep.queuedItems.map { it.mediaId })
             assertEquals(listOf("missing-3"), state.offlinePrep.missingItems.map { it.mediaId })
+            assertEquals(1, state.offlinePrep.fileOnlyAudioCount)
 
             // One-tap batch enqueue should enqueue ONLY missing items with shelf name as group
             vm.enqueueMissingDownloads()
@@ -220,7 +229,7 @@ class ShelfDetailViewModelTest {
             assertNotNull(launchEvent)
             assertEquals("ready-1", launchEvent?.firstItem?.id)
             assertTrue(launchEvent?.offlineOnly == true)
-            assertEquals(2, launchEvent?.skippedCount)
+            assertEquals(3, launchEvent?.skippedCount)
             assertEquals(launchEvent?.queueToken, harness.playbackQueueStore.snapshot()?.token)
 
             val pending = requireNotNull(launchEvent)

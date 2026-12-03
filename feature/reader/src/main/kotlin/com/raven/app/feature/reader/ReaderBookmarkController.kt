@@ -2,6 +2,7 @@ package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.repository.BookmarkRepository
+import com.raven.app.core.database.repository.ImageFavoriteLimitReachedException
 import com.raven.app.core.model.ImageFavorite
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.SiteId
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Page bookmarks, single-image favorites and their reactive persistence for [ReaderViewModel].
@@ -100,7 +102,7 @@ internal class ReaderBookmarkController(
         }
     }
 
-    fun toggleCurrentPageImageFavorite() {
+    fun toggleCurrentPageImageFavorite(onChanged: ((Boolean) -> Unit)? = null) {
         val snapshot = uiState.value
         val detail = snapshot.detail ?: return
         val context = resolveActivePageContext(snapshot, detail, mediaId)
@@ -116,19 +118,27 @@ internal class ReaderBookmarkController(
             ?: context.coverUrl
 
         scope.launch(dispatchers.io) {
-            val added = repository.toggleImageFavorite(
-                ImageFavorite(
-                    id = "",
-                    siteId = siteId,
-                    mediaId = context.mediaId,
-                    mediaTitle = context.title,
-                    pageUrl = pageUrl,
-                    imageUrl = imageUrl,
-                    pageIndex = page,
-                    addedAt = clock(),
-                ),
-            )
-            notice(if (added) "已收藏第 $page 页单图" else "已取消收藏第 $page 页单图")
+            try {
+                val added = repository.toggleImageFavorite(
+                    ImageFavorite(
+                        id = "",
+                        siteId = siteId,
+                        mediaId = context.mediaId,
+                        mediaTitle = context.title,
+                        pageUrl = pageUrl,
+                        imageUrl = imageUrl,
+                        pageIndex = page,
+                        addedAt = clock(),
+                    ),
+                )
+                notice(if (added) "已收藏第 $page 页单图" else "已取消收藏第 $page 页单图")
+                if (onChanged != null) withContext(dispatchers.main) {
+                    val current = uiState.value
+                    if (current.displayMediaId == context.mediaId && current.displayCurrentPage == page) onChanged(added)
+                }
+            } catch (error: ImageFavoriteLimitReachedException) {
+                notice("单图收藏已达 ${error.limit} 张上限，请先取消收藏一张。")
+            }
         }
     }
 }

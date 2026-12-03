@@ -11,14 +11,21 @@ import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.Shelf
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -38,13 +45,22 @@ internal class SearchScreenStateFlow(
     sites: SearchSites,
     session: SearchSession,
     hasPrivateLibrary: Boolean,
+    sessionStore: SiteSessionStore?,
 ) {
     val discovery = SearchDiscoveryController(
-        dispatchers, registry, sites.activeSiteId, sites.browse.visibility,
+        dispatchers, registry, sites.activeSiteId, sites.browse.visibility, sessionStore,
     )
 
-    private val mergedHistory = searchHistory.observeAll(limit = SearchViewModel.MAX_HISTORY_CHIPS)
-        .map { mergeSearchHistoryEntries(it, limit = SearchViewModel.MAX_HISTORY_CHIPS) }
+    private val recentHistory = combine(
+        session.input.map { it.mode }.distinctUntilChanged(),
+        sites.activeSiteId,
+        SearchMode::historySiteId,
+    ).distinctUntilChanged().flatMapLatest { siteId ->
+        if (siteId == null) return@flatMapLatest flowOf(null)
+        searchHistory.observeBySite(siteId, limit = SearchViewModel.MAX_HISTORY_CHIPS)
+            .map { SearchRecentHistory(siteId, it) }
+            .onStart { emit(SearchRecentHistory(siteId)) }
+    }.buffer(0)
     private val watchProgress = history.observeAllWatchProgress()
         .map { entries -> entries.associate { it.compositeKey to it.progressFraction } }
     private val readingProgress = history.observeAllReadingProgress()
@@ -57,7 +73,7 @@ internal class SearchScreenStateFlow(
         dictionary?.observeRevision() ?: flowOf(0L),
         ::SearchBottomDbSlice,
     )
-    private val db = combine(mergedHistory, subscriptions.observeSavedSearches(), bottomDb) { recent, saved, progress ->
+    private val db = combine(recentHistory, subscriptions.observeSavedSearches(), bottomDb) { recent, saved, progress ->
         SearchDbContext(
             history = recent,
             savedSearches = saved,
@@ -74,11 +90,20 @@ internal class SearchScreenStateFlow(
         effective to policy
     }
 
+    private val crossResults = if (sessionStore == null) session.cross.state else {
+        val credentialChanges = session.cross.state.map { it.bucketsBySite.keys }.distinctUntilChanged()
+            .flatMapLatest { siteIds ->
+                siteIds.map { sessionStore.browseEpochFlow(registry.get(it)) }.merge().onStart { emit(0L) }
+            }
+        combine(session.cross.state, credentialChanges) { results, _ -> results }
+    }
+    private val credentialEpoch: (SiteId) -> Long = { sessionStore.browseEpoch(registry.get(it)) }
+
     val state = combine(
         settingsAndPolicy,
         combine(session.input, discovery.flow, ::Pair),
         session.single.state,
-        session.cross.state,
+        crossResults,
         db,
     ) { (settings, policy), (input, discoverySnapshot), single, cross, local ->
         val descriptors = sites.browse.visible(policy)
@@ -88,7 +113,7 @@ internal class SearchScreenStateFlow(
         buildSearchUiState(
             settings = settings,
             input = input,
-            discovery = discoverySnapshot,
+            discovery = discovery.snapshotFor(activeSiteId, discoverySnapshot),
             single = single,
             cross = cross,
             db = local,
@@ -98,8 +123,9 @@ internal class SearchScreenStateFlow(
             searchableDescriptors = searchable,
             searchableIdSet = searchable.mapTo(HashSet()) { it.id },
             tagDictionary = tagDictionary,
+            credentialEpoch = credentialEpoch,
         )
-    }.flowOn(dispatchers.default).stateIn(
+    }.flowOn(dispatchers.default).buffer(0).stateIn(
         scope,
         SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
         initialValue = if (hasPrivateLibrary) {

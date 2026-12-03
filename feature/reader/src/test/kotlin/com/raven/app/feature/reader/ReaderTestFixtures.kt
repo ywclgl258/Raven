@@ -52,6 +52,7 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
+import com.raven.app.core.media.download.GalleryDownloadQuality
 import com.raven.app.core.media.download.InMemoryPlaybackQueuePersistence
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.reader.GalleryExporter
@@ -279,10 +280,12 @@ internal class FakeGalleryDownloadGateway : GalleryDownloadGateway {
     data class EnqueueCall(
         val item: MediaItem,
         val selectedPages: List<Int>?,
+        val preferOriginal: Boolean?,
     )
 
     val calls = mutableListOf<EnqueueCall>()
     private val itemsFlow = MutableStateFlow<List<DownloadItem>>(emptyList())
+    var enqueueError: IllegalStateException? = null
 
     override fun observeByMedia(siteId: SiteId, mediaId: String): Flow<List<DownloadItem>> =
         itemsFlow.map { list -> list.filter { it.siteId == siteId && it.mediaId == mediaId } }
@@ -292,9 +295,11 @@ internal class FakeGalleryDownloadGateway : GalleryDownloadGateway {
         selectedPages: Collection<Int>?,
         groupName: String,
         recheckSavedPages: Boolean,
+        preferOriginal: Boolean?,
     ): DownloadItem {
         val sorted = selectedPages?.distinct()?.sorted()
-        calls += EnqueueCall(item = item, selectedPages = sorted)
+        calls += EnqueueCall(item = item, selectedPages = sorted, preferOriginal = preferOriginal)
+        enqueueError?.let { throw it }
         val created = DownloadItem(
             id = item.compositeKey,
             siteId = item.siteId,
@@ -304,6 +309,7 @@ internal class FakeGalleryDownloadGateway : GalleryDownloadGateway {
             coverUrl = item.coverUrl,
             kind = if (item.kind == MediaKind.PHOTO) DownloadKind.PHOTO else DownloadKind.COMIC,
             status = DownloadStatus.QUEUED,
+            quality = GalleryDownloadQuality.entries.firstOrNull { it.preferOriginal == preferOriginal }?.value,
             totalUnits = item.pageCount ?: 0,
             selectedPages = sorted.orEmpty(),
         )
@@ -743,15 +749,14 @@ internal class InMemoryImageFavoriteDao : ImageFavoriteDao {
     override suspend fun getByMediaAndPage(siteId: String, mediaId: String, pageIndex: Int): ImageFavoriteEntity? =
         rows.value.firstOrNull { it.siteId == siteId && it.mediaId == mediaId && it.pageIndex == pageIndex }
     override suspend fun getAll(): List<ImageFavoriteEntity> = rows.value
+    override suspend fun count(): Int = rows.value.size
+    override suspend fun existsById(id: String): Boolean = rows.value.any { it.id == id }
     override suspend fun upsert(entity: ImageFavoriteEntity) {
         rows.update { list -> list.filterNot { it.id == entity.id } + entity }
     }
     override suspend fun upsertAll(entities: List<ImageFavoriteEntity>) = entities.forEach { upsert(it) }
     override suspend fun deleteById(id: String) { rows.update { list -> list.filterNot { it.id == id } } }
     override suspend fun deleteAll() { rows.value = emptyList() }
-    override suspend fun prune(limit: Int) {
-        rows.update { list -> list.sortedByDescending { it.addedAt }.take(limit) }
-    }
 }
 
 internal class InMemoryDownloadItemDao : DownloadItemDao {

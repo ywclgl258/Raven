@@ -102,6 +102,10 @@ internal class FakeImageFavoriteDao : ImageFavoriteDao {
     override suspend fun getAll(): List<ImageFavoriteEntity> =
         rows.value.values.sortedByDescending(ImageFavoriteEntity::addedAt)
 
+    override suspend fun count(): Int = rows.value.size
+
+    override suspend fun existsById(id: String): Boolean = id in rows.value
+
     override suspend fun upsert(entity: ImageFavoriteEntity) {
         rows.value = rows.value + (entity.id to entity)
     }
@@ -116,10 +120,5 @@ internal class FakeImageFavoriteDao : ImageFavoriteDao {
 
     override suspend fun deleteAll() {
         rows.value = emptyMap()
-    }
-
-    override suspend fun prune(limit: Int) {
-        val keep = rows.value.values.sortedByDescending { it.addedAt }.take(limit).mapTo(mutableSetOf()) { it.id }
-        rows.value = rows.value.filterKeys { it in keep }
     }
 }

@@ -90,6 +90,7 @@ data class VideoStream(
     val bandwidthBps: Long? = null,
     val isPreviewOnly: Boolean = false,
     val subtitles: List<StreamSubtitle> = emptyList(),
+    val isSiteDownload: Boolean = false,
 )
 
 @Serializable
@@ -149,4 +150,5 @@ data class GalleryDetail(
     val chaptersUrl: String? = null,
     val previewPageSize: Int? = null,
     val fileSizeLabel: String? = null,
+    val archiveDownloadUrl: String? = null,
 )

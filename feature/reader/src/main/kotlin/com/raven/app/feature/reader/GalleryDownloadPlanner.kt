@@ -2,6 +2,8 @@ package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.PageSelectionParser
+import com.raven.app.core.media.download.GalleryDownloadQuality
+import com.raven.app.core.model.DownloadKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -34,6 +36,10 @@ internal class GalleryDownloadPlanner(
         }
         val totalPages = detail.pageCount.coerceAtLeast(1)
         update { state ->
+            if (state.downloadSheet.isSubmitting) return@update state
+            val existing = state.activeDownload?.takeIf {
+                it.kind != DownloadKind.VIDEO && it.siteId == detail.item.siteId && it.mediaId == detail.item.id
+            }
             state.copy(
                 downloadSheet = DownloadSheetState(
                     visible = true,
@@ -42,6 +48,8 @@ internal class GalleryDownloadPlanner(
                     parsedPages = (1..totalPages).toList(),
                     validationError = null,
                     isSubmitting = false,
+                    preferOriginal = GalleryDownloadQuality.fromValue(existing?.quality)?.preferOriginal,
+                    qualityLocked = existing != null,
                 ),
             )
         }
@@ -49,18 +57,20 @@ internal class GalleryDownloadPlanner(
 
     fun dismissDownloadSheet() {
         update { state ->
-            state.copy(downloadSheet = state.downloadSheet.copy(visible = false, isSubmitting = false))
+            state.copy(downloadSheet = state.downloadSheet.copy(visible = false))
         }
     }
 
     fun setDownloadAll(downloadAll: Boolean) {
         val totalPages = uiState().detail?.pageCount ?: return
         update { state ->
+            if (state.downloadSheet.isSubmitting) return@update state
             if (downloadAll) {
                 state.copy(
                     downloadSheet = state.downloadSheet.copy(
                         downloadAll = true,
                         validationError = null,
+                        submitError = null,
                     ),
                 )
             } else {
@@ -71,6 +81,7 @@ internal class GalleryDownloadPlanner(
                         downloadAll = false,
                         parsedPages = validation.first,
                         validationError = validation.second,
+                        submitError = null,
                     ),
                 )
             }
@@ -81,14 +92,26 @@ internal class GalleryDownloadPlanner(
         val totalPages = uiState().detail?.pageCount ?: return
         val (pages, error) = validateRange(raw, totalPages)
         update { state ->
+            if (state.downloadSheet.isSubmitting) return@update state
             state.copy(
                 downloadSheet = state.downloadSheet.copy(
                     downloadAll = false,
                     rangeInput = raw,
                     parsedPages = pages,
                     validationError = error,
+                    submitError = null,
                 ),
             )
+        }
+    }
+
+    fun setPreferOriginal(preferOriginal: Boolean?) {
+        update { state ->
+            val sheet = state.downloadSheet
+            if (!state.supportsOriginalDownloads || !sheet.visible || sheet.qualityLocked || sheet.isSubmitting) {
+                return@update state
+            }
+            state.copy(downloadSheet = sheet.copy(preferOriginal = preferOriginal, submitError = null))
         }
     }
 
@@ -96,7 +119,7 @@ internal class GalleryDownloadPlanner(
         val state = uiState()
         val detail = state.detail ?: return
         val sheet = state.downloadSheet
-        if (sheet.isSubmitting) return
+        if (!sheet.visible || sheet.isSubmitting) return
 
         val selectedPages: List<Int>? = if (sheet.downloadAll) {
             null
@@ -116,12 +139,13 @@ internal class GalleryDownloadPlanner(
             pages
         }
 
-        update { it.copy(downloadSheet = it.downloadSheet.copy(isSubmitting = true)) }
+        update { it.copy(downloadSheet = it.downloadSheet.copy(isSubmitting = true, submitError = null)) }
         scope.launch(dispatchers.io) {
             try {
                 gateway.enqueueGallery(
                     item = detail.item.copy(pageCount = detail.pageCount),
                     selectedPages = selectedPages,
+                    preferOriginal = sheet.preferOriginal.takeIf { state.supportsOriginalDownloads },
                 )
                 update {
                     it.copy(
@@ -141,7 +165,7 @@ internal class GalleryDownloadPlanner(
                     it.copy(
                         downloadSheet = it.downloadSheet.copy(
                             isSubmitting = false,
-                            validationError = error.message?.takeIf(String::isNotBlank) ?: "加入下载队列失败",
+                            submitError = error.message?.takeIf(String::isNotBlank) ?: "加入下载队列失败",
                         ),
                     )
                 }

@@ -224,7 +224,7 @@ data class AppSettings(
 }
 
 /**
- * Cross-process browse scroll restoration anchor persisted in `browse_positions` (capped at 32).
+ * Cross-process browse scroll restoration anchor persisted in `browse_positions` (32 per site).
  */
 @Serializable
 data class BrowsePosition(

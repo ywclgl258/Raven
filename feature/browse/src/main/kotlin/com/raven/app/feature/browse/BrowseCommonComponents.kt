@@ -75,11 +75,15 @@ internal fun BrowseAuthGateCard(
     onRefreshStatus: () -> Unit,
     modifier: Modifier = Modifier,
     detailMessage: String? = null,
+    channelTitle: String? = null,
 ) {
     val colors = LocalRavenColors.current
     val isAgeConfirmation = site.hasCapability(SiteCapability.AGE_CONFIRMATION)
+    val accountChannel = channelTitle?.takeIf { it.isNotBlank() && !site.networkProfile.requiresAuthGate && !isAgeConfirmation }
     val bodyText = if (isAgeConfirmation) {
         stringResource(R.string.browse_age_gate_message)
+    } else if (accountChannel != null) {
+        detailMessage?.takeIf(String::isNotBlank) ?: stringResource(R.string.browse_channel_login_message, site.displayName)
     } else {
         detailMessage?.takeIf { it.isNotBlank() }
             ?: site.accessNote?.takeIf { it.isNotBlank() }
@@ -117,6 +121,8 @@ internal fun BrowseAuthGateCard(
         Text(
             text = if (isAgeConfirmation) {
                 stringResource(R.string.browse_age_gate_title, site.displayName)
+            } else if (accountChannel != null) {
+                stringResource(R.string.browse_channel_login_title, accountChannel)
             } else {
                 "${site.displayName} 需要登录验证"
             },

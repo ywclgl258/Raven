@@ -24,6 +24,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.media.download.GalleryDownloadQuality
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -110,7 +111,12 @@ internal fun downloadDetailLine(item: DownloadItem): String = buildList {
             add("正在连接…")
         }
     }
-    item.quality?.takeIf { it.isNotBlank() }?.let { add(it) }
+    val quality = if (item.kind == DownloadKind.VIDEO) item.quality else when (GalleryDownloadQuality.fromValue(item.quality)) {
+        GalleryDownloadQuality.ORIGINAL -> "原站原图"
+        GalleryDownloadQuality.STANDARD -> "标准图"
+        null -> item.quality
+    }
+    quality?.takeIf { it.isNotBlank() }?.let(::add)
     val totalBytes = item.totalBytes?.takeIf { it > 0L }
     if (item.status != DownloadStatus.COMPLETED && item.downloadedBytes > 0L && totalBytes != null) {
         add("${RavenFormatters.formatByteSize(item.downloadedBytes)} / ${RavenFormatters.formatByteSize(totalBytes)}")

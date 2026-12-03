@@ -7,6 +7,7 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.SitePlugin
 
 internal class ExploreFeedRequests {
@@ -46,10 +47,7 @@ internal class ExploreFeedRequests {
     ): FeedRequest {
         val descriptor = plugin?.descriptor
         val sections = descriptor?.sections?.filterNot { it.isDirectory }.orEmpty()
-        val matchedSpec = sections.firstOrNull { spec ->
-            (!filter.section.isNullOrBlank() && spec.id == filter.section) ||
-                (!filter.category.isNullOrBlank() && spec.category == filter.category)
-        }
+        val matchedSpec = section(plugin, filter)
         val effectiveSort = filter.sort.takeUnless { it == FeedSort.DEFAULT }
             ?: matchedSpec?.defaultSort ?: descriptor?.feedSorts?.firstOrNull() ?: FeedSort.NEWEST
         val effectiveLanguage = if (descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true) {
@@ -68,6 +66,12 @@ internal class ExploreFeedRequests {
             mediaKind = matchedSpec?.mediaKind,
             advancedFilters = filter.advancedFilters.withoutTagExclusions(),
         )
+    }
+
+    fun section(plugin: SitePlugin?, filter: ExploreFilterState): SiteSectionSpec? {
+        val sections = plugin?.descriptor?.sections ?: return null
+        return sections.firstOrNull { !it.isDirectory && it.id == filter.section }
+            ?: sections.firstOrNull { !it.isDirectory && filter.category != null && it.category == filter.category }
     }
 }
 

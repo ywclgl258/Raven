@@ -19,6 +19,9 @@ internal class EhFeedQuery(
     private val siteId: SiteId,
 ) {
     fun resolveFeedUrl(request: FeedRequest, allowTagExclusions: Boolean = false): String {
+        if (request.section.equals("mytags", ignoreCase = true)) {
+            throw SiteException.Unsupported("请在站点账号中打开原站标签设置", siteId = siteId)
+        }
         val cursorRaw = request.cursor?.trim().orEmpty()
         if (cursorRaw.isNotEmpty()) {
             val cursor = ComicUrl.parseStrictHttps(cursorRaw)
@@ -32,7 +35,6 @@ internal class EhFeedQuery(
             // Native pages that share the standard gallery-list markup.
             "toplist" -> builder = builder.addPathSegment("toplist.php").setQueryParameter("tl", "1")
             "watched" -> builder = builder.addPathSegment("watched")
-            "mytags" -> builder = builder.addPathSegment("mytags")
             else -> if (isPopularRequest(request)) {
                 builder = builder.addPathSegment("popular")
             }
@@ -67,7 +69,6 @@ internal class EhFeedQuery(
             isPopularRequest(request) -> "热门画廊"
             section == "toplist" -> "排行榜"
             section == "watched" -> "我的关注"
-            section == "mytags" -> "我的标签"
             !category.isNullOrBlank() -> EhSharedEngine.CATEGORIES[EhSharedEngine.resolveCategoryKey(category)] ?: category
             section != null && section in EhSharedEngine.CATEGORIES -> EhSharedEngine.CATEGORIES[section] ?: "画廊分类"
             !query.isNullOrBlank() -> query
@@ -222,7 +223,7 @@ internal class EhFeedQuery(
         private val VALID_CURSOR_PATHS: Set<String> = setOf(
             "/", "/popular", "/popular/",
             // Native discovery surfaces whose pagination links (e.g. `/toplist.php?...&p=2`) are valid.
-            "/toplist.php", "/watched", "/watched/", "/mytags", "/mytags/",
+            "/toplist.php", "/watched", "/watched/",
         )
         private val SEARCH_TOKEN_REGEX = Regex("""-?(?:[^\s"]|"[^"]*")+""")
         private val TAG_SEPARATOR_REGEX = Regex("[_\\-\\s]+")

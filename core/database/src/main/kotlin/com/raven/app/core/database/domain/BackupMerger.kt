@@ -3,7 +3,6 @@ package com.raven.app.core.database.domain
 import com.raven.app.core.common.ChineseScriptNormalizer
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.RavenDatabase
-import com.raven.app.core.database.dao.ImageFavoriteDao
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.SearchHistoryDao
 import com.raven.app.core.database.dao.UpdateInboxDao
@@ -13,7 +12,6 @@ import com.raven.app.core.database.mapper.sanitized
 import com.raven.app.core.database.model.BackupSummary
 import com.raven.app.core.model.BlockedTerm
 import com.raven.app.core.model.FavoriteItem
-import com.raven.app.core.model.ImageFavorite
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.RavenBackupPayload
@@ -180,28 +178,6 @@ object BackupMerger {
                 shelf.copy(coverCompositeKey = null)
             }
         }
-    }
-
-    /**
-     * Caps the merged shelf list at [RavenBackupPayload.MAX_SHELVES] while always keeping the
-     * system watch-later shelf. Pinned and recently modified shelves win the remaining slots.
-     */
-    /**
-     * Caps a merged union at [limit] without silently deleting records the device already had.
-     * Local keys are always kept; the remaining slots go to the merged (incoming-influenced) tail.
-     */
-    private fun <T> keepLocalFirst(
-        merged: List<T>,
-        local: List<T>,
-        limit: Int,
-        key: (T) -> String,
-    ): List<T> {
-        if (merged.size <= limit) return merged
-        val localKeys = local.mapTo(HashSet(local.size)) { key(it) }
-        val keptLocal = merged.filter { key(it) in localKeys }
-        if (keptLocal.size >= limit) return keptLocal.take(limit)
-        val keptIncoming = merged.filter { key(it) !in localKeys }.take(limit - keptLocal.size)
-        return keptLocal + keptIncoming
     }
 
     /**
@@ -599,49 +575,6 @@ object BackupMerger {
 
         return byId.values
             .sortedByDescending { it.createdAt }
-    }
-
-    private fun mergeImageFavorites(
-        local: List<ImageFavorite>,
-        incoming: List<ImageFavorite>,
-    ): List<ImageFavorite> {
-        val byComposite = linkedMapOf<String, ImageFavorite>()
-        val usedIds = mutableSetOf<String>()
-
-        fun accept(fav: ImageFavorite, preferOnTie: Boolean) {
-            if (fav.mediaId.isBlank() || fav.pageIndex < 0) return
-            val normalized = if (fav.pageIndex == 0) fav.copy(pageIndex = 1) else fav
-            val key = "${normalized.siteId.value}:${normalized.mediaId}:${normalized.pageIndex}"
-            val prev = byComposite[key]
-            if (prev == null) {
-                byComposite[key] = normalized
-            } else {
-                val winner = when {
-                    normalized.addedAt > prev.addedAt -> normalized
-                    prev.addedAt > normalized.addedAt -> prev
-                    preferOnTie -> normalized
-                    else -> prev
-                }
-                val other = if (winner === normalized) prev else normalized
-                byComposite[key] = winner.copy(
-                    mediaTitle = winner.mediaTitle.ifBlank { other.mediaTitle },
-                    pageUrl = winner.pageUrl.ifBlank { other.pageUrl },
-                    imageUrl = winner.imageUrl.ifBlank { other.imageUrl },
-                )
-            }
-        }
-
-        local.forEach { accept(it, preferOnTie = false) }
-        incoming.forEach { accept(it, preferOnTie = true) }
-
-        return byComposite.values
-            .sortedByDescending { it.addedAt }
-            .take(ImageFavoriteDao.MAX_IMAGE_FAVORITES)
-            .map { fav ->
-                val safeId = fav.id.takeIf { it.isNotBlank() && usedIds.add(it) }
-                    ?: UUID.randomUUID().toString().also(usedIds::add)
-                if (safeId == fav.id) fav else fav.copy(id = safeId)
-            }
     }
 
     private fun mergeTagSubscriptions(

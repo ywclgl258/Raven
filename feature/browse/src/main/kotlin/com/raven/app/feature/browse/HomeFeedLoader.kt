@@ -11,6 +11,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -20,8 +21,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal data class HomeFeedKey(val siteId: SiteId, val language: ComicLanguage, val authEpoch: Long)
+
 internal data class HomeFeedLoadState(
-    val loadedKey: Pair<SiteId, ComicLanguage>? = null,
+    val loadedKey: HomeFeedKey? = null,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
@@ -49,13 +52,14 @@ internal class HomeFeedLoader(
     private val registry: SiteRegistry,
     private val sites: BrowseSiteSelection,
     private val preferences: PreferencesRepository,
+    private val sessionStore: SiteSessionStore?,
 ) {
     val state = MutableStateFlow(HomeFeedLoadState())
     private var loadJob: Job? = null
     private var paginateJob: Job? = null
     private var requestGeneration = 0L
 
-    fun loadIfNeeded(key: Pair<SiteId, ComicLanguage>) {
+    fun loadIfNeeded(key: HomeFeedKey) {
         val current = state.value
         if (current.loadedKey != key || (current.isLoading && loadJob?.isActive != true)) load(key, isRefresh = false)
     }
@@ -71,13 +75,13 @@ internal class HomeFeedLoader(
         scope.launch {
             val settings = preferences.currentSettings()
             val siteId = sites.resolve(settings.activeSiteId)
-            val key = siteId to registry.homeLanguage(siteId, settings)
+            val key = HomeFeedKey(siteId, registry.homeLanguage(siteId, settings), sessionStore.browseEpoch(registry.get(siteId)))
             val current = state.value
             load(key, current.loadedKey == key && (current.rawPrimaryItems.isNotEmpty() || current.rawHeroItems.isNotEmpty()))
         }
     }
 
-    fun load(key: Pair<SiteId, ComicLanguage>, isRefresh: Boolean) {
+    fun load(key: HomeFeedKey, isRefresh: Boolean) {
         val (siteId, language) = key
         val generation = ++requestGeneration
         loadJob?.cancel()
@@ -108,11 +112,12 @@ internal class HomeFeedLoader(
                 val primary = home.primaryFeedPage
                 val items = (primary?.items ?: home.sections.lastOrNull { !it.isRanked }?.items.orEmpty())
                     .distinctBy { it.compositeKey }
-                val paginationBaseRequest = home.sections.lastOrNull { !it.isRanked && it.seeAllRequest != null }?.seeAllRequest
+                val paginationBaseRequest = home.primaryFeedRequest
+                    ?: home.sections.lastOrNull { !it.isRanked && it.seeAllRequest != null }?.seeAllRequest
                     ?: defaultRequest(siteId, language)
                 val heroes = home.heroItems.distinctBy { it.compositeKey }
                 ensureActive()
-                if (generation != requestGeneration) return@launch
+                if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@launch
                 state.value = HomeFeedLoadState(
                     loadedKey = key, isLoading = false, rawHeroItems = heroes, rawSections = home.sections,
                     rawPrimaryItems = items, paginationBaseRequest = paginationBaseRequest,
@@ -143,7 +148,9 @@ internal class HomeFeedLoader(
         if (snapshot.isLoading || snapshot.isRefreshing || snapshot.isLoadingMore || snapshot.authGateRequired || !snapshot.hasMore) return
         val (siteId, language) = key
         if (sites.visible().none { it.id == siteId }) return
-        val feed = registry.get(siteId)?.feedSource ?: return
+        val plugin = registry.get(siteId) ?: return
+        val feed = plugin.feedSource ?: return
+        if (key.authEpoch != sessionStore.browseEpoch(plugin)) return
         val generation = requestGeneration
         state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
         paginateJob = scope.launch {
@@ -159,7 +166,9 @@ internal class HomeFeedLoader(
                     },
                 )
                 ensureActive()
-                if (generation == requestGeneration) publishAppend(key, paging, null)
+                if (generation == requestGeneration && key.authEpoch == sessionStore.browseEpoch(plugin)) {
+                    publishAppend(key, paging, null)
+                }
             } catch (error: CancellationException) {
                 if (generation == requestGeneration) state.update { it.copy(isLoadingMore = false) }
                 throw error
@@ -169,7 +178,7 @@ internal class HomeFeedLoader(
         }
     }
 
-    private fun publishAppend(key: Pair<SiteId, ComicLanguage>, paging: BrowseFeedPaging, error: Throwable?) {
+    private fun publishAppend(key: HomeFeedKey, paging: BrowseFeedPaging, error: Throwable?) {
         state.update {
             if (it.loadedKey != key) return@update it
             it.copy(

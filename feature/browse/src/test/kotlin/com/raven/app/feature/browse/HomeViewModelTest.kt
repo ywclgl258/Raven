@@ -553,7 +553,7 @@ class HomeViewModelTest {
         }
 
     @Test
-    fun `browse position captures site at scroll time so a mid-debounce switch cannot cross sites`() =
+    fun `pending scroll writes and dismissed resume banners stay on their originating site`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
             val (registry, _, _) = buildRegistry()
@@ -575,15 +575,27 @@ class HomeViewModelTest {
                 vm.saveBrowsePosition(workId = "v-old", throughPage = 2, shelfId = "")
                 advanceTimeBy(50L)
                 harness.preferencesRepository.selectActiveSiteAndRecordOpen(SiteId.NHENTAI)
+                runCurrent()
+                vm.saveBrowsePosition(workId = "c-new", throughPage = 3)
                 advanceTimeBy(BROWSE_POSITION_DEBOUNCE_MS + 100L)
                 advanceUntilIdle()
 
                 val positions = harness.browsePositionRepository.observeAll().first()
-                // Only the original site gets the entry; the new active site must not inherit it.
+                // Each site finishes its own pending write, even if the second was queued before the first fired.
                 val r34v = positions.firstOrNull { it.positionKey == r34vKey }
                 assertEquals("v-old", r34v?.workId)
                 assertEquals(2, r34v?.throughPage)
-                assertNull(positions.firstOrNull { it.positionKey == nhentaiKey })
+                assertEquals("c-new", positions.single { it.positionKey == nhentaiKey }.workId)
+
+                assertEquals("c-new", vm.uiState.value.restoredPosition?.workId)
+                vm.dismissRestoredPosition()
+                vm.selectSite(SiteId.R34V)
+                advanceUntilIdle()
+                assertEquals("v-old", vm.uiState.value.restoredPosition?.workId)
+                vm.dismissRestoredPosition()
+                vm.selectSite(SiteId.NHENTAI)
+                advanceUntilIdle()
+                assertNull(vm.uiState.value.restoredPosition)
                 cancelAndIgnoreRemainingEvents()
             }
         }

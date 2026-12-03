@@ -302,11 +302,18 @@ class ComicSitesUpgradeTest {
 
         val idsBytes = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(1001).array()
         http.onBinaryWithRange("https://ltn.gold-usergeneratedcontent.net/index-chinese.nozomi", idsBytes)
-        http.onBinaryWithRange("https://ltn.gold-usergeneratedcontent.net/popular/today-chinese.nozomi", idsBytes)
+        http.onUrlText("https://ltn.gold-usergeneratedcontent.net/popular/today-chinese.nozomi", "", code = 404)
+        http.onBinaryWithRange("https://ltn.gold-usergeneratedcontent.net/popular/year-chinese.nozomi", idsBytes)
 
         val home = plugin.feedSource.loadHome(ComicLanguage.CHINESE)
         assertTrue(home.heroItems.isNotEmpty())
-        assertTrue(home.sections.any { it.id == "popular_today" })
+        val ranking = home.sections.single()
+        assertEquals("popular", ranking.id)
+        assertEquals("年度热门", ranking.title)
+        assertEquals(
+            FeedRequest(SiteId.HITOMI, section = "popular", sort = FeedSort.POPULAR, language = ComicLanguage.CHINESE),
+            ranking.seeAllRequest,
+        )
 
         val detail = plugin.gallerySource.loadGalleryDetail("https://hitomi.la/doujinshi/test-1001.html")
         assertEquals(1, detail.related.size)

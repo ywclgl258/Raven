@@ -1,0 +1,155 @@
+package com.raven.app
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.directorySections
+import com.raven.app.core.sitespi.feedSections
+import com.raven.app.feature.browse.BrowseNavigator
+import com.raven.app.feature.browse.HomeScreenContent
+import com.raven.app.feature.browse.HomeUiState
+import com.raven.app.feature.browse.SiteFunctionsScreen
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.koin.core.context.GlobalContext
+
+class SiteChannelsAndroidTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun everyRegisteredSiteOpensItsOwnFeedsDirectoriesAndSearch() {
+        val plugins = GlobalContext.get().get<SiteRegistry>().allPlugins()
+        assertEquals(SiteId.ALL_LIVE, plugins.map { it.id })
+        var selected by mutableStateOf(plugins.first().id)
+        val navigator = ChannelNavigator()
+        compose.setContent {
+            RavenTheme {
+                key(selected) { SiteFunctionsScreen(RavenRoute.SiteFunctions(selected.value), navigator) }
+            }
+        }
+        for (plugin in plugins) {
+            compose.runOnIdle { selected = plugin.id }
+            val list = compose.onNodeWithTag("site_channel_list").assertIsDisplayed()
+            val offline = compose.onNodeWithTag("site_offline_downloads")
+            val capabilities = plugin.descriptor.capabilities
+            if (plugin.descriptor.supportedKinds.any { it.isVideo || it.isGallery }) {
+                offline.assertIsDisplayed().performClick()
+                compose.runOnIdle { assertEquals(RavenRoute.Downloads(siteId = plugin.id.value), navigator.last) }
+            } else {
+                offline.assertDoesNotExist()
+            }
+            val nativeRows = listOf(
+                Triple("site_native_video_downloads", SiteCapability.NATIVE_VIDEO_DOWNLOADS in capabilities, MediaKind::isVideo),
+                Triple("site_native_gallery_downloads", capabilities.any {
+                    it == SiteCapability.ORIGINAL_IMAGES || it == SiteCapability.NATIVE_GALLERY_ARCHIVES
+                }, MediaKind::isGallery),
+                Triple("site_native_audio_downloads", SiteCapability.NATIVE_AUDIO_DOWNLOADS in capabilities, MediaKind::isAudio),
+            )
+            for ((tag, supported, matches) in nativeRows) {
+                val action = compose.onNodeWithTag(tag)
+                if (supported) {
+                    list.performScrollToNode(hasTestTag(tag))
+                    action.assertIsDisplayed().performClick()
+                    compose.runOnIdle {
+                        val route = navigator.last as RavenRoute.SiteFeed
+                        assertEquals(plugin.id.value, route.siteId)
+                        val target = plugin.feedSections().single { it.id == route.section }
+                        assertTrue(matches(target.mediaKind ?: plugin.descriptor.primaryKind))
+                    }
+                } else {
+                    action.assertDoesNotExist()
+                }
+            }
+            val feed = plugin.feedSections().first()
+            val tag = "site_channel_feed:${feed.id}"
+            list.performScrollToNode(hasTestTag(tag))
+            compose.onNodeWithTag(tag).performClick()
+            compose.runOnIdle {
+                val route = navigator.last as RavenRoute.SiteFeed
+                assertEquals(plugin.id.value, route.siteId)
+                assertEquals(feed.id, route.section)
+                assertEquals(feed.category.ifBlank { null }, route.category)
+                assertEquals(feed.mediaKind?.name, route.mediaKind)
+            }
+            plugin.directorySections().firstOrNull()?.let { directory ->
+                val directoryTag = "site_channel_directory:${directory.id}"
+                list.performScrollToNode(hasTestTag(directoryTag))
+                compose.onNodeWithTag(directoryTag).performClick()
+                compose.runOnIdle { assertEquals(RavenRoute.SiteDirectory(plugin.id.value, directory.id), navigator.last) }
+            }
+            val search = compose.onNodeWithContentDescription("搜索本站")
+            if (plugin.searchSource != null) {
+                search.performClick()
+                compose.runOnIdle { assertEquals(RavenRoute.Search(sourceSiteId = plugin.id.value), navigator.last) }
+            } else {
+                search.assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test
+    fun audioCardSaveActionOpensTheOwningWorksTrackPicker() {
+        val site = GlobalContext.get().get<SiteRegistry>().require(SiteId.ASMR100).descriptor
+        val work = MediaItem(site.id, "RJ1234", "https://www.asmr-100.com/work/RJ1234", MediaKind.AUDIO, "Sample audio")
+        val navigator = ChannelNavigator()
+        compose.setContent {
+            RavenTheme {
+                HomeScreenContent(
+                    uiState = HomeUiState(activeSite = site, allSites = listOf(site), primaryItems = listOf(work), isLoading = false),
+                    navigator = navigator,
+                    onSelectSite = {}, onTogglePinSite = {}, onSelectLanguage = {}, onRefresh = {}, onLoadNextPage = {},
+                    onToggleWatchLater = {}, onDismissTutorial = {}, onSaveBrowsePosition = { _, _, _ -> }, onDismissRestoredPosition = {},
+                )
+            }
+        }
+        compose.onNodeWithText(work.title).performTouchInput { longClick() }
+        compose.onNodeWithText("保存原站音轨").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(RavenRoute.AudioWork(site.id.value, work.id, work.url, work.title, showDownloadOptions = true), navigator.last)
+        }
+    }
+
+    private class ChannelNavigator : BrowseNavigator {
+        var last: RavenRoute? = null
+        override fun openSiteFeed(route: RavenRoute.SiteFeed) { last = route }
+        override fun openSiteDirectory(siteId: SiteId, section: String) { last = RavenRoute.SiteDirectory(siteId.value, section) }
+        override fun openSearch(initialQuery: String?, crossSite: Boolean, sourceSiteId: SiteId?) {
+            last = RavenRoute.Search(initialQuery, crossSite, sourceSiteId?.value)
+        }
+        override fun openVideo(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = unexpected()
+        override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, showDownloadOptions: Boolean) {
+            last = RavenRoute.AudioWork(siteId.value, mediaId, url, title, coverUrl, showDownloadOptions = showDownloadOptions)
+        }
+        override fun openGallery(siteId: SiteId, mediaId: String, url: String) = unexpected()
+        override fun openReader(siteId: SiteId, mediaId: String, url: String, startPage: Int, offlineOnly: Boolean) = unexpected()
+        override fun openSiteFunctions(siteId: SiteId) = unexpected()
+        override fun openSiteAccount(siteId: SiteId) = unexpected()
+        override fun openFavorites(siteId: SiteId?) = unexpected()
+        override fun openHistory() = unexpected()
+        override fun openDownloads(siteId: SiteId?) { last = RavenRoute.Downloads(siteId = siteId?.value) }
+        override fun openSubscriptions(siteId: SiteId?) = unexpected()
+        override fun openSettings() = unexpected()
+        override fun navigateBack() = unexpected()
+        private fun unexpected(): Nothing = error("Unexpected destination for channel action")
+    }
+}

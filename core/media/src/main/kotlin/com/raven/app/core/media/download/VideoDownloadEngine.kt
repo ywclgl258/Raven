@@ -117,6 +117,8 @@ data class VideoDownloadMeta(
     val priority: Int = 0,
     val createdAt: Long = 0L,
     val headers: Map<String, String> = emptyMap(),
+    /** Legacy requests have no recorded method. */
+    val isSiteDownload: Boolean? = null,
 )
 
 /**
@@ -421,7 +423,7 @@ class VideoDownloadEngine(
         groupName: String = "",
         priority: Int = 0,
     ): String {
-        val quality = stream.quality.ifBlank { stream.label.ifBlank { "default" } }
+        val quality = videoDownloadQualityKey(stream)
         val meta = VideoDownloadMeta(
             siteId = item.siteId,
             mediaId = item.id,
@@ -434,6 +436,7 @@ class VideoDownloadEngine(
             priority = priority,
             createdAt = clockMs(),
             headers = stream.headers,
+            isSiteDownload = stream.isSiteDownload,
         )
         return enqueueInternal(meta, stream, expectedGeneration = null)
     }
@@ -460,8 +463,17 @@ class VideoDownloadEngine(
         if (generationGuard.isStale(id, expectedGeneration)) return id
 
         val mimeHint = transportFactory.resolveMimeTypeHint(meta.siteId, stream.url, stream.mimeTypeHint)
+        val streamHeaders = stream.headers
+        val requestHeaders = if (streamHeaders.keys.any { MediaTransportDataSourceFactory.isCredentialHeader(it) }) {
+            streamHeaders.filterKeys { !MediaTransportDataSourceFactory.isCredentialHeader(it) }
+        } else streamHeaders
+        val requestMeta = if (meta.headers == requestHeaders && meta.isSiteDownload == stream.isSiteDownload) {
+            meta
+        } else {
+            meta.copy(headers = requestHeaders, isSiteDownload = stream.isSiteDownload)
+        }
         val requestBuilder = DownloadRequest.Builder(id, stream.url.toUri())
-            .setData(json.encodeToString(VideoDownloadMeta.serializer(), meta).toByteArray(Charsets.UTF_8))
+            .setData(json.encodeToString(VideoDownloadMeta.serializer(), requestMeta).toByteArray(Charsets.UTF_8))
         if (mimeHint == MimeTypes.APPLICATION_M3U8 || stream.isHls) {
             requestBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
         } else {
@@ -505,6 +517,7 @@ class VideoDownloadEngine(
                             kind = DownloadKind.VIDEO,
                             status = DownloadStatus.QUEUED,
                             quality = meta.quality,
+                            isSiteDownload = requestMeta.isSiteDownload,
                             groupName = existing?.groupName ?: meta.groupName,
                             priority = existing?.priority ?: meta.priority,
                             storageLocation = storageRootManager.activeLocation(),
@@ -543,9 +556,13 @@ class VideoDownloadEngine(
         if (!retryable) {
             return@withContext false
         }
-        val meta = (current?.let(::decodeMeta) ?: recoverMetaFromDiskOrDb(id))
+        val meta = current?.let(::decodeMeta)
+            ?: recoverVideoDownloadMeta(id, storageRootManager, downloadStateRepository)
             ?: error("无法读取视频下载元数据")
-        val freshStream = refreshStream(meta) ?: error("原清晰度 ${meta.quality} 暂不可用")
+        val freshStream = refreshStream(meta) ?: error(
+            if (meta.isSiteDownload == null) "原清晰度 ${meta.quality} 暂不可用"
+            else "所选下载方式暂不可用（${meta.quality}）",
+        )
         val recheckState = runCatching { manager.downloadIndex.getDownload(id)?.state }.getOrNull()
         if (recheckState != null && recheckState != Download.STATE_FAILED && recheckState != Download.STATE_COMPLETED || id in submittedIds || generationGuard.isStale(id, generation)) {
             return@withContext false
@@ -558,44 +575,10 @@ class VideoDownloadEngine(
         refreshedOnce.remove(id)
         withContext(dispatchers.main) {
             if (generationGuard.isStale(id, generation) || id in submittedIds) false else {
-                enqueueInternal(meta.copy(headers = freshStream.headers), freshStream, expectedGeneration = generation)
+                enqueueInternal(meta, freshStream, expectedGeneration = generation)
                 true
             }
         }
-    }
-
-    private suspend fun recoverMetaFromDiskOrDb(id: String): VideoDownloadMeta? {
-        val parts = id.split(':')
-        if (parts.size < 3) return null
-        val siteId = runCatching { SiteId.of(parts.first()) }.getOrNull() ?: return null
-        val quality = parts.last()
-        val mediaId = parts.subList(1, parts.size - 1).joinToString(":")
-        for (layout in storageRootManager.readableLayouts()) {
-            val record = storageRootManager.readSidecar(
-                storageRootManager.videoSidecarFile(siteId, mediaId, quality, layout),
-            ) ?: continue
-            return VideoDownloadMeta(
-                siteId = record.siteId,
-                mediaId = record.mediaId,
-                title = record.title,
-                url = record.url,
-                coverUrl = record.coverUrl,
-                durationSeconds = record.durationSeconds,
-                quality = record.quality.ifBlank { quality },
-                headers = emptyMap(),
-            )
-        }
-        val dbItem = downloadStateRepository.getById(id) ?: return null
-        return VideoDownloadMeta(
-            siteId = dbItem.siteId,
-            mediaId = dbItem.mediaId,
-            title = dbItem.title,
-            url = dbItem.url,
-            coverUrl = dbItem.coverUrl,
-            durationSeconds = null,
-            quality = dbItem.quality.orEmpty().ifBlank { quality },
-            headers = emptyMap(),
-        )
     }
 
     suspend fun remove(id: String, sourceRoot: String = "") = requestRemoval(id, sourceRoot).await()
@@ -768,6 +751,7 @@ class VideoDownloadEngine(
                         kind = DownloadKind.VIDEO,
                         status = status,
                         quality = meta.quality,
+                        isSiteDownload = meta.isSiteDownload ?: existing?.isSiteDownload,
                         groupName = existing?.groupName ?: meta.groupName,
                         progressFraction = fraction,
                         completedUnits = if (status == DownloadStatus.COMPLETED) 1 else 0,
@@ -815,6 +799,7 @@ class VideoDownloadEngine(
             updatedAt = clockMs(),
             status = DownloadStatus.COMPLETED,
             sourceRoot = rootPath,
+            isSiteDownload = meta.isSiteDownload,
         )
         val unchanged = existing?.copy(
             updatedAt = record.updatedAt,
@@ -859,10 +844,7 @@ class VideoDownloadEngine(
         val plugin = siteRegistryProvider().get(meta.siteId) ?: return null
         val source = plugin.videoSource ?: return null
         val refreshed = source.refreshDownloadStreams(meta.url)
-        return refreshed.firstOrNull {
-            it.quality.equals(meta.quality, ignoreCase = true) ||
-                it.label.equals(meta.quality, ignoreCase = true)
-        }
+        return selectVideoDownloadRetryStream(refreshed, meta.quality, meta.isSiteDownload)
     }
 
     private fun parseSiteIdFromDownloadId(id: String): SiteId? =

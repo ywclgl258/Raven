@@ -65,6 +65,7 @@ internal fun NavGraphBuilder.mediaDestinations(
             onBack = { navController.popBackStack() },
             onOpenSearch = { query -> openSearchRoute(query, false, SiteId.of(route.siteId)) },
             onOpenMedia = { media -> browseNavigator.openMedia(media) },
+            showDownloadOptions = route.showDownloadOptions,
         )
     }
 }

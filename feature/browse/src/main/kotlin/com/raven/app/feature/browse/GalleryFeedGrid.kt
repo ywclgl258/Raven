@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
+import com.raven.app.core.model.FeedSection
+import com.raven.app.core.model.SiteId
 
 internal fun LazyStaggeredGridScope.galleryFeedCards(
     actions: HomeFeedActions,
@@ -38,11 +40,7 @@ internal fun LazyStaggeredGridScope.galleryFeedCards(
             onAspectRatioResolved = { ratio ->
                 recordBoundedAspectRatio(aspectRatioCache, item.compositeKey, ratio)
             },
-            progressFraction = if (item.kind.isAudio) {
-                uiState.watchProgressMap[item.id]
-            } else {
-                uiState.readingProgressMap[item.id]
-            },
+            progressFraction = uiState.galleryProgress(item),
             badgeText = item.language?.takeIf { it.isNotBlank() }
                 ?: item.extra["badge"]?.takeIf { it.isNotBlank() },
         )
@@ -65,12 +63,14 @@ internal fun LazyStaggeredGridScope.galleryFeedCards(
 internal fun GalleryFeedGrid(
     actions: HomeFeedActions,
     uiState: HomeUiState,
+    siteId: SiteId,
     navigator: BrowseNavigator,
     gridState: LazyStaggeredGridState,
     showSiteSwitchCard: Boolean,
     aspectRatioCache: MutableMap<String, Float>,
     chrome: GalleryChromeState,
     onRestore: (BrowsePosition, Int) -> Unit,
+    sections: List<FeedSection>,
 ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val columns = computeGalleryGridColumns(maxWidth.value.toInt())
@@ -91,11 +91,18 @@ internal fun GalleryFeedGrid(
                     .testTag("gallery_masonry_grid"),
             ) {
                 galleryNotices(actions, uiState, showSiteSwitchCard)
+                if (uiState.featuredSections.isNotEmpty()) {
+                    item(key = "home_site_channels", contentType = "site_channels", span = StaggeredGridItemSpan.FullLine) {
+                        HomeChannelShortcuts(siteId, uiState.featuredSections, navigator)
+                    }
+                }
                 resumeReadingCard(uiState, navigator)
 
                 continueReadingShelf(actions, uiState, navigator)
 
                 galleryRestoreBanner(actions, uiState, onRestore)
+
+                gallerySectionShelves(sections, uiState, actions, navigator)
 
                 galleryFeedCards(actions, uiState, navigator, aspectRatioCache)
             }

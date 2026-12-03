@@ -51,6 +51,7 @@ private class RavenBrowseNavigator(
         url: String,
         title: String,
         coverUrl: String,
+        showDownloadOptions: Boolean,
     ) {
         navController.navigate(
             RavenRoute.AudioWork(
@@ -59,6 +60,7 @@ private class RavenBrowseNavigator(
                 url = url,
                 title = title,
                 coverUrl = coverUrl,
+                showDownloadOptions = showDownloadOptions,
             ),
         ) {
             launchSingleTop = true

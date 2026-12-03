@@ -66,9 +66,12 @@ internal fun SearchMediaSheet(
     navigator: BrowseNavigator,
     overlays: SearchOverlays,
 ) {
+    val target = overlays.actionTargetItem
     BrowseMediaSheet(
         media = media,
-        target = overlays.actionTargetItem,
+        target = target,
+        site = target?.let { pluginResolver(it.siteId)?.descriptor },
+        navigator = navigator,
         watchLaterKeys = uiState.watchLaterKeys,
         onDismiss = { overlays.actionTargetItem = null },
         onOpen = { navigator.openSearchResultItem(pluginResolver(it.siteId), it) },

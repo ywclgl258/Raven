@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -38,13 +39,24 @@ fun AudioWorkScreen(
     onOpenSearch: (String) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
     onOpenQueueItem: (MediaItem, String) -> Unit,
+    showDownloadOptions: Boolean = false,
 ) {
     val density = LocalDensity.current
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle(initialValue = null)
     AudioQueuePlaybackEffects(viewModel, ui, queue, onOpenQueueItem)
-    val activeSheetState = remember { mutableStateOf<AudioWorkSheet?>(null) }
+    val activeSheetState = rememberSaveable(ui.compositeKey) { mutableStateOf<AudioWorkSheet?>(null) }
     var activeSheet by activeSheetState
+    val downloads = viewModel.downloads
+    val downloadTracks = remember(downloads, ui.detail) { downloads.options(ui.detail) }
+    val chooseDownloadTrack = rememberAudioDownloadFolderPicker(downloads)
+    var downloadOptionsShown by rememberSaveable(ui.compositeKey) { mutableStateOf(false) }
+    LaunchedEffect(showDownloadOptions, ui.isLoading, ui.detail) {
+        if (showDownloadOptions && !downloadOptionsShown && !ui.isLoading && ui.detail != null) {
+            downloadOptionsShown = true
+            activeSheet = AudioWorkSheet.Downloads
+        }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val compactListState = rememberLazyListState()
     val wideLeftScrollState = rememberScrollState()
@@ -72,12 +84,15 @@ fun AudioWorkScreen(
         snackbarHostState, compactListState, wideLeftScrollState, compactScrollFraction,
         scrollThresholdPx, topBarClearance, effectiveAmbientTint, density,
         activeSheetState, measuredTopBarHeightDpState,
+        canDownloadAudio = downloadTracks.isNotEmpty(),
     )
 
     AudioWorkSheetHost(
         activeSheet = activeSheet,
         ui = ui,
         viewModel = viewModel,
+        downloadTracks = downloadTracks,
+        onChooseDownloadTrack = chooseDownloadTrack,
         onDismiss = { activeSheet = null },
     )
 }

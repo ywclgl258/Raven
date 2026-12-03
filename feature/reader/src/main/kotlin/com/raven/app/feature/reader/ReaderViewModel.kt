@@ -217,7 +217,8 @@ class ReaderViewModel internal constructor(
 
     fun toggleCurrentPageBookmark(note: String = "") = controllers.bookmarks.toggleCurrentPageBookmark(note)
     fun deletePageBookmark(bookmarkId: String) = controllers.bookmarks.deletePageBookmark(bookmarkId)
-    fun toggleCurrentPageImageFavorite() = controllers.bookmarks.toggleCurrentPageImageFavorite()
+    fun toggleCurrentPageImageFavorite(onChanged: ((Boolean) -> Unit)? = null) =
+        controllers.bookmarks.toggleCurrentPageImageFavorite(onChanged)
     fun exportCurrentPage(mode: ExportMode) = exporter.exportCurrentPage(mode)
     fun exportCbz(rawRangeInput: String? = null) = exporter.exportCbz(rawRangeInput)
     fun exportPages(pages: List<Int>, mode: ExportMode, followActiveChapter: Boolean = false) =

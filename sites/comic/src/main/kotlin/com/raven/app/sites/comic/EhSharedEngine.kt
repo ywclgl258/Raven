@@ -28,7 +28,9 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.SiteOriginalImageSource
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CancellationException
 import org.jsoup.Jsoup
@@ -79,6 +81,12 @@ class EhSharedEngine(
     override val supportsExcludeTags: Boolean = true
 
     override val rejectCrossHostImageRedirect: Boolean = true
+
+    override val originalImageSource: SiteOriginalImageSource = SiteOriginalImageSource { page, maxBytes ->
+        val expectedEpoch = sessionStore.authEpoch(accountSiteId)
+        requireAccess()
+        fetchEhOriginalImage(page, maxBytes, descriptor, httpClient, expectedEpoch, requiresAuthGate, ::checkAccess)
+    }
 
     // -------------------------------------------------------------------------
     // AuthProvider
@@ -283,13 +291,16 @@ class EhSharedEngine(
         requireAccess()
         val index = extractPageIndex(pageUrl)
             ?: throw SiteException.ParseError("无法识别漫画页地址：$pageUrl", siteId = siteId)
-        val html = fetchHtml(pageUrl, allowCache = !forceReload)
+        val response = fetchHtmlResponse(pageUrl, allowCache = !forceReload)
         return parsePageImage(
-            body = html,
+            body = response.bodyText(),
             pageUrl = pageUrl,
             expectedIndex = index,
             preferOriginal = preferOriginal,
-        )
+        ).let { page ->
+            if (page.originalImageUrl == null || isEhOriginalPageResponse(pageUrl, response.finalUrl, descriptor)) page
+            else page.copy(originalImageUrl = null)
+        }
     }
 
     override fun reloadUrlOnError(cause: SiteException, page: GalleryPage): String? {
@@ -356,7 +367,10 @@ class EhSharedEngine(
         }
     }
 
-    private suspend fun fetchHtml(url: String, allowCache: Boolean = true): String {
+    private suspend fun fetchHtml(url: String, allowCache: Boolean = true): String =
+        fetchHtmlResponse(url, allowCache).bodyText()
+
+    private suspend fun fetchHtmlResponse(url: String, allowCache: Boolean): SiteHttpResponse {
         // The epoch MUST come from the shared account bucket (`accountId`), never from the host
         // identity: importing credentials writes EHENTAI's record, while a feed read is tagged
         // EXHENTAI. Capturing and comparing the same account-scoped counter keeps an in-flight
@@ -403,29 +417,8 @@ class EhSharedEngine(
             )
         }
 
-        if (requiresAuthGate && (response.code == 401 || response.code == 403)) {
-            if (response.code == 403) {
-                val body = response.bodyText()
-                val isChallenge = response.header("cf-mitigated").equals("challenge", ignoreCase = true) ||
-                    body.contains("cf-challenge", ignoreCase = true) ||
-                    body.contains("Just a moment", ignoreCase = true) ||
-                    body.contains("Checking your browser", ignoreCase = true) ||
-                    body.contains("DDoS-Guard", ignoreCase = true)
-                if (isChallenge) {
-                    throw SiteException.Forbidden(
-                        isChallenge = true,
-                        message = "${descriptor.displayName} 触发浏览器验证挑战",
-                        siteId = siteId,
-                    )
-                }
-            }
-            throw SiteException.AuthRequired(
-                message = "ExHentai 会话已失效或需要官方验证，请重新登录",
-                siteId = siteId,
-            )
-        }
-        response.throwIfNotSuccessful(siteId, descriptor.displayName)
-        return response.bodyText()
+        requireEhSuccessfulResponse(response, descriptor, requiresAuthGate)
+        return response
     }
 
     internal fun checkAccess(body: String) = htmlParser.checkAccess(body)
@@ -533,6 +526,7 @@ class EhSharedEngine(
             SiteCapability.COOKIE_IMPORT,
             SiteCapability.LANGUAGE_FILTER,
             SiteCapability.ORIGINAL_IMAGES,
+            SiteCapability.NATIVE_GALLERY_ARCHIVES,
             SiteCapability.LISTING_TAGS,
             SiteCapability.SERVER_EXCLUDE_TAGS,
         )
@@ -606,8 +600,7 @@ class EhSharedEngine(
             add(SiteSectionSpec(id = "latest", title = "最新画廊", defaultSort = FeedSort.NEWEST))
             add(SiteSectionSpec(id = "popular", title = "热门画廊", defaultSort = FeedSort.POPULAR))
             add(SiteSectionSpec(id = "toplist", title = "排行榜", subtitle = "站内评分与浏览榜"))
-            add(SiteSectionSpec(id = "watched", title = "我的关注", subtitle = "已关注的画廊更新"))
-            add(SiteSectionSpec(id = "mytags", title = "我的标签", subtitle = "已收藏的标签组合"))
+            add(SiteSectionSpec(id = "watched", title = "我的关注", subtitle = "已关注的画廊更新", requiresAuth = true))
             CATEGORIES.forEach { (key, title) ->
                 add(SiteSectionSpec(id = key, title = title, category = key, defaultSort = FeedSort.NEWEST))
             }

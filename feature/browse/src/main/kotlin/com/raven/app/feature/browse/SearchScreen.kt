@@ -33,7 +33,8 @@ fun SearchScreen(
     safeCoverMode: Boolean = LocalSafeCoverMode.current,
     onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState = viewModel.uiState.collectAsStateWithLifecycle().value
+    val historySiteId = uiState.mode.historySiteId(uiState.activeSite?.id)
     val shelves by viewModel.shelfPickerShelves.collectAsStateWithLifecycle()
     val inspectedShelfIds by viewModel.inspectedShelfIds.collectAsStateWithLifecycle()
     val favoriteKeys by viewModel.favoriteKeys.collectAsStateWithLifecycle()
@@ -65,9 +66,9 @@ fun SearchScreen(
         onApplyDateRange = viewModel::setDateRange,
         onSelectHistory = viewModel::selectHistoryEntry,
         onRemoveHistory = viewModel::removeHistoryEntry,
-        onClearHistory = viewModel::clearSiteHistory,
+        onClearHistory = { historySiteId?.let(viewModel::clearSiteHistory) },
         onSaveSearch = viewModel::saveCurrentSearch,
-        onApplySavedSearch = viewModel::applySavedSearch,
+        onApplySavedSearch = { viewModel.applySavedSearch(it, fromMode = uiState.mode) },
         onDeleteSavedSearch = viewModel::deleteSavedSearch,
         onDismissSavedNotice = viewModel::dismissSavedSearchNotice,
         onSelectAllCrossSites = viewModel::selectAllCrossSearchSites,

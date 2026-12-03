@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /**
- * Persists the last 32 cross-process scroll restoration anchors (`workId`, `throughPage`, `shelfId`).
+ * Persists the last 32 scroll restoration anchors per site, including a separate default scope.
  */
 class BrowsePositionRepository(
     private val browsePositionDao: BrowsePositionDao,
@@ -32,13 +32,12 @@ class BrowsePositionRepository(
         require(position.positionKey.isNotBlank()) { "BrowsePosition.positionKey must not be blank" }
         require(position.workId.isNotBlank()) { "BrowsePosition.workId must not be blank" }
         if (!bypassIncognito && isIncognito(position.siteId)) return
-        val stamped = position.copy(
-            throughPage = position.throughPage.coerceAtLeast(1),
+        val entity = position.copy(
             updatedAt = position.updatedAt.takeIf { it > 0L } ?: clock(),
-        )
+        ).toEntity()
         transactionRunner {
-            browsePositionDao.upsert(stamped.toEntity())
-            browsePositionDao.prune(maxPositions)
+            browsePositionDao.upsert(entity)
+            browsePositionDao.pruneBySite(entity.siteId, maxPositions)
         }
     }
 

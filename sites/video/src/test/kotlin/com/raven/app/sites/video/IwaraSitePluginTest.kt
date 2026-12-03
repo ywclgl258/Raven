@@ -240,7 +240,43 @@ class IwaraSitePluginTest {
         assertEquals(listOf("1080p 原画", "540p"), detail.streams.map { it.label })
         assertEquals("https://cdn.iwara.tv/src.mp4", detail.streams[0].url)
         assertEquals("https://cdn.iwara.tv/src-dl.mp4", detail.downloadStreams[0].url)
+        assertTrue(detail.downloadStreams.all { it.isSiteDownload })
+        assertFalse(detail.streams.any { it.isSiteDownload })
         assertEquals("Fan", detail.comments.single().author)
+    }
+
+    @Test
+    fun `iwara download refresh keeps valid views and distinguishes an identical signed file URL`() = runTest {
+        val fakeHttp = FakeHttpClientAdapter()
+        val fileUrl = "https://filesq.iwara.tv/file/f-methods?expires=9999999999"
+        val sourceUrl = "https://cdn.iwara.tv/source.mp4?signature=test"
+        val watchUrl = "https://www.iwara.tv/video/vidmethods"
+        val endpoint = "https://apiq.iwara.tv/video/vidmethods"
+        fakeHttp.onGet(endpoint, body = """{"id":"vidmethods","title":"Methods","fileUrl":"$fileUrl","file":{"height":1080}}""")
+        fakeHttp.onGet("$endpoint/related", body = """{"results":[]}""")
+        fakeHttp.onGet("$endpoint/comments?limit=12&page=0", body = """{"results":[]}""")
+        fakeHttp.onGet(fileUrl, body = """
+            [
+              {"name":"Source","src":{"view":"$sourceUrl","download":"$sourceUrl"}},
+              {"name":"720","src":{"view":"//cdn.iwara.tv/720.mp4","download":"  "}},
+              {"name":"480","src":{"view":"//cdn.iwara.tv/480.mp4","download":"http://cdn.iwara.tv/480-dl.mp4"}},
+              {"name":"360","src":{"view":"//cdn.iwara.tv/360.mp4"}},
+              {"name":"preview","src":{"view":"$sourceUrl","download":"//cdn.iwara.tv/preview.mp4"}}
+            ]
+        """.trimIndent())
+        val plugin = IwaraSitePlugin(fakeHttp, InMemorySiteSessionStore())
+
+        val detail = plugin.videoSource.loadVideoDetail(watchUrl)
+        assertTrue(SiteCapability.NATIVE_VIDEO_DOWNLOADS in plugin.descriptor.capabilities)
+        assertTrue(detail.downloadStreams.single { it.quality == "Source" }.isSiteDownload)
+        assertFalse(detail.downloadStreams.single { it.quality == "720p" }.isSiteDownload)
+        assertFalse(detail.downloadStreams.single { it.quality == "360p" }.isSiteDownload)
+
+        val refreshed = plugin.videoSource.refreshDownloadStreams(watchUrl)
+        assertEquals(setOf("Source", "720p", "480p", "360p"), refreshed.map { it.quality }.toSet())
+        assertEquals(setOf(false, true), refreshed.filter { it.url == sourceUrl }.map { it.isSiteDownload }.toSet())
+        assertEquals("https://cdn.iwara.tv/480.mp4", refreshed.single { it.quality == "480p" }.url)
+        assertFalse(refreshed.single { it.quality == "480p" }.isSiteDownload)
     }
 
     @Test

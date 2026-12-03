@@ -3,8 +3,6 @@ package com.raven.app.sites.video
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.CommentItem
-import com.raven.app.core.model.FeedPage
-import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
@@ -18,7 +16,6 @@ import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.sites.video.IwaraSitePlugin.Companion.BASE_URL
 import com.raven.app.sites.video.IwaraSitePlugin.Companion.IMAGE_CDN
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -26,62 +23,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 
 internal object IwaraPayloadParser {
-    const val PAGE_LIMIT: Int = 20
     val idRegex = Regex("[A-Za-z0-9_-]+")
     private val VIDEO_EXTENSIONS: Set<String> = setOf("mp4", "webm", "mov", "avi", "mkv", "flv", "wmv", "m4v")
-
-    fun parseVideoFeed(
-        data: JsonElement,
-        request: FeedRequest,
-        fromCache: Boolean = false,
-    ): FeedPage {
-        val root = data as? JsonObject
-            ?: throw SiteException.ParseError("Iwara 列表响应格式已变化", siteId = SiteId.IWARA)
-        val results = root["results"] as? JsonArray
-            ?: throw SiteException.ParseError("Iwara 列表响应格式已变化", siteId = SiteId.IWARA)
-        val current = (root.num("page", (request.page - 1).toLong()).toInt() + 1).coerceAtLeast(1)
-        val limit = root.num("limit", PAGE_LIMIT.toLong()).coerceAtLeast(1L)
-        val count = root.num("count", 0L).coerceAtLeast(0L)
-        // Dynamic page count recalculation from EVERY response.
-        val totalPages = ((count + limit - 1L) / limit).coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(current)
-        val items = results.mapNotNull { (it as? JsonObject)?.let(::parseVideoItem) }.distinctBy { it.id }
-        val hasMore = current < totalPages
-        return FeedPage(
-            items = items,
-            nextPage = if (hasMore) current + 1 else null,
-            hasMore = hasMore,
-            totalCount = count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            totalPages = totalPages,
-            title = request.query?.takeIf { it.isNotBlank() },
-            fromCache = fromCache,
-        )
-    }
-
-    fun parseImageFeed(
-        data: JsonElement,
-        request: FeedRequest,
-        fromCache: Boolean = false,
-    ): FeedPage {
-        val root = data as? JsonObject
-            ?: throw SiteException.ParseError("Iwara 图库列表响应格式已变化", siteId = SiteId.IWARA)
-        val results = root["results"] as? JsonArray
-            ?: throw SiteException.ParseError("Iwara 图库列表响应格式已变化", siteId = SiteId.IWARA)
-        val current = (root.num("page", (request.page - 1).toLong()).toInt() + 1).coerceAtLeast(1)
-        val limit = root.num("limit", PAGE_LIMIT.toLong()).coerceAtLeast(1L)
-        val count = root.num("count", 0L).coerceAtLeast(0L)
-        val totalPages = ((count + limit - 1L) / limit).coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(current)
-        val items = results.mapNotNull { (it as? JsonObject)?.let(::parseImageItem) }.distinctBy { it.id }
-        val hasMore = current < totalPages
-        return FeedPage(
-            items = items,
-            nextPage = if (hasMore) current + 1 else null,
-            hasMore = hasMore,
-            totalCount = count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            totalPages = totalPages,
-            title = request.query?.takeIf { it.isNotBlank() },
-            fromCache = fromCache,
-        )
-    }
 
     fun parseVideoItem(obj: JsonObject): MediaItem? {
         val id = obj.str("id")
@@ -180,7 +123,8 @@ internal object IwaraPayloadParser {
             val isSource = name.equals("Source", ignoreCase = true)
             val height = if (isSource) originalHeight else name.removeSuffix("p").removeSuffix("P").toIntOrNull() ?: return@mapNotNull null
             val urls = srcObj.obj("src") ?: return@mapNotNull null
-            val raw = (if (download) urls.str("download") else urls.str("view")).ifBlank { urls.str("view") }
+            val downloadUrl = if (download) urls.str("download") else ""
+            val raw = downloadUrl.ifBlank { urls.str("view") }.trim()
             val normalized = if (raw.startsWith("//")) "https:$raw" else raw
             if (!UrlSanitizer.isHttpsUrl(normalized)) return@mapNotNull null
             val label = if (isSource) {
@@ -195,8 +139,9 @@ internal object IwaraPayloadParser {
                 url = normalized,
                 isHls = isHls,
                 mimeTypeHint = if (isHls) "application/vnd.apple.mpegurl" else "video/mp4",
+                isSiteDownload = downloadUrl.isNotBlank(),
             )
-        }.distinctBy { it.label }.sortedByDescending { stream ->
+        }.distinctBy { it.label to it.isSiteDownload }.sortedByDescending { stream ->
             val h = VideoSiteSupport.parseStreamHeight(stream.label)
             if (stream.quality == "Source" && h == 0) Int.MAX_VALUE else h
         }
@@ -383,7 +328,7 @@ internal object IwaraPayloadParser {
     fun JsonObject.str(key: String): String =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
 
-    private fun JsonObject.num(key: String, fallback: Long): Long =
+    fun JsonObject.num(key: String, fallback: Long): Long =
         (this[key] as? JsonPrimitive)?.longOrNull ?: fallback
 
     fun JsonObject.bool(key: String): Boolean? =

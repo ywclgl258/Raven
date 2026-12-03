@@ -3,26 +3,21 @@ package com.raven.app.feature.browse
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.database.repository.PreferencesRepository
-import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 
 /**
  * Cross-site search pipeline: one concurrent bucket per searchable site (at most
@@ -35,17 +30,17 @@ import kotlinx.coroutines.withContext
  */
 internal class CrossSiteSearchRunner(
     private val scope: CoroutineScope,
-    private val dispatchers: AppDispatchers,
+    dispatchers: AppDispatchers,
     private val siteRegistry: SiteRegistry,
-    private val preferences: PreferencesRepository,
+    preferences: PreferencesRepository,
     private val inputState: () -> SearchInputState,
     private val currentGeneration: () -> Long,
+    private val sessionStore: SiteSessionStore?,
 ) {
     private val _state = MutableStateFlow(CrossSiteResultState())
     val state: StateFlow<CrossSiteResultState> = _state.asStateFlow()
 
-    private val semaphore = Semaphore(permits = SearchViewModel.MAX_CONCURRENT_CROSS_SITE_SEARCHES)
-    private var searchJob: Job? = null
+    private val requests = CrossSiteSearchRequests(dispatchers, preferences, inputState, sessionStore)
     private val perSiteJobs = mutableMapOf<SiteId, Job>()
 
     /** Drops all buckets and in-flight work (used by `clearQuery` and mode switches). */
@@ -55,258 +50,145 @@ internal class CrossSiteSearchRunner(
     }
 
     fun retry(siteId: SiteId) {
-        val text = inputState().submittedQuery.trim().ifBlank { inputState().query.trim() }
-        val query = parseSearchTagExclusions(text).query
+        val input = inputState()
+        val query = parseSearchTagExclusions(input.submittedQuery.trim().ifBlank { input.query.trim() }).query
         if (query.isEmpty()) return
         val plugin = siteRegistry.get(siteId) ?: return
-        val searchSource = plugin.searchSource ?: return
+        if (plugin.searchSource == null) return
 
-        val runGeneration = currentGeneration()
-        perSiteJobs[siteId]?.cancel()
-        perSiteJobs[siteId] = scope.launch {
-            if (runGeneration != currentGeneration()) return@launch
-            updateBucket(siteId) { existing ->
-                (existing ?: CrossSiteBucketState(
-                    site = plugin.descriptor,
-                    isDirectorySearch = searchSource.isDirectorySearch(SearchScope.ALL),
-                )).copy(
-                    status = CrossSiteStatus.LOADING,
-                    errorMessage = null,
-                    isLoadingMore = false,
-                )
-            }
-            val requestedSort = inputState().sort.takeUnless { it == FeedSort.DEFAULT } ?: FeedSort.RELEVANCE
-            val resultBucket = executeQuery(
-                plugin = plugin,
-                query = query,
-                requestedSort = requestedSort,
-                page = 1,
-                cursor = null,
-            )
-            if (runGeneration != currentGeneration()) return@launch
-            updateBucket(siteId) { resultBucket }
-        }
+        val initial = initialBucket(plugin)
+        val existing = _state.value.bucketsBySite[siteId]?.takeIf { it.authEpoch == initial.authEpoch }
+        val loading = existing?.copy(status = CrossSiteStatus.LOADING, errorMessage = null, isLoadingMore = false)
+        updateBucket(loading ?: initial)
+        val sort = input.sort.takeUnless { it == FeedSort.DEFAULT } ?: FeedSort.RELEVANCE
+        loadFirstPage(plugin, query, sort, initial, currentGeneration())
     }
 
     fun loadMore(siteId: SiteId) {
         val query = parseSearchTagExclusions(inputState().submittedQuery.trim()).query
         if (query.isEmpty()) return
         val existing = _state.value.bucketsBySite[siteId] ?: return
-        if (!existing.hasMore || existing.isLoadingMore) return
+        val canContinue = existing.status == CrossSiteStatus.SUCCESS || existing.status == CrossSiteStatus.EMPTY
+        if (!canContinue || !existing.hasMore || existing.isLoadingMore) return
         val plugin = siteRegistry.get(siteId) ?: return
-        val searchSource = plugin.searchSource ?: return
+        val generation = currentGeneration()
+        val epoch = existing.authEpoch
+        if (!isCurrent(plugin, generation, epoch)) return
         val requestedSort = _state.value.fetchedSort
             ?: inputState().sort.takeUnless { it == FeedSort.DEFAULT }
             ?: FeedSort.RELEVANCE
-        val siteSort = SearchViewModel.resolveCompatibleServerSort(
-            nativeSorts = SearchViewModel.resolveNativeSearchSorts(plugin, SearchScope.ALL),
-            requested = requestedSort,
-        )
 
-        val runGeneration = currentGeneration()
-        perSiteJobs[siteId]?.cancel()
-        perSiteJobs[siteId] = scope.launch {
-            if (runGeneration != currentGeneration()) return@launch
-            updateBucket(siteId) { bucket ->
-                bucket?.copy(isLoadingMore = true, errorMessage = null) ?: existing
+        launchSite(plugin, generation, epoch) {
+            updateBucket(existing.copy(isLoadingMore = true, errorMessage = null))
+            val nextPage = existing.nextPage ?: (existing.currentPage + 1)
+            try {
+                val page = requests.page(plugin, query, requestedSort, epoch, nextPage, existing.nextCursor)
+                    ?: return@launchSite
+                ensureActive()
+                if (!isCurrent(plugin, generation, epoch)) return@launchSite
+                val merged = mergeUniqueMediaItems(existing.items, page.items)
+                val progressed = merged.size > existing.items.size ||
+                    (page.nextCursor != null && page.nextCursor != existing.nextCursor)
+                updateBucket(existing.copy(
+                    status = CrossSiteStatus.SUCCESS,
+                    items = merged,
+                    currentPage = nextPage,
+                    nextPage = page.nextPage,
+                    nextCursor = page.nextCursor,
+                    hasMore = page.hasMore && progressed,
+                    isLoadingMore = false,
+                    errorMessage = null,
+                ))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                ensureActive()
+                if (!isCurrent(plugin, generation, epoch)) return@launchSite
+                updateBucket(existing.copy(isLoadingMore = false, errorMessage = error.toBrowseErrorMessage()))
             }
-            val nextPageNumber = existing.nextPage ?: (existing.currentPage + 1)
-            val result = semaphore.withPermit {
-                try {
-                    val settings = preferences.currentSettings()
-                    val lang = requestLanguage(plugin, inputState(), settings.languageFor(siteId))
-                    val req = FeedRequest(
-                        siteId = siteId,
-                        query = query,
-                        scope = SearchScope.ALL,
-                        sort = siteSort,
-                        language = lang,
-                        page = nextPageNumber,
-                        cursor = existing.nextCursor,
-                    )
-                    val feedPage = withContext(dispatchers.io) { searchSource.search(req) }
-                    Result.success(feedPage)
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (error: Throwable) {
-                    Result.failure(error)
-                }
-            }
-            if (runGeneration != currentGeneration()) return@launch
-            result.fold(
-                onSuccess = { feedPage ->
-                    updateBucket(siteId) { current ->
-                        val base = current ?: existing
-                        val merged = mergeUniqueMediaItems(base.items, feedPage.items)
-                        val progressed = merged.size > base.items.size ||
-                            (feedPage.nextCursor != null && feedPage.nextCursor != base.nextCursor)
-                        base.copy(
-                            status = CrossSiteStatus.SUCCESS,
-                            items = merged,
-                            currentPage = nextPageNumber,
-                            nextPage = feedPage.nextPage,
-                            nextCursor = feedPage.nextCursor,
-                            hasMore = feedPage.hasMore && progressed,
-                            isLoadingMore = false,
-                            errorMessage = null,
-                        )
-                    }
-                },
-                onFailure = { error ->
-                    updateBucket(siteId) { current ->
-                        val base = current ?: existing
-                        base.copy(
-                            isLoadingMore = false,
-                            errorMessage = error.toBrowseErrorMessage(),
-                        )
-                    }
-                },
-            )
         }
     }
 
-    fun start(
-        targetSiteIds: List<SiteId>,
-        query: String,
-        requestedSort: FeedSort,
-        generation: Long,
-    ) {
-        // A stale caller must not cancel current jobs nor seed buckets for a superseded intent.
+    fun start(targetSiteIds: List<SiteId>, query: String, requestedSort: FeedSort, generation: Long) {
         if (generation != currentGeneration()) return
-        searchJob?.cancel()
         cancelAll()
-
-        val plugins = targetSiteIds.mapNotNull { siteRegistry.get(it) }.filter { it.searchSource != null }
-        if (plugins.isEmpty()) {
-            _state.value = CrossSiteResultState(
-                hasSearched = true,
-                fetchedSort = requestedSort,
-                bucketsBySite = emptyMap(),
-            )
-            return
-        }
-
-        val initialBuckets = plugins.associate { plugin ->
-            plugin.id to CrossSiteBucketState(
-                site = plugin.descriptor,
-                status = CrossSiteStatus.LOADING,
-                isDirectorySearch = plugin.searchSource?.isDirectorySearch(SearchScope.ALL) == true,
-            )
-        }
+        val plugins = targetSiteIds.mapNotNull(siteRegistry::get).filter { it.searchSource != null }
+        val initialBuckets = plugins.associate { it.id to initialBucket(it) }
         _state.value = CrossSiteResultState(
             hasSearched = true,
             fetchedSort = requestedSort,
             bucketsBySite = initialBuckets,
         )
-
-        searchJob = scope.launch {
-            if (generation != currentGeneration()) return@launch
-            coroutineScope {
-                plugins.map { plugin ->
-                    async {
-                        val bucket = executeQuery(
-                            plugin = plugin,
-                            query = query,
-                            requestedSort = requestedSort,
-                            page = 1,
-                            cursor = null,
-                        )
-                        // Skip publishing results from a superseded generation.
-                        if (generation == currentGeneration()) {
-                            updateBucket(plugin.id) { bucket }
-                        }
-                    }
-                }.awaitAll()
-            }
+        for (plugin in plugins) {
+            loadFirstPage(plugin, query, requestedSort, initialBuckets.getValue(plugin.id), generation)
         }
     }
 
-    private suspend fun executeQuery(
+    private fun initialBucket(plugin: SitePlugin) = CrossSiteBucketState(
+        site = plugin.descriptor,
+        status = CrossSiteStatus.LOADING,
+        isDirectorySearch = plugin.searchSource?.isDirectorySearch(SearchScope.ALL) == true,
+        authEpoch = sessionStore.browseEpoch(plugin),
+    )
+
+    private fun loadFirstPage(
         plugin: SitePlugin,
         query: String,
-        requestedSort: FeedSort,
-        page: Int,
-        cursor: String?,
-    ): CrossSiteBucketState {
-        val searchSource = plugin.searchSource ?: return CrossSiteBucketState(
-            site = plugin.descriptor,
-            status = CrossSiteStatus.ERROR,
-            errorMessage = "不支持搜索",
-        )
-        val isDir = searchSource.isDirectorySearch(SearchScope.ALL)
-        val siteSort = SearchViewModel.resolveCompatibleServerSort(
-            nativeSorts = SearchViewModel.resolveNativeSearchSorts(plugin, SearchScope.ALL),
-            requested = requestedSort,
-        )
-
-        return semaphore.withPermit {
-            try {
-                if (plugin.authProvider.requiresAuthGate) {
-                    val auth = withContext(dispatchers.io) { plugin.authProvider.currentAuthState() }
-                    if (!auth.isAuthenticated) {
-                        return@withPermit CrossSiteBucketState(
-                            site = plugin.descriptor,
-                            status = CrossSiteStatus.AUTH_REQUIRED,
-                            isDirectorySearch = isDir,
-                            errorMessage = "需要登录",
-                        )
-                    }
-                }
-
-                val settings = preferences.currentSettings()
-                val language = requestLanguage(plugin, inputState(), settings.languageFor(plugin.id))
-                val request = FeedRequest(
-                    siteId = plugin.id,
-                    query = query,
-                    scope = SearchScope.ALL,
-                    sort = siteSort,
-                    language = language,
-                    page = page,
-                    cursor = cursor,
+        sort: FeedSort,
+        initial: CrossSiteBucketState,
+        generation: Long,
+    ) {
+        val source = plugin.searchSource ?: return
+        val epoch = initial.authEpoch
+        launchSite(plugin, generation, epoch) {
+            val bucket = try {
+                val page = requests.page(plugin, query, sort, epoch, checkAuthentication = true) ?: return@launchSite
+                val items = page.items.distinctBy { it.compositeKey }
+                initial.copy(
+                    status = if (items.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
+                    isDirectorySearch = resolveDirectoryResults(source, SearchScope.ALL, items),
+                    items = items,
+                    nextPage = page.nextPage,
+                    nextCursor = page.nextCursor,
+                    hasMore = page.hasMore,
                 )
-                val result = withContext(dispatchers.io) { searchSource.search(request) }
-                val unique = result.items.distinctBy { it.compositeKey }
-                CrossSiteBucketState(
-                    site = plugin.descriptor,
-                    status = if (unique.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
-                    isDirectorySearch = resolveDirectoryResults(searchSource, SearchScope.ALL, unique),
-                    items = unique,
-                    currentPage = page,
-                    nextPage = result.nextPage,
-                    nextCursor = result.nextCursor,
-                    hasMore = result.hasMore,
-                )
-            } catch (ce: CancellationException) {
-                throw ce
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
-                CrossSiteBucketState(
-                    site = plugin.descriptor,
-                    status = if (error.isAuthError()) {
-                        CrossSiteStatus.AUTH_REQUIRED
-                    } else {
-                        CrossSiteStatus.ERROR
-                    },
-                    isDirectorySearch = isDir,
+                initial.copy(
+                    status = if (error.isAuthError()) CrossSiteStatus.AUTH_REQUIRED else CrossSiteStatus.ERROR,
                     errorMessage = error.toBrowseErrorMessage(),
                 )
             }
+            ensureActive()
+            if (isCurrent(plugin, generation, epoch)) updateBucket(bucket)
         }
     }
 
-    private fun updateBucket(
-        siteId: SiteId,
-        transform: (CrossSiteBucketState?) -> CrossSiteBucketState,
+    private fun launchSite(
+        plugin: SitePlugin,
+        generation: Long,
+        epoch: Long,
+        load: suspend CoroutineScope.() -> Unit,
     ) {
+        perSiteJobs[plugin.id]?.cancel()
+        perSiteJobs[plugin.id] = scope.launch {
+            if (isCurrent(plugin, generation, epoch)) load()
+        }
+    }
+
+    private fun isCurrent(plugin: SitePlugin, generation: Long, epoch: Long): Boolean =
+        generation == currentGeneration() && epoch == sessionStore.browseEpoch(plugin)
+
+    private fun updateBucket(bucket: CrossSiteBucketState) {
         _state.update { current ->
             val nextMap = LinkedHashMap(current.bucketsBySite)
-            nextMap[siteId] = transform(nextMap[siteId])
+            nextMap[bucket.site.id] = bucket
             current.copy(bucketsBySite = nextMap)
         }
     }
 
     fun cancelAll() {
-        searchJob?.cancel()
-        searchJob = null
         perSiteJobs.values.forEach { it.cancel() }
         perSiteJobs.clear()
         _state.update { current ->
@@ -324,6 +206,4 @@ internal class CrossSiteSearchRunner(
             }
         }
     }
-
-
 }

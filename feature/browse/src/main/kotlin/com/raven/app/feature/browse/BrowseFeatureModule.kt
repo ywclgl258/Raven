@@ -42,6 +42,7 @@ val browseFeatureModule: Module = module {
             downloadStateRepository = get(),
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
             privateLibrary = getOrNull(),
+            sessionStore = get(),
         )
     }
 
@@ -58,6 +59,7 @@ val browseFeatureModule: Module = module {
             downloadStateRepository = get(),
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
             privateLibrary = getOrNull(),
+            sessionStore = get(),
         )
     }
 
@@ -75,6 +77,7 @@ val browseFeatureModule: Module = module {
             favoriteRepository = get(),
             downloadStateRepository = get(),
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
+            sessionStore = get(),
         )
     }
 
@@ -85,6 +88,7 @@ val browseFeatureModule: Module = module {
             preferencesRepository = get(),
             dispatchers = get(),
             tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
+            sessionStore = get(),
         )
     }
 
@@ -117,6 +121,7 @@ val browseFeatureModule: Module = module {
             downloadStateRepository = get(),
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
             privateLibrary = getOrNull(),
+            sessionStore = get(),
         )
     }
 }

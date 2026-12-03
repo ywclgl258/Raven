@@ -427,6 +427,11 @@ class WnacgAndJmcomicPluginTest {
         assertEquals(FeedRequest(SiteId.JMCOMIC, section = "latest", sort = FeedSort.NEWEST, page = 2), bareCatalogue)
         val bareCat = jm.parseFeedLink(ComicUrl.requireParse("https://jmcomic-zzz.one/albums/hanman"))
         assertEquals(FeedRequest(SiteId.JMCOMIC, category = "hanman", sort = FeedSort.NEWEST, page = 1), bareCat)
+        val popular = jm.descriptor.sections.single { it.id == "popular" }
+        assertEquals(
+            "https://jmcomic-zzz.one/albums?o=mp&page=2",
+            jm.resolveFeedUrl(FeedRequest(SiteId.JMCOMIC, section = popular.id, page = 2)),
+        )
 
         val http = FakeHttpClientAdapter()
         http.onMatch({ req -> req.url.endsWith("/albums?o=mr") }) { req ->

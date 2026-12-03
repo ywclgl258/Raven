@@ -4,14 +4,12 @@ import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.reader.ExportMode
 import com.raven.app.core.media.reader.GalleryExporter
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.media.reader.PreparedExport
 import com.raven.app.core.media.reader.SafSaveOutcome
-import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
@@ -19,7 +17,6 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
-import kotlinx.coroutines.flow.Flow
 
 /**
  * Decoded page payload held inside [com.raven.app.core.media.reader.ReaderBuffer].
@@ -216,42 +213,6 @@ class RepositoryReaderPageLoader(
         offlineOnly = offlineOnly,
         sourceRoot = sourceRoot,
     )?.bitmap
-}
-
-/**
- * Abstraction over [DownloadCoordinator] for observing and enqueueing gallery downloads.
- */
-interface GalleryDownloadGateway {
-    fun observeByMedia(siteId: SiteId, mediaId: String): Flow<List<DownloadItem>>
-
-    suspend fun enqueueGallery(
-        item: MediaItem,
-        selectedPages: Collection<Int>? = null,
-        groupName: String = "",
-        recheckSavedPages: Boolean = false,
-    ): DownloadItem
-}
-
-/**
- * Production [GalleryDownloadGateway] delegating directly to [DownloadCoordinator].
- */
-class CoordinatorGalleryDownloadGateway(
-    private val coordinator: DownloadCoordinator,
-) : GalleryDownloadGateway {
-    override fun observeByMedia(siteId: SiteId, mediaId: String): Flow<List<DownloadItem>> =
-        coordinator.observeByMedia(siteId, mediaId)
-
-    override suspend fun enqueueGallery(
-        item: MediaItem,
-        selectedPages: Collection<Int>?,
-        groupName: String,
-        recheckSavedPages: Boolean,
-    ): DownloadItem = coordinator.enqueueGallery(
-        item = item,
-        selectedPages = selectedPages,
-        groupName = groupName,
-        recheckSavedPages = recheckSavedPages,
-    )
 }
 
 /**

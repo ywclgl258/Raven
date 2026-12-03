@@ -11,7 +11,6 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
-import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -122,27 +121,6 @@ internal object Asmr100QueryBuilder {
         AdvancedFilterField.LANGUAGE,
     )
 
-    val SECTIONS: List<SiteSectionSpec> = listOf(
-        SiteSectionSpec(SECTION_LATEST, "最新发售", subtitle = "按发售日期倒序", defaultSort = FeedSort.NEWEST),
-        SiteSectionSpec(SECTION_RECENT, "最近收录", subtitle = "按站内收录时间", defaultSort = FeedSort.NEWEST),
-        SiteSectionSpec(SECTION_RECOMMENDER, "热门作品", subtitle = "全站近期热门音声", defaultSort = FeedSort.TRENDING),
-        SiteSectionSpec(SECTION_RECOMMEND, "推荐作品", subtitle = "个性化推荐音声", defaultSort = FeedSort.TRENDING),
-        SiteSectionSpec(SECTION_POPULAR, "销量排行", subtitle = "按 DLsite 销量排序", defaultSort = FeedSort.POPULAR),
-        SiteSectionSpec(SECTION_SUBTITLED, "带字幕音声", subtitle = "含 LRC / VTT 字幕", category = SECTION_SUBTITLED, defaultSort = FeedSort.NEWEST),
-        SiteSectionSpec(SECTION_CHINESE, "中文音声", subtitle = "简/繁中文作品", category = SECTION_CHINESE, defaultSort = FeedSort.NEWEST),
-        SiteSectionSpec(SECTION_TOP_RATED, "高分精选", subtitle = "按综合评分排序", defaultSort = FeedSort.RATING),
-        SiteSectionSpec(SECTION_ALL_AGES, "全年龄治愈", subtitle = "全年龄向音声", category = SECTION_ALL_AGES, defaultSort = FeedSort.POPULAR),
-        SiteSectionSpec(SECTION_R15, "R15 音声", subtitle = "轻度成人向", category = SECTION_R15, defaultSort = FeedSort.POPULAR),
-        SiteSectionSpec(SECTION_R18, "R18 音声", subtitle = "成人向同人音声", category = SECTION_R18, defaultSort = FeedSort.NEWEST),
-        SiteSectionSpec(SECTION_BINAURAL, "环绕音 / 人头麦", subtitle = "双声道立体声录制", category = SECTION_BINAURAL, defaultSort = FeedSort.POPULAR),
-        SiteSectionSpec(SECTION_EAR_CLEANING, "掏耳 / 耳搔", subtitle = "经典掏耳助眠", category = SECTION_EAR_CLEANING, defaultSort = FeedSort.POPULAR),
-        SiteSectionSpec(SECTION_WHISPER, "耳语 / 哄睡", subtitle = "轻声细语陪伴", category = SECTION_WHISPER, defaultSort = FeedSort.POPULAR),
-        SiteSectionSpec(SECTION_RANDOM, "手气不错", subtitle = "随机发现音声", defaultSort = FeedSort.RANDOM),
-        SiteSectionSpec(DIR_TAGS, "标签目录", subtitle = "按作品数浏览全部标签", isDirectory = true),
-        SiteSectionSpec(DIR_VAS, "声优 / CV 目录", subtitle = "按作品数浏览声优", isDirectory = true),
-        SiteSectionSpec(DIR_CIRCLES, "社团目录", subtitle = "按作品数浏览社团", isDirectory = true),
-    )
-
     val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
         id = SITE_ID,
         displayName = "ASMR Online",
@@ -165,10 +143,11 @@ internal object Asmr100QueryBuilder {
             SiteCapability.LANGUAGE_FILTER,
             SiteCapability.LISTING_TAGS,
             SiteCapability.SERVER_EXCLUDE_TAGS,
+            SiteCapability.NATIVE_AUDIO_DOWNLOADS,
         ),
         accessNote = "数据来自 ASMR Online 公开 API，支持热门作品、推荐作品、带字幕/语言/声优/社团/标签检索与直连播放；可选登录同步个性化推荐",
         feedSorts = SUPPORTED_FEED_SORTS,
-        sections = SECTIONS,
+        sections = asmr100Sections,
         searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
         supportedFilters = SUPPORTED_FILTERS,
         networkProfile = SiteNetworkProfile(
@@ -183,6 +162,7 @@ internal object Asmr100QueryBuilder {
             ),
             mediaDomains = setOf("kiko-play-niptan.one"),
         ),
+        featuredSectionIds = listOf(SECTION_SUBTITLED, DIR_VAS, DIR_CIRCLES, SECTION_POPULAR),
     )
 
     /**
@@ -517,7 +497,7 @@ internal object Asmr100QueryBuilder {
         } else {
             effectiveCategory(request) ?: request.section
         }
-        SECTIONS.firstOrNull { !it.isDirectory && (it.id == sectionId || it.category == sectionId) }?.let {
+        asmr100Sections.firstOrNull { !it.isDirectory && (it.id == sectionId || it.category == sectionId) }?.let {
             return it.title
         }
         return when (request.sort) {

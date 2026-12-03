@@ -102,7 +102,6 @@ class GalleryEpicSitePlugin(
             displayName = "GalleryEpic",
             shortName = "GalleryEpic",
             primaryKind = MediaKind.PHOTO,
-            supportedKinds = setOf(MediaKind.PHOTO),
             defaultHost = "galleryepic.com",
             capabilities = setOf(
                 SiteCapability.FEED,
@@ -133,6 +132,7 @@ class GalleryEpicSitePlugin(
                 mediaReferer = "https://galleryepic.com/",
                 mediaDomains = setOf("static.galleryepic.xyz"),
             ),
+            featuredSectionIds = listOf(COSERS_SECTION.id, CHARACTERS_SECTION.id, PARODIES_SECTION.id, "latest"),
         )
 
         private val postRule = PostUrlRule(

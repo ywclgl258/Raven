@@ -219,6 +219,8 @@ class VideoSitesUpgradesTest {
 
         val detail = plugin.videoSource.loadVideoDetail("https://hanime1.me/watch?v=101")
         assertEquals(listOf("720p"), detail.downloadStreams.map { it.label })
+        assertFalse(detail.downloadStreams.single().isSiteDownload)
+        assertFalse(SiteCapability.NATIVE_VIDEO_DOWNLOADS in plugin.descriptor.capabilities)
         assertEquals(listOf("裏番"), detail.categories.map { it.slug })
         assertEquals(4.7f, detail.item.rating!!, 0.01f)
         assertEquals("https://hanime1.me/img/u77.jpg", detail.comments.single().avatarUrl)
@@ -604,6 +606,8 @@ class VideoSitesUpgradesTest {
         val detail = plugin.videoSource.loadVideoDetail("https://www.pornhub.com/view_video.php?viewkey=phgetmedia1")
         assertEquals(listOf("1080p MP4", "720p MP4"), detail.streams.map { it.label })
         assertEquals(listOf("1080p MP4", "720p MP4"), detail.downloadStreams.map { it.label })
+        assertFalse(detail.downloadStreams.any { it.isSiteDownload })
+        assertFalse(SiteCapability.NATIVE_VIDEO_DOWNLOADS in plugin.descriptor.capabilities)
         assertEquals(listOf("real-star"), detail.authors.map { it.id })
         assertEquals(640, detail.item.durationSeconds)
         assertEquals(250_000L, detail.item.views)

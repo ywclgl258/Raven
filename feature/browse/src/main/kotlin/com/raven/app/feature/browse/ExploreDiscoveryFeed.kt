@@ -50,8 +50,8 @@ internal fun ExploreDiscoveryFeed(
     val scrollResetKey = activeSite?.id to uiState.filter
     val videoGridState = key(scrollResetKey) { rememberLazyGridState() }
     val galleryGridState = key(scrollResetKey) { rememberLazyStaggeredGridState() }
-    val filterListState = rememberLazyListState()
-    val summaryListState = rememberLazyListState()
+    val filterListState = key(activeSite?.id) { rememberLazyListState() }
+    val summaryListState = key(activeSite?.id) { rememberLazyListState() }
 
     val topBarScrollFractionState = rememberExploreScrollFraction(exploreStage, videoGridState, galleryGridState)
     val topBarScrollFractionProvider: () -> Float = remember(topBarScrollFractionState) {

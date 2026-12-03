@@ -79,7 +79,6 @@ class RavenOkHttpPool(
         .addNetworkInterceptor(credentialGuard)
         .build()
 
-    /** REST/JSON API client (5s connect, 15s read, 25s call, 32 MiB HTTP cache). */
     val apiClient: OkHttpClient = sharedBase.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -103,6 +102,7 @@ class RavenOkHttpPool(
         .cache(null)
         .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.IMAGE, siteRegistryProvider))
         .addInterceptor(SiteImageTransportUnwrapInterceptor(siteRegistryProvider))
+        .addNetworkInterceptor(SiteImageRedirectGuard)
         .addNetworkInterceptor(credentialGuard)
         .build()
 
@@ -158,7 +158,6 @@ class RavenOkHttpPool(
         .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.PROBE, siteRegistryProvider))
         .build()
 
-    // Pre-built internal variants so SiteHttpClient never invokes newBuilder().build() per request.
     private val pageNoRetryClient: OkHttpClient = pageClient.newBuilder()
         .retryOnConnectionFailure(false)
         .cache(null)
@@ -177,6 +176,7 @@ class RavenOkHttpPool(
     private val apiNoRedirectClient: OkHttpClient = apiNoRetryClient.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
+        .addNetworkInterceptor(SiteSingleExchangeGuard)
         .build()
 
     private val pageNoCookieClient: OkHttpClient = pageClient.newBuilder()

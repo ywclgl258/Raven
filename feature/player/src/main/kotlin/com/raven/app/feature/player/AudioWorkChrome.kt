@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,6 +67,7 @@ internal fun BoxScope.AudioWorkTopBar(
     density: Density,
     activeSheetState: MutableState<AudioWorkSheet?>,
     measuredTopBarHeightDpState: MutableState<Dp>,
+    canDownloadAudio: Boolean,
 ) {
     val colors = LocalRavenColors.current
     var measuredTopBarHeightDp by measuredTopBarHeightDpState
@@ -100,6 +102,9 @@ internal fun BoxScope.AudioWorkTopBar(
                 onOpenShelfPicker = { activeSheet = AudioWorkSheet.ShelfPicker },
                 onStopPlayback = viewModel::stopPlayback,
                 onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
+                onOpenDownloads = if (canDownloadAudio) {
+                    { activeSheet = AudioWorkSheet.Downloads }
+                } else null,
             )
         },
         modifier = Modifier
@@ -119,6 +124,7 @@ private fun AudioWorkTopBarActions(
     onOpenShelfPicker: () -> Unit,
     onStopPlayback: () -> Unit,
     onOpenPlaylist: () -> Unit,
+    onOpenDownloads: (() -> Unit)?,
 ) {
     val colors = LocalRavenColors.current
     val favoriteBurst = rememberRavenLikeBurst()
@@ -156,6 +162,14 @@ private fun AudioWorkTopBarActions(
                 contentDescription = null,
                 tint = colors.inkSecondary,
             )
+        }
+    }
+    if (onOpenDownloads != null) {
+        RavenIconButton(
+            onClick = onOpenDownloads,
+            contentDescription = stringResource(R.string.audio_download_title),
+        ) {
+            Icon(RavenIcons.Outlined.Download, contentDescription = null, tint = colors.inkPrimary)
         }
     }
     if (ui.tracks.isNotEmpty()) {

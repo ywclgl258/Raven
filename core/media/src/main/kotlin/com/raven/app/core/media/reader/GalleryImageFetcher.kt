@@ -6,6 +6,7 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
+import com.raven.app.core.network.NoImageRedirects
 import com.raven.app.core.network.SiteErrorReporter
 import com.raven.app.core.network.SiteHttpErrorMapper
 import com.raven.app.core.network.SiteRequestTag
@@ -13,9 +14,13 @@ import com.raven.app.core.network.imageRefererForTarget
 import com.raven.app.core.network.recordSiteFailure
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.ImageUnscrambler
+import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteOriginalImage
+import com.raven.app.core.sitespi.SiteOriginalImageSource
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteRegistry
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -68,6 +73,7 @@ internal class GalleryImageFetcher(
         imageUnscrambler: ImageUnscrambler,
         preferOriginal: Boolean,
         refererHint: String?,
+        requireOriginal: Boolean = false,
     ): Pair<GalleryPage, ByteArray> {
         val (currentPage, rawBytes) = fetchRawImageBytesWithReload(
             siteId = siteId,
@@ -75,6 +81,7 @@ internal class GalleryImageFetcher(
             gallerySource = gallerySource,
             preferOriginal = preferOriginal,
             refererHint = refererHint,
+            requireOriginal = requireOriginal,
         )
 
         val finalBytes = if (unscrambler.needsUnscramble(currentPage, imageUnscrambler)) {
@@ -95,14 +102,30 @@ internal class GalleryImageFetcher(
         gallerySource: GallerySource,
         preferOriginal: Boolean,
         refererHint: String?,
+        requireOriginal: Boolean = false,
     ): Pair<GalleryPage, ByteArray> {
         var currentPage = initialPage
+        val originalSource = if (requireOriginal) gallerySource.originalImageSource else null
         suspend fun fetchAndValidate(page: GalleryPage): ByteArray {
-            val bytes = fetchImageBytes(siteId, page, gallerySource, preferOriginal, refererHint)
-            if (!ImageStructureValidator.isValidImageBytes(bytes, MAX_GALLERY_IMAGE_BYTES, requireAndroidImageDecoder)) {
-                throw SiteException.Network("图源未返回可识别的完整图片，正在尝试备用线路", siteId = siteId)
+            if (requireOriginal && page.originalImageUrl.isNullOrBlank()) {
+                throw SiteException.NotFound("原站没有提供第 ${page.index} 页的原图", siteId = siteId)
             }
-            return bytes
+            try {
+                val bytes = fetchImageBytes(siteId, page, gallerySource, preferOriginal || requireOriginal, refererHint, originalSource)
+                if (!ImageStructureValidator.isValidImageBytes(bytes, MAX_GALLERY_IMAGE_BYTES, requireAndroidImageDecoder)) {
+                    if (originalSource != null) {
+                        throw SiteException.ParseError("原站未返回可识别的完整原图", siteId = siteId)
+                    }
+                    throw SiteException.Network("图源未返回可识别的完整图片，正在尝试备用线路", siteId = siteId)
+                }
+                return bytes
+            } catch (cause: SiteException) {
+                if (originalSource == null || cause is SiteException.Cancelled) throw cause
+                throw OriginalImageDownloadFailure(cause)
+            } catch (cause: IOException) {
+                if (originalSource == null) throw cause
+                throw OriginalImageDownloadFailure(SiteHttpErrorMapper.fromThrowable(cause, siteId))
+            }
         }
 
         val rawBytes = try {
@@ -127,11 +150,23 @@ internal class GalleryImageFetcher(
         gallerySource: GallerySource,
         preferOriginal: Boolean,
         refererHint: String?,
+        originalSource: SiteOriginalImageSource?,
     ): ByteArray {
-        val targetUrl = page.originalImageUrl?.takeIf { preferOriginal && it.isNotBlank() } ?: page.imageUrl
+        val original = originalSource?.fetchOriginalImage(page, MAX_GALLERY_IMAGE_BYTES)
+        val targetUrl = when (original) {
+            is SiteOriginalImage.Bytes -> return original.bytes
+            is SiteOriginalImage.Location -> original.url
+            null -> page.originalImageUrl?.takeIf { preferOriginal && it.isNotBlank() } ?: page.imageUrl
+        }
+        val originalLocation = original is SiteOriginalImage.Location
         val parsedTarget = targetUrl.toHttpUrlOrNull()
-            ?: throw SiteException.Network("无效的图片地址：$targetUrl", siteId = siteId)
-        val referer = refererHint?.takeIf { it.isNotBlank() } ?: page.pageUrl
+            ?: throw SiteException.Network("无效的图片地址", siteId = siteId)
+        if (originalLocation && (!parsedTarget.isHttps || parsedTarget.port != 443 ||
+                parsedTarget.username.isNotEmpty() || parsedTarget.password.isNotEmpty() || parsedTarget.fragment != null)
+        ) {
+            throw SiteException.ParseError("无效的原图跳转地址", siteId = siteId)
+        }
+        val referer = if (originalLocation) page.pageUrl else refererHint?.takeIf { it.isNotBlank() } ?: page.pageUrl
 
         val reqBuilder = Request.Builder()
             .url(parsedTarget)
@@ -143,10 +178,13 @@ internal class GalleryImageFetcher(
                         url = targetUrl,
                         siteId = siteId,
                         kind = SiteRequestKind.IMAGE,
+                        followRedirects = !originalLocation,
                         allowCookies = false,
+                        sessionScope = if (originalLocation) RequestSessionScope.ISOLATED else RequestSessionScope.SITE,
                     ),
                 ),
             )
+        if (originalLocation) reqBuilder.tag(NoImageRedirects::class.java, NoImageRedirects)
         imageRefererForTarget(referer, parsedTarget)?.let { reqBuilder.header("Referer", it) }
 
         val plugin = siteRegistryProvider().get(siteId)
@@ -160,6 +198,9 @@ internal class GalleryImageFetcher(
                 error
             },
         ) { response ->
+            if (originalLocation && response.request.url != parsedTarget) {
+                throw SiteException.Network("原图地址发生了额外跳转", siteId = siteId)
+            }
             readGalleryImageResponse(response, siteId, parsedTarget.host, gallerySource.rejectCrossHostImageRedirect) {
                 ctx.ensureActive()
             }
@@ -183,3 +224,5 @@ internal class GalleryImageFetcher(
         }
     }
 }
+
+internal class OriginalImageDownloadFailure(val siteError: SiteException) : Exception(siteError.message, siteError)

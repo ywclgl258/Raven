@@ -24,12 +24,15 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 /** Reactive UI state for [ExploreScreen]. */
 data class ExploreUiState(
@@ -85,6 +88,7 @@ data class ExploreUiState(
         }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ExploreViewModel(
     siteRegistry: SiteRegistry,
     preferencesRepository: PreferencesRepository,
@@ -97,13 +101,14 @@ class ExploreViewModel(
     downloadStateRepository: DownloadStateRepository? = null,
     downloadEnqueuer: BrowseDownloadEnqueuer? = null,
     privateLibrary: PrivateLibraryAccess? = null,
+    private val sessionStore: SiteSessionStore? = null,
 ) : ViewModel() {
     private val sites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
     private val requests = ExploreFeedRequests()
     private val loader = ExploreFeedLoader(
-        viewModelScope, dispatchers, siteRegistry, sites, requests, preferencesRepository,
+        viewModelScope, dispatchers, siteRegistry, sites, requests, preferencesRepository, sessionStore,
     )
-    private val filters = ExploreFilterEditor(viewModelScope, preferencesRepository, siteRegistry, sites, requests)
+    private val filters = ExploreFilterEditor(viewModelScope, preferencesRepository, siteRegistry, requests)
     private val cards = BrowseCardController(
         viewModelScope, dispatchers.io, shelfRepository, favoriteRepository, downloadStateRepository, downloadEnqueuer,
         downloadSiteIds = combine(preferencesRepository.settings, sites.visibility) { settings, policy ->
@@ -120,32 +125,35 @@ class ExploreViewModel(
     private val loadKeyFlow = combine(preferencesRepository.settings, sites.visibility) { settings, policy ->
         val siteId = sites.resolve(settings.activeSiteId, policy)
         val filter = requests.normalize(siteRegistry.get(siteId), settings.exploreFilterFor(siteId), settings.languageFor(siteId))
-        ExploreLoadKey(siteId, filter)
+        siteId to filter
     }.distinctUntilChanged()
+        .flatMapLatest { (siteId, filter) ->
+            sessionStore.browseEpochFlow(siteRegistry.get(siteId)).map { ExploreLoadKey(siteId, filter, it) }
+        }
 
-    val uiState = ExploreFeedStateFlow(siteRegistry, sites, requests, tagDictionary)
+    val uiState = ExploreFeedStateFlow(siteRegistry, sites, requests, tagDictionary, sessionStore)
         .observe(
             preferencesRepository.settings, loadKeyFlow, loader.state, historyRepository, shelfRepository, tagDictionaryRepository,
         ).observeFeedRequests(loadKeyFlow, loader::loadIfNeeded, loader::stop)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0), ExploreUiState())
-
-    init {
-        viewModelScope.launch { filters.observeSettings() }
-    }
 
     fun selectSite(siteId: SiteId) = filters.selectSite(siteId)
     fun togglePinnedSite(siteId: SiteId) = sites.togglePinnedSite(siteId)
     fun reorderPinnedSites(siteIds: List<SiteId>) = sites.reorderPinnedSites(siteIds)
     fun setDynamicSiteSorting(enabled: Boolean) = sites.setDynamicSiteSorting(enabled)
     fun setStartupDefaultSiteId(siteId: SiteId?) = sites.setStartupDefaultSiteId(siteId)
-    fun selectSection(section: SiteSectionSpec?) = filters.selectSection(section)
-    fun selectSort(sort: FeedSort) = filters.selectSort(sort)
-    fun selectLanguage(language: ComicLanguage) = filters.selectLanguage(language)
-    fun applyAdvancedFilters(filters: AdvancedSearchFilters, language: ComicLanguage = ComicLanguage.ALL) =
-        this.filters.applyAdvancedFilters(filters, language)
-    fun resetAdvancedFilters() = filters.resetAdvancedFilters()
-    fun setDateRange(publishedFrom: String?, publishedTo: String?) = filters.setDateRange(publishedFrom, publishedTo)
-    fun clearFilters() = filters.clearFilters()
+    fun selectSection(section: SiteSectionSpec?, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectSection(siteId, section)
+    fun selectSort(sort: FeedSort, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectSort(siteId, sort)
+    fun selectLanguage(language: ComicLanguage, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectLanguage(siteId, language)
+    fun applyAdvancedFilters(
+        filters: AdvancedSearchFilters,
+        language: ComicLanguage = ComicLanguage.ALL,
+        siteId: SiteId? = uiState.value.activeSite?.id,
+    ) = this.filters.applyAdvancedFilters(siteId, filters, language)
+    fun resetAdvancedFilters(siteId: SiteId? = uiState.value.activeSite?.id) = filters.resetAdvancedFilters(siteId)
+    fun setDateRange(publishedFrom: String?, publishedTo: String?, siteId: SiteId? = uiState.value.activeSite?.id) =
+        filters.setDateRange(siteId, publishedFrom, publishedTo)
+    fun clearFilters(siteId: SiteId? = uiState.value.activeSite?.id) = filters.clearFilters(siteId)
     fun refresh() = loader.refresh()
     fun loadNextPage() = loader.loadNextPage()
 

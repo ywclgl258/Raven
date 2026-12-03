@@ -3,6 +3,7 @@ package com.raven.app.feature.browse
 import androidx.compose.runtime.Composable
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.SiteDescriptor
 
 internal class BrowseCardActions(
     val onToggleWatchLater: (MediaItem) -> Unit,
@@ -21,6 +22,8 @@ internal class BrowseCardActions(
 internal fun BrowseMediaSheet(
     media: BrowseCardActions,
     target: MediaItem?,
+    site: SiteDescriptor?,
+    navigator: BrowseNavigator,
     watchLaterKeys: Set<String>,
     onDismiss: () -> Unit,
     onOpen: (MediaItem) -> Unit,
@@ -28,6 +31,8 @@ internal fun BrowseMediaSheet(
 ) {
     MediaCardActionAndShelfHost(
         targetItem = target,
+        site = site,
+        navigator = navigator,
         watchLaterKeys = watchLaterKeys,
         shelves = media.shelves,
         selectedShelfIds = media.selectedShelfIds,

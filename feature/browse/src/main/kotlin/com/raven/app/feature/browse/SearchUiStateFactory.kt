@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
@@ -21,7 +22,7 @@ import com.raven.app.core.sitespi.SitePlugin
 internal fun buildSearchUiState(
     settings: AppSettings,
     input: SearchInputState,
-    discovery: SiteDiscoverySnapshot,
+    discovery: SiteDiscoverySnapshot?,
     single: SingleSiteResultState,
     cross: CrossSiteResultState,
     db: SearchDbContext,
@@ -31,6 +32,7 @@ internal fun buildSearchUiState(
     searchableDescriptors: List<SiteDescriptor>,
     searchableIdSet: Set<SiteId>,
     tagDictionary: TagDictionary,
+    credentialEpoch: (SiteId) -> Long,
 ): SearchUiState {
     val activeDescriptor = activePlugin?.descriptor
     val searchSource = activePlugin?.searchSource
@@ -93,7 +95,7 @@ internal fun buildSearchUiState(
     val cachedTags = db.cachedTagsByKey
     val hasDateFilter = advancedFilters.hasDateFilter
 
-    val singleAligned = single.siteId == activeSiteId
+    val singleAligned = single.siteId == activeSiteId && single.authEpoch == credentialEpoch(activeSiteId)
     val baseSingleItems = if (singleAligned) {
         val items = if (hasDateFilter) {
             single.rawItems.filter { it.matchesSearchDate(advancedFilters) }
@@ -119,9 +121,13 @@ internal fun buildSearchUiState(
     val selectedCrossIds = settings.crossSearchSiteIds
         .filter { it in searchableIdSet }
         .ifEmpty { searchableDescriptors.map { it.id } }
+    val singleCrossSource = selectedCrossIds.singleOrNull()
 
     val orderedCrossBuckets = selectedCrossIds.mapNotNull { id ->
         val rawBucket = cross.bucketsBySite[id] ?: return@mapNotNull null
+        if (rawBucket.authEpoch != credentialEpoch(id)) {
+            return@mapNotNull CrossSiteBucketState(site = rawBucket.site, status = CrossSiteStatus.ERROR)
+        }
         val items = if (hasDateFilter) {
             rawBucket.items.filter { it.matchesSearchDate(advancedFilters) }
         } else {
@@ -138,7 +144,7 @@ internal fun buildSearchUiState(
         )
     }
 
-    val hotWorks = discovery.works
+    val hotWorks = discovery?.works.orEmpty()
         .distinctBy { it.compositeKey }
         .take(SearchViewModel.MAX_HOT_WORKS_RANKING)
         .withLocalizedTags(tagDictionary, translateTags)
@@ -199,9 +205,17 @@ internal fun buildSearchUiState(
         trendingTags = rankedTags.take(SearchViewModel.MAX_TRENDING_TAGS),
         hotTagRanking = rankedTags.take(SearchViewModel.MAX_HOT_TAG_RANKING),
         hotWorksRanking = hotWorks,
-        isLoadingDiscovery = discovery.isLoading,
-        searchHistory = db.history,
-        savedSearches = db.savedSearches,
+        isLoadingDiscovery = discovery?.isLoading == true,
+        searchHistory = db.history?.takeIf { it.siteId == input.mode.historySiteId(activeSiteId) }?.entries.orEmpty(),
+        savedSearches = when (input.mode) {
+            SearchMode.SINGLE_SITE -> db.savedSearches.filter { recipe ->
+                recipe.siteIds.isEmpty() || recipe.siteIds.singleOrNull() == activeSiteId
+            }
+            SearchMode.CROSS_SITE -> db.savedSearches.filter { recipe ->
+                (recipe.siteIds.size > 1 || (singleCrossSource != null && recipe.siteIds.singleOrNull() == singleCrossSource)) &&
+                    parseSearchTagExclusions(recipe.query).query.isNotEmpty()
+            }
+        },
         singleSiteItems = filteredSingleItems,
         singleSiteIsDirectory = singleAligned && single.isDirectoryResults,
         singleSiteLoading = singleAligned && single.isLoading,

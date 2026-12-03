@@ -4,7 +4,6 @@ import java.util.Locale
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.entity.BlockedTermEntity
 import com.raven.app.core.database.entity.BrowsePositionEntity
-import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.entity.FavoriteEntity
 import com.raven.app.core.database.entity.ImageFavoriteEntity
 import com.raven.app.core.database.entity.LocalMediaMetadataEntity
@@ -27,7 +26,6 @@ import com.raven.app.core.database.entity.UpdateInboxEntity
 import com.raven.app.core.database.entity.WatchProgressEntity
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.model.BlockedTerm
-import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.ImageFavorite
 import com.raven.app.core.model.LikedMedia
@@ -479,62 +477,6 @@ fun SearchHistoryEntity.toDomain(): SearchHistoryEntry = SearchHistoryEntry(
     query = query,
     scope = scope,
     searchedAt = searchedAt,
-)
-
-fun DownloadItem.toEntity(): DownloadItemEntity = DownloadItemEntity(
-    id = id,
-    siteId = siteId.value,
-    mediaId = mediaId,
-    url = url,
-    title = title,
-    coverUrl = coverUrl,
-    kind = kind,
-    status = status,
-    quality = quality,
-    groupName = groupName,
-    progressFraction = progressFraction.coerceIn(0f, 1f),
-    completedUnits = completedUnits.coerceAtLeast(0),
-    totalUnits = totalUnits.coerceAtLeast(0),
-    downloadedBytes = downloadedBytes.coerceAtLeast(0L),
-    totalBytes = totalBytes?.coerceAtLeast(0L),
-    selectedPages = selectedPages,
-    errorCategory = errorCategory,
-    errorMessage = errorMessage,
-    retryAtEpochMs = retryAtEpochMs,
-    priority = priority,
-    storageLocation = storageLocation,
-    localPath = localPath,
-    createdAt = createdAt,
-    updatedAt = updatedAt,
-    pinnedKeep = pinnedKeep,
-)
-
-fun DownloadItemEntity.toDomain(): DownloadItem = DownloadItem(
-    id = id,
-    siteId = SiteId(siteId),
-    mediaId = mediaId,
-    url = url,
-    title = title,
-    coverUrl = coverUrl,
-    kind = kind,
-    status = status,
-    quality = quality,
-    groupName = groupName,
-    progressFraction = progressFraction,
-    completedUnits = completedUnits,
-    totalUnits = totalUnits,
-    downloadedBytes = downloadedBytes,
-    totalBytes = totalBytes,
-    selectedPages = selectedPages,
-    errorCategory = errorCategory,
-    errorMessage = errorMessage,
-    retryAtEpochMs = retryAtEpochMs,
-    priority = priority,
-    storageLocation = storageLocation,
-    localPath = localPath,
-    createdAt = createdAt,
-    updatedAt = updatedAt,
-    pinnedKeep = pinnedKeep,
 )
 
 fun PlaybackPreferences.sanitized(): PlaybackPreferences = copy(

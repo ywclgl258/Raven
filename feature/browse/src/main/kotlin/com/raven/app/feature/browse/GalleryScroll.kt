@@ -69,22 +69,20 @@ internal fun ObserveGalleryFeed(
             }
     }
 
-    // Browse position persistence.
-    // Masonry uses `primaryItems` as its only media items, but the grid is offset by the resume
-    // card, the continue-reading shelf and the restored-anchor banner which are all full-span items.
-    // Reading the visible item key keeps the saved anchor aligned with the actual work.
+    val mediaPrefix = "${activeSite.id.value}:"
     val current by rememberUpdatedState(uiState)
+    val savePosition by rememberUpdatedState(actions.onSaveBrowsePosition)
     LaunchedEffect(gridState, activeSite.id, uiState.comicLanguage) {
         snapshotFlow {
             gridState.layoutInfo.visibleItemsInfo
-                .firstNotNullOfOrNull { info -> (info.key as? String)?.takeIf { it.isNotEmpty() } }
+                .firstNotNullOfOrNull { info -> (info.key as? String)?.takeIf { it.startsWith(mediaPrefix) } }
         }
             .distinctUntilChanged()
             .collect { itemKey ->
                 if (itemKey == null || restoring.value) return@collect
                 if (current.restoredPosition != null && current.currentPage <= 1) return@collect
                 val anchor = current.primaryItems.firstOrNull { it.compositeKey == itemKey } ?: return@collect
-                actions.onSaveBrowsePosition(anchor.id, current.currentPage, "")
+                savePosition(anchor.id, current.currentPage, "")
             }
     }
 }

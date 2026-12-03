@@ -1,4 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="player_dlna_cleartext_notice">DLNA casts use unencrypted HTTP. Other devices on the local network may be able to see the video.</string>
+    <string name="audio_download_title">Save audio</string>
+    <string name="audio_download_choose_track">Choose a track, then select a folder.</string>
+    <string name="audio_download_track">Audio track</string>
+    <string name="audio_download_no_tracks">This work has no audio files available to save.</string>
+    <string name="audio_download_saving">Saving audio…</string>
+    <string name="audio_download_cancel">Cancel save</string>
+    <string name="audio_download_saved">Audio saved.</string>
+    <string name="audio_download_source_unavailable">This audio file is no longer available from the site.</string>
+    <string name="audio_download_failed">Could not save the audio. Choose a track to try again.</string>
+    <string name="audio_download_cancelled">Audio save cancelled.</string>
+    <string name="audio_download_picker_unavailable">The Android folder picker is unavailable.</string>
+    <string name="player_video_download_title">Download video</string>
+    <string name="player_video_download_already_offline">This video is available offline. You can download another quality.</string>
+    <string name="player_video_download_choose_quality">Choose a video quality to download</string>
+    <string name="player_video_download_group">Download group (optional)</string>
+    <string name="player_video_download_preferred_quality">Download at preferred quality</string>
+    <string name="player_video_download_default_quality">Default quality</string>
+    <string name="player_video_download_site_files">Site file downloads</string>
+    <string name="player_video_download_playback_streams">Offline playback streams</string>
+    <string name="player_video_download_unavailable">Download source unavailable</string>
 </resources>

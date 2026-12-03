@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.playback.PlayerEngineState
@@ -8,7 +9,10 @@ import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.media.playback.VideoLoopRange
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadStatus
+import com.raven.app.core.model.LikedTagWeight
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.VideoDetail
 
 /**
  * Pure UI-state assembly extracted from [PlayerViewModel]: merges the player engine snapshot,
@@ -193,4 +197,30 @@ internal fun buildPlayerUiState(
         externalPlayers = detail?.externalPlayers.orEmpty(),
         queue = activeQueue,
     )
+}
+
+/** Ranks related videos using cached tags and the viewer's liked-tag weights. */
+private fun rankPlayerRelatedVideos(
+    detail: VideoDetail?,
+    title: String,
+    authors: List<AuthorRef>,
+    cachedTagsByKey: Map<String, List<TagRef>>,
+    likedTagWeights: List<LikedTagWeight>,
+): List<MediaItem> {
+    if (detail == null) return emptyList()
+    return if (detail.related.size > 1) {
+        LikeRecommendationEngine.rankSimilarWorks(
+            sourceTitle = title,
+            sourceAuthors = authors.map { it.name },
+            sourceTags = detail.tags + detail.characters + detail.categories + detail.item.tags,
+            sourceCompositeKey = detail.item.compositeKey,
+            sourceMediaId = detail.item.id,
+            candidates = detail.related,
+            cachedTagsByKey = cachedTagsByKey,
+            likedTagWeights = likedTagWeights,
+            limit = 20,
+        )
+    } else {
+        detail.related
+    }
 }

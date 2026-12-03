@@ -804,6 +804,31 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun bareDownloadPrefersSiteFileAndExplicitPlaybackKeepsItsMethod() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val streams = sampleStreams("download")
+        val native = streams.first().copy(url = "https://cdn.example/file?download=true", isSiteDownload = true)
+        val (registry, _) = buildRegistry(r34vDetailHandler = {
+            VideoDetail(
+                item = sampleVideoItem(id = "download"),
+                streams = streams,
+                downloadStreams = listOf(streams[1], native),
+            )
+        })
+        val vm = harness.createViewModel(
+            registry,
+            initialArgs = PlayerLaunchArgs(SiteId.R34V, "download", "https://r34v.example/video/download"),
+        )
+        advanceUntilIdle()
+
+        vm.enqueueDownload()
+        vm.enqueueDownload(streams.last())
+        advanceUntilIdle()
+
+        assertEquals(listOf(native, streams.last()), harness.offlinePort.enqueuedVideos.map { it.second })
+    }
+
+    @Test
     fun foregroundTickerPollsOnlyWhileActiveAndStopsImmediatelyWhenCancelled() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val (registry, _) = buildRegistry()

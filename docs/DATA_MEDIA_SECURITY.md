@@ -29,7 +29,7 @@ flowchart LR
 ### 1.1 `RavenDatabase` 与全部 27 张表结构
 
 - **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/RavenDatabase.kt`
-- `raven.db` 使用 Room **Schema v12**，`build()` 注册从 v1 到 v12 的逐版确定性迁移（`MIGRATION_1_2` .. `MIGRATION_11_12`）。
+- `raven.db` 使用 Room **Schema v13**，`build()` 注册从 v1 到 v13 的逐版确定性迁移（`MIGRATION_1_2` .. `MIGRATION_12_13`）。
 - **建库种子回调**：`watchLaterSeedCallback` 在 `onCreate` 时安装全部 14 张源表的 FTS4 触发器，并通过 `INSERT OR IGNORE` 预置内置系统片单 `id = "watch-later"`（`Shelf.WATCH_LATER_ID`，名称 `"稍后看"`，`is_system = 1`）。该片单受业务层保护，禁止重命名或删除。
 
 | # | 表名 (`tableName`) | Entity 类 | 主键 (PK) | 外键 (FK) | 索引 (Indices) | 容量上限 / 语义备注 |
@@ -48,7 +48,7 @@ flowchart LR
 | 12 | `update_inbox` | `UpdateInboxEntity` | `id` | 无 | `(is_read ASC, discovered_at DESC)`, `(source_kind, source_id)`, `(site_id ASC, discovered_at DESC)` | 订阅与保存搜索更新通知；覆盖写入时保留已读态 `is_read = true` |
 | 13 | `blocked_terms` | `BlockedTermEntity` | `(site_id, term)` | 无 | `(site_id)` | 保留旧版记录，供备份导出与恢复 |
 | 14 | `search_history` | `SearchHistoryEntity` | `(site_id, query, scope)` | 无 | `(site_id ASC, searched_at DESC)` | 每站点上限 **30** 条 (`SearchHistoryDao.MAX_PER_SITE`) |
-| 15 | `download_items` | `DownloadItemEntity` | `id` | 无 | `(status ASC, priority DESC, updated_at DESC)`, `(site_id, media_id)` | 视频与图集统一下载队列投影表；含 `pinned_keep` 保留保护标志 |
+| 15 | `download_items` | `DownloadItemEntity` | `id` | 无 | `(status ASC, priority DESC, updated_at DESC)`, `(site_id, media_id)` | 视频与图集统一下载队列投影表，包含 `pinned_keep` 保留保护标志和视频下载来源 |
 | 16 | `playback_preferences` | `PlaybackPreferencesEntity` | `site_id` | 无 | 无 | 2 级覆盖：`site_id = "*"` 为全局默认，具体 `siteId` 为按站覆盖 |
 | 17 | `reader_preferences` | `ReaderPreferencesEntity` | `(site_id, media_id)` | 无 | `(site_id)` | 3 级覆盖：`("*", "")` 全局 → `("<site>", "")` 按站 → `("<site>", "<mediaId>")` 按本；含色彩滤镜/自动裁边/自动滚动速度/跨页偏移与校正/宽图单页/点击区预设 `tap_zone_preset`/条漫间距 `strip_page_gap_dp`/智能边缘融合色 `smart_edge_background`/自动条漫识别 `auto_webtoon_detect` |
 | 18 | `browse_positions` | `BrowsePositionEntity` | `position_key` | 无 | `(updated_at DESC)` | 全局上限 **32** 条，跨进程恢复列表浏览锚点 |
@@ -159,9 +159,9 @@ flowchart LR
 | D1 | `site_language_<siteId>` | `String`（动态前缀） | 键缺失 = `ALL` | 是（经 `siteLanguages` 字段） | 按站点语言偏好；设为 `ALL` 时移除该键 |
 | D2 | `site_explore_filter_<siteId>` | `String`（JSON，动态前缀） | 键缺失 = 空筛选 | 否 | 按站点保存 `ExploreFilterState`；无痕态仅保内存、为空时移除 |
 
-### 1.4 当前 Schema v12 与迁移链
+### 1.4 当前 Schema v13 与迁移链
 
-`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `12.json`）。
+`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `13.json`）。
 
 | 迁移 | 数据变化 |
 |---|---|
@@ -176,6 +176,7 @@ flowchart LR
 | 9 → 10 | 为 `smart_shelves` 增 `filter_json`、`time_bookmarks` 增 `end_position_ms`、`reader_preferences` 增自动滚动与跨页列、`shelves` 增 `is_hidden`、`series_follows` 增 `auto_download`、`download_items` 增 `pinned_keep`；创建 `local_media_metadata` 并挂载 FTS 触发器。 |
 | 10 → 11 | 为 `tag_subscriptions`（`last_checked_at`, `avg_update_interval_ms`, `next_check_after_ms`）与 `series_follows`（`avg_update_interval_ms`, `next_check_after_ms`）增加智能周期预测列；为 `reader_preferences` 增加 `spread_page_shift`、`tap_zone_preset`、`strip_page_gap_dp`、`smart_edge_background`、`auto_webtoon_detect`；创建 `series_skip_rules`；重建 `library_search_fts`（增加 `notindexed=sync_key` 并修正 `image_favorites` 1-based 页码索引）。 |
 | 11 → 12 | 保存搜索改为逐站记录首次成功。旧版多站搜索从收件箱及已忽略记录识别曾成功的站点，其余站点首次返回时静默建立基线。重建观看进度的搜索索引和触发器以识别音声音轨。 |
+| 12 → 13 | 为 `download_items` 增加可空的 `is_site_download`。视频下载写入原站文件或播放流的选择。旧条目保留原有数据，来源仍可空。 |
 
 后续表结构变更必须延续显式迁移，不得回退到破坏性重建：
 

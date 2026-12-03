@@ -226,6 +226,7 @@ class Asmr100SitePlugin(
                 sections = sections,
                 primaryFeedPage = latestPage,
                 fromCache = latestPage.fromCache,
+                primaryFeedRequest = latestRequest,
             )
         }
 
@@ -369,12 +370,7 @@ class Asmr100SitePlugin(
         }
 
         override suspend fun refreshStreams(url: String): List<VideoStream> {
-            val workId = extractWorkId(url)
-                ?: throw SiteException.ParseError("无法识别音声作品地址：$url", siteId = SITE_ID)
-            val numericId = resolveNumericWorkId(workId)
-                ?: throw SiteException.ParseError("未找到音声作品 $workId", siteId = SITE_ID)
-            val tracksNodes = parseJsonNodes(getApiJson("$API_BASE/api/tracks/$numericId?v=2"))
-            val summary = Asmr100Parsers.parseTrackTree(tracksNodes)
+            val summary = refreshTrackSummary(url)
             if (summary.streams.isEmpty()) {
                 throw SiteException.ParseError("作品没有可播放的音轨", siteId = SITE_ID)
             }
@@ -382,13 +378,17 @@ class Asmr100SitePlugin(
         }
 
         override suspend fun refreshDownloadStreams(url: String): List<VideoStream> {
+            val summary = refreshTrackSummary(url)
+            return (summary.downloadStreams + summary.streams).distinctBy { it.url }
+        }
+
+        private suspend fun refreshTrackSummary(url: String): Asmr100TrackSummary {
             val workId = extractWorkId(url)
                 ?: throw SiteException.ParseError("无法识别音声作品地址：$url", siteId = SITE_ID)
             val numericId = resolveNumericWorkId(workId)
                 ?: throw SiteException.ParseError("未找到音声作品 $workId", siteId = SITE_ID)
             val tracksNodes = parseJsonNodes(getApiJson("$API_BASE/api/tracks/$numericId?v=2"))
-            val summary = Asmr100Parsers.parseTrackTree(tracksNodes)
-            return (summary.downloadStreams + summary.streams).distinctBy { it.url }
+            return Asmr100Parsers.parseTrackTree(tracksNodes)
         }
     }
 

@@ -391,7 +391,6 @@ class MissavSitePlugin(
             displayName = "MissAV",
             shortName = "MissAV",
             primaryKind = MediaKind.VIDEO,
-            supportedKinds = setOf(MediaKind.VIDEO),
             defaultHost = "missav.ws",
             mirrorHosts = listOf("missav.media"),
             capabilities = setOf(
@@ -429,6 +428,7 @@ class MissavSitePlugin(
                 mediaReferer = "$BASE_URL/",
                 mediaDomains = setOf("mrstcdn.store", "surrit.com"),
             ),
+            featuredSectionIds = listOf("new", "today-hot", "genres", "actresses", "makers"),
         )
 
         fun resolveFeedUrl(request: FeedRequest, baseUrl: String = BASE_URL): String {

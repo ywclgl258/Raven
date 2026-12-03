@@ -101,7 +101,11 @@ internal fun ShelfPreparationActions(
         }
 
         RavenPrimaryButton(
-            text = if (summary.missingItems.isEmpty()) "全部已覆盖" else "下载缺失 (${summary.missingItems.size})",
+            text = when {
+                summary.missingItems.isNotEmpty() -> "下载缺失 (${summary.missingItems.size})"
+                summary.fileOnlyAudioCount > 0 -> "暂无可批量下载的作品"
+                else -> "全部已覆盖"
+            },
             onClick = onEnqueueMissing,
             modifier = Modifier
                 .weight(1f)
@@ -162,6 +166,15 @@ internal fun ShelfOfflinePreparationSheet(
                     icon = RavenIcons.Outlined.RadioButtonUnchecked,
                     iconTint = colors.inkSecondary,
                 )
+                if (summary.fileOnlyAudioCount > 0) {
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedRow(
+                        title = "在作品页保存音轨",
+                        subtitle = "音轨保存为文件，不进入离线下载队列",
+                        value = "${summary.fileOnlyAudioCount} 项",
+                        icon = RavenIcons.Outlined.Download,
+                    )
+                }
             }
 
             ShelfEnqueueProgress(batchProgress)

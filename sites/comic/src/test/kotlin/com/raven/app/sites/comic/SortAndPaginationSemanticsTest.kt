@@ -171,6 +171,10 @@ class SortAndPaginationSemanticsTest {
             listOf(FeedSort.POPULAR),
             plugin.feedSource.supportedSorts(FeedRequest(siteId = SiteId.HIPMH, section = "weekly")),
         )
+        assertFalse(plugin.descriptor.sections.any { it.id == "weekly" })
+        val legacyWeekly = plugin.feedSource.loadFeed(FeedRequest(siteId = SiteId.HIPMH, section = "weekly"))
+        assertEquals(popularUrl, http.recordedRequests.last().url)
+        assertEquals("人氣", legacyWeekly.title)
         assertEquals(
             listOf(FeedSort.NEWEST),
             plugin.feedSource.supportedSorts(FeedRequest(siteId = SiteId.HIPMH, section = "new")),

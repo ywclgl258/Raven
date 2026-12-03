@@ -10,6 +10,7 @@ internal enum class AudioWorkSheet {
     SleepTimer,
     Speed,
     ShelfPicker,
+    Downloads,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -18,6 +19,8 @@ internal fun AudioWorkSheetHost(
     activeSheet: AudioWorkSheet?,
     ui: AudioWorkUiState,
     viewModel: AudioWorkViewModel,
+    downloadTracks: List<AudioDownloadTrack>,
+    onChooseDownloadTrack: (AudioDownloadTrack) -> Unit,
     onDismiss: () -> Unit,
 ) {
     when (activeSheet) {
@@ -65,6 +68,13 @@ internal fun AudioWorkSheetHost(
             },
             onToggleShelf = viewModel::setShelfMembership,
             onCreateShelf = viewModel::createShelfAndAdd,
+            onDismiss = onDismiss,
+        )
+
+        AudioWorkSheet.Downloads -> AudioWorkDownloadSheet(
+            tracks = downloadTracks,
+            downloads = viewModel.downloads,
+            onChooseTrack = onChooseDownloadTrack,
             onDismiss = onDismiss,
         )
     }

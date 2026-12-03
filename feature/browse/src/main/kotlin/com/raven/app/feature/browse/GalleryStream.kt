@@ -10,8 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
-import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
+import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.SiteDescriptor
 
 @Composable
@@ -26,6 +26,7 @@ internal fun GalleryStream(
     aspectRatioCache: MutableMap<String, Float>,
     chrome: GalleryChromeState,
     onRestore: (BrowsePosition, Int) -> Unit,
+    sections: List<FeedSection>,
 ) {
     RavenPullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
@@ -39,35 +40,11 @@ internal fun GalleryStream(
             modifier = Modifier.fillMaxSize(),
             label = "galleryHomeStageCrossfade",
         ) { stage ->
-            when (stage) {
-                HomeStreamStage.AUTH_GATE -> {
-                    BrowseFeedStateFrame(chrome.reservedHeight) {
-                        BrowseAuthGateCard(
-                            site = activeSite,
-                            detailMessage = uiState.errorMessage,
-                            onOpenAccount = { navigator.openSiteAccount(activeSite.id) },
-                            onRefreshStatus = actions.onRefresh,
-                        )
-                    }
-                }
-                HomeStreamStage.LOADING -> {
-                    BrowseFeedStateFrame(chrome.reservedHeight) {
-                        GalleryMasonrySkeleton()
-                    }
-                }
-                HomeStreamStage.ERROR -> {
-                    BrowseFeedStateFrame(chrome.reservedHeight) {
-                        HomeFeedError(uiState, activeSite, navigator, actions.onRefresh)
-                    }
-                }
-                HomeStreamStage.EMPTY -> {
-                    GalleryEmptyState(actions, uiState, chrome)
-                }
-                HomeStreamStage.CONTENT -> {
-                    GalleryFeedGrid(
-                        actions, uiState, navigator, gridState, showSiteSwitchCard, aspectRatioCache, chrome, onRestore,
-                    )
-                }
+            HomeChannelStage(stage, uiState, activeSite, navigator, actions.onRefresh, Modifier.padding(top = chrome.reservedHeight)) {
+                GalleryFeedGrid(
+                    actions, uiState, activeSite.id, navigator, gridState, showSiteSwitchCard,
+                    aspectRatioCache, chrome, onRestore, sections,
+                )
             }
         }
         BrowseRefreshFeedback(
@@ -81,24 +58,4 @@ internal fun GalleryStream(
 @Composable
 internal fun BrowseFeedStateFrame(top: Dp, content: @Composable () -> Unit) {
     Box(modifier = Modifier.fillMaxSize().padding(top = top)) { content() }
-}
-
-@Composable
-internal fun GalleryEmptyState(
-    actions: HomeFeedActions,
-    uiState: HomeUiState,
-    chrome: GalleryChromeState,
-) {
-    BrowseFeedStateFrame(chrome.reservedHeight) {
-        RavenEmptyState(
-            title = "暂无作品",
-            message = if (uiState.supportsLanguageFilter) {
-                "当前语言下暂无内容，可切换语言或下拉刷新。"
-            } else {
-                "下拉可重新刷新。"
-            },
-            actionLabel = "重新加载",
-            onActionClick = actions.onRefresh,
-        )
-    }
 }

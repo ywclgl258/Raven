@@ -110,6 +110,7 @@ class RouvideoSitePlugin(
                 sections = sections,
                 primaryFeedPage = primaryPage,
                 fromCache = primaryPage.fromCache,
+                primaryFeedRequest = homeRequest,
             )
         }
 
@@ -327,7 +328,6 @@ class RouvideoSitePlugin(
             displayName = "rou.video",
             shortName = "rou.video",
             primaryKind = MediaKind.VIDEO,
-            supportedKinds = setOf(MediaKind.VIDEO),
             defaultHost = "rou.video",
             capabilities = setOf(
                 SiteCapability.FEED,

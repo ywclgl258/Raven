@@ -11,6 +11,8 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.directorySections
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,17 +30,13 @@ class SiteDirectoryViewModel(
     private val preferencesRepository: PreferencesRepository,
     private val dispatchers: AppDispatchers,
     private val tagDictionary: TagDictionary = TagDictionary.default,
+    sessionStore: SiteSessionStore? = null,
 ) : ViewModel() {
 
     val siteId: SiteId? = runCatching { SiteId.of(route.siteId) }.getOrNull()
     val plugin: SitePlugin? = siteId?.let(siteRegistry::get)
 
-    private val availableSections: List<SiteSectionSpec> = buildList {
-        plugin?.directorySource?.directorySections()?.let(::addAll)
-        if (isEmpty()) {
-            plugin?.descriptor?.sections?.filter { it.isDirectory }?.let(::addAll)
-        }
-    }
+    private val availableSections: List<SiteSectionSpec> = plugin?.directorySections().orEmpty()
 
     private val activeSection = MutableStateFlow(
         route.section.ifBlank { availableSections.firstOrNull()?.id.orEmpty() },
@@ -72,7 +70,7 @@ class SiteDirectoryViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
         initialValue = SiteDirectoryUiState(
             site = plugin?.descriptor,
             activeSection = activeSection.value,
@@ -85,11 +83,11 @@ class SiteDirectoryViewModel(
         val targetSiteId = siteId
         val initialSection = activeSection.value.trim()
         if (targetSiteId != null && initialSection.isNotEmpty()) {
-            viewModelScope.launch {
-                preferencesRepository.recordSectionOpen(targetSiteId, initialSection)
-            }
+            viewModelScope.launch { preferencesRepository.recordSectionOpen(targetSiteId, initialSection) }
         }
-        triggerLoad(section = activeSection.value, remoteQuery = null, isRefresh = false)
+        viewModelScope.launch {
+            sessionStore.browseEpochFlow(plugin).collect { triggerLoad(activeSection.value, requestedQuery, isRefresh = false) }
+        }
     }
 
     fun selectSection(sectionId: String) {
@@ -198,7 +196,8 @@ class SiteDirectoryViewModel(
             }
 
             try {
-                if (targetPlugin.authProvider.requiresAuthGate) {
+                val needsAuth = targetPlugin.authProvider.requiresAuthGate || availableSections.any { it.id == section && it.requiresAuth }
+                if (needsAuth) {
                     val auth = withContext(dispatchers.io) { targetPlugin.authProvider.currentAuthState() }
                     if (generation != requestGeneration) return@launch
                     if (!auth.isAuthenticated) {

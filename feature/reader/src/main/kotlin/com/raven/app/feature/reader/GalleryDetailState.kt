@@ -10,6 +10,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.workId
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
@@ -23,6 +24,9 @@ data class DownloadSheetState(
     val parsedPages: List<Int> = emptyList(),
     val validationError: String? = null,
     val isSubmitting: Boolean = false,
+    val preferOriginal: Boolean? = null,
+    val qualityLocked: Boolean = false,
+    val submitError: String? = null,
 )
 
 /**
@@ -98,6 +102,9 @@ data class GalleryDetailUiState(
     val snackbarMessage: String? = null,
     val offlineOnly: Boolean = false,
 ) {
+    val supportsOriginalDownloads: Boolean
+        get() = siteDescriptor?.hasCapability(SiteCapability.ORIGINAL_IMAGES) == true
+
     val hasResumeProgress: Boolean
         get() = resumeTarget?.completed == false
 

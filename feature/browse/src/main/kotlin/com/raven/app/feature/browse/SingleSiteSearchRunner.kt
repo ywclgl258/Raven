@@ -4,12 +4,11 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.SearchQueryTerms
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
-import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -30,6 +29,7 @@ internal class SingleSiteSearchRunner(
     private val dispatchers: AppDispatchers,
     private val siteRegistry: SiteRegistry,
     private val currentGeneration: () -> Long,
+    private val sessionStore: SiteSessionStore? = null,
 ) {
     private val _state = MutableStateFlow(SingleSiteResultState())
     val state: StateFlow<SingleSiteResultState> = _state.asStateFlow()
@@ -39,7 +39,10 @@ internal class SingleSiteSearchRunner(
     private var activeSubmittedRequest: FeedRequest? = null
     private var activeGeneration: Long = 0L
 
-    fun current(): SingleSiteResultState = _state.value
+    fun current(): SingleSiteResultState = _state.value.let { snapshot ->
+        val plugin = snapshot.siteId?.let(siteRegistry::get)
+        snapshot.takeIf { it.authEpoch == sessionStore.browseEpoch(plugin) } ?: SingleSiteResultState(siteId = snapshot.siteId)
+    }
 
     fun cancel() {
         searchJob?.cancel()
@@ -63,11 +66,12 @@ internal class SingleSiteSearchRunner(
         val baseRequest = activeSubmittedRequest ?: return
         val filters = baseRequest.advancedFilters
         val runGeneration = activeGeneration
-        if (runGeneration != currentGeneration()) return
+        val epoch = snap.authEpoch
+        if (!isCurrent(plugin, runGeneration, epoch)) return
 
         paginateJob?.cancel()
         paginateJob = scope.launch {
-            if (runGeneration != currentGeneration()) return@launch
+            if (!isCurrent(plugin, runGeneration, epoch)) return@launch
             _state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
             var currentRaw = snap.rawItems
             var currentPageNum = snap.currentPage
@@ -78,11 +82,13 @@ internal class SingleSiteSearchRunner(
 
             try {
                 while (true) {
-                    if (runGeneration != currentGeneration()) return@launch
+                    if (!isCurrent(plugin, runGeneration, epoch)) return@launch
                     val pageToLoad = nextPage ?: (currentPageNum + 1)
                     val request = baseRequest.copy(page = pageToLoad, cursor = nextCursor)
-                    val page = withContext(dispatchers.io) { searchSource.search(request) }
-                    if (runGeneration != currentGeneration()) return@launch
+                    val page = withContext(dispatchers.io) {
+                        sessionStore.searchAtEpoch(plugin, epoch, searchSource, request)
+                    } ?: return@launch
+                    if (!isCurrent(plugin, runGeneration, epoch)) return@launch
                     val merged = mergeUniqueMediaItems(currentRaw, page.items)
                     val progressed = merged.size > currentRaw.size ||
                         (page.nextCursor != null && page.nextCursor != nextCursor)
@@ -102,7 +108,7 @@ internal class SingleSiteSearchRunner(
 
                     ensureActive()
                     _state.update { cur ->
-                        if (cur.siteId != siteId || runGeneration != currentGeneration()) return@update cur
+                        if (!isCurrent(plugin, runGeneration, epoch) || cur.siteId != siteId) return@update cur
                         cur.copy(
                             isLoadingMore = false,
                             paginationErrorMessage = null,
@@ -118,7 +124,7 @@ internal class SingleSiteSearchRunner(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
-                if (runGeneration != currentGeneration()) return@launch
+                if (!isCurrent(plugin, runGeneration, epoch)) return@launch
                 _state.update { cur ->
                     if (cur.siteId != siteId) return@update cur
                     cur.copy(
@@ -147,45 +153,33 @@ internal class SingleSiteSearchRunner(
         searchJob?.cancel()
         paginateJob?.cancel()
         activeGeneration = generation
+        activeSubmittedRequest = null
+        val plugin = siteRegistry.get(targetSiteId)
+        val epoch = sessionStore.browseEpoch(plugin)
+        val initial = SingleSiteResultState(siteId = targetSiteId, authEpoch = epoch, hasSearched = true)
         searchJob = scope.launch {
-            if (generation != currentGeneration()) return@launch
-            val plugin = siteRegistry.get(targetSiteId)
+            if (!isCurrent(plugin, generation, epoch)) return@launch
             val searchSource = plugin?.searchSource
             if (plugin == null || searchSource == null) {
-                _state.value = SingleSiteResultState(
-                    siteId = targetSiteId,
-                    isLoading = false,
-                    hasSearched = true,
-                    errorMessage = "当前站点暂不支持搜索功能",
-                )
+                _state.value = initial.copy(errorMessage = "当前站点暂不支持搜索功能")
                 return@launch
             }
 
-            _state.value = SingleSiteResultState(
-                siteId = targetSiteId,
-                isLoading = true,
-                hasSearched = true,
-            )
+            _state.value = initial.copy(isLoading = true)
 
             try {
                 val baseRequest = buildSingleSiteRequest(plugin, searchSource, terms, inputSnapshot, siteLanguage)
                 if (baseRequest.query == null && baseRequest.advancedFilters.isEmpty) {
-                    activeSubmittedRequest = null
-                    _state.value = SingleSiteResultState(siteId = targetSiteId)
+                    _state.value = initial.copy(hasSearched = false)
                     return@launch
                 }
                 activeSubmittedRequest = baseRequest
 
                 if (plugin.authProvider.requiresAuthGate) {
                     val auth = withContext(dispatchers.io) { plugin.authProvider.currentAuthState() }
-                    if (generation != currentGeneration()) return@launch
+                    if (!isCurrent(plugin, generation, epoch)) return@launch
                     if (!auth.isAuthenticated) {
-                        _state.value = SingleSiteResultState(
-                            siteId = targetSiteId,
-                            isLoading = false,
-                            hasSearched = true,
-                            authRequired = true,
-                        )
+                        _state.value = initial.copy(authRequired = true)
                         return@launch
                     }
                 }
@@ -201,8 +195,10 @@ internal class SingleSiteSearchRunner(
                 while (true) {
                     val pageToLoad = nextPageNum ?: (currentPageNum + 1)
                     val request = baseRequest.copy(page = pageToLoad, cursor = nextCursor)
-                    val page = withContext(dispatchers.io) { searchSource.search(request) }
-                    if (generation != currentGeneration()) return@launch
+                    val page = withContext(dispatchers.io) {
+                        sessionStore.searchAtEpoch(plugin, epoch, searchSource, request)
+                    } ?: return@launch
+                    if (!isCurrent(plugin, generation, epoch)) return@launch
 
                     val merged = mergeUniqueMediaItems(currentRaw, page.items)
                     val progressed = currentRaw.isEmpty() ||
@@ -227,11 +223,8 @@ internal class SingleSiteSearchRunner(
                 }
 
                 ensureActive()
-                if (generation != currentGeneration()) return@launch
-                _state.value = SingleSiteResultState(
-                    siteId = targetSiteId,
-                    isLoading = false,
-                    hasSearched = true,
+                if (!isCurrent(plugin, generation, epoch)) return@launch
+                _state.value = initial.copy(
                     rawItems = currentRaw,
                     fetchedSort = baseRequest.sort,
                     isDirectoryResults = isDir,
@@ -243,11 +236,8 @@ internal class SingleSiteSearchRunner(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
-                if (generation != currentGeneration()) return@launch
-                _state.value = SingleSiteResultState(
-                    siteId = targetSiteId,
-                    isLoading = false,
-                    hasSearched = true,
+                if (!isCurrent(plugin, generation, epoch)) return@launch
+                _state.value = initial.copy(
                     authRequired = error.isAuthError(),
                     errorMessage = error.toBrowseErrorMessage(),
                 )
@@ -255,33 +245,6 @@ internal class SingleSiteSearchRunner(
         }
     }
 
-    private fun buildSingleSiteRequest(
-        plugin: SitePlugin,
-        searchSource: SearchSource,
-        terms: SearchQueryTerms,
-        inputSnapshot: SearchInputState,
-        siteLanguage: ComicLanguage,
-    ): FeedRequest {
-        val effectiveScope = searchSource.resolveSearchScope(inputSnapshot.scope)
-        val effectiveLanguage = requestLanguage(plugin, inputSnapshot, siteLanguage)
-        val nativeSorts = SearchViewModel.resolveNativeSearchSorts(plugin, effectiveScope)
-        val requestedSort = if (inputSnapshot.sort == FeedSort.DEFAULT) nativeSorts.first() else inputSnapshot.sort
-        val effectiveSort = SearchViewModel.resolveCompatibleServerSort(nativeSorts, requestedSort)
-        val supportsExcludeTags = searchSource.supportsExcludeTags(effectiveScope)
-        val filters = inputSnapshot.advancedFilters.withExcludeTagSupport(supportsExcludeTags)
-        val effectiveFilters = if (supportsExcludeTags && terms.excludeTags.isNotEmpty()) {
-            filters.copy(excludeTags = (filters.excludeTags + terms.excludeTags).distinct())
-        } else {
-            filters
-        }
-        return FeedRequest(
-            siteId = plugin.id,
-            category = effectiveFilters.category?.takeIf { it.isNotBlank() },
-            sort = effectiveSort,
-            language = effectiveLanguage,
-            query = terms.query.ifBlank { null },
-            scope = effectiveScope,
-            advancedFilters = effectiveFilters,
-        )
-    }
+    private fun isCurrent(plugin: SitePlugin?, generation: Long, epoch: Long): Boolean =
+        generation == currentGeneration() && epoch == sessionStore.browseEpoch(plugin)
 }

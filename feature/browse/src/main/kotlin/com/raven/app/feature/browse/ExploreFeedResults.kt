@@ -187,6 +187,7 @@ internal fun ExploreAuthGate(
     BrowseFeedStateFrame(chrome.topChromeReservedHeightDp) {
         BrowseAuthGateCard(
             site = site,
+            channelTitle = uiState.requestedSectionSpec?.title,
             detailMessage = uiState.errorMessage,
             onOpenAccount = { navigator.openSiteAccount(site.id) },
             onRefreshStatus = feed.onRefresh,

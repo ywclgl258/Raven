@@ -5,7 +5,6 @@ import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.SearchHistoryEntry
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
@@ -19,6 +18,11 @@ import com.raven.app.core.sitespi.SitePlugin
 enum class SearchMode {
     SINGLE_SITE,
     CROSS_SITE,
+}
+
+internal fun SearchMode.historySiteId(activeSiteId: SiteId?): SiteId? = when (this) {
+    SearchMode.SINGLE_SITE -> activeSiteId?.takeUnless { it.isGlobal }
+    SearchMode.CROSS_SITE -> SiteId.GLOBAL
 }
 
 enum class CrossSiteStatus {
@@ -52,6 +56,7 @@ internal data class SearchInputState(
 
 internal data class SingleSiteResultState(
     val siteId: SiteId? = null,
+    val authEpoch: Long = 0L,
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
     val hasSearched: Boolean = false,
@@ -72,23 +77,3 @@ internal data class CrossSiteResultState(
     val fetchedSort: FeedSort? = null,
     val bucketsBySite: Map<SiteId, CrossSiteBucketState> = emptyMap(),
 )
-
-/**
- * 合并全站最近搜索：同一关键词 + 范围只保留最新一条，按 searchedAt 倒序后截断。
- * GLOBAL 记录在同秒并列时优先，确保跨站搜索仍可一键恢复。
- */
-internal fun mergeSearchHistoryEntries(
-    entries: List<SearchHistoryEntry>,
-    limit: Int = 30,
-): List<SearchHistoryEntry> {
-    val merged = LinkedHashMap<Pair<String, SearchScope>, SearchHistoryEntry>()
-    entries
-        .sortedWith(
-            compareByDescending<SearchHistoryEntry> { it.searchedAt }
-                .thenByDescending { it.siteId.isGlobal },
-        )
-        .forEach { entry ->
-            merged.putIfAbsent(entry.query to entry.scope, entry)
-        }
-    return merged.values.take(limit)
-}

@@ -119,9 +119,13 @@ class ExploreViewModelTest {
                     harness.preferencesRepository.currentSettings().exploreFilterFor(SiteId.R34V).section,
                 )
 
-                // Switch to E-Hentai -> set Chinese language
+                // A filter event queued during a switch still belongs to the originating site.
                 vm.selectSite(SiteId.EHENTAI)
+                vm.selectSort(FeedSort.VIEWS, siteId = SiteId.R34V)
                 advanceUntilIdle()
+                val afterSwitch = harness.preferencesRepository.currentSettings()
+                assertEquals(FeedSort.VIEWS, afterSwitch.exploreFilterFor(SiteId.R34V).sort)
+                assertTrue(afterSwitch.exploreFilterFor(SiteId.EHENTAI).isEmpty)
                 vm.selectLanguage(ComicLanguage.CHINESE)
                 advanceUntilIdle()
                 val ehChinese = expectMostRecentItem()
@@ -133,7 +137,7 @@ class ExploreViewModelTest {
                 advanceUntilIdle()
                 val restoredR34 = expectMostRecentItem()
                 assertEquals("popular", restoredR34.filter.section)
-                assertEquals(FeedSort.RATING, restoredR34.filter.sort)
+                assertEquals(FeedSort.VIEWS, restoredR34.filter.sort)
 
                 // Clear filters -> resets cleanly
                 vm.clearFilters()

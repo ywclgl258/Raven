@@ -6,7 +6,6 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.playback.DownloadCaches
-import com.raven.app.core.media.playback.StreamSelector
 import com.raven.app.core.media.reader.GalleryAudit
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.storage.DiskSidecarRecord
@@ -71,45 +70,6 @@ sealed interface OfflineMediaHandle {
         val bookId: String,
         val pageCount: Int,
     ) : OfflineMediaHandle
-}
-
-internal fun shouldSkipStaleCompletedVideoSidecar(
-    record: DiskSidecarRecord,
-    existing: DownloadItem?,
-): Boolean = record.kind == DownloadKind.VIDEO &&
-    record.status == DownloadStatus.COMPLETED &&
-    existing?.status == DownloadStatus.COMPLETED &&
-    (existing.localPath.isNullOrBlank() || record.sourceRoot.isBlank() || existing.localPath == record.sourceRoot) &&
-    record.updatedAt <= existing.updatedAt
-
-/**
- * Decides whether a scanned on-disk record may be projected into Room.
- *
- * @param scanGeneration generation captured before the disk scan started.
- * @param galleryGeneration generation captured at the same instant for gallery folders.
- * Both checks are evaluated at commit time, so a delete landing between scan and commit
- * invalidates the record instead of resurrecting a deleted book.
- */
-internal fun shouldProjectDiskSidecar(
-    record: DiskSidecarRecord,
-    existing: DownloadItem?,
-    scanGeneration: Long,
-    galleryGeneration: Long,
-    currentScanGeneration: () -> Long,
-    galleryGuard: DeletionGenerationGuard,
-): Boolean {
-    if (scanGeneration != currentScanGeneration()) return false
-    val activeTask = existing != null && existing.status in setOf(
-        DownloadStatus.DOWNLOADING,
-        DownloadStatus.QUEUED,
-        DownloadStatus.RETRY_WAIT,
-    )
-    if (activeTask) return false
-    if (shouldSkipStaleCompletedVideoSidecar(record, existing)) return false
-    if (record.kind != DownloadKind.VIDEO && galleryGuard.isStale(record.compositeDownloadId, galleryGeneration)) {
-        return false
-    }
-    return true
 }
 
 /**
@@ -199,12 +159,12 @@ class DownloadCoordinator(
         item: MediaItem,
         groupName: String = "",
     ): String = withContext(dispatchers.io) {
-        val plugin = siteRegistryProvider().require(item.siteId)
-        val source = plugin.videoSource ?: error("站点 ${item.siteId.value} 不支持视频下载")
-        val detail = source.loadVideoDetail(item.url)
-        val candidates = detail.downloadStreams.ifEmpty { detail.streams }
+        require(item.kind.isVideo) { "仅支持视频加入离线下载队列" }
+        val source = siteRegistryProvider().require(item.siteId).videoSource
+            ?: error("站点 ${item.siteId.value} 不支持视频下载")
+        val candidates = videoDownloadOptions(source.refreshDownloadStreams(item.url))
         val preferred = settingsDataStore.currentSettings().preferredQuality
-        val chosen = StreamSelector.preferred(candidates, preferred) ?: error("没有可下载的视频流")
+        val chosen = preferredVideoDownloadOption(candidates, preferred) ?: error("没有可下载的视频流")
         enqueueVideo(item, chosen, groupName = groupName)
     }
 
@@ -214,12 +174,14 @@ class DownloadCoordinator(
         groupName: String = "",
         recheckSavedPages: Boolean = false,
         keepQueuedOnFailure: Boolean = false,
+        preferOriginal: Boolean? = null,
     ): DownloadItem = galleryDownloadEngine.enqueue(
         item = item,
         selectedPages = selectedPages,
         groupName = groupName,
         recheckSavedPages = recheckSavedPages,
         keepQueuedOnFailure = keepQueuedOnFailure,
+        preferOriginal = preferOriginal,
     )
 
     fun enqueueBatch(

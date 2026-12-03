@@ -123,13 +123,11 @@ internal class BrowseMediaActions(
         val key = item.compositeKey
         if (!enqueuingKeys.add(key)) return
         scope.launch {
-            // 音声走流式在线播放，暂不进下载队列（下载管线按视频/图集语义工作）。
-            if (item.kind.isAudio) {
-                postMessage("音声暂不支持下载，可直接在线播放")
-                enqueuingKeys.remove(key)
-                return@launch
-            }
             try {
+                if (item.kind.isAudio) {
+                    postMessage("请在音声作品页选择音轨并保存到文件")
+                    return@launch
+                }
                 val existing = withContext(ioDispatcher) {
                     downloadStateRepository.getByMedia(item.siteId, item.id)
                 }

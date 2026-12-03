@@ -1,0 +1,63 @@
+package com.raven.app.core.database.mapper
+
+import com.raven.app.core.database.entity.DownloadItemEntity
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.SiteId
+
+fun DownloadItem.toEntity(): DownloadItemEntity = DownloadItemEntity(
+    id = id,
+    siteId = siteId.value,
+    mediaId = mediaId,
+    url = url,
+    title = title,
+    coverUrl = coverUrl,
+    kind = kind,
+    status = status,
+    quality = quality,
+    groupName = groupName,
+    progressFraction = progressFraction.coerceIn(0f, 1f),
+    completedUnits = completedUnits.coerceAtLeast(0),
+    totalUnits = totalUnits.coerceAtLeast(0),
+    downloadedBytes = downloadedBytes.coerceAtLeast(0L),
+    totalBytes = totalBytes?.coerceAtLeast(0L),
+    selectedPages = selectedPages,
+    errorCategory = errorCategory,
+    errorMessage = errorMessage,
+    retryAtEpochMs = retryAtEpochMs,
+    priority = priority,
+    storageLocation = storageLocation,
+    localPath = localPath,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    pinnedKeep = pinnedKeep,
+    isSiteDownload = isSiteDownload,
+)
+
+fun DownloadItemEntity.toDomain(): DownloadItem = DownloadItem(
+    id = id,
+    siteId = SiteId(siteId),
+    mediaId = mediaId,
+    url = url,
+    title = title,
+    coverUrl = coverUrl,
+    kind = kind,
+    status = status,
+    quality = quality,
+    groupName = groupName,
+    progressFraction = progressFraction,
+    completedUnits = completedUnits,
+    totalUnits = totalUnits,
+    downloadedBytes = downloadedBytes,
+    totalBytes = totalBytes,
+    selectedPages = selectedPages,
+    errorCategory = errorCategory,
+    errorMessage = errorMessage,
+    retryAtEpochMs = retryAtEpochMs,
+    priority = priority,
+    storageLocation = storageLocation,
+    localPath = localPath,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    pinnedKeep = pinnedKeep,
+    isSiteDownload = isSiteDownload,
+)

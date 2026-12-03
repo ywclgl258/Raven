@@ -209,6 +209,8 @@ class R34vAndHanimeSitePluginTest {
                         };
                     </script>
                     <a href="/get_file/1/778899_1080p.mp4?download=true">Download 1080p</a>
+                    <a href="/get_file/1/778899_720p.mp4?notdownload=true">Other link</a>
+                    <a href="/get_file/1/778899_480p.mp4?download=trueish">Other link</a>
                     <div class="vp-group__title">Characters</div>
                     <div class="vp-group__list"><a href="/characters/heroine-a/">Heroine A</a></div>
                     <div class="vp-group__title">Artists</div>
@@ -248,6 +250,13 @@ class R34vAndHanimeSitePluginTest {
         assertEquals(525, detail.item.durationSeconds)
         assertEquals(listOf("1080p", "720p", "480p"), detail.streams.map { it.label })
         assertEquals(listOf("1080p"), detail.downloadStreams.map { it.label })
+        assertTrue(SiteCapability.NATIVE_VIDEO_DOWNLOADS in plugin.descriptor.capabilities)
+        assertTrue(detail.downloadStreams.single().isSiteDownload)
+        assertEquals("https://rule34video.com/get_file/1/778899_1080p.mp4?download=true", detail.downloadStreams.single().url)
+        assertFalse(detail.streams.any { it.isSiteDownload })
+        val refreshed = plugin.videoSource.refreshDownloadStreams(detail.item.url)
+        assertEquals(setOf(false, true), refreshed.filter { it.quality == "1080p" }.map { it.isSiteDownload }.toSet())
+        assertFalse(fakeHttp.requests.last().allowCache)
         assertEquals("https://rule34video.com/tags/heroine-a/", detail.characters.single().url)
         assertEquals("animator-z", detail.authors.single().id)
         assertEquals("3d", detail.categories.single().slug)

@@ -56,9 +56,8 @@ class WnacgSitePlugin(
 
     override val feedSource: FeedSource = object : FeedSource {
         override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-            val page = loadFeed(
-                FeedRequest(siteId = SiteId.WNACG, section = "latest", language = language, page = 1),
-            )
+            val latestRequest = FeedRequest(siteId = SiteId.WNACG, section = "latest", language = language)
+            val page = loadFeed(latestRequest)
             val doujinshi = runCatching {
                 loadFeed(
                     FeedRequest(siteId = SiteId.WNACG, section = "5", category = "5", language = language, page = 1),
@@ -107,6 +106,7 @@ class WnacgSitePlugin(
                 heroItems = page.items.take(6),
                 sections = sections,
                 primaryFeedPage = page,
+                primaryFeedRequest = latestRequest,
             )
         }
 

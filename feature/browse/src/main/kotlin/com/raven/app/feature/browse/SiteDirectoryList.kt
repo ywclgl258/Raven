@@ -113,6 +113,7 @@ internal fun SiteDirectoryStageContent(
                 val activeSite = site ?: return@RavenContentCrossfade
                 BrowseAuthGateCard(
                     site = activeSite,
+                    channelTitle = uiState.sections.firstOrNull { it.id == uiState.activeSection }?.title,
                     detailMessage = uiState.errorMessage,
                     onOpenAccount = { navigator.openSiteAccount(activeSite.id) },
                     onRefreshStatus = onRefresh,

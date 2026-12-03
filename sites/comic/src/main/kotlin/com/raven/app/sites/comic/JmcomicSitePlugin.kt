@@ -94,28 +94,17 @@ class JmcomicSitePlugin(
     override val feedSource: FeedSource = object : FeedSource {
         override suspend fun loadHome(language: ComicLanguage): HomeFeed {
             val page = loadFeed(FeedRequest(siteId = SiteId.JMCOMIC, section = "latest", page = 1))
-            val popular = runCatching {
-                loadFeed(
-                    FeedRequest(
-                        siteId = SiteId.JMCOMIC,
-                        section = "latest",
-                        sort = FeedSort.POPULAR,
-                        page = 1,
-                    ),
-                )
-            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            val popularRequest = FeedRequest(siteId = SiteId.JMCOMIC, section = POPULAR_SECTION.id, sort = POPULAR_SECTION.defaultSort)
+            val popular = runCatching { loadFeed(popularRequest) }
+                .onFailure { if (it is CancellationException) throw it }.getOrNull()
             val sections = buildList {
                 if (popular != null && popular.items.isNotEmpty()) {
                     add(
                         FeedSection(
-                            id = "popular",
-                            title = "热门排行",
+                            id = POPULAR_SECTION.id,
+                            title = POPULAR_SECTION.title,
                             items = popular.items,
-                            seeAllRequest = FeedRequest(
-                                siteId = SiteId.JMCOMIC,
-                                section = "latest",
-                                sort = FeedSort.POPULAR,
-                            ),
+                            seeAllRequest = popularRequest,
                             isRanked = true,
                         ),
                     )
@@ -484,7 +473,9 @@ class JmcomicSitePlugin(
         if (categorySlug != null) {
             builder = builder.addPathSegment(categorySlug)
         }
-        builder = builder.addQueryParameter("o", sortParam ?: "mr")
+        val sectionSort = POPULAR_SECTION.takeIf { request.section == it.id }?.defaultSort
+        val order = sortParam ?: sectionSort?.let { sortToQueryParam(it) } ?: "mr"
+        builder = builder.addQueryParameter("o", order)
         if (request.page > 1) builder = builder.addQueryParameter("page", request.page.toString())
         return builder.toString()
     }
@@ -665,6 +656,7 @@ class JmcomicSitePlugin(
             !query.isNullOrBlank() -> query.trim()
             !category.isNullOrBlank() -> CATEGORIES[category.lowercase()] ?: category
             section != null && section in CATEGORIES -> CATEGORIES[section] ?: "最新漫画"
+            section == POPULAR_SECTION.id -> POPULAR_SECTION.title
             else -> "最新漫画"
         }
     }
@@ -743,6 +735,8 @@ class JmcomicSitePlugin(
             else -> null
         }
 
+        private val POPULAR_SECTION = SiteSectionSpec("popular", "热门排行", defaultSort = FeedSort.POPULAR)
+
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             id = SiteId.JMCOMIC,
             displayName = "JMComic",
@@ -767,6 +761,7 @@ class JmcomicSitePlugin(
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR, FeedSort.RELEVANCE),
             sections = buildList {
                 add(SiteSectionSpec(id = "latest", title = "最新漫画", defaultSort = FeedSort.NEWEST))
+                add(POPULAR_SECTION)
                 CATEGORIES.forEach { (key, title) ->
                     add(SiteSectionSpec(id = key, title = title, category = key, defaultSort = FeedSort.NEWEST))
                 }

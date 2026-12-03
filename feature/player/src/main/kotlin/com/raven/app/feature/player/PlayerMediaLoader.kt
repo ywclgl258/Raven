@@ -2,7 +2,6 @@ package com.raven.app.feature.player
 
 import android.graphics.Bitmap
 import androidx.media3.common.Player
-import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.designsystem.component.RavenFormatters
@@ -10,14 +9,11 @@ import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.media.playback.SeekPreviewController
 import com.raven.app.core.media.storage.LocalLibraryImporter
-import com.raven.app.core.model.AuthorRef
-import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.SiteRegistry
@@ -73,6 +69,9 @@ internal class PlayerMediaLoader(
         siteId.isLocal -> "本地内容"
         else -> siteRegistry.get(siteId)?.descriptor?.displayName ?: siteId.value
     }
+
+    fun hasVideoDownloadSource(siteId: SiteId?): Boolean =
+        siteId != null && !siteId.isLocal && siteRegistry.get(siteId)?.videoSource != null
 
     /** Cancels work that is only valid for the previous media target. */
     fun cancelPendingWork() {
@@ -658,30 +657,4 @@ internal class PlayerMediaLoader(
         } catch (t: Throwable) {
             Result.failure(t)
         }
-}
-
-/** Ranks related videos using cached tags and the viewer's liked-tag weights. */
-internal fun rankPlayerRelatedVideos(
-    detail: VideoDetail?,
-    title: String,
-    authors: List<AuthorRef>,
-    cachedTagsByKey: Map<String, List<TagRef>>,
-    likedTagWeights: List<LikedTagWeight>,
-): List<MediaItem> {
-    if (detail == null) return emptyList()
-    return if (detail.related.size > 1) {
-        LikeRecommendationEngine.rankSimilarWorks(
-            sourceTitle = title,
-            sourceAuthors = authors.map { it.name },
-            sourceTags = detail.tags + detail.characters + detail.categories + detail.item.tags,
-            sourceCompositeKey = detail.item.compositeKey,
-            sourceMediaId = detail.item.id,
-            candidates = detail.related,
-            likedTagWeights = likedTagWeights,
-            cachedTagsByKey = cachedTagsByKey,
-            limit = 20,
-        )
-    } else {
-        detail.related
-    }
 }

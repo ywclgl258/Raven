@@ -1,6 +1,7 @@
 package com.raven.app.core.media.reader
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.media.download.GalleryDownloadQuality
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.GalleryDetail
@@ -18,19 +19,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 
-/**
- * Download lifecycle: audit, commit, removal, recovery inspection and duplicate-book scanning.
- *
- * Extracted from `GalleryPageRepository` with explicit dependencies so the on-disk contract
- * (`complete` marker, `selection.json`, `readme.txt`) lives in one place. Behaviour is unchanged;
- * `GalleryOfflineStorageTest` covers the partial/complete/rescan semantics.
- */
+/** Audits, commits, removes, and recovers downloaded galleries. */
 internal class GalleryDownloadAudit(
     private val dispatchers: AppDispatchers,
     private val storage: StorageRootManager,
     private val json: Json,
     private val requireAndroidImageDecoder: Boolean,
-    private val defaultLayout: () -> StorageLayout,
     private val bookFolder: (SiteId, String, StorageLayout) -> File,
     private val resolveReadingRoot: (SiteId, String) -> String,
     private val readDiskBook: (File, SiteId?, String?) -> DiskBook?,
@@ -53,10 +47,12 @@ internal class GalleryDownloadAudit(
     suspend fun auditWriteTarget(
         siteId: SiteId,
         mediaId: String,
-        layout: StorageLayout = defaultLayout(),
+        layout: StorageLayout,
+        quality: GalleryDownloadQuality?,
     ): GalleryAudit? = withContext(dispatchers.io) {
         val folder = bookFolder(siteId, mediaId, layout)
         val diskBook = readDiskBook(folder, siteId, mediaId) ?: return@withContext null
+        check(diskBook.downloadQuality == quality) { DOWNLOAD_QUALITY_CONFLICT }
         val ctx = currentCoroutineContext()
         diskBook.audit { ctx.ensureActive() }
     }
@@ -66,10 +62,12 @@ internal class GalleryDownloadAudit(
         mediaId: String,
         layout: StorageLayout,
         requestedPages: Set<Int>,
+        quality: GalleryDownloadQuality?,
     ): GalleryAudit = withContext(dispatchers.io) {
         val folder = bookFolder(siteId, mediaId, layout)
         val diskBook = readDiskBook(folder, siteId, mediaId)
             ?: error("图集下载信息缺失，无法提交完成状态")
+        check(diskBook.downloadQuality == quality) { DOWNLOAD_QUALITY_CONFLICT }
         val ctx = currentCoroutineContext()
         val audit = diskBook.audit { ctx.ensureActive() }
         check(audit.validPages.toSet().containsAll(requestedPages)) { "图集下载尚未完整保存" }
@@ -120,8 +118,10 @@ internal class GalleryDownloadAudit(
         val existing = readDiskBook(folder, siteId, mediaId)
         require(existing == null || existing.detail.pageCount == pages.totalPages) { "本地与传入图集的页数不同" }
         require(existing == null || existing.detail.item.kind == item.kind) { "本地与传入图集类型不符" }
+        require(existing == null || existing.downloadQuality == incoming.downloadQuality) { "本地与传入图集画质不同" }
         if (existing == null) {
             atomicWrite(File(folder, "book.json"), json.encodeToString(GalleryDetail.serializer(), incoming.detail).toByteArray())
+            incoming.downloadQuality?.let { writePageIndex(folder, KnownPageLinks(downloadQuality = it.value), json) }
         }
         val addedLinks = mutableMapOf<Int, String>()
         for (index in pages.validPages) {
@@ -129,7 +129,7 @@ internal class GalleryDownloadAudit(
             if (existing?.page(index)?.isValid(requireAndroidImageDecoder) == true) continue
             val saved = requireNotNull(incoming.page(index))
             val bytes = requireNotNull(readBoundedBytes(saved.file, GalleryPageRepository.MAX_GALLERY_IMAGE_BYTES))
-            val key = downloadPageFileKey(saved.page.pageUrl, index)
+            val key = downloadPageFileKey(saved.page.pageUrl, index, incoming.downloadQuality)
             writeSavedPage(folder, key, saved.page, bytes, json)
             addedLinks[index] = saved.page.pageUrl
         }
@@ -179,8 +179,7 @@ internal class GalleryDownloadAudit(
         } else {
             diskBook.selection.takeIf { it.isNotEmpty() && audit.validPages.toSet().containsAll(it) }.orEmpty()
         }
-        // A selective download never writes the `complete` marker, yet every picked page can be on
-        // disk. Reporting it as PAUSED made the user re-run a finished task.
+        // A verified selective download can be complete without a whole-book marker.
         val selectionComplete = !isWhole && intactSelection.isNotEmpty()
         val item = diskBook.detail.item
         val kind = if (item.kind == MediaKind.PHOTO) DownloadKind.PHOTO else DownloadKind.COMIC
@@ -189,6 +188,7 @@ internal class GalleryDownloadAudit(
             kind = kind,
             siteId = item.siteId,
             mediaId = item.id,
+            quality = diskBook.downloadQuality?.value.orEmpty(),
             title = item.title,
             url = item.url,
             coverUrl = item.coverUrl,
