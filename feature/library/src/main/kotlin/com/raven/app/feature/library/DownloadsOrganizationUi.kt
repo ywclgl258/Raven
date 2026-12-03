@@ -2,9 +2,10 @@ package com.raven.app.feature.library
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +30,7 @@ import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.tabular
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DownloadsTagHeader(
     availableTagCount: Int,
@@ -39,26 +41,26 @@ internal fun DownloadsTagHeader(
     horizontalPadding: Dp,
 ) {
     val colors = LocalRavenColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = horizontalPadding),
-        verticalAlignment = Alignment.CenterVertically,
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "标签快筛",
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.inkPrimary,
-            modifier = Modifier.semantics { heading() },
-        )
-        if (availableTagCount > 0) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = " · $availableTagCount",
-                style = MaterialTheme.typography.labelMedium.tabular(),
-                color = colors.inkTertiary,
+                text = "标签快筛",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.inkPrimary,
+                modifier = Modifier.semantics { heading() },
             )
+            if (availableTagCount > 0) {
+                Text(
+                    text = " · $availableTagCount",
+                    style = MaterialTheme.typography.labelMedium.tabular(),
+                    color = colors.inkTertiary,
+                )
+            }
         }
-        Spacer(modifier = Modifier.weight(1f))
         if (selectedTagKeys.size > 1) {
             RavenTextButton(
                 text = if (matchAll) "同时包含全部" else "包含任一标签",
@@ -74,6 +76,7 @@ internal fun DownloadsTagHeader(
                 modifier = Modifier.testTag("downloads_clear_tags"),
                 size = RavenButtonSize.Small,
                 tone = RavenTextButtonTone.Neutral,
+                maxLines = 2,
             )
         }
     }

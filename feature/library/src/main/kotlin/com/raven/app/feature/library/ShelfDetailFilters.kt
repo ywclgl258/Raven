@@ -8,23 +8,17 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
@@ -68,27 +62,17 @@ internal fun ShelfDetailSearch(
             )
         }
         RavenIconButton(
+            icon = RavenIcons.Outlined.FilterList,
+            contentDescription = "展开筛选",
             onClick = { controls.showFilters = !controls.showFilters },
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(
-                    if (controls.showFilters || uiState.filterState.hasActiveFilters) {
-                        colors.crimson.copy(alpha = 0.16f)
-                    } else {
-                        colors.surface2
-                    },
-                )
-                .border(0.5.dp, colors.hairline, CircleShape)
-                .testTag("shelf_toggle_filters_button"),
-        contentDescription = "展开筛选",
-        ) {
-            Icon(
-                imageVector = RavenIcons.Outlined.FilterList,
-                contentDescription = null,
-                tint = if (uiState.filterState.hasActiveFilters) colors.crimson else colors.inkPrimary,
-            )
-        }
+            modifier = Modifier.testTag("shelf_toggle_filters_button"),
+            containerColor = if (controls.showFilters || uiState.filterState.hasActiveFilters) {
+                colors.crimson.copy(alpha = 0.16f)
+            } else {
+                colors.surface2
+            },
+            tint = if (uiState.filterState.hasActiveFilters) colors.crimson else colors.inkPrimary,
+        )
     }
 }
 

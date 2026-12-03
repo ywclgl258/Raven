@@ -1,20 +1,14 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -31,48 +25,24 @@ internal fun DownloadsPresentationButtons(
     onOpenLayoutSheet: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val hasFilters = uiState.activeExtraFilterCount > 0
+    val customPresentation = uiState.sort != DownloadSort.RECENT || uiState.groupMode != DownloadGroupMode.NONE
     RavenIconButton(
-        onClick = onToggleFilters,
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(
-                if (uiState.filtersExpanded || uiState.activeExtraFilterCount > 0) {
-                    colors.crimson.copy(alpha = 0.16f)
-                } else {
-                    colors.surface2
-                },
-            )
-            .border(0.5.dp, colors.hairline, CircleShape)
-            .testTag("downloads_filter_toggle_button"),
+        icon = RavenIcons.Outlined.FilterList,
         contentDescription = "筛选，已启用 ${uiState.activeExtraFilterCount} 项",
-    ) {
-        Icon(
-            imageVector = RavenIcons.Outlined.FilterList,
-            contentDescription = null,
-            tint = if (uiState.activeExtraFilterCount > 0) colors.crimson else colors.inkPrimary,
-        )
-    }
+        onClick = onToggleFilters,
+        modifier = Modifier.testTag("downloads_filter_toggle_button"),
+        containerColor = if (hasFilters || uiState.filtersExpanded) colors.crimson.copy(alpha = 0.16f) else colors.surface2,
+        tint = if (hasFilters) colors.crimson else colors.inkPrimary,
+    )
     RavenIconButton(
-        onClick = onOpenLayoutSheet,
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(colors.surface2)
-            .border(0.5.dp, colors.hairline, CircleShape)
-            .testTag("downloads_layout_button"),
+        icon = RavenIcons.AutoMirrored.Sort,
         contentDescription = "排列与分组",
-    ) {
-        Icon(
-            imageVector = RavenIcons.AutoMirrored.Sort,
-            contentDescription = null,
-            tint = if (uiState.sort != DownloadSort.RECENT || uiState.groupMode != DownloadGroupMode.NONE) {
-                colors.crimson
-            } else {
-                colors.inkPrimary
-            },
-        )
-    }
+        onClick = onOpenLayoutSheet,
+        modifier = Modifier.testTag("downloads_layout_button"),
+        containerColor = colors.surface2,
+        tint = if (customPresentation) colors.crimson else colors.inkPrimary,
+    )
 }
 
 /** 下载页筛选与批量控制层：搜索/展示行、状态标签、批量控制、高级筛选面板与空状态。 */

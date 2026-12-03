@@ -12,6 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import java.io.Serializable
+
+internal data class DownloadCardKey(val sectionKey: String, val itemId: String) : Serializable
+
+internal fun downloadIdForCardKey(key: Any): String? = (key as? DownloadCardKey)?.itemId
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

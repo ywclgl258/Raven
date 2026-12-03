@@ -239,21 +239,13 @@ class SiteSubScreensViewModelTest {
                 ),
                 directoryHandler = { section, page, query ->
                     requests += Triple(section, page, query)
-                    (1..12).map { idx ->
-                        DirectoryEntry(
-                            SiteId.R34V,
-                            "tag-$page-$idx",
-                            "Tag $page $idx",
-                            "https://r34v.example/tags/tag-$page-$idx",
-                            SearchScope.TAG,
-                        )
-                    } + if (query != null) {
+                    if (page <= 2) {
                         listOf(
                             DirectoryEntry(
                                 SiteId.R34V,
-                                "remote-$query",
-                                "Remote $query",
-                                "https://r34v.example/tags/remote-$query",
+                                "tag-$page",
+                                "Directory alias $page",
+                                "https://r34v.example/tags/tag-$page",
                                 SearchScope.TAG,
                             ),
                         )
@@ -280,11 +272,27 @@ class SiteSubScreensViewModelTest {
                 advanceUntilIdle()
                 assertEquals(Triple("tags", 2, null), requests.last())
 
-                // Remote query reloads page 1 with a keyword and hides pagination.
                 vm.updateFilterQuery("blonde")
                 vm.submitRemoteFilter()
                 advanceUntilIdle()
                 assertEquals(Triple("tags", 1, "blonde"), requests.last())
+                assertTrue(expectMostRecentItem().hasMore)
+
+                vm.updateFilterQuery("new query")
+                vm.loadNextPage()
+                advanceUntilIdle()
+                assertFalse(expectMostRecentItem().hasMore)
+                assertEquals(Triple("tags", 1, "blonde"), requests.last())
+
+                vm.updateFilterQuery("blonde")
+                vm.loadNextPage()
+                advanceUntilIdle()
+                assertEquals(Triple("tags", 2, "blonde"), requests.last())
+                assertEquals(listOf("tag-1", "tag-2"), expectMostRecentItem().entries.map { it.entry.id })
+
+                vm.loadNextPage()
+                advanceUntilIdle()
+                assertEquals(Triple("tags", 3, "blonde"), requests.last())
                 assertFalse(expectMostRecentItem().hasMore)
 
                 // Clearing the box reloads the unfiltered first page instead of mixing queries.

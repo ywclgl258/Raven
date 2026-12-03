@@ -1,7 +1,10 @@
 package com.raven.app.feature.library
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -151,7 +154,10 @@ internal fun DownloadItemActionSheet(
         subtitle = "$siteLabel · ${item.status.displayLabel()}",
         modifier = Modifier.testTag("download_item_sheet"),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             DownloadQueueActions(
                 item, onOpenOffline, onPause, onResume, onRetry, onPrioritize, onMoveUp, onMoveDown,
                 onEditGroup, onInspectIntegrity, onDismiss,

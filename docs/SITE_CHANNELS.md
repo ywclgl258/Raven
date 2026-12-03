@@ -1,4 +1,4 @@
-# 34 个原生站点的频道与能力
+# 33 个原生站点的频道与能力
 
 在 Raven 切换到目标站点后，从首页「本站频道」直接打开常用频道。点「全部频道」可浏览完整的「内容频道」与「目录索引」。也可以用首页顶部的网格按钮进入同一页。频道列表中的「搜索本站」按站点能力显示，目录条目可继续打开对应的作品列表或下级目录。带锁的频道需要站点账号。阅读或播放入口位于作品详情，有章节目录的作品可在详情中选集。 [首页入口](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteChannelShortcuts.kt) · [频道页](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteFunctionsScreen.kt)
 
@@ -51,7 +51,7 @@
 
 [连载漫画契约夹具](../sites/comic/src/test/kotlin/com/raven/app/sites/comic/NewSerialComicSitesPluginTest.kt) · [扩展能力夹具](../sites/comic/src/test/kotlin/com/raven/app/sites/comic/ComicSitesUpgradeTest.kt) · [排序与分页夹具](../sites/comic/src/test/kotlin/com/raven/app/sites/comic/SortAndPaginationSemanticsTest.kt)
 
-## 写真（9 站）
+## 写真（8 站）
 
 | 站点 | 内容频道 | 首页主列表与内容架 | 目录、搜索与详情 | 上游待核验 |
 |---|---|---|---|---|
@@ -60,12 +60,11 @@
 | 4KUP `4kup` | 最新更新、Cosplay、国风、日系、韩系、AI 增强、亚洲、欧美、越南 | 最新写真 | 关键词与标签搜索，从正文灯箱链接取图 | 核对分类归档的下一页与 `thumb-photo` 原图链接在新文章中的结构 |
 | GalleryEpic `galleryepic` | 最新更新 | 最新写真。快捷入口依次为 Coser、角色、作品系列、最新写真 | Coser、角色、作品系列目录。关键词搜 Coser 目录，作者或角色范围打开写真列表。系列可展开角色 | 系列总目录和单系列角色目录当前取一页，核对 `/en/parodies` 与 `/en/parody/<id>` 的分页线索 |
 | Cosplaytele `cosplaytele` | 最新更新、Cosplay、Cosplay Ero、Cosplay Nude、含视频写真 | 最新写真 | 关键词与标签搜索。图集详情可显示内嵌 Cossora 视频并打开视频播放 | 取纯视频和图文混合的文章，核对「含视频写真」分类次页及播放器链接 |
-| Cosers爱 `coserslove` | 最新图集、含视频图集、发现精选 | 最新图集 | Coser、分类、标签目录。关键词、标签、作者搜索。部分页面需手动安全验证，图集内容最多检查 20 个分页 | 对照「含视频图集」里的普通和视频专属文章，确认播放器能力所需响应 |
 | FoamGirl `foamgirl` | 最新写真 | 最新写真 | 最新归档可翻页，图集文章可跨内容页。当前可从频道及作品入口浏览 | 看到原站可用搜索框时，先取表单动作与第二页结果确认可用的关键词路由 |
 | XXCosplay `xxcosplay` | 最新图集 | 最新图集 | Coser、标签目录，条目可打开相应图集列表。关键词搜索分页，图片顺序沿用原站灯箱 | 核对 `/artists`、`/tags` 的次页和子列表排序字段 |
 | NudeBird `nudebird` | 最新写真、精选、Cosplay、Sexy、Lolita、Hot Sister | 最新写真 | WordPress 关键词搜索与分类归档，详情读取站内原图 | 用 `/latest-posts/` 和 `/category/<slug>/` 各两页确认分页及原图路径 |
 
-[写真搜索与目录夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/GallerySitesPluginsTest.kt) · [Cosers爱 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/CosersloveSitePluginTest.kt) · [FoamGirl 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/FoamGirlSitePluginTest.kt) · [XXCosplay 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/XxCosplaySitePluginTest.kt)
+[写真搜索与目录夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/GallerySitesPluginsTest.kt) · [FoamGirl 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/FoamGirlSitePluginTest.kt) · [XXCosplay 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/XxCosplaySitePluginTest.kt)
 
 ## 音声（1 站）
 
@@ -83,7 +82,6 @@
 |---|---|
 | Rule34Video、Iwara | 播放页的下载面板显示原站文件和可用的播放流离线选项。作品长按菜单加入队列时优先选择原站文件。 |
 | E-Hentai、ExHentai | 图集下载可选标准图或原图，支持整本及指定页码。整本原站归档在浏览器打开确认页，费用和额度以站点显示为准。 |
-| Cosers爱 | 图集下载可选标准图或原图，支持整本及指定页码。 |
 | ASMR Online | 从作品长按菜单或作品详情打开「保存原站音轨」，选择站点提供的音轨格式并保存到 Android 文件夹。 |
 
 ## 可进一步接入的原站功能
@@ -96,7 +94,7 @@
 
 ## 声明与运行边界
 
-- 这 34 个描述的 `sections` 均有条目，同一描述内的频道 ID 各自唯一。目录可同时在描述和 `DirectorySource` 声明，频道页按 ID 保留目录源提供的定义。 [频道归并规则](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteChannels.kt)
+- 这 33 个描述的 `sections` 均有条目，同一描述内的频道 ID 各自唯一。目录可同时在描述和 `DirectorySource` 声明，频道页按 ID 保留目录源提供的定义。 [频道归并规则](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteChannels.kt)
 - JMComic 的「热门排行」复用原有 `/albums?o=mp`。rou.video 与 GalleryEpic 所称的「系列」是目录入口，漫画的选集流程由 `SeriesSource` 提供。 [JMComic 请求夹具](../sites/comic/src/test/kotlin/com/raven/app/sites/comic/WnacgAndJmcomicPluginTest.kt) · [插件接口](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SitePlugin.kt)
 - 拷贝、热辣、包子、WNACG、rou.video、ASMR Online 的首页翻页沿用主列表的起始请求。内容架的「查看全部」使用自己的请求。 [首页分页加载](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/HomeFeedLoader.kt)
 - 抓取受限、会话过期与数据结构变更可影响实际可用性。站点详情中的分类、作者、评论与相关条目以解析出的字段为准。 [上游排障](SITE_PLUGIN_GUIDE.md#5-上游站点改版排障手册)

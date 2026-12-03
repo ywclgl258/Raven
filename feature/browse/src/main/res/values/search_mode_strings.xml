@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_search_mode_single">当前站点</string>
+    <string name="browse_search_mode_cross">跨站搜索</string>
+</resources>

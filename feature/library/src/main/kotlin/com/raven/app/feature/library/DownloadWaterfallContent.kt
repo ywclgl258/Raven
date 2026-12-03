@@ -50,7 +50,8 @@ internal fun LazyStaggeredGridScope.downloadGridSections(
             if (!section.isCollapsed) {
                 staggeredItems(
                     items = section.items,
-                    key = { "dl_item:${section.key}:${it.id}" },
+                    key = { DownloadCardKey(section.key, it.id) },
+                    contentType = { "download" },
                 ) { item ->
                     DownloadPosterCard(
                         item = item,
@@ -100,10 +101,7 @@ internal fun DownloadsWaterfallContent(
                 .libraryStaggeredDragSelect(
                     staggeredGridState = gridState,
                     orderedKeys = orderedItemIds,
-                    keyResolver = { key ->
-                        val str = key as? String ?: return@libraryStaggeredDragSelect null
-                        if (str.startsWith("dl_item:")) str.substringAfterLast(':') else null
-                    },
+                    keyResolver = ::downloadIdForCardKey,
                     onSelectKeys = viewModel::selectRange,
                 )
                 .testTag("downloads_waterfall_grid"),

@@ -13,36 +13,36 @@ class ChallengeSessionVaultTest {
     fun challengeSessionIsEncryptedAndIsolatedFromAccountCredentials() {
         val storage = InMemoryVaultStorage()
         val vault = SessionVault(cipher = SoftwareAesGcmVaultCipher(), storage = storage)
-        val cosers = SiteId("coserslove")
+        val site = SiteId("challenge-gallery")
         val session = ChallengeSession(
             clearanceCookie = "cf-token-xyz",
             userAgent = "Mozilla/5.0 RavenWebView",
             issuingOrigin = "https://gallery.example/",
         )
 
-        vault.saveChallengeSession(cosers, session)
+        vault.saveChallengeSession(site, session)
 
         // Never touches account credential bucket or exposes plaintext in storage
-        assertFalse(vault.hasSession(cosers))
-        assertTrue(vault.getCookies(cosers).isEmpty())
-        assertEquals(0L, vault.authEpoch(cosers))
-        assertEquals(setOf(cosers), vault.listChallengeSiteIds())
+        assertFalse(vault.hasSession(site))
+        assertTrue(vault.getCookies(site).isEmpty())
+        assertEquals(0L, vault.authEpoch(site))
+        assertEquals(setOf(site), vault.listChallengeSiteIds())
 
-        val storedCiphertext = storage.getString(SessionVault.challengeStorageKey(cosers))
+        val storedCiphertext = storage.getString(SessionVault.challengeStorageKey(site))
         assertTrue(!storedCiphertext.isNullOrBlank())
         assertFalse(storedCiphertext!!.contains("cf-token-xyz"))
 
         // Reload after evicting memory cache
         vault.evictMemoryCache()
-        assertEquals(session, vault.getChallengeSession(cosers))
+        assertEquals(session, vault.getChallengeSession(site))
 
         // Account clearSite does not touch isolated challenge session
-        vault.clearSite(cosers)
-        assertEquals(session, vault.getChallengeSession(cosers))
+        vault.clearSite(site)
+        assertEquals(session, vault.getChallengeSession(site))
 
         // Clearing challenge session wipes only the challenge bucket
-        vault.clearChallengeSession(cosers)
-        assertNull(vault.getChallengeSession(cosers))
+        vault.clearChallengeSession(site)
+        assertNull(vault.getChallengeSession(site))
         assertTrue(vault.listChallengeSiteIds().isEmpty())
     }
 

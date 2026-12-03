@@ -109,21 +109,19 @@ class CanaryRunnerTest {
 
     @Test
     fun `challenge-capable sites skip challenge-protected search and detail while running public home`() = runTest {
-        val albumId = "11111111-1111-4111-8111-111111111111"
-        val imgId = "33333333-3333-4333-8333-333333333333"
         val homeHtml = """
-            <main><div class="masonry-grid">
-              <article class="masonry-item">
-                <a href="/album/$albumId">
-                  <img src="https://img.coserslove.com/pic/$albumId/$imgId/md.avif" alt="Sample" />
-                  <h3>Sample Album</h3>
-                </a>
-              </article>
-            </div></main>
+            <div class="page-content">
+              <div class="category-page video-list-item">
+                <div class="card my-1">
+                  <a href="/DEMO-123"><img src="/cover.jpg"></a>
+                  <div class="card-body"><h5 class="card-title">Sample Clip</h5></div>
+                </div>
+              </div>
+            </div>
         """.trimIndent()
         val registry = productionRegistry(FixtureHttp { request ->
             val path = URI(request.url).path
-            if (path == "/") {
+            if (path == "/censored/filter") {
                 SiteHttpResponse(200, request.url, body = homeHtml.toByteArray())
             } else {
                 SiteHttpResponse(
@@ -135,8 +133,8 @@ class CanaryRunnerTest {
             }
         })
 
-        val site = CanaryRunner(listOf(registry.require(SiteId.COSERSLOVE))).run().sites.single()
-        assertEquals("coserslove", site.siteId)
+        val site = CanaryRunner(listOf(registry.require(SiteId.JAVMENU))).run().sites.single()
+        assertEquals(SiteId.JAVMENU.value, site.siteId)
         assertEquals(listOf("passed", "skipped", "skipped"), site.probes.map { it.outcome })
         assertEquals("challenge-verification-required", site.probes[1].reason)
         assertEquals("challenge-verification-required", site.probes[2].reason)

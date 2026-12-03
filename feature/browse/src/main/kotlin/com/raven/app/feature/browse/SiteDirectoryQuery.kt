@@ -28,9 +28,13 @@ internal fun DirectoryLoadState.toDirectoryUiState(
     dictionary: TagDictionary,
     translateTags: Boolean,
 ): SiteDirectoryUiState {
-    val needle = query.trim().lowercase()
+    val currentQuery = query.trim().takeIf { it.isNotEmpty() }
+    val matchesLoadedQuery = currentQuery == loadedQuery
     val mapped = rawEntries.map { it.toDisplayEntry(dictionary, translateTags) }
-    val entries = if (needle.isEmpty()) mapped else mapped.filter { it.matchesDirectoryQuery(needle) }
+    val entries = if (currentQuery == null || matchesLoadedQuery) mapped else {
+        val needle = currentQuery.lowercase()
+        mapped.filter { it.matchesDirectoryQuery(needle) }
+    }
     return SiteDirectoryUiState(
         site = site,
         activeSection = activeSection,
@@ -41,10 +45,7 @@ internal fun DirectoryLoadState.toDirectoryUiState(
         isLoading = isLoading,
         isRefreshing = isRefreshing,
         isLoadingMore = isLoadingMore,
-        // Paging is only meaningful for the unfiltered remote dataset. Any local filter text,
-        // or a loaded remote query, hides the footer so scrolling to the end can never request page 2 with a
-        // query that does not match the page-1 request that produced these entries.
-        hasMore = hasMore && loadedQuery == null && needle.isEmpty(),
+        hasMore = hasMore && matchesLoadedQuery,
         authGateRequired = authGateRequired,
         errorMessage = errorMessage,
         paginationErrorMessage = paginationErrorMessage,

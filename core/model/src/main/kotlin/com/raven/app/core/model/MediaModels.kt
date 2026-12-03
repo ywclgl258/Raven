@@ -4,6 +4,20 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class MediaKind {
+    VIDEO,
+    COMIC,
+    SERIAL_COMIC,
+    PHOTO,
+    AUDIO;
+
+    val isVideo: Boolean get() = this == VIDEO
+    val isGallery: Boolean get() = this == COMIC || this == SERIAL_COMIC || this == PHOTO
+    val isSerialComic: Boolean get() = this == SERIAL_COMIC
+    val isAudio: Boolean get() = this == AUDIO
+}
+
+@Serializable
 data class TagRef(
     val slug: String,
     val label: String = slug,

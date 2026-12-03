@@ -128,9 +128,8 @@ class SiteDirectoryViewModel(
     fun loadNextPage() {
         val snap = loadState.value
         if (snap.isLoading || snap.isRefreshing || snap.isLoadingMore || snap.authGateRequired || !snap.hasMore) return
-        // Guard: page 2 must use the exact query that produced page 1. Mixing a freshly typed/cleared
-        // filter text with the retained page-1 results would silently change the result set mid-list.
-        if (snap.loadedQuery != null || filterQuery.value.trim().isNotEmpty()) return
+        val currentQuery = filterQuery.value.trim().takeIf { it.isNotEmpty() }
+        if (snap.loadedQuery != currentQuery) return
         val dirSource = plugin?.directorySource ?: return
         val section = activeSection.value
 
@@ -147,9 +146,9 @@ class SiteDirectoryViewModel(
                     )
                 }
                 if (generation != requestGeneration) return@launch
+                val seen = loadState.value.rawEntries.mapTo(HashSet()) { "${it.id}:${it.url}" }
+                val appended = incoming.filter { seen.add("${it.id}:${it.url}") }
                 loadState.update { state ->
-                    val seen = state.rawEntries.mapTo(HashSet()) { "${it.id}:${it.url}" }
-                    val appended = incoming.filter { seen.add("${it.id}:${it.url}") }
                     state.copy(
                         isLoadingMore = false,
                         paginationErrorMessage = null,
@@ -220,7 +219,7 @@ class SiteDirectoryViewModel(
                     authGateRequired = false,
                     rawEntries = unique,
                     currentPage = 1,
-                    hasMore = unique.size >= 12,
+                    hasMore = unique.isNotEmpty(),
                     loadedQuery = remoteQuery?.trim()?.takeIf { it.isNotEmpty() },
                 )
             } catch (ce: CancellationException) {

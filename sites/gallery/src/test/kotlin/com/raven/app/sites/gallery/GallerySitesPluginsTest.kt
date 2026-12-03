@@ -461,7 +461,7 @@ class GallerySitesPluginsTest {
             assertEquals(SiteId.FOURKUP, registry.findForMediaHost("blogger.googleusercontent.com")?.id)
             assertEquals(SiteId.GALLERYEPIC, registry.findForMediaHost("static.galleryepic.xyz")?.id)
             assertEquals(SiteId.COSPLAYTELE, registry.findForMediaHost("hls-cdn.cossora.stream")?.id)
-            assertEquals(SiteId.COSERSLOVE, registry.findForMediaHost("img.coserslove.com")?.id)
+            assertNull(registry.findForMediaHost("img.coserslove.com"))
             // Everia intentionally registers zero fixed mediaDomains (rotating CDNs)
             assertNull(registry.findForMediaHost("karubox.top"))
 
@@ -476,12 +476,6 @@ class GallerySitesPluginsTest {
             val resolved4khd = registry.resolveLinkFromText("https://www.4khd.com/content/04/sample-set-one.html")
             assertEquals(SiteId.FOURKHD, resolved4khd?.first?.id)
             assertTrue(resolved4khd?.second is ResolvedLink.Gallery)
-
-            val resolvedCoserslove = registry.resolveLinkFromText(
-                "Album https://coserslove.com/album/11111111-1111-4111-8111-111111111111",
-            )
-            assertEquals(SiteId.COSERSLOVE, resolvedCoserslove?.first?.id)
-            assertTrue(resolvedCoserslove?.second is ResolvedLink.Gallery)
 
             listOf(SiteId.EVERIA, SiteId.FOURKHD, SiteId.FOURKUP, SiteId.COSPLAYTELE).forEach { id ->
                 assertTrue("$id should advertise TAG scope", SearchScope.TAG in registry.require(id).descriptor.searchScopes)
@@ -541,14 +535,26 @@ class GallerySitesPluginsTest {
             fourKup.gallerySource.resolvePageImage("$post4kup#1-1-0", preferOriginal = false, forceReload = true).imageUrl,
         )
 
-        // 3. GalleryEpic cosers:<basePage>:<query> advances when caller passes page > 1
+        // Shared directory links use the encoded page as the first visible page.
         val epic = GalleryEpicSitePlugin(fakeHttp)
+        fakeHttp.stubHtml(
+            "https://galleryepic.com/en/cosers/2?coserName=alice",
+            """<html><body><a href="/en/coser/201/1"><h3>Alice P2</h3></a></body></html>""",
+        )
         fakeHttp.stubHtml(
             "https://galleryepic.com/en/cosers/3?coserName=alice",
             """<html><body><a href="/en/coser/301/1"><h3>Alice P3</h3></a></body></html>""",
         )
-        val dirPage3 = epic.directorySource.loadDirectory(section = "cosers:2:alice", page = 3)
+        val dirPage2 = epic.directorySource.loadDirectory(section = "cosers:2:alice", page = 1)
+        val dirPage3 = epic.directorySource.loadDirectory(section = "cosers:2:alice", page = 2)
+        assertEquals(listOf("201"), dirPage2.map { it.id })
         assertEquals(listOf("301"), dirPage3.map { it.id })
+        fakeHttp.stubHtml(
+            "https://galleryepic.com/en/characters/4",
+            """<html><body><a href="/en/character/404"><h3>Character P4</h3></a></body></html>""",
+        )
+        val characterPage4 = epic.directorySource.loadDirectory(section = "characters:3", page = 2)
+        assertEquals(listOf("404"), characterPage4.map { it.id })
 
         // 4. Cosplaytele pure-video post (no #gallery-1, protocol-relative data-src iframe) & /about/#video canonicalize guard
         val cosplay = CosplayteleSitePlugin(fakeHttp)
@@ -579,8 +585,6 @@ class GallerySitesPluginsTest {
             FourKupSitePlugin::class.java,
             GalleryEpicSitePlugin::class.java,
             CosplayteleSitePlugin::class.java,
-            CosersloveSitePlugin::class.java,
-            CosersloveParser::class.java,
             WordPressPhotoEngine::class.java,
             WordPressPhotoCardParser::class.java,
             WordPressPhotoDetailParser::class.java,

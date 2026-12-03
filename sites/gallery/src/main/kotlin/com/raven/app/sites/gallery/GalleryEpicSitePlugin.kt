@@ -100,7 +100,6 @@ class GalleryEpicSitePlugin(
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             id = SiteId.GALLERYEPIC,
             displayName = "GalleryEpic",
-            shortName = "GalleryEpic",
             primaryKind = MediaKind.PHOTO,
             defaultHost = "galleryepic.com",
             capabilities = setOf(
@@ -241,6 +240,7 @@ class GalleryEpicSitePlugin(
             query: String?,
         ): String? {
             val trimmedSection = section.trim()
+            val requestedPage = page.toLong().coerceAtLeast(1L)
             if (trimmedSection.startsWith("series:") || trimmedSection.startsWith("parody:")) {
                 if (page > 1) return null
                 val id = trimmedSection.substringAfter(':').trim()
@@ -252,25 +252,25 @@ class GalleryEpicSitePlugin(
                 return "$baseUrl/en/parodies"
             }
             if (trimmedSection.equals("characters", ignoreCase = true)) {
-                return "$baseUrl/en/characters/${page.coerceAtLeast(1)}"
+                return "$baseUrl/en/characters/$requestedPage"
             }
             if (trimmedSection.startsWith("characters:")) {
                 val basePage = trimmedSection.substringAfter(':').trim().toIntOrNull()?.takeIf { it > 0 } ?: 1
-                val effectivePage = if (page > 1) page else basePage
+                val effectivePage = basePage + requestedPage - 1L
                 return "$baseUrl/en/characters/$effectivePage"
             }
 
             // Support both clean (section="cosers", page, query) and encoded ("cosers:<page>:<query>")
-            val effectivePage: Int
+            val effectivePage: Long
             val effectiveQuery: String
             if (trimmedSection.equals("cosers", ignoreCase = true) || trimmedSection.isEmpty()) {
-                effectivePage = page.coerceAtLeast(1)
+                effectivePage = requestedPage
                 effectiveQuery = query?.trim().orEmpty()
             } else if (trimmedSection.startsWith("cosers:")) {
                 val parts = trimmedSection.split(':', limit = 3)
                 if (parts.size != 3) return null
                 val basePage = parts[1].toIntOrNull()?.takeIf { it > 0 } ?: 1
-                effectivePage = if (page > 1) page else basePage
+                effectivePage = basePage + requestedPage - 1L
                 effectiveQuery = query?.trim()?.takeIf { it.isNotEmpty() } ?: parts[2].trim()
             } else {
                 return null

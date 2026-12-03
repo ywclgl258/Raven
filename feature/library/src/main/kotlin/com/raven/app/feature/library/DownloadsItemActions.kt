@@ -1,8 +1,7 @@
 package com.raven.app.feature.library
 
-
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -27,9 +26,12 @@ internal fun handleDownloadPrimaryAction(
     }
 }
 
-internal fun DownloadItem.primaryActionLabel(): String = when (status) {
-    DownloadStatus.COMPLETED -> if (kind == DownloadKind.VIDEO) "离线播放" else "离线阅读"
-    DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED, DownloadStatus.RETRY_WAIT -> "暂停下载"
-    DownloadStatus.PAUSED -> "继续下载"
-    DownloadStatus.FAILED, DownloadStatus.CANCELLED -> "重试下载"
-}
+@Composable
+internal fun DownloadItem.primaryActionLabel(): String = stringResource(
+    when (status) {
+        DownloadStatus.COMPLETED -> if (kind == DownloadKind.VIDEO) R.string.library_download_open_video else R.string.library_download_open_gallery
+        DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED, DownloadStatus.RETRY_WAIT -> R.string.library_download_pause
+        DownloadStatus.PAUSED -> R.string.library_download_resume
+        DownloadStatus.FAILED, DownloadStatus.CANCELLED -> R.string.library_download_retry
+    },
+)

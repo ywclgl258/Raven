@@ -265,47 +265,28 @@ class WordPressPhotoEngineTest {
     }
 
     @Test
-    fun hostileContentPageClaimIsClampedBeforeAllocationAndAwaitAllFollowsBatchSize() = runTest {
-        // Fallback responder answers every unstubbed request (the 2..31 content pages) with one image.
-        val fakeHttp = FakeHttpClientAdapter { req ->
-            val pageNumber = Regex("""/huge-claim/(\d+)/""").find(req.url)?.groupValues?.get(1)?.toIntOrNull() ?: 1
-            val oneImage = """
-                <html><body><article class="post"><div class="entry-content">
-                  <figure><img src="https://cdn.example.net/huge-claim-$pageNumber.webp" /></figure>
-                </div></article></body></html>
-            """.trimIndent()
-            SiteHttpResponse(code = 200, finalUrl = req.url, body = oneImage.toByteArray(Charsets.UTF_8))
-        }
-        val plugin = EveriaSitePlugin(fakeHttp)
+    fun oversizedContentPageClaimFailsBeforeAnyExtraFetch() = runTest {
         val postUrl = "https://everia.club/2026/11/05/huge-claim/"
-        val canonical = "https://everia.club/2026/11/05/huge-claim/"
-
-        // A corrupted/hostile pagination bar claims 9,999 content pages.
-        val claimHtml = """
-            <!DOCTYPE html><html><head><title>Huge Claim - Everia.club</title></head><body>
-            <article class="post"><div class="entry-content">
-              <figure><img src="https://cdn.example.net/p1.webp" /></figure>
-            </div></article>
-            <div class="page-links"><a class="post-page-numbers" href="/huge-claim/2/">2</a>
-              <a class="post-page-numbers" href="/huge-claim/9999/">9999</a></div>
-            </body></html>
-        """.trimIndent()
-        fakeHttp.stubHtml(postUrl, claimHtml)
-        val engine = plugin.engine
-
-        val doc = Jsoup.parse(claimHtml, postUrl)
-        assertEquals(9999, engine.extractContentPageCount(doc))
-        // The validated count is clamped to MAX_CONTENT_PAGES, never the raw site claim.
-        val validated = engine.validatedContentPageCount(doc, canonical)
-        assertEquals(WordPressPhotoEngine.MAX_CONTENT_PAGES, validated)
-
-        // Full detail load must materialise exactly clamp-many pages in ascending index order.
-        val detail = plugin.gallerySource.loadGalleryDetail(postUrl)
-        assertEquals(WordPressPhotoEngine.MAX_CONTENT_PAGES, detail.pages.size)
-        assertEquals((1..WordPressPhotoEngine.MAX_CONTENT_PAGES).toList(), detail.pages.map { it.index })
-        val contentPageRequests = fakeHttp.recordedRequests
-            .mapNotNull { req -> Regex("""/huge-claim/(\d+)/""").find(req.url)?.groupValues?.get(1)?.toIntOrNull() }
-        assertTrue("no request may target a page beyond the clamp", contentPageRequests.all { it <= WordPressPhotoEngine.MAX_CONTENT_PAGES })
+        for (claimed in listOf(WordPressPhotoEngine.MAX_CONTENT_PAGES + 1, 9999)) {
+            val fakeHttp = FakeHttpClientAdapter()
+            fakeHttp.stubHtml(
+                postUrl,
+                """
+                <html><head><title>Paginated Album - Everia.club</title></head><body>
+                <article class="post"><div class="entry-content">
+                  <figure><img src="https://cdn.example.net/p1.webp" /></figure>
+                </div></article>
+                <div class="page-links">
+                  <a class="post-page-numbers" href="${postUrl}2/">2</a>
+                  <a class="post-page-numbers" href="$postUrl$claimed/">$claimed</a>
+                </div></body></html>
+                """.trimIndent(),
+            )
+            val failure = runCatching { EveriaSitePlugin(fakeHttp).gallerySource.loadGalleryDetail(postUrl) }.exceptionOrNull()
+            assertTrue(failure is SiteException.ParseError)
+            assertTrue(failure?.message.orEmpty().contains("无法完整加载图集"))
+            assertEquals(listOf(postUrl), fakeHttp.recordedRequests.map { it.url })
+        }
     }
 
     @Test

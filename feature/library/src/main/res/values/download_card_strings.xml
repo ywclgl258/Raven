@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_download_open_video">离线播放</string>
+    <string name="library_download_open_gallery">离线阅读</string>
+    <string name="library_download_pause">暂停下载</string>
+    <string name="library_download_resume">继续下载</string>
+    <string name="library_download_retry">重试下载</string>
+    <string name="library_download_more">更多选项</string>
+    <string name="library_download_select">选择下载</string>
+    <string name="library_download_toggle_selection">切换选中</string>
+</resources>

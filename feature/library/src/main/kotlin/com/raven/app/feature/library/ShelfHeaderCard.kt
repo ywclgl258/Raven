@@ -8,9 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,21 +66,12 @@ internal fun ShelfHeaderButtons(
         )
 
         RavenIconButton(
-            onClick = onOpenOfflinePrep,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(colors.surface2)
-                .border(0.5.dp, colors.hairline, CircleShape),
+            icon = RavenIcons.Outlined.CloudDownload,
             contentDescription = "离线准备",
-        ) {
-            Icon(
-                imageVector = RavenIcons.Outlined.CloudDownload,
-                contentDescription = null,
-                tint = colors.inkPrimary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+            onClick = onOpenOfflinePrep,
+            containerColor = colors.surface2,
+            iconSize = 20.dp,
+        )
     }
 }
 

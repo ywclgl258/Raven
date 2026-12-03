@@ -12,27 +12,27 @@ import org.junit.Test
 
 class SiteChallengePolicyTest {
     private val descriptor = SiteDescriptor(
-        id = SiteId.COSERSLOVE,
-        displayName = "Cosers爱",
-        shortName = "CosersLove",
+        id = SiteId("challenge-gallery"),
+        displayName = "Gallery Fixture",
+        shortName = "Gallery",
         primaryKind = MediaKind.PHOTO,
-        defaultHost = "coserslove.com",
+        defaultHost = "gallery.example",
         capabilities = setOf(SiteCapability.FEED, SiteCapability.CHALLENGE_VERIFICATION),
     )
 
     @Test
     fun enforcesHttpsOfficialHostWhitelistAndExtractsOnlyClearanceCookie() {
-        val policy = SiteChallengePolicy(descriptor, requestedTargetUrl = "https://coserslove.com/album/abc")
+        val policy = SiteChallengePolicy(descriptor, requestedTargetUrl = "https://gallery.example/album/abc")
         assertTrue(SiteChallengePolicy.supportsChallenge(descriptor))
-        assertEquals("https://coserslove.com/album/abc", policy.startUrl)
+        assertEquals("https://gallery.example/album/abc", policy.startUrl)
 
-        assertTrue(policy.allowsMainFrameRequest("GET", "https://coserslove.com/"))
-        assertTrue(policy.allowsMainFrameRequest("POST", "https://coserslove.com/cdn-cgi/challenge-platform"))
-        assertFalse(policy.allowsMainFrameRequest("GET", "http://coserslove.com/"))
+        assertTrue(policy.allowsMainFrameRequest("GET", "https://gallery.example/"))
+        assertTrue(policy.allowsMainFrameRequest("POST", "https://gallery.example/cdn-cgi/challenge-platform"))
+        assertFalse(policy.allowsMainFrameRequest("GET", "http://gallery.example/"))
         assertFalse(policy.allowsMainFrameRequest("GET", "https://evil.example/"))
 
         val fallbackPolicy = SiteChallengePolicy(descriptor, requestedTargetUrl = "https://evil.example/phish")
-        assertEquals("https://coserslove.com/", fallbackPolicy.startUrl)
+        assertEquals("https://gallery.example/", fallbackPolicy.startUrl)
 
         val extracted = policy.extractClearanceCookie(
             listOf("PHPSESSID=secret-account; cf_clearance=token-999; ipb_member_id=42"),
@@ -45,7 +45,7 @@ class SiteChallengePolicyTest {
     @Test
     fun limitsChallengeFramesAndRequestsToTheSiteAndTurnstile() {
         val policy = SiteChallengePolicy(descriptor)
-        val site = "https://coserslove.com"
+        val site = "https://gallery.example"
         val turnstile = "https://challenges.cloudflare.com"
 
         assertTrue(policy.allowsResource("GET", "$site/cdn-cgi/challenge-platform"))

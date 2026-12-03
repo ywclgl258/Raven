@@ -44,7 +44,7 @@ See the [onboarding compatibility checks](ONBOARDING.md#13-四大环境与工具
 
 ## 2. 19-Module Architecture, Dependency Graph & Ownership
 
-> Raven consists of **19 included Gradle subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 4 `:sites:*`, 5 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **25 live site plugins** (`SiteId.ALL_LIVE`).
+> Raven consists of **19 included Gradle subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 4 `:sites:*`, 5 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **33 live site plugins** (`SiteId.ALL_LIVE`).
 
 ### 2.1 Module Dependency DAG
 
@@ -59,9 +59,9 @@ flowchart TD
     fr[":feature:reader"]
     fs[":feature:settings"]
 
-    sv[":sites:video<br/>7 Video Plugins · Pure JVM"]
+    sv[":sites:video<br/>12 Video Plugins · Pure JVM"]
     sc[":sites:comic<br/>12 Comic Plugins (6 + 6 Serial) · Pure JVM"]
-    sg[":sites:gallery<br/>5 Photo Plugins · Pure JVM"]
+    sg[":sites:gallery<br/>8 Photo Plugins · Pure JVM"]
     sa[":sites:audio<br/>1 Audio/ASMR Plugin (asmr100) · Pure JVM"]
 
     cm[":core:media<br/>Media3, Audio, Reader Cache, Downloads, Storage"]
@@ -112,7 +112,7 @@ All four `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `StreamSelection`, 4-tier caches, `RouPngDataSource`, `GalleryPageRepository` (with in-memory incognito cache), JMComic unscrambler, `DownloadCoordinator`, `OfflineAutoCleanup` (`pinnedKeep` + `sourceRoot` + series retention), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 12 video plugins with JVM fixture tests | Video Sites Builder |
 | 10 | `:sites:comic` | Pure JVM | `com.raven.app.sites.comic` | 12 comic plugins: 6 standard (`ehentai`, `exhentai`, `nhentai`, `hitomi`, `wnacg`, `jmcomic`) + 6 serial (`mangacopy`, `relamanhua`, `manwa2`, `baozimh`, `hipmh`, `guazimanhua`) + JVM fixture tests | Comic Sites Builder |
-| 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | 9 photo and gallery plugins, shared `WordPressPhotoEngine`, and JVM fixture tests | Photo/Gallery Sites Builder |
+| 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | 8 photo and gallery plugins, shared `WordPressPhotoEngine`, and JVM fixture tests | Photo/Gallery Sites Builder |
 | 12 | `:sites:audio` | Pure JVM | `com.raven.app.sites.audio` | 1 audio/ASMR plugin: `asmr100` (`MediaKind.AUDIO`) + JVM fixture tests | Audio Sites Builder |
 | 13 | `:feature:browse` | Android Lib + Compose | `com.raven.app.feature.browse` | Video/Audio Cinema Home (Hero/Top 10/Shelves), Comic/Photo Masonry Home, Explore with advanced/date filters, Single/Cross-Site Search, Site Switcher Drawer, Site Functions, Directory | Browse Feature Builder |
 | 14 | `:feature:library` | Android Lib + Compose | `com.raven.app.feature.library` | Grouped Profile hub, ranged `StatsScreen`, Library Hub, Shelves, Smart Shelves, Favorites/Downloads (`pinnedKeep` + drag multi-select + floating toolbar), Subscriptions (smart cadence prediction), Global Inbox, History, Image Favorites, Local Library | Library Feature Builder |
@@ -161,7 +161,7 @@ val videoSitesModule = module {
     single { R34vSitePlugin(http = get(), sessionStore = get()) } bind SitePlugin::class
     single { HanimeSitePlugin(http = get(), sessionStore = get()) } bind SitePlugin::class
     single { IwaraSitePlugin(http = get(), sessionStore = get()) } bind SitePlugin::class
-    // ... remaining 4 video plugins
+    // ... remaining video plugins
 }
 
 // In :app

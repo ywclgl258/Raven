@@ -415,19 +415,18 @@ class WordPressPhotoEngine(
         detailParser.extractDetailComments(doc)
 
     /**
-     * Clamps a site-claimed content-page count to [MAX_CONTENT_PAGES] so a hostile or corrupted
-     * pagination node can never drive unbounded array allocation or coroutine fan-out.
+     * Rejects out-of-range site claims before building a gallery from incomplete pages.
      */
     fun validatedContentPageCount(doc: Document, canonical: String): Int {
         val claimed = extractContentPageCount(doc)
-        if (claimed < 1) {
+        if (claimed !in 1..MAX_CONTENT_PAGES) {
             RavenLog.w(LOG_TAG, "${descriptor.id.value} invalid content page count=$claimed url=${LogRedactor.redactUrl(canonical)}")
             throw SiteException.ParseError(
-                message = "${descriptor.displayName} 返回的分页数量异常",
+                message = "${descriptor.displayName} 返回的内容分页超出加载范围（$claimed 页），无法完整加载图集",
                 siteId = siteId,
             )
         }
-        return claimed.coerceAtMost(MAX_CONTENT_PAGES)
+        return claimed
     }
 
     // ---- Internal HTTP & Cache Helpers ----
@@ -582,8 +581,7 @@ class WordPressPhotoEngine(
         private const val MAX_SPARSE_WALK_PAGES = 64
 
         /**
-         * Hard ceiling on site-claimed content pagination. WordPress photo posts in practice stay
-         * well under 30 pages; anything above this is a corrupted/hostile pager node.
+         * Bounds the work needed to validate and load a full photo post.
          */
         internal const val MAX_CONTENT_PAGES = 32
 

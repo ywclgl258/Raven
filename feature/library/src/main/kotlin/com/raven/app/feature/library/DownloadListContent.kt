@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
@@ -45,7 +46,8 @@ internal fun LazyListScope.downloadListSections(
             if (!section.isCollapsed) {
                 items(
                     items = section.items,
-                    key = { "dl_item:${section.key}:${it.id}" },
+                    key = { DownloadCardKey(section.key, it.id) },
+                    contentType = { "download" },
                 ) { item ->
                     DownloadItemCard(
                         item = item,
@@ -93,12 +95,10 @@ internal fun DownloadsListContent(
                 .libraryListDragSelect(
                     listState = listState,
                     orderedKeys = orderedItemIds,
-                    keyResolver = { key ->
-                        val str = key as? String ?: return@libraryListDragSelect null
-                        if (str.startsWith("dl_item:")) str.substringAfterLast(':') else null
-                    },
+                    keyResolver = ::downloadIdForCardKey,
                     onSelectKeys = viewModel::selectRange,
-                ),
+                )
+                .testTag("downloads_list"),
             contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

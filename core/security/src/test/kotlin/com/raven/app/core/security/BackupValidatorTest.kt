@@ -61,6 +61,9 @@ class BackupValidatorTest {
     @Test
     fun `validates well-formed payload with live retired and local records and builds BackupSummary`() {
         val localHash = "a".repeat(64)
+        val coserslove = SiteId("coserslove")
+        val albumId = "11111111-1111-4111-8111-111111111111"
+        val albumUrl = "https://coserslove.com/album/$albumId"
         val payload = RavenBackupPayload(
             exportedAt = 1_700_000_000_000L,
             appVersion = "1.0.0",
@@ -72,6 +75,18 @@ class BackupValidatorTest {
                     title = "Demo",
                     positionMs = 30_000L,
                     durationMs = 120_000L,
+                    updatedAt = 1_700_000_000_000L,
+                ),
+            ),
+            readingProgress = listOf(
+                ReadingProgress(
+                    siteId = coserslove,
+                    mediaId = albumId,
+                    url = albumUrl,
+                    title = "Archived album",
+                    kind = MediaKind.PHOTO,
+                    currentPage = 2,
+                    totalPages = 12,
                     updatedAt = 1_700_000_000_000L,
                 ),
             ),
@@ -90,6 +105,14 @@ class BackupValidatorTest {
                     kind = FavoriteKind.VIDEO,
                     title = "Mirror Favorite",
                     url = "https://missav.media/abc-123",
+                    addedAt = 1_700_000_000_000L,
+                ),
+                FavoriteItem(
+                    siteId = coserslove,
+                    targetId = albumId,
+                    kind = FavoriteKind.PHOTO,
+                    title = "Archived album",
+                    url = albumUrl,
                     addedAt = 1_700_000_000_000L,
                 ),
             ),
@@ -119,18 +142,20 @@ class BackupValidatorTest {
                 "translate_tags" to "true",
                 "default_playback_speed" to "1.5",
                 "cross_search_site_ids" to "r34v,kbj",
+                "startup_default_site_id" to "coserslove",
                 "download_view" to "{\"sort\":\"TITLE\",\"groupMode\":\"TAG\",\"tagMatchAll\":true}",
             ),
         )
 
         val summary = validator.validate(payload)
         assertEquals(1, summary.watchProgressCount)
-        assertEquals(2, summary.favoritesCount)
+        assertEquals(1, summary.readingProgressCount)
+        assertEquals(3, summary.favoritesCount)
         assertEquals(1, summary.shelvesCount)
         assertEquals(1, summary.shelfItemsCount)
         assertEquals(1, summary.imageFavoritesCount)
-        assertEquals(setOf(SiteId.RETIRED_KBJ), summary.retiredSiteIdsPresent)
-        assertTrue(summary.toDisplayText().contains("收藏 2 项"))
+        assertEquals(setOf(SiteId.RETIRED_KBJ, coserslove), summary.retiredSiteIdsPresent)
+        assertTrue(summary.toDisplayText().contains("收藏 3 项"))
         assertTrue(summary.toDisplayText().contains("kbj"))
     }
 

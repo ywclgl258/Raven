@@ -78,7 +78,6 @@ value class SiteId(val value: String) {
         val FOURKUP = SiteId("4kup")
         val GALLERYEPIC = SiteId("galleryepic")
         val COSPLAYTELE = SiteId("cosplaytele")
-        val COSERSLOVE = SiteId("coserslove")
         val XXCOSPLAY = SiteId("xxcosplay")
         val FOAMGIRL = SiteId("foamgirl")
         val NUDEBIRD = SiteId("nudebird")
@@ -94,7 +93,7 @@ value class SiteId(val value: String) {
         // Global cross-site wildcard scope (used by global blocked terms; excluded from ALL_LIVE)
         val GLOBAL = SiteId("*")
 
-        // Retired site identities retained only for historical records & backups
+        // Retired site identities retained for historical records, backups, and offline media
         val RETIRED_KBJ = SiteId("kbj")
         val RETIRED_KBJFREE = SiteId("kbjfree")
         val RETIRED_NETFLAV = SiteId("netflav")
@@ -102,6 +101,7 @@ value class SiteId(val value: String) {
         val RETIRED_MH160 = SiteId("mh160")
         val RETIRED_MYCOMIC = SiteId("mycomic")
         val RETIRED_VOMIC = SiteId("vomic")
+        val RETIRED_COSERSLOVE = SiteId("coserslove")
 
         val AV_SITES: Set<SiteId> = setOf(MISSAV, JABLE, HOHOJ, JAVMENU)
         val ASMR_VIDEO_SITES: Set<SiteId> = setOf(ASMRPLEASURE)
@@ -119,7 +119,7 @@ value class SiteId(val value: String) {
         )
 
         val PHOTO_SITES: List<SiteId> = listOf(
-            FOURKHD, EVERIA, FOURKUP, GALLERYEPIC, COSPLAYTELE, COSERSLOVE, FOAMGIRL, XXCOSPLAY, NUDEBIRD,
+            FOURKHD, EVERIA, FOURKUP, GALLERYEPIC, COSPLAYTELE, FOAMGIRL, XXCOSPLAY, NUDEBIRD,
         )
 
         val AUDIO_SITES: List<SiteId> = listOf(
@@ -142,24 +142,11 @@ value class SiteId(val value: String) {
             RETIRED_MH160 to "www.mh160ba.com",
             RETIRED_MYCOMIC to "mycomic.com",
             RETIRED_VOMIC to "www.vomicmh.com",
+            RETIRED_COSERSLOVE to "coserslove.com",
         )
 
         fun of(raw: String): SiteId = SiteId(raw.trim().lowercase(Locale.ROOT))
     }
-}
-
-@Serializable
-enum class MediaKind {
-    VIDEO,
-    COMIC,
-    SERIAL_COMIC,
-    PHOTO,
-    AUDIO;
-
-    val isVideo: Boolean get() = this == VIDEO
-    val isGallery: Boolean get() = this == COMIC || this == SERIAL_COMIC || this == PHOTO
-    val isSerialComic: Boolean get() = this == SERIAL_COMIC
-    val isAudio: Boolean get() = this == AUDIO
 }
 
 @Serializable

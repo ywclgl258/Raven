@@ -89,8 +89,9 @@ class AppDiGraphTest {
         val registry = buildSiteKoinRegistry()
         val orderedIds = registry.allPlugins().map { it.id }
 
-        assertEquals(orderedIds.size, registry.size)
+        assertEquals(33, registry.size)
         assertEquals(SiteId.ALL_LIVE, orderedIds)
+        assertNull(registry.get(SiteId.RETIRED_COSERSLOVE))
         assertEquals(SiteId.HANIME1, orderedIds.first())
         assertEquals(SiteId.ASMR100, orderedIds.last())
         assertEquals(orderedIds.size, orderedIds.toSet().size)
@@ -217,13 +218,9 @@ class AppDiGraphTest {
         assertEquals(SiteId.FOURKHD, fourKhd!!.first.id)
         assertTrue(fourKhd.second is ResolvedLink.Gallery)
 
-        val coserslove = registry.resolveLinkFromText(
+        assertNull(registry.resolveLinkFromText(
             "Album https://coserslove.com/album/11111111-1111-4111-8111-111111111111#p=2",
-        )
-        assertNotNull(coserslove)
-        assertEquals(SiteId.COSERSLOVE, coserslove!!.first.id)
-        val cosersloveLink = coserslove.second as ResolvedLink.Gallery
-        assertEquals(2, cosersloveLink.pageIndex)
+        ))
 
         // Unknown external domain must not resolve
         assertNull(registry.resolveLinkFromText("https://example.invalid/watch?v=1"))
