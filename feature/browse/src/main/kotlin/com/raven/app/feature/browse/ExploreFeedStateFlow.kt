@@ -7,6 +7,7 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteCapability
@@ -95,13 +96,7 @@ internal class ExploreFeedStateFlow(
         val aligned = key.isBrowsing && network.loadedKey == key && key.authEpoch == sessionStore.browseEpoch(plugin)
         val localAligned = local.siteId == key.siteId
         val advanced = key.filter.advancedFilters
-        val matchingSiteAndKind = if (aligned) {
-            network.rawItems.filter {
-                (key.kind == null || it.kind == key.kind) && policy?.allowsMedia(it.siteId, it.id) != false
-            }
-        } else {
-            emptyList()
-        }
+        val matchingSiteAndKind = if (aligned) visibleItems(network.rawItems, key.kind, policy) else emptyList()
         val datedItems = if (advanced.hasDateFilter) {
             matchingSiteAndKind.filter(advanced::matchesPublishedDate)
         } else {
@@ -146,6 +141,11 @@ internal class ExploreFeedStateFlow(
             filteredOutCount = matchingSiteAndKind.size - datedItems.size,
         )
     }
+
+    private fun visibleItems(items: List<MediaItem>, kind: MediaKind?, policy: PrivateLibraryVisibility?): List<MediaItem> =
+        items.filter { item ->
+            (kind == null || item.kind == kind) && policy?.allowsMedia(item.siteId, item.id) != false
+        }
 
     private data class LocalContext(
         val siteId: SiteId,

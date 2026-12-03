@@ -2,8 +2,8 @@ package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.dao.ReaderPreferencesDao
-import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.datastore.DiscoveryScope
+import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.entity.PlaybackPreferencesEntity
 import com.raven.app.core.database.entity.ReaderPreferencesEntity
 import com.raven.app.core.database.mapper.toDomain
@@ -235,14 +235,8 @@ class PreferencesRepository(
         combine(
             playbackPreferencesDao.observeBySite(PlaybackPreferencesEntity.GLOBAL_SITE_ID),
             settings,
-        ) { row, appSettings ->
-            row?.toDomain() ?: PlaybackPreferences(
-                siteId = null,
-                defaultSpeed = appSettings.defaultPlaybackSpeed,
-                preferredQuality = appSettings.preferredQuality,
-                autoFullscreen = appSettings.autoFullscreen,
-            )
-        }
+            ::resolveGlobalPlaybackPreferences,
+        )
 
     fun observeSitePlaybackPreferences(siteId: SiteId): Flow<PlaybackPreferences?> =
         playbackPreferencesDao.observeBySite(siteId.value).map { it?.toDomain() }

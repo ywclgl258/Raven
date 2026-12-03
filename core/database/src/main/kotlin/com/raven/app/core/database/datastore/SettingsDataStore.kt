@@ -888,29 +888,6 @@ class SettingsDataStore(
         private fun encodeStringSet(values: Set<String>): String =
             json.encodeToString(stringListSerializer, values.toList().sorted())
 
-        private fun incrementSiteOpenIfAllowed(prefs: MutablePreferences, siteId: SiteId) {
-            if (prefs[Keys.INCOGNITO_MODE] == true || siteId.value in prefs[Keys.INCOGNITO_SITE_IDS].orEmpty()) return
-            val current = decodeSiteOpenCounts(prefs[Keys.SITE_OPEN_COUNTS]).toMutableMap()
-            val prev = current[siteId] ?: 0
-            current[siteId] = (prev + 1).coerceAtLeast(1)
-            prefs[Keys.SITE_OPEN_COUNTS] = encodeSiteOpenCounts(current)
-        }
-
-        private fun incrementSectionOpenIfAllowed(
-            prefs: MutablePreferences,
-            siteId: SiteId,
-            sectionId: String,
-        ) {
-            if (prefs[Keys.INCOGNITO_MODE] == true || siteId.value in prefs[Keys.INCOGNITO_SITE_IDS].orEmpty()) return
-            val outer = decodeSectionOpenCounts(prefs[Keys.SECTION_OPEN_COUNTS])
-                .mapValues { (_, inner) -> inner.toMutableMap() }
-                .toMutableMap()
-            val inner = outer.getOrPut(siteId) { LinkedHashMap() }
-            val prev = inner[sectionId] ?: 0
-            inner[sectionId] = (prev + 1).coerceAtLeast(1)
-            prefs[Keys.SECTION_OPEN_COUNTS] = encodeSectionOpenCounts(outer)
-        }
-
         fun createDataStore(context: Context): DataStore<Preferences> =
             PreferenceDataStoreFactory.create(
                 corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
