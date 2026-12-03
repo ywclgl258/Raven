@@ -215,21 +215,14 @@ internal class WordPressPhotoRoutes(private val config: PhotoSiteConfig) : LinkR
         }
     }
 
-    fun canonicalizePostUrl(rawUrl: String): String? {
-        val match = config.postUrlRule.matchPost(rawUrl, descriptor) ?: return null
-        return config.postUrlRule.canonicalBuilder(descriptor.baseUrl, match)
-    }
+    fun canonicalizePostUrl(rawUrl: String): String? =
+        config.postUrlRule.canonicalUrl(rawUrl, descriptor)
 
-    fun extractPostId(canonicalUrl: String): String? {
-        val uri = GalleryUrlUtils.parseUri(canonicalUrl) ?: return null
-        val match = config.postUrlRule.pathRegex.matchEntire(uri.rawPath.orEmpty()) ?: return null
-        return config.postUrlRule.postIdExtractor(match).takeIf { it.isNotBlank() }
-    }
+    fun extractPostId(canonicalUrl: String): String? =
+        config.postUrlRule.extractPostId(canonicalUrl)
 
     fun decodePageIdentity(rawUrl: String): PhotoPageIdentity? =
-        PhotoPageAddress.decode(descriptor, rawUrl, ::canonicalizePostUrl)?.takeIf {
-            config.postUrlRule.matchesContentPage(rawUrl, it.canonicalUrl, it.contentPage, descriptor)
-        }
+        config.postUrlRule.decodePageIdentity(rawUrl, descriptor)
 
     private fun normalizeToSiteHttps(rawUrl: String): String? {
         val normalized = UrlSanitizer.normalizeHttpsUrl(rawUrl, preserveFragment = true) ?: return null

@@ -59,6 +59,20 @@ data class PostUrlRule(
     val reservedFirstSegments: Set<String> = DEFAULT_RESERVED_SEGMENTS,
     val contentPageGroup: Int? = null,
 ) {
+    internal fun canonicalUrl(url: String, descriptor: SiteDescriptor): String? =
+        matchPost(url, descriptor)?.let { canonicalBuilder(descriptor.baseUrl, it) }
+
+    internal fun extractPostId(canonicalUrl: String): String? {
+        val uri = GalleryUrlUtils.parseUri(canonicalUrl) ?: return null
+        val match = pathRegex.matchEntire(uri.rawPath.orEmpty()) ?: return null
+        return postIdExtractor(match).takeIf { it.isNotBlank() }
+    }
+
+    internal fun decodePageIdentity(rawUrl: String, descriptor: SiteDescriptor): PhotoPageIdentity? =
+        PhotoPageAddress.decode(descriptor, rawUrl) { canonicalUrl(it, descriptor) }?.takeIf {
+            matchesContentPage(rawUrl, it.canonicalUrl, it.contentPage, descriptor)
+        }
+
     internal fun matchesContentPage(url: String, canonical: String, page: Int, descriptor: SiteDescriptor): Boolean {
         val match = matchPost(url, descriptor) ?: return false
         val actualPage = contentPageGroup?.let { match.groups[it]?.value }?.let {

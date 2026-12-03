@@ -1,0 +1,237 @@
+package com.raven.app.sites.comic
+
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.HtmlUrlCleaner
+import java.net.URI
+
+/**
+ * Pure-Kotlin RFC-aware URL parser and builder for `:sites:comic`.
+ * Avoids any dependency on `:core:network` or OkHttp while safely handling UTF-8 path segments,
+ * query parameter mutations, relative URL resolution, and strict HTTPS/host validation.
+ */
+internal class ComicUrl private constructor(
+    val scheme: String,
+    val host: String,
+    val port: Int,
+    val encodedPath: String,
+    val queryParams: List<Pair<String, String>>,
+    val fragment: String?,
+) {
+    val isHttps: Boolean get() = scheme == "https"
+    val isDefaultHttpsPort: Boolean get() = isHttps && (port == -1 || port == 443)
+
+    val pathSegments: List<String>
+        get() = encodedPath
+            .trim('/')
+            .takeIf { it.isNotEmpty() }
+            ?.split('/')
+            ?.map(HtmlUrlCleaner::decodePathSegment)
+            .orEmpty()
+
+    val rawQuery: String?
+        get() = if (queryParams.isEmpty()) {
+            null
+        } else {
+            queryParams.joinToString("&") { (k, v) ->
+                "${HtmlUrlCleaner.encodeQueryParam(k)}=${HtmlUrlCleaner.encodeQueryParam(v)}"
+            }
+        }
+
+    fun queryParameter(name: String): String? =
+        queryParams.firstOrNull { it.first == name }?.second
+
+    fun queryParameters(name: String): List<String> =
+        queryParams.filter { it.first == name }.map { it.second }
+
+    fun withHost(newHost: String): ComicUrl = ComicUrl(
+        scheme = scheme,
+        host = newHost.trim().lowercase(),
+        port = port,
+        encodedPath = encodedPath,
+        queryParams = queryParams,
+        fragment = fragment,
+    )
+
+    fun withQuery(newQuery: List<Pair<String, String>> = emptyList()): ComicUrl = ComicUrl(
+        scheme = scheme,
+        host = host,
+        port = port,
+        encodedPath = encodedPath,
+        queryParams = newQuery,
+        fragment = fragment,
+    )
+
+    fun withFragment(newFragment: String?): ComicUrl = ComicUrl(
+        scheme = scheme,
+        host = host,
+        port = port,
+        encodedPath = encodedPath,
+        queryParams = queryParams,
+        fragment = newFragment,
+    )
+
+    fun setQueryParameter(name: String, value: String): ComicUrl {
+        val updated = queryParams.filterNot { it.first == name } + (name to value)
+        return withQuery(updated)
+    }
+
+    fun addQueryParameter(name: String, value: String): ComicUrl =
+        withQuery(queryParams + (name to value))
+
+    fun removeQueryParameter(name: String): ComicUrl =
+        withQuery(queryParams.filterNot { it.first == name })
+
+    fun addPathSegment(segment: String): ComicUrl {
+        val encoded = encodePathSegmentPreservingColon(segment)
+        val base = encodedPath.trimEnd('/')
+        return ComicUrl(
+            scheme = scheme,
+            host = host,
+            port = port,
+            encodedPath = "$base/$encoded",
+            queryParams = queryParams,
+            fragment = fragment,
+        )
+    }
+
+    fun addPathSegments(segments: String): ComicUrl {
+        var current = this
+        for (part in segments.split('/').filter { it.isNotEmpty() }) {
+            current = current.addPathSegment(part)
+        }
+        return current
+    }
+
+    fun resolve(raw: String): ComicUrl? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val lower = trimmed.lowercase()
+        if (lower.startsWith("data:") || lower.startsWith("javascript:") || lower.startsWith("blob:")) {
+            return null
+        }
+        if (lower.startsWith("//")) {
+            return parse("$scheme:$trimmed")
+        }
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            return parse(trimmed)
+        }
+        val baseUri = runCatching { URI(toString()) }.getOrNull() ?: return null
+        val sanitizedRelative = sanitizeForUri(trimmed)
+        val resolved = runCatching { baseUri.resolve(sanitizedRelative).toString() }.getOrNull() ?: return null
+        return parse(resolved)
+    }
+
+    override fun toString(): String {
+        val portPart = when {
+            port <= 0 -> ""
+            scheme == "https" && port == 443 -> ""
+            scheme == "http" && port == 80 -> ""
+            else -> ":$port"
+        }
+        val queryPart = rawQuery?.let { "?$it" }.orEmpty()
+        val fragmentPart = fragment?.let { "#$it" }.orEmpty()
+        return "$scheme://$host$portPart$encodedPath$queryPart$fragmentPart"
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ComicUrl) return false
+        return toString() == other.toString()
+    }
+
+    override fun hashCode(): Int = toString().hashCode()
+
+    companion object {
+        private const val MAX_URL_LENGTH = 4096
+
+        fun parse(raw: String): ComicUrl? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.length > MAX_URL_LENGTH) return null
+            val sanitized = sanitizeForUri(trimmed)
+            val uri = runCatching { URI(sanitized) }.getOrNull() ?: return null
+            val scheme = uri.scheme?.lowercase() ?: return null
+            if (scheme != "http" && scheme != "https") return null
+            if (!uri.rawUserInfo.isNullOrEmpty()) return null
+            val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+            val encodedPath = uri.rawPath.orEmpty().ifEmpty { "/" }
+            val queryParams = HtmlUrlCleaner.parseQueryPairs(uri.rawQuery)
+            val fragment = uri.rawFragment?.let(HtmlUrlCleaner::decodePathSegment)
+            return ComicUrl(
+                scheme = scheme,
+                host = host,
+                port = uri.port,
+                encodedPath = encodedPath,
+                queryParams = queryParams,
+                fragment = fragment,
+            )
+        }
+
+        fun requireParse(raw: String, siteId: SiteId? = null): ComicUrl =
+            parse(raw) ?: throw SiteException.ParseError("无效的链接地址", siteId = siteId)
+
+        fun parseStrictHttps(raw: String): ComicUrl? =
+            parse(raw)?.takeIf { it.isDefaultHttpsPort }
+
+        fun encodePathSegmentPreservingColon(raw: String): String {
+            val sb = StringBuilder(raw.length + 8)
+            val bytes = raw.toByteArray(Charsets.UTF_8)
+            for (b in bytes) {
+                val c = b.toInt() and 0xFF
+                val safe = (c in 'a'.code..'z'.code) ||
+                    (c in 'A'.code..'Z'.code) ||
+                    (c in '0'.code..'9'.code) ||
+                    c == '-'.code || c == '.'.code || c == '_'.code || c == '~'.code ||
+                    c == ':'.code || c == '@'.code || c == '!'.code || c == '$'.code ||
+                    c == '&'.code || c == '\''.code || c == '('.code || c == ')'.code ||
+                    c == '*'.code || c == '+'.code || c == ','.code || c == ';'.code || c == '='.code
+                if (safe) {
+                    sb.append(c.toChar())
+                } else {
+                    sb.append('%')
+                    sb.append(HEX[(c ushr 4) and 0x0F])
+                    sb.append(HEX[c and 0x0F])
+                }
+            }
+            return sb.toString()
+        }
+
+        private const val HEX = "0123456789ABCDEF"
+
+        /**
+         * Percent-encodes raw whitespace, quotes, brackets, or non-ASCII code points so [URI]
+         * can parse real-world scraped links (e.g., CJK WNACG tags or EH quoted queries).
+         */
+        private fun sanitizeForUri(raw: String): String {
+            val schemeIdx = raw.indexOf("://")
+            val authorityEnd = if (schemeIdx >= 0) {
+                raw.indexOfAny(charArrayOf('/', '?', '#'), startIndex = schemeIdx + 3)
+                    .let { if (it < 0) raw.length else it }
+            } else {
+                0
+            }
+            val sb = StringBuilder(raw.length + 16)
+            var index = 0
+            while (index < raw.length) {
+                val code = raw.codePointAt(index)
+                val end = index + Character.charCount(code)
+                val ch = raw[index]
+                val pastAuthority = index >= authorityEnd
+                val needsEncode = code <= 0x20 || code >= 0x7F ||
+                    ch == '"' || ch == '<' || ch == '>' || ch == '\\' ||
+                    ch == '^' || ch == '`' || ch == '{' || ch == '|' || ch == '}' ||
+                    (pastAuthority && (ch == '[' || ch == ']'))
+                if (needsEncode) {
+                    for (b in raw.substring(index, end).toByteArray(Charsets.UTF_8)) {
+                        val v = b.toInt() and 0xFF
+                        sb.append('%').append(HEX[(v ushr 4) and 0x0F]).append(HEX[v and 0x0F])
+                    }
+                } else {
+                    sb.append(ch)
+                }
+                index = end
+            }
+            return sb.toString()
+        }
+    }
+}
