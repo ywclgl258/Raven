@@ -1,14 +1,13 @@
 package com.raven.app.feature.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.Stable
 
 internal class BackupExportActions(
     val onExportPasswordChange: (String) -> Unit,
@@ -50,27 +49,6 @@ internal class BackupFormState {
     var webDavPassphraseVisible by mutableStateOf(false)
     var showClearWebDavConfirm by mutableStateOf(false)
     var showOverwriteRemoteConfirm by mutableStateOf(false)
-
-    companion object {
-        val Saver = listSaver<BackupFormState, Boolean>(
-            save = { form ->
-                listOf(
-                    form.exportPwdVisible, form.importPwdVisible, form.webDavPwdVisible,
-                    form.webDavPassphraseVisible, form.showClearWebDavConfirm, form.showOverwriteRemoteConfirm,
-                )
-            },
-            restore = { saved ->
-                BackupFormState().apply {
-                    exportPwdVisible = saved[0]
-                    importPwdVisible = saved[1]
-                    webDavPwdVisible = saved[2]
-                    webDavPassphraseVisible = saved[3]
-                    showClearWebDavConfirm = saved[4]
-                    showOverwriteRemoteConfirm = saved[5]
-                }
-            },
-        )
-    }
 }
 
 @Composable

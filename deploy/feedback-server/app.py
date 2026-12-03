@@ -25,13 +25,14 @@ import threading
 import time
 from collections import deque
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
-from store import CATEGORIES, SOURCES, STATUSES, FeedbackStore
+from store import CATEGORIES, MAX_STORED_LOG_BYTES, SOURCES, STATUSES, FeedbackStore, IntakeLimit, StorageQuota
 
 MAX_BODY_BYTES = 64 * 1024
-MAX_LOG_BYTES = 1_500_000
+MAX_LOG_BYTES = MAX_STORED_LOG_BYTES
 
 
 def _env_int(name: str, default: int) -> int:
@@ -43,6 +44,7 @@ def _env_int(name: str, default: int) -> int:
 
 PUBLIC_RATE_LIMIT = _env_int("RAVEN_FEEDBACK_PUBLIC_RATE_LIMIT", 30)
 PUBLIC_RATE_WINDOW = _env_int("RAVEN_FEEDBACK_PUBLIC_RATE_WINDOW", 60)
+GLOBAL_RATE_LIMIT = _env_int("RAVEN_FEEDBACK_GLOBAL_RATE_LIMIT", 120)
 LOGIN_RATE_LIMIT = _env_int("RAVEN_FEEDBACK_LOGIN_RATE_LIMIT", 10)
 LOGIN_RATE_WINDOW = _env_int("RAVEN_FEEDBACK_LOGIN_RATE_WINDOW", 300)
 RATE_LIMIT_MAX_CLIENTS = 4096
@@ -60,10 +62,13 @@ URL_SECRET_QUERY = re.compile(
     r"(?i)([?&](?:token|key|sig|signature|password|passwd|pwd|auth|session|code)=)[^&#\s]+"
 )
 COOKIE_PAIR = re.compile(r"(?i)\b([A-Za-z0-9_-]{2,24})=(?:[A-Za-z0-9%._-]{20,})")
-PRIVATE_KEY_BLOCK = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----", re.S
+PRIVATE_KEY_MARKER = re.compile(r"-----(BEGIN|END) ([A-Z0-9 ]{0,48}PRIVATE KEY)-----")
+URL = re.compile(r"(?i)(?:\b[a-z][a-z0-9+.-]{0,20}://|(?<![\w:/])//)[^\s<>\"'`]+")
+REQUEST_PATH = re.compile(r"(?<![\w:/])/(?!/)[^\s<>\"'`]+")
+SEARCH_VALUE = re.compile(
+    r'''(?i)(?<![\w-])((?:["'])?(?:search(?:[ _-]?(?:query|term|keyword))?|query|q|keywords?|kw|安装ID)'''
+    r'''(?:["'])?\s*[:=]\s*)[^\r\n]*''',
 )
-PRIVATE_KEY_UNCLOSED = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*", re.S)
 
 
 class RateLimiter:
@@ -122,15 +127,14 @@ def create_app(
     data_root = Path(os.environ.get("RAVEN_FEEDBACK_DATA", "/var/lib/raven-feedback"))
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES + MAX_LOG_BYTES + 16_384
-    app.store = store or FeedbackStore(
-        data_root / "feedback.sqlite3",
-        admin_password=os.environ.get("RAVEN_FEEDBACK_ADMIN_PASSWORD"),
-    )
+    app.store = store or FeedbackStore(data_root / "feedback.sqlite3")
     app.log_dir = Path(log_dir or data_root / "logs")
     app.log_dir.mkdir(parents=True, exist_ok=True)
+    app.store.maintain(app.log_dir)
     app.static_dir = Path(static_dir or root / "static")
     app.secure_cookie = os.environ.get("RAVEN_FEEDBACK_SECURE_COOKIE", "1") != "0"
     app.public_limiter = RateLimiter(PUBLIC_RATE_LIMIT, PUBLIC_RATE_WINDOW)
+    app.global_limiter = RateLimiter(GLOBAL_RATE_LIMIT, PUBLIC_RATE_WINDOW, max_clients=1)
     app.login_limiter = RateLimiter(LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW)
 
     @app.get("/api/feedback/health")
@@ -142,10 +146,17 @@ def create_app(
         limited = _rate_limited(app.public_limiter, _client_ip())
         if limited:
             return limited
+        limited = _rate_limited(app.global_limiter, "all")
+        if limited:
+            return limited
         _limit_public_request()
         payload, log_bytes = _read_submission()
         try:
             ticket = app.store.insert_ticket(payload, log_dir=app.log_dir, log=log_bytes)
+        except IntakeLimit as error:
+            return jsonify(ok=False, error=str(error)), 429
+        except StorageQuota as error:
+            return jsonify(ok=False, error=str(error)), 503
         except ValueError as error:
             return jsonify(ok=False, error=str(error)), 422
         return jsonify(ok=True, id=ticket["id"], status=ticket["status"]), 201
@@ -155,12 +166,12 @@ def create_app(
         limited = _rate_limited(app.login_limiter, _client_ip())
         if limited:
             return limited
-        body = request.get_json(silent=True) or {}
-        password = str(body.get("password") or "")
-        if not app.store.check_admin_password(password):
+        body = request.get_json(silent=True)
+        password = body.get("password") if isinstance(body, dict) else None
+        token = app.store.authenticate_admin(password) if isinstance(password, str) else None
+        if not token:
             time.sleep(0.4)
             return jsonify(ok=False, error="账号或口令不正确"), 401
-        token = app.store.create_session()
         response = jsonify(ok=True)
         response.set_cookie(
             "raven_feedback_session",
@@ -227,10 +238,15 @@ def create_app(
     def download_log(ticket_id: str):
         _require_admin()
         _check_id(ticket_id)
+        item = app.store.get_ticket(ticket_id)
         path = app.log_dir / f"{ticket_id}.log"
-        if not path.is_file():
+        if item is None or not item["hasLog"] or path.is_symlink():
             abort(404)
-        return send_file(path, mimetype="text/plain", as_attachment=True, download_name=path.name)
+        try:
+            stream = path.open("rb")
+        except FileNotFoundError:
+            abort(404)
+        return send_file(stream, mimetype="text/plain", as_attachment=True, download_name=path.name)
 
     @app.get("/admin")
     @app.get("/admin/")
@@ -277,6 +293,8 @@ def _limit_public_request() -> None:
 def _read_submission() -> tuple[dict, bytes]:
     if request.content_type and "multipart/form-data" in request.content_type:
         raw = request.form.get("payload") or "{}"
+        if len(raw.encode("utf-8")) > MAX_BODY_BYTES:
+            abort(413, "反馈内容过大")
         try:
             import json
             payload = json.loads(raw)
@@ -311,22 +329,61 @@ def _client_ip() -> str:
     return remote[:64]
 
 
+def _redact_key_blocks(text: str) -> str:
+    parts = []
+    cursor = 0
+    depth = 0
+    outer_label = None
+    for marker in PRIVATE_KEY_MARKER.finditer(text):
+        kind, label = marker.groups()
+        if kind == "BEGIN":
+            if not depth:
+                parts.extend((text[cursor:marker.start()], "[redacted](private key)"))
+                outer_label = label
+            depth += 1
+        elif depth > 1:
+            depth -= 1
+        elif depth == 1 and label == outer_label:
+            depth = 0
+            cursor = marker.end()
+    if not parts:
+        return text
+    if not depth:
+        parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def _url_origin(match: re.Match) -> str:
+    try:
+        url = urlsplit(match.group())
+        if url.hostname:
+            host = f"[{url.hostname}]" if ":" in url.hostname else url.hostname
+            port = f":{url.port}" if url.port is not None else ""
+            scheme = f"{url.scheme}:" if url.scheme else ""
+            return f"{scheme}//{host}{port}"
+    except ValueError:
+        return "[redacted]"
+    return "[redacted]"
+
+
 def _redact_log(raw: bytes) -> bytes:
     if not raw:
         return b""
-    text = raw.decode("utf-8", errors="replace")
-    # Same intent as core:common LogRedactor: headers, key/value pairs, bearer/basic credentials,
-    # signed query strings, cookie pairs and private keys are replaced before the log is stored.
-    text = PRIVATE_KEY_BLOCK.sub("[redacted](private key)", text)
-    text = PRIVATE_KEY_UNCLOSED.sub("[redacted](private key)", text)
+    text = _redact_key_blocks(raw.decode("utf-8", errors="replace"))
+    text = URL.sub(_url_origin, text)
+    text = REQUEST_PATH.sub("[redacted]", text)
     text = SECRET_HEADER.sub(lambda match: match.group(1) + "[redacted]", text)
     text = SECRET_KEY_VALUE.sub(
         lambda match: f"{match.group(1)}{match.group(2)}{match.group(3)}[redacted]", text
     )
     text = BEARER_TOKEN.sub(lambda match: f"{match.group(1)} [redacted]", text)
     text = URL_SECRET_QUERY.sub(lambda match: match.group(1) + "[redacted]", text)
+    text = SEARCH_VALUE.sub(lambda match: match.group(1) + "[redacted]", text)
     text = COOKIE_PAIR.sub(lambda match: f"{match.group(1)}=[redacted]", text)
-    return text.encode("utf-8")
+    encoded = text.encode("utf-8")
+    if len(encoded) > MAX_LOG_BYTES:
+        return encoded[:MAX_LOG_BYTES].decode("utf-8", errors="ignore").encode("utf-8")
+    return encoded
 
 
 def main() -> None:

@@ -28,7 +28,9 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
       # The publisher refuses to run without the official Android SDK tools; the runner image ships
       # them, so publishing validation is covered exactly as it runs in production.

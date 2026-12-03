@@ -588,6 +588,28 @@ class GalleryOfflineStorageTest {
         }
     }
 
+    @Test
+    fun requeueKeepsTheCurrentGroupUnlessTheUserProvidesANewOne() = runBlocking {
+        val item = MediaItem(
+            siteId = SiteId.NHENTAI, id = "grouped", url = "https://example.test/grouped/",
+            kind = MediaKind.COMIC, title = "Grouped", pageCount = 1,
+        )
+        val env = createEnv(item, 1, emptyMap(), "grouped")
+        val engine = GalleryDownloadEngine(
+            context = null, galleryPageRepository = env.repo, storageRootManager = env.storage,
+            downloadStateRepository = env.stateRepo, applicationScope = this,
+            networkAllowedProvider = { false },
+        )
+        val queued = engine.enqueue(item, groupName = "Initial")
+        engine.pause(queued.id)
+        env.stateRepo.updateGroupName(queued.id, "Moved")
+        assertEquals("Moved", engine.enqueue(item).groupName)
+
+        engine.pause(queued.id)
+        assertEquals("New group", engine.enqueue(item, groupName = " New group ").groupName)
+        assertEquals("New group", env.stateRepo.getById(queued.id)?.groupName)
+    }
+
     // ---- 3. Delete versus scan ----
 
     @Test

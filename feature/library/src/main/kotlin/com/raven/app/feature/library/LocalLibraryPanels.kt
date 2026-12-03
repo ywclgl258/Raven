@@ -84,9 +84,9 @@ internal fun LocalImportPanel(
     onImportFolder: () -> Unit,
     onImportVideo: () -> Unit,
     onDismissStatus: () -> Unit,
+    modifier: Modifier = Modifier,
     onCancelImport: () -> Unit = {},
     onRetryImport: () -> Unit = {},
-    modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
 

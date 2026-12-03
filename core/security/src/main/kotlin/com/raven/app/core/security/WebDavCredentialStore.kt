@@ -67,6 +67,9 @@ class WebDavCredentialStore(
 
     fun save(config: WebDavConfig): WebDavConfig {
         val normalized = validateAndNormalize(config)
+        require(normalized.backupPassphrase.length >= BackupCodec.MIN_PASSWORD_LENGTH) {
+            "云端同步加密口令长度至少需要 ${BackupCodec.MIN_PASSWORD_LENGTH} 个字符"
+        }
         val plain = json.encodeToString(normalized).toByteArray(Charsets.UTF_8)
         try {
             val sealed = cipher.encrypt(plain, AAD_BYTES)
@@ -103,9 +106,7 @@ class WebDavCredentialStore(
             val username = config.username.trim()
             require(username.isNotEmpty()) { "WebDAV 用户名不能为空" }
             require(config.password.isNotEmpty()) { "WebDAV 密码不能为空" }
-            require(config.backupPassphrase.length >= BackupCodec.MIN_PASSWORD_LENGTH) {
-                "云端同步加密口令长度至少需要 ${BackupCodec.MIN_PASSWORD_LENGTH} 个字符"
-            }
+            require(config.backupPassphrase.isNotEmpty()) { "请输入云端备份加密口令" }
             val fileName = config.remoteFileName.trim().ifBlank { WebDavConfig.DEFAULT_REMOTE_FILE_NAME }
             require(SAFE_FILENAME_REGEX.matches(fileName) && !fileName.contains("..")) {
                 "远端备份文件名仅允许字母、数字、点、下划线与连字符"

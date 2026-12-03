@@ -16,7 +16,7 @@ Android 包管理器（`PackageManager`）在执行覆盖安装时，强制校�
 一旦 Release 签名证书发生变化：
 - 系统会直接拒绝覆盖安装并报错 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`；
 - 应用内更新器 `RavenUpdater` 也会在调起系统安装器前直接拦截该安装包；
-- 用户被迫卸载旧版重装，导致应用私有沙盒数据全部清空（Room 24 表历史/收藏/片单、`SessionVault` 加密站点登录态、DataStore 偏好设置及私有下载索引）。
+- 用户被迫卸载旧版重装，导致 Room 片库、`SessionVault` 登录态、DataStore 偏好与私有下载索引清空。
 
 因此，**从 v0.1.0 起，Raven 全生命周期所有正式版本必须永久使用同一份发布密钥签名**。
 
@@ -24,7 +24,7 @@ Android 包管理器（`PackageManager`）在执行覆盖安装时，强制校�
 
 ## 2. 官方发布证书与版本元数据基线
 
-仓库根目录 [release.properties](../release.properties) 是正式版版本号与公钥指纹的**唯一受控源**。当前源码版本为 `0.9.6` / `versionCode = 19`；下面的 `0.1.0` / `1` **仅用于展示文件结构，不是当前版本或发布指令**，实际值必须直接读取 `release.properties`：
+仓库根目录 [release.properties](../release.properties) 是正式版版本号与公钥指纹的唯一受控源。下列示例用于说明文件结构，构建时以该文件的实际值为准。
 
 ```properties
 versionName=0.1.0
@@ -108,9 +108,9 @@ KEY_PASSWORD=<YOUR_KEY_PASSWORD>
    .\gradlew.bat :app:validateReleaseSigning :app:assembleRelease --no-daemon
    ```
 
-### 5.2 GitHub Actions CI 通过 `RAVEN_SIGNING_HOME` 注入 Secrets
+### 5.2 在受保护环境中验证发布密钥
 
-在仓库 **Settings -> Secrets and variables -> Actions** 中配置 4 个加密 Secret：
+在 GitHub 的 **Settings → Environments** 创建 `release-signing`，将唯一允许的部署分支设为受保护的默认分支。配置必需审批人，禁用自行审批和管理员绕过。把四项签名 Secret 存在 `release-signing` 的环境级 Secrets，并移除同名仓库级 Secrets。通过默认分支手动触发验签。
 
 | Secret 名称 | 内容说明 |
 |---|---|
@@ -119,38 +119,7 @@ KEY_PASSWORD=<YOUR_KEY_PASSWORD>
 | `RAVEN_KEY_ALIAS` | 签名密钥别名 |
 | `RAVEN_KEY_PASSWORD` | Key 密码 |
 
-Workflow 关键步骤示例（在 `$RUNNER_TEMP` 中短暂落盘并在 `always()` 阶段清理，全程不回显密码）：
-
-```yaml
-- name: Prepare external release signing
-  env:
-    RAVEN_KEYSTORE_BASE64: ${{ secrets.RAVEN_KEYSTORE_BASE64 }}
-    RAVEN_KEYSTORE_PASSWORD: ${{ secrets.RAVEN_KEYSTORE_PASSWORD }}
-    RAVEN_KEY_ALIAS: ${{ secrets.RAVEN_KEY_ALIAS }}
-    RAVEN_KEY_PASSWORD: ${{ secrets.RAVEN_KEY_PASSWORD }}
-  run: |
-    SIGNING_DIR="${RUNNER_TEMP}/raven-signing"
-    mkdir -p "${SIGNING_DIR}"
-    chmod 700 "${SIGNING_DIR}"
-    printf '%s' "${RAVEN_KEYSTORE_BASE64}" | base64 --decode > "${SIGNING_DIR}/raven-release.jks"
-    cat > "${SIGNING_DIR}/signing.properties" <<EOF
-    KEYSTORE_PATH=raven-release.jks
-    KEYSTORE_PASSWORD=${RAVEN_KEYSTORE_PASSWORD}
-    KEY_ALIAS=${RAVEN_KEY_ALIAS}
-    KEY_PASSWORD=${RAVEN_KEY_PASSWORD}
-    EOF
-    chmod 600 "${SIGNING_DIR}/raven-release.jks" "${SIGNING_DIR}/signing.properties"
-    echo "RAVEN_SIGNING_HOME=${SIGNING_DIR}" >> "${GITHUB_ENV}"
-
-- name: Validate signing & build Release APK
-  run: ./gradlew :app:validateReleaseSigning :app:assembleRelease --no-daemon
-
-- name: Clean up temporary signing files
-  if: always()
-  run: rm -rf "${RUNNER_TEMP}/raven-signing"
-```
-
-仓库提供 [.github/workflows/release-verify.yml](../.github/workflows/release-verify.yml) 作为完整手动验证入口：仅在 Actions 中显式触发 `workflow_dispatch`，完成外部签名注入、Gradle Release 构建、`apksigner` v1/v2/v3 验签、证书指纹和包名／版本元数据核对。该工作流不上传 APK、不推送 Git、不创建 Tag 或 GitHub Release。
+使用仓库的 [release-verify.yml](../.github/workflows/release-verify.yml) 执行验签。工作流临时传入 `RAVEN_SIGNING_HOME`，校验包名、版本、证书指纹和 v1、v2、v3 签名，并在任务退出时清理签名配置。GitHub Release 与 VPS 分发由独立发布流程完成。
 
 ---
 

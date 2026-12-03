@@ -66,12 +66,7 @@ class LanCastHttpProxyTest {
             assertEquals(405, get(session.url, method = "POST").status)
         }
         val denied = MemorySource(root, false, mapOf(root to ByteArray(32)))
-        start(denied, allow = false).use { assertEquals(403, get(it.url).status) }
-
-        val binding = LanCastBinding(ipv4(192, 168, 1, 40), 26)
-        assertTrue(binding.allows(ipv4(192, 168, 1, 62)))
-        assertFalse(binding.allows(ipv4(192, 168, 1, 64)))
-        assertFalse(binding.allows(ipv4(127, 0, 0, 1)))
+        start(denied, renderer = ipv4(127, 0, 0, 2)).use { assertEquals(403, get(it.url).status) }
     }
 
     @Test
@@ -112,14 +107,11 @@ class LanCastHttpProxyTest {
         }
     }
 
-    private fun start(source: MemorySource, allow: Boolean = true): LanCastHttpProxy.Session {
-        val loopback = ipv4(127, 0, 0, 1)
-        return LanCastHttpProxy(
+    private fun start(source: MemorySource, renderer: Inet4Address = ipv4(127, 0, 0, 1)): LanCastHttpProxy.Session =
+        LanCastHttpProxy(
             io = Dispatchers.IO,
-            bindForRenderer = { LanCastBinding(loopback, 32) },
-            peerAllowed = { _, _ -> allow },
-        ).start(source, null, loopback)
-    }
+            bindForRenderer = { ipv4(127, 0, 0, 1) },
+        ).start(source, null, renderer)
 
     private fun ipv4(vararg octets: Int): Inet4Address =
         InetAddress.getByAddress(ByteArray(octets.size) { octets[it].toByte() }) as Inet4Address

@@ -3,36 +3,6 @@ package com.raven.app.feature.settings.auth
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.sitespi.AuthMode
 import java.util.Locale
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-
-/**
- * Navigation decision returned by the 7-state WebView auth FSM for every main-frame request.
- */
-enum class SiteAuthNavigation {
-    ALLOW,
-    BLOCK,
-    FAIL_TARGET,
-}
-
-/**
- * 7-state official WebView authentication FSM matching `ARCHITECTURE.md` §5.1 / §8.10:
- * `RESETTING -> FORUM -> COPYING_IDENTITY -> LOADING_TARGET -> TARGET_READY / TARGET_FAILED -> VERIFYING`.
- */
-enum class SiteAuthPhase(
-    val canVerify: Boolean = false,
-    val canRestart: Boolean = true,
-) {
-    RESETTING(canVerify = false, canRestart = false),
-    FORUM(canVerify = true, canRestart = true),
-    COPYING_IDENTITY(canVerify = false, canRestart = true),
-    LOADING_TARGET(canVerify = false, canRestart = true),
-    TARGET_FAILED(canVerify = true, canRestart = true),
-    TARGET_READY(canVerify = true, canRestart = true),
-    VERIFYING(canVerify = false, canRestart = false);
-
-    fun afterRecreation(): SiteAuthPhase =
-        if (this == VERIFYING) TARGET_READY else this
-}
 
 /**
  * Pure-Kotlin, zero-site-branching security policy & transition evaluator for [AuthMode.WebViewCookie]
@@ -58,56 +28,54 @@ class SiteAuthPolicy(
         optionalCookies = mode.optionalCookies,
     )
 
-    val normalizedAllowedHosts: Set<String> = allowedHosts
-        .map { it.trim().lowercase(Locale.ROOT) }
-        .filter { it.isNotEmpty() }
-        .toSet()
+    val normalizedAllowedHosts: Set<String> = normalizeAuthHosts(allowedHosts)
 
     val allowedCookieNames: Set<String> = requiredCookies + optionalCookies
 
-    private val targetHost: String? = targetUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT)
-
-    // CSP is evaluated by Chromium during form redirects, including the redirect hops that
-    // shouldInterceptRequest does not expose. Only the descriptor's login origin can receive forms.
-    val formActionPolicy: String = loginUrl.toHttpUrlOrNull()
-        ?.takeIf { isAllowedUrl(loginUrl) }
-        ?.let { "form-action https://${it.host}" }
-        ?: "form-action 'none'"
-
-    /**
-     * Strictly enforces HTTPS scheme and membership in [normalizedAllowedHosts].
-     * Cleartext HTTP, `javascript:`, `file:`, `data:`, `content:`, and off-domain hosts are always rejected.
-     */
-    fun isAllowedUrl(url: String): Boolean {
-        val parsed = url.toHttpUrlOrNull() ?: return false
-        if (!parsed.isHttps || parsed.port != 443 || parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
-        return parsed.host.lowercase(Locale.ROOT) in normalizedAllowedHosts
+    private val documentHosts = normalizedAllowedHosts - CHALLENGE_HOST
+    private val allowChallenge = CHALLENGE_HOST in normalizedAllowedHosts
+    private val loginHost = authHttpsUrl(loginUrl)?.host
+    private val targetHost = authHttpsUrl(targetUrl)?.host
+    private val targetHosts = documentHosts.filterTo(mutableSetOf()) {
+        it == targetHost || descriptor.matchesHost(it)
     }
+    private val loginHosts = documentHosts.filterTo(mutableSetOf()) {
+        it.removePrefix("www.") == loginHost?.removePrefix("www.")
+    }
+
+    internal val documentPolicies = authDocumentPolicies(documentHosts, allowChallenge, loginHosts)
+
+    /** Checks whether a URL is on a configured HTTPS login or target origin. */
+    fun isAllowedUrl(url: String): Boolean = authHttpsUrl(url)?.host in documentHosts
 
     fun allowsMainFrameRequest(phase: SiteAuthPhase, method: String, url: String): Boolean {
         if (onMainFrameNavigation(phase, url) != SiteAuthNavigation.ALLOW) return false
         return when (method.uppercase(Locale.ROOT)) {
             "GET", "HEAD" -> true
-            // Resource/challenge hosts may be navigable without receiving login form data.
-            "POST" -> phase == SiteAuthPhase.FORUM && url.toHttpUrlOrNull()?.host == loginUrl.toHttpUrlOrNull()?.host
+            "POST" -> phase == SiteAuthPhase.FORUM && authHttpsUrl(url)?.host in loginHosts
             else -> false
         }
+    }
+
+    internal fun allowsResource(phase: SiteAuthPhase, method: String, url: String): Boolean {
+        val hosts = when (phase) {
+            SiteAuthPhase.FORUM -> loginHosts
+            SiteAuthPhase.LOADING_TARGET, SiteAuthPhase.TARGET_READY, SiteAuthPhase.VERIFYING -> targetHosts
+            else -> return false
+        }
+        return allowsAuthResource(method, url, hosts, allowChallenge)
     }
 
     /**
      * True only when [url] is an allowed HTTPS URL belonging to the target site's host(s).
      */
-    fun isTargetUrl(url: String): Boolean {
-        if (!isAllowedUrl(url)) return false
-        val host = url.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT) ?: return false
-        return descriptor.matchesHost(host) || (targetHost != null && host == targetHost)
-    }
+    fun isTargetUrl(url: String): Boolean = authHttpsUrl(url)?.host in targetHosts
 
     fun acceptsPage(phase: SiteAuthPhase, url: String): Boolean {
-        if (!isAllowedUrl(url)) return false
+        val host = authHttpsUrl(url)?.host ?: return false
         return when (phase) {
-            SiteAuthPhase.FORUM -> true
-            SiteAuthPhase.LOADING_TARGET -> isTargetUrl(url)
+            SiteAuthPhase.FORUM -> host in documentHosts
+            SiteAuthPhase.LOADING_TARGET -> host in targetHosts
             else -> false
         }
     }
@@ -118,21 +86,12 @@ class SiteAuthPolicy(
      * [SiteAuthNavigation.FAIL_TARGET].
      */
     fun onMainFrameNavigation(phase: SiteAuthPhase, url: String): SiteAuthNavigation {
-        if (!isAllowedUrl(url)) {
-            return if (phase == SiteAuthPhase.LOADING_TARGET) {
-                SiteAuthNavigation.FAIL_TARGET
-            } else {
-                SiteAuthNavigation.BLOCK
-            }
-        }
         return when (phase) {
             SiteAuthPhase.LOADING_TARGET -> {
-                if (acceptsPage(phase, url)) SiteAuthNavigation.ALLOW else SiteAuthNavigation.FAIL_TARGET
+                if (isTargetUrl(url)) SiteAuthNavigation.ALLOW else SiteAuthNavigation.FAIL_TARGET
             }
-            SiteAuthPhase.FORUM -> SiteAuthNavigation.ALLOW
-            SiteAuthPhase.TARGET_READY -> {
-                if (isTargetUrl(url)) SiteAuthNavigation.ALLOW else SiteAuthNavigation.BLOCK
-            }
+            SiteAuthPhase.FORUM -> if (acceptsPage(phase, url)) SiteAuthNavigation.ALLOW else SiteAuthNavigation.BLOCK
+            SiteAuthPhase.TARGET_READY -> if (isTargetUrl(url)) SiteAuthNavigation.ALLOW else SiteAuthNavigation.BLOCK
             SiteAuthPhase.RESETTING,
             SiteAuthPhase.COPYING_IDENTITY,
             SiteAuthPhase.TARGET_FAILED,
@@ -175,9 +134,6 @@ class SiteAuthPolicy(
         }
         else -> false
     }
-
-    fun failsOnPageStarted(phase: SiteAuthPhase, url: String): Boolean =
-        phase == SiteAuthPhase.LOADING_TARGET && !acceptsPage(phase, url)
 
     /**
      * Parses raw `Cookie` headers or multi-line `key=value` text, retaining ONLY keys declared in

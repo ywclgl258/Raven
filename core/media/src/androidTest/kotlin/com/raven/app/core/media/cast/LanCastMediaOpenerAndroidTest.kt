@@ -168,8 +168,7 @@ class LanCastMediaOpenerAndroidTest {
         val opener = LanCastMediaOpener.prepare(context, caches, transport, source)
         return LanCastHttpProxy(
             io = Dispatchers.IO,
-            bindForRenderer = { LanCastBinding(loopback, 32) },
-            peerAllowed = { _, peer -> peer == loopback },
+            bindForRenderer = { loopback },
         ).start(opener, source.mimeType, loopback)
     }
 

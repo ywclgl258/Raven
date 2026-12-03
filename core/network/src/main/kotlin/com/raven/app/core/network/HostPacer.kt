@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToLong
 import kotlin.random.Random
@@ -21,7 +22,7 @@ import kotlin.random.Random
  * endpoints share the page rate-limit budget opt in declaratively via [SitePacingPolicy.paceMediaRequests].
  */
 class HostPacer(
-    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val clockMs: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos) },
     private val delayFn: suspend (Long) -> Unit = { ms -> delay(ms) },
     private val maxSlots: Int = DEFAULT_MAX_SLOTS,
 ) {
@@ -187,6 +188,8 @@ class HostPacer(
     }
 
     companion object {
+        private val startNanos = System.nanoTime()
+
         const val DEFAULT_MAX_SLOTS: Int = 256
         const val DEFAULT_PAGE_GAP_MS: Long = 400L
         const val DEFAULT_IMAGE_GAP_MS: Long = 150L

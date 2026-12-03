@@ -17,6 +17,7 @@ import com.raven.app.core.network.NetworkDiagnostics
 import com.raven.app.core.network.NetworkMonitor
 import com.raven.app.core.security.PrivacyLockStore
 import com.raven.app.core.sitespi.SiteRegistry
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,7 +57,9 @@ class SettingsViewModel(
         playback = downloadCaches,
         images = imageLoader,
     )
-    private val pins = SettingsPinController(viewModelScope, dispatchers, auxState, preferencesRepository, privacyLockStore)
+    private val pins = SettingsPinController(
+        viewModelScope, dispatchers, auxState, preferencesRepository, privacyLockStore, appLockCoordinator,
+    )
     private val diagnostics = SettingsDiagnosticsController(viewModelScope, dispatchers, auxState, siteRegistry, networkDiagnostics)
     private val updater = SettingsUpdateController(viewModelScope, auxState, ravenUpdater)
 
@@ -113,13 +116,9 @@ class SettingsViewModel(
     fun setAutoplayVideo(enabled: Boolean) = writePreference { setAutoplayVideo(enabled) }
     fun setBackgroundAudioPlayback(enabled: Boolean) = writePreference { setBackgroundAudioPlayback(enabled) }
     fun setReaderTapZonesEnabled(enabled: Boolean) = writePreference { setReaderTapZonesEnabled(enabled) }
-
     fun setReaderShowStatusBar(enabled: Boolean) = writePreference { setReaderShowStatusBar(enabled) }
-
     fun setReaderPrefetchPages(pages: Int) = writePreference { setReaderPrefetchPages(pages) }
-
     fun setReaderMemoryBudgetMb(budgetMb: Int) = writePreference { setReaderMemoryBudgetMb(budgetMb) }
-
     fun setReaderAutoSplitWidePages(enabled: Boolean) = writePreference { setReaderAutoSplitWidePages(enabled) }
 
     fun setImageLoadConcurrency(threads: Int) = writePreference { setImageLoadConcurrency(threads) }
@@ -171,7 +170,9 @@ class SettingsViewModel(
         onResult: (Boolean) -> Unit = {},
     ) = pins.clearDecoyPin(currentMainPin, biometricVerified, onResult)
 
-    fun setAppLockTimeoutSeconds(seconds: Int) = writePreference { setAppLockTimeoutSeconds(seconds) }
+    fun setAppLockTimeoutSeconds(seconds: Int) = writePreference {
+        if (appLockCoordinator?.state?.value?.allowsOwnerAccess != false) setAppLockTimeoutSeconds(seconds)
+    }
 
     fun setPrivacyScreenSecure(enabled: Boolean) = writePreference { setPrivacyScreenSecure(enabled) }
     fun setIncognitoMode(enabled: Boolean) = writePreference { setIncognitoMode(enabled) }
@@ -180,11 +181,8 @@ class SettingsViewModel(
         appLockCoordinator?.setSafeCoverMode(enabled)
     }
 
-    fun resetAllFeatureTutorials() {
-        viewModelScope.launch(dispatchers.io) {
-            preferencesRepository.resetAllTutorials()
-            auxState.update { it.withFeedback("已重置全部功能新手引导，重新进入对应页面即可再次查看") }
-        }
+    fun resetAllFeatureTutorials() = writePreference("已重置全部功能新手引导，重新进入对应页面即可再次查看") {
+        resetAllTutorials()
     }
 
     fun clearStreamingCache() = caches.clearStreaming()
@@ -239,7 +237,14 @@ class SettingsViewModel(
         }
     }
 
-    private fun writePreference(write: suspend PreferencesRepository.() -> Unit) {
-        viewModelScope.launch { preferencesRepository.write() }
+    private fun writePreference(successMessage: String? = null, write: suspend PreferencesRepository.() -> Unit) {
+        viewModelScope.launch {
+            try {
+                preferencesRepository.write()
+                if (successMessage != null) auxState.update { it.withFeedback(successMessage) }
+            } catch (_: IOException) {
+                auxState.update { it.withFeedback("设置保存失败，请重试") }
+            }
+        }
     }
 }

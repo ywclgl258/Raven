@@ -462,9 +462,10 @@ class AndroidLanSyncDiscoveryBridge(
 
     private fun handleResolvedNsdInfo(info: NsdServiceInfo, host: String) {
         val attrs = info.attributes
+        if (attrs["v"]?.toString(Charsets.UTF_8)?.toIntOrNull() != PROTOCOL_VERSION) return
         val deviceId = attrs["id"]?.toString(Charsets.UTF_8)?.trim().orEmpty()
         val selfId = synchronized(lock) { localDeviceId }
-        if (deviceId.isBlank() || deviceId == selfId) return
+        if (!isValidLanDeviceId(deviceId) || deviceId == selfId) return
         val port = info.port
         if (port !in 1024..65535) return
         val name = attrs["name"]?.toString(Charsets.UTF_8)?.trim()

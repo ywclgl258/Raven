@@ -2,7 +2,7 @@ package com.raven.app.core.database
 
 import com.raven.app.core.common.CustomAppDispatchers
 import com.raven.app.core.database.dao.LibraryFtsDao
-import com.raven.app.core.database.dao.LibrarySearchHit
+import com.raven.app.core.database.dao.LibrarySearchRow
 import com.raven.app.core.database.dao.PrivateLibraryDao
 import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.dao.SeriesSkipRuleDao
@@ -492,7 +492,7 @@ class CoreDataWave1FixesTest {
     }
 
     @Test
-    fun `LibrarySearchRepository double-checks multi-site smart_shelves filter_json against PrivateLibraryAccess`() = runTest {
+    fun `library search applies the current private library policy before returning a hit`() = runTest {
         val db = FakeRavenDb()
         val settings = SettingsDataStore(InMemoryPreferencesDataStore())
         settings.setSiteHidden(SiteId.NHENTAI, true)
@@ -522,37 +522,35 @@ class CoreDataWave1FixesTest {
             ),
         )
         val fakeFts = object : LibraryFtsDao() {
-            override suspend fun loadSmartShelvesByIds(ids: List<String>): List<SmartShelfEntity> = emptyList()
+            override suspend fun loadSmartShelvesByIds(ids: List<String>): List<SmartShelfEntity> =
+                db.smartShelves.getAll().filter { it.id in ids }
+
             override suspend fun searchPrefix(
                 matchQuery: String,
+                maxRowId: Long,
                 limit: Int,
                 hiddenSites: List<String>,
                 revealPrivate: Boolean,
-            ): List<LibrarySearchHit> = emptyList()
+            ): List<LibrarySearchRow> = listOf(
+                LibrarySearchRow(2L, "smart_shelves", "", "ss-secret", "", "", "Mix Secret", ""),
+                LibrarySearchRow(1L, "smart_shelves", "", "ss-open", "", "", "Mix Open", ""),
+            ).filter { it.rowId <= maxRowId }.take(limit)
 
             override suspend fun searchInfix(
                 fragment: String,
                 excluded: List<Long>,
+                maxRowId: Long,
                 limit: Int,
                 hiddenSites: List<String>,
                 revealPrivate: Boolean,
-            ): List<LibrarySearchHit> = emptyList()
-
-            override suspend fun search(
-                query: String,
-                limit: Int,
-                hiddenSites: List<String>,
-                revealPrivate: Boolean,
-            ): List<LibrarySearchHit> = listOf(
-                LibrarySearchHit(1L, "smart_shelves", "", "ss-secret", "", "", "Mix Secret", ""),
-                LibrarySearchHit(2L, "smart_shelves", "", "ss-open", "", "", "Mix Open", ""),
-            )
+            ): List<LibrarySearchRow> = emptyList()
         }
-        val repo = LibrarySearchRepository(fakeFts, db.smartShelves, access)
-        assertEquals(listOf("ss-open"), repo.search("Mix").map { it.targetId })
+        val repo = LibrarySearchRepository(fakeFts, access)
+        assertEquals("ss-open", repo.search("Mix", limit = 1).single().targetId)
 
         access.unlock()
-        assertEquals(listOf("ss-secret", "ss-open"), repo.search("Mix").map { it.targetId })
+        assertEquals("ss-secret", repo.search("Mix", limit = 1).single().targetId)
+        assertEquals("ss-open", repo.search("Mix", limit = 1, includeUnlocked = false).single().targetId)
     }
 
     private class FakeSeriesSkipRuleDao : SeriesSkipRuleDao {

@@ -97,13 +97,11 @@ class RavenPlaybackService : MediaSessionService() {
                 } else {
                     pending.sessionPlayer.setPresentation(
                         pending.metadata,
-                        privateMetadata = shouldRedactAudioNotification(
-                            appLockEnabled = settings.appLockEnabled,
-                            incognitoMode = settings.incognitoMode,
-                            privacyScreenSecure = settings.privacyScreenSecure,
-                            safeCoverMode = false,
-                            launcherDisguised = DownloadNotifications.isLauncherDisguised(this@RavenPlaybackService),
-                        ),
+                        privateMetadata = settingsDataStore.isIncognitoForSite(pending.siteId) ||
+                            settings.shouldRedactPlaybackMetadata(
+                                siteId = pending.siteId,
+                                launcherDisguised = DownloadNotifications.isLauncherDisguised(this@RavenPlaybackService),
+                            ),
                     )
                 }
             }

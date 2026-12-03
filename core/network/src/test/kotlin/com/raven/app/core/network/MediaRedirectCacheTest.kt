@@ -31,7 +31,7 @@ class MediaRedirectCacheTest {
         .build()
 
     private fun fetchBody(client: OkHttpClient, url: String): String =
-        client.newCall(Request.Builder().url(url).build()).execute().use { it.body!!.string() }
+        client.newCall(Request.Builder().url(url).build()).execute().use { it.body.string() }
 
     @Test
     fun `second request hits cached CDN directly without revisiting origin`() {
@@ -191,14 +191,14 @@ class MediaRedirectCacheTest {
                 .url(originUrl)
                 .header("Cookie", "session=topsecret")
                 .build()
-            client.newCall(req1).execute().use { assertEquals("first", it.body!!.string()) }
+            client.newCall(req1).execute().use { assertEquals("first", it.body.string()) }
 
             val req2 = Request.Builder()
                 .url(originUrl)
                 .header("Authorization", "Bearer topsecret")
                 .header("Cookie", "session=topsecret")
                 .build()
-            client.newCall(req2).execute().use { assertEquals("hit", it.body!!.string()) }
+            client.newCall(req2).execute().use { assertEquals("hit", it.body.string()) }
 
             cdn.takeRequest()
             val hitReq = cdn.takeRequest()

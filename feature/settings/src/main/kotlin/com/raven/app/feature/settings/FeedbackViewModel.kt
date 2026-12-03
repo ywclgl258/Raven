@@ -6,11 +6,13 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal const val FEEDBACK_TITLE_LIMIT = 120
 internal const val FEEDBACK_BODY_LIMIT = 8_000
@@ -38,7 +40,7 @@ data class FeedbackUiState(
     val title: String = "",
     val body: String = "",
     val contact: String = "",
-    val includeLog: Boolean = true,
+    val includeLog: Boolean = false,
     val logBytes: Long = 0L,
     val verboseLogging: Boolean = false,
     val hasCrashRecord: Boolean = false,
@@ -61,6 +63,7 @@ class FeedbackViewModel(
     private val dispatchers: AppDispatchers,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(FeedbackUiState())
+    private var previewJob: Job? = null
     val uiState: StateFlow<FeedbackUiState> = _uiState.asStateFlow()
 
     fun selectCategory(category: FeedbackCategory) {
@@ -98,36 +101,42 @@ class FeedbackViewModel(
     fun openLogPreview() {
         if (_uiState.value.isLoadingLogPreview) return
         _uiState.update { it.copy(isLoadingLogPreview = true) }
-        viewModelScope.launch(dispatchers.io) {
-            val preview = runCatching {
-                val file = diagnostics.snapshot()
-                if (file == null || !file.isFile) {
-                    "当前暂无可预览的脱敏诊断日志。"
-                } else {
-                    val bytes = file.inputStream().use { stream ->
-                        val buffer = ByteArray(LOG_PREVIEW_MAX_BYTES)
-                        val count = stream.read(buffer)
-                        if (count <= 0) ByteArray(0) else buffer.copyOf(count)
-                    }
-                    val text = String(bytes, Charsets.UTF_8).trim()
-                    when {
-                        text.isEmpty() -> "当前诊断日志为空。"
-                        file.length() > LOG_PREVIEW_MAX_BYTES ->
-                            "$text\n\n…（预览已截断，完整脱敏日志共 ${file.length()} 字节）"
-                        else -> text
-                    }
-                }
-            }.getOrElse { "读取脱敏诊断日志预览失败，请稍后重试。" }
+        previewJob = viewModelScope.launch {
+            val preview = withContext(dispatchers.io) { readLogPreview() }
             _uiState.update { it.copy(isLoadingLogPreview = false, logPreviewText = preview) }
         }
     }
 
+    private fun readLogPreview(): String {
+        var file: File? = null
+        try {
+            val report = diagnostics.snapshot() ?: return "当前暂无可预览的脱敏诊断日志。"
+            file = report
+            val length = report.length()
+            val buffer = ByteArray(LOG_PREVIEW_MAX_BYTES)
+            val count = report.inputStream().use { it.read(buffer) }.coerceAtLeast(0)
+            val text = String(buffer, 0, count, Charsets.UTF_8).trim()
+            return when {
+                text.isEmpty() -> "当前诊断日志为空。"
+                length > LOG_PREVIEW_MAX_BYTES -> "$text\n\n…（预览已截断，完整脱敏日志共 $length 字节）"
+                else -> text
+            }
+        } catch (error: java.io.IOException) {
+            RavenLog.w(TAG, "读取脱敏诊断日志预览失败", error)
+            return "读取脱敏诊断日志预览失败，请稍后重试。"
+        } finally {
+            file?.delete()
+        }
+    }
+
     fun dismissLogPreview() {
+        previewJob?.cancel()
         _uiState.update { it.copy(logPreviewText = null, isLoadingLogPreview = false) }
     }
 
     fun startNewFeedback() {
-        _uiState.update { it.copy(acceptedId = null, errorMessage = null) }
+        dismissLogPreview()
+        _uiState.update { it.copy(acceptedId = null, errorMessage = null, includeLog = false) }
     }
 
     fun submit() {
@@ -143,8 +152,9 @@ class FeedbackViewModel(
         }
         _uiState.update { it.copy(isSubmitting = true, errorMessage = null, acceptedId = null) }
         viewModelScope.launch(dispatchers.io) {
+            var log: File? = null
             try {
-                val log: File? = if (current.includeLog) diagnostics.snapshot() else null
+                log = if (current.includeLog) diagnostics.snapshot() else null
                 val submission = FeedbackSubmission(
                     category = current.category.wire,
                     title = title,
@@ -157,12 +167,11 @@ class FeedbackViewModel(
                     androidRelease = deviceSnapshot.androidRelease,
                     sdkInt = deviceSnapshot.sdkInt,
                     locale = deviceSnapshot.locale,
-                    installId = diagnostics.installId(),
                 )
                 RavenLog.i(TAG, "feedback submit category=${submission.category} log=${log?.length() ?: 0}B")
                 val accepted = feedbackClient.submit(submission, log)
                 RavenLog.i(TAG, "feedback accepted id=${accepted.id}")
-                _uiState.update { it.copy(isSubmitting = false, acceptedId = accepted.id, title = "", body = "") }
+                _uiState.update { it.copy(isSubmitting = false, acceptedId = accepted.id, title = "", body = "", includeLog = false) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -173,6 +182,8 @@ class FeedbackViewModel(
                         errorMessage = (error as? FeedbackException)?.message ?: "发送失败，请检查网络后重试。",
                     )
                 }
+            } finally {
+                log?.delete()
             }
         }
     }

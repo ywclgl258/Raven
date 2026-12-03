@@ -8,8 +8,7 @@ import java.util.Locale
  * Pure-JVM diagnostic log facade shared by every module.
  *
  * Design goals:
- * - One call site ([RavenLog.w] / [RavenLog.e]) fans out to the on-disk rolling file, the logcat
- *   mirror, and the in-memory ring buffer, so a bug report always has a matching timeline.
+ * - One call site ([RavenLog.w] / [RavenLog.e]) captures the rolling file and the in-memory timeline.
  * - Secrets never reach disk: [LogRedactor] runs before any sink sees the line.
  * - Cheap when idle: level filtering short-circuits before formatting, and the ring buffer is a
  *   fixed-size deque (no unbounded growth on long sessions).
@@ -59,6 +58,7 @@ object RavenLog {
     private val ring = ArrayDeque<Entry>(128)
     private var lastError: Entry? = null
     private var verbose: Boolean = false
+    private var clearGeneration = 0L
 
     /** Session-scoped verbose capture; DEBUG/VERBOSE lines are dropped unless enabled. */
     fun setVerbose(enabled: Boolean) {
@@ -75,9 +75,17 @@ object RavenLog {
         synchronized(lock) { sinks.remove(sink) }
     }
 
+    internal fun clearCapturedLogs(clearFiles: () -> Unit) = synchronized(lock) {
+        clearGeneration++
+        ring.clear()
+        lastError = null
+        clearFiles()
+    }
+
     fun resetForTest() {
         synchronized(lock) {
             sinks.clear()
+            clearGeneration++
             ring.clear()
             lastError = null
             verbose = false
@@ -98,10 +106,10 @@ object RavenLog {
     fun breadcrumb(tag: String, message: String) = log(Level.INFO, tag, message, null)
 
     fun log(level: Level, tag: String, message: String, error: Throwable?): Entry? {
-        val enabledNow = synchronized(lock) {
-            verbose || level.ordinal >= Level.INFO.ordinal
+        val generation = synchronized(lock) {
+            if (!verbose && level.ordinal < Level.INFO.ordinal) return null
+            clearGeneration
         }
-        if (!enabledNow) return null
         val entry = Entry(
             timestampMs = LogClock.now(),
             level = level,
@@ -110,6 +118,7 @@ object RavenLog {
             throwable = error?.let { LogRedactor.redact(stackDigest(it)).take(MAX_THROWABLE_CHARS) },
         )
         synchronized(lock) {
+            if (generation != clearGeneration) return null
             ring.addLast(entry)
             while (ring.size > DEFAULT_RING_CAPACITY) ring.removeFirst()
             if (level == Level.ERROR) lastError = entry
@@ -129,12 +138,10 @@ object RavenLog {
     fun errors(limit: Int = 40): List<Entry> = snapshot().filter { it.level == Level.ERROR || it.level == Level.WARN }.takeLast(limit)
 
     /**
-     * Renders the agent-readable report: identity header, highest-signal diagnostics first
-     * (errors), then the recent timeline, then whatever the platform adds (logcat, crash file).
+     * Renders the report with environment data, errors, the recent timeline, and crash records.
      */
     fun report(
         header: Map<String, String>,
-        logcat: String? = null,
         crashTail: String? = null,
         timelineLimit: Int = 600,
     ): String = buildString {
@@ -168,22 +175,18 @@ object RavenLog {
             appendLine(LogRedactor.redactMultiline(crashTail, 60_000))
             appendLine()
         }
-        if (!logcat.isNullOrBlank()) {
-            appendLine("== logcat（应用进程最近日志，已过滤）==")
-            appendLine(LogRedactor.redactMultiline(logcat, 500_000))
-        }
     }
 
-    /** Keeps the first frames of the app's own code plus the exception chain; drops SDK noise. */
+    /** Retains exception types and frames. Exception messages can contain arbitrary request data. */
     fun stackDigest(error: Throwable): String = buildString {
         var current: Throwable? = error
         var depth = 0
         while (current != null && depth < 3) {
             if (depth > 0) append("Caused by: ")
             append(current.javaClass.name)
-            current.message?.let { append(": ").append(it) }
             append('\n')
             current.stackTrace
+                .asSequence()
                 .filterNot { frame -> frame.className.startsWith("java.") || frame.className.startsWith("kotlinx.") }
                 .take(14)
                 .forEach { frame -> append("    at ").append(frame).append('\n') }

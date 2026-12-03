@@ -42,10 +42,8 @@ export ANDROID_HOME=/opt/android-sdk    # 写入发布机的 profile，供 syste
 2. `public/raven/releases/latest` —— GitHub Release 兼容清单，客户端只读这一个指针；
 3. `<web_root>/../.raven-update-state/publish-history.json` —— 保留窗口账本，用于决定哪些旧资产还能删。
 
-`publish.py` 的顺序是 **锁 → 落资产 → fsync → 原子改名资产 → 原子改名清单 → 写历史 → 清理超窗资产**。
-清单永远最后替换，因此任何中途失败（进程被杀、磁盘满、清单写入抛错）都只留下一个**无人引用的孤儿资产**，
-线上仍在服务的旧清单与旧资产完好。历史账本只在清单替换成功后写入，失败发布不会占用保留窗口，
-并且当前清单引用的资产始终被显式保留。
+`publish.py` 会在发布锁内生成私有 APK 副本，使用同一副本验签、计算 SHA-256 和落盘。更新清单 `latest`
+在资产就绪后原子替换。旧清单仍在线时，其 APK 继续可下载。只有已切换清单的版本占用保留窗口。
 
 ## 3. 发布命令
 
@@ -60,7 +58,7 @@ python3 deploy/update-server/publish.py \
 
 成功时输出 JSON 摘要：`versionName`/`versionCode`/`packageName`/`minSdkVersion`/`signatureSchemes`/
 `certSha256`/`size`/`sha256`/`idempotent`/`retainedAssets`/`prunedAssets`/`beforeManifestTag`。
-被拒时退出码 `2`，stderr 打印 `{"status":"rejected","reason":...}`，渠道零改动。
+校验被拒时退出码为 `2`，stderr 输出 `{"status":"rejected","reason":...}`。
 
 常用可选参数：
 
@@ -78,6 +76,8 @@ python3 deploy/update-server/publish.py \
 | 普通 ZIP / 非 APK | 拒：`aapt2` 解析不出 package 或 `apksigner` `DOES NOT VERIFY` |
 | Debug 包 | 拒：包名 `com.raven.app.debug` 或证书非官方 |
 | 包名 / `versionCode` / `versionName` 与 `release.properties` 不符 | 拒 |
+| `versionName` 不是三段十进制稳定版本号，或 `versionCode` 不是规范正整数 | 拒 |
+| APK 超过客户端的 512 MiB 下载上限 | 拒 |
 | `minSdkVersion > 24` | 拒：不满足 API 24-27 universal 要求 |
 | 拆分 APK（`split=` 非空） | 拒：渠道只发 universal 整包 |
 | 证书指纹 ≠ `releaseCertificate` | 拒 |
@@ -111,24 +111,27 @@ python3 deploy/update-server/publish.py --apk <旧版 APK> --release-properties 
 # 只上传已构建 APK
 .\deploy\release-to-vps.ps1 -Apk .\app\build\outputs\apk\release\app-release.apk -Notes "本次更新说明"
 
-# 演练：只校验并打印上传命令，不改 VPS
+# 演练：本地校验并说明发布顺序
 .\deploy\release-to-vps.ps1 -Apk .\app\build\outputs\apk\release\app-release.apk -DryRun
 ```
 
 脚本默认 SSH 主机别名 `shizun-vps2`（可用 `-VpsHost` 覆盖），会完成：
 
-1. `aapt2` 校验包名、`versionCode`、`versionName`；
-2. `apksigner` 校验 v1/v2/v3 与 `releaseCertificate` 指纹；
-3. 上传 APK、`release.properties`、`publish.py` 与 `publish_with_notes.py` 到 `/root/raven-update-deploy`；
-4. 运行远程 `publish.py` 更新 `/var/www/raven-update/public` 的 `latest` 清单；
-5. 复制 APK 到官网 `/var/www/raven-site/public/download/Raven-v<version>-release.apk`，并回读远端 `sha256sum`；
-6. 上传 LF 归一化后的 `deploy/website/index.html` 到官网根目录；
-7. 回读 `latest`、远端镜像哈希与官网，校验版本号、下载链接、页面展示的 SHA-256 与 APK 一致。
+1. 将 APK 复制到私有暂存目录，锁定副本供 `aapt2`、`apksigner`、SHA-256 计算和上传共用。
+2. 校验官网首屏、下载区和最新更新日志的版本，以及 GitHub、VPS 和校验文件链接。页面摘要必须与 APK 一致。
+3. 将 APK、页面、`release.properties`、更新说明和发布脚本上传到本次发布专用的 VPS 私有目录。
+4. 在同一个锁内复验 APK，落盘两个版本化下载文件，原子替换官网首页，最后原子替换 `latest`。
+5. 回读 `latest` 和官网，校验清单的下载资产、页面版本、链接、摘要和 CSP。
 
 发布前必须先让 `deploy/website/index.html` 的版本号、下载链接、SHA-256 与更新日志和本次
 `release.properties`/APK 一致。脚本还会计算内联脚本的 CSP `sha256-...`，并与
 `deploy/website/nginx-raven-website.conf` 的 `script-src` 比对；不一致直接拒绝发布，避免上线后
 所有官网 JS 被浏览器拦截。脚本不会读取或上传任何签名密码。
+
+官网首页和更新清单是两个独立文件。如果在替换首页后中断，官网可能先展示新版本，旧 `latest` 及其 APK
+仍可下载。使用**同一个签名 APK**、对应的页面和 `release.properties` 重新执行一键脚本。发布器会复用已验证且
+内容一致的版本化文件、完成清单切换，再清理超出保留期的更新通道资产。待完成的官网发布须先重试，官网旧版
+APK 会继续保留。
 
 ## 6. 本地自测
 
@@ -138,7 +141,8 @@ python -m unittest discover -s deploy/update-server/tests -v
 
 `RealApkValidationTests` 直接用 Gradle 已产出的 `app-release.apk` / `app-debug.apk` 跑官方工具，
 覆盖正例、普通 ZIP、Debug 包、版本不符、版本名不符、异证书、篡改包与缺工具兜底；
-`StructureTests` 用桩校验器覆盖顺序、保留窗口、锁、幂等与单调性。所有用例都在临时目录内，不触碰线上。
+`StructureTests` 和 `WebsitePublishTests` 在临时目录验证顺序、保留窗口和中断恢复。`PowerShellValidationTests`
+在装有 PowerShell 的机器上校验官网字段和更新清单，无需联网或签名。
 
 ## 7. 签名镜像配置
 

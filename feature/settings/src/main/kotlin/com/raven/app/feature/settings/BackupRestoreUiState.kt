@@ -81,7 +81,10 @@ data class BackupRestoreUiState(
     val webDavRestoreCompleted: RestoreCompletedSummary? = null,
     /** Non-fatal notices (e.g. cloud op succeeded but the local timestamp write failed). */
     val webDavWarnings: List<String> = emptyList(),
+    internal val ownerSessionRevision: Long? = 0L,
 ) {
+    internal val allowsOwnerAccess: Boolean get() = ownerSessionRevision != null
+
     val exportPasswordValidationError: String?
         get() {
             if (exportPassword.isEmpty()) return null

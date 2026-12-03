@@ -572,6 +572,7 @@ class DownloadCoordinator(
     ): StorageMigrationResult {
         storageRootManager.beginMigration()
         return try {
+            storageRootManager.checkSharedStoragePrivacy()
             videoDownloadEngine.pauseAllAndWait()
             videoDownloadEngine.awaitWriteQuiescence()
             galleryDownloadEngine.withWritersStopped {

@@ -13,12 +13,15 @@ import androidx.annotation.RequiresApi
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.workId
+import com.raven.app.feature.player.PlayerLaunchArgs
 import com.raven.app.feature.settings.LauncherAppearance
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 
 internal enum class LauncherShortcut(path: String) {
     SEARCH("search"),
@@ -106,5 +109,67 @@ private fun updateHistoryShortcut(context: Context, manager: ShortcutManager, al
     }
 }
 
+internal fun Context.reportHistoryShortcutUsed() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+        getSystemService(ShortcutManager::class.java)?.reportShortcutUsed(HISTORY_SHORTCUT_ID)
+    }
+}
+
 private const val HISTORY_SHORTCUT_ID = "continue_latest"
 private const val SHORTCUT_ENTRY_CLASS = "com.raven.app.LauncherShortcutEntry"
+
+internal suspend fun MainActivity.openLauncherShortcut(shortcut: LauncherShortcut) {
+    when (shortcut) {
+        LauncherShortcut.SEARCH -> requests.prepareNavigation(RavenRoute.Search(crossSite = true))
+        LauncherShortcut.DOWNLOADS -> requests.prepareNavigation(RavenRoute.Downloads())
+        LauncherShortcut.INCOGNITO -> {
+            val enabled = !preferencesRepository.settings.first().incognitoMode
+            preferencesRepository.setIncognitoMode(enabled)
+            if (!enabled) {
+                galleryPageRepository.clearIncognitoCache()
+            }
+            val message = if (enabled) R.string.shortcut_incognito_on else R.string.shortcut_incognito_off
+            postHostNotice(getString(message))
+        }
+        LauncherShortcut.CONTINUE_LATEST -> {
+            reportHistoryShortcutUsed()
+            when (val target = historyRepository.observeShortcutHistory(siteRegistry).first()) {
+                is ShortcutHistoryTarget.Audio -> {
+                    val progress = target.progress
+                    requests.prepareNavigation(
+                        RavenRoute.AudioWork(progress.siteId.value, progress.mediaId, progress.url, progress.title, progress.coverUrl),
+                    )
+                }
+                is ShortcutHistoryTarget.Video -> {
+                    val progress = target.progress
+                    launchPlayer(
+                        PlayerLaunchArgs(
+                            siteId = progress.siteId,
+                            mediaId = progress.mediaId,
+                            url = progress.url,
+                            title = progress.title,
+                            coverUrl = progress.coverUrl,
+                            offlineOnly = progress.siteId.isLocal,
+                        ),
+                    )
+                }
+                is ShortcutHistoryTarget.Gallery -> {
+                    val progress = target.progress
+                    requests.prepareNavigation(
+                        RavenRoute.Reader(
+                            siteId = progress.siteId.value,
+                            mediaId = progress.mediaId,
+                            url = progress.url,
+                            startPage = progress.currentPage.coerceAtLeast(1),
+                            offlineOnly = progress.siteId.isLocal,
+                            parent = progress.seriesId?.let { seriesId ->
+                                RavenRoute.ReaderParent(seriesId, progress.seriesTitle.orEmpty(), progress.seriesUrl.orEmpty())
+                            },
+                        ),
+                    )
+                }
+                null -> requests.prepareNavigation(RavenRoute.History)
+            }
+        }
+    }
+}

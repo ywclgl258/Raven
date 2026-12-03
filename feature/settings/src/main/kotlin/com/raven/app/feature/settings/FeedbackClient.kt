@@ -5,7 +5,6 @@ import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.network.awaitResponse
 import java.io.File
 import java.io.IOException
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -16,7 +15,6 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
 
 @Serializable
 data class FeedbackSubmission(
@@ -32,7 +30,6 @@ data class FeedbackSubmission(
     val androidRelease: String,
     val sdkInt: Int,
     val locale: String,
-    val installId: String,
 )
 
 @Serializable
@@ -102,7 +99,6 @@ open class FeedbackClient(
 
     companion object {
         const val DEFAULT_ENDPOINT: String = "https://ywclgl258.us.ci/api/feedback"
-        private val JSON = "application/json; charset=utf-8".toMediaType()
         private val TEXT = "text/plain; charset=utf-8".toMediaType()
 
         fun diagnosticClient(base: OkHttpClient): OkHttpClient = base.newBuilder()
@@ -110,7 +106,5 @@ open class FeedbackClient(
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .build()
-
-        fun newInstallId(): String = UUID.randomUUID().toString()
     }
 }

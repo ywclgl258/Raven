@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,14 +46,15 @@ class AppLockSessionCoordinatorTest {
     }
 
     private fun createCoordinator(
-        pin: String = "123456",
+        pin: String? = "123456",
         clockMs: () -> Long = { 1_000L },
     ): AppLockSessionCoordinator {
         val store = PrivacyLockStore(
             cipher = FakeVaultCipher(),
             storage = InMemoryVaultStorage(),
+            elapsedRealtimeMs = clockMs,
         )
-        store.setPin(pin)
+        if (pin != null) store.setPin(pin)
         return AppLockSessionCoordinator(
             privacyLockStore = store,
             dispatchers = testDispatchers(UnconfinedTestDispatcher()),
@@ -87,8 +89,8 @@ class AppLockSessionCoordinatorTest {
         assertEquals(now + AppLockSessionCoordinator.LOCKOUT_DURATION_MS, coordinator.state.value.lockoutUntilElapsedMs)
         assertTrue(coordinator.state.value.isLocked)
 
-        // Even the correct PIN is rejected while locked out
-        assertFalse(coordinator.verifyPin("246810", now + 5_000L))
+        coordinator.onLockoutExpired()
+        assertFalse(coordinator.verifyPin("246810", now))
         assertTrue(coordinator.state.value.isLocked)
 
         // After lockout expires, valid PIN unlocks and resets counters
@@ -118,6 +120,25 @@ class AppLockSessionCoordinatorTest {
         now += 6_000L
         coordinator.onAppForegrounded(now)
         assertTrue(coordinator.state.value.isLocked)
+    }
+
+    @Test
+    fun pipTimeoutRequiresAnActiveOrRecoverablePinLock() {
+        val coordinator = createCoordinator()
+        assertNull(coordinator.backgroundLockTimeoutMillis())
+
+        coordinator.onSettingsLoaded(AppSettings(appLockEnabled = true, appLockTimeoutSeconds = 5))
+        assertEquals(5_000L, coordinator.backgroundLockTimeoutMillis())
+
+        coordinator.onSettingsLoaded(AppSettings())
+        assertEquals(0L, coordinator.backgroundLockTimeoutMillis())
+
+        coordinator.onSettingsLoaded(AppSettings(appLockExplicitlyDisabled = true))
+        assertNull(coordinator.backgroundLockTimeoutMillis())
+
+        val withoutPin = createCoordinator(pin = null)
+        withoutPin.onSettingsLoaded(AppSettings(appLockEnabled = true))
+        assertNull(withoutPin.backgroundLockTimeoutMillis())
     }
 
     @Test

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_dlna_cleartext_notice">DLNA 投屏使用未加密的 HTTP，局域网内的其他设备可能看到视频内容。</string>
+</resources>

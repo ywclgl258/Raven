@@ -29,6 +29,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.WatchProgress
+import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -77,6 +78,8 @@ data class AudioWorkUiState(
     val isFavorite: Boolean = false,
     val shelves: List<ShelfWithSummary> = emptyList(),
     val containingShelfIds: Set<String> = emptySet(),
+    val tracks: List<AudioTrackEntry> = emptyList(),
+    val trackFolders: List<String> = emptyList(),
 ) {
     val siteId: SiteId get() = SiteId.of(route.siteId)
     val compositeKey: String get() = "${route.siteId}:${route.mediaId}"
@@ -85,10 +88,14 @@ data class AudioWorkUiState(
 
     /** 当前正在加载/展示的作品是否就是播放器会话里的那一部（决定按钮形态：播放 vs 接管播放）。 */
     val isLoadedWorkActive: Boolean
-        get() {
-            val activeKey = playback?.compositeKey ?: return false
-            return activeKey == compositeKey || activeKey == resolvedCompositeKey
-        }
+        get() = matchesPlayback(playback)
+
+    internal fun matchesPlayback(active: AudioPlaybackState?): Boolean {
+        if (active == null) return false
+        val item = detail?.item
+        return (active.siteId.value == route.siteId && active.mediaId == route.mediaId) ||
+            (item != null && active.siteId == item.siteId && active.mediaId == item.id)
+    }
 
     /** 后台是否正在播放另一部音声（进入本详情页不打断它，直到用户主动点击播放或选轨）。 */
     val hasOtherActiveAudio: Boolean
@@ -97,31 +104,6 @@ data class AudioWorkUiState(
     /** 当前有效倍速：已起播取实时播放器倍速，未起播展示用户预选倍速。 */
     val effectiveSpeed: Float
         get() = if (isLoadedWorkActive) playback?.speed ?: preferredSpeed else preferredSpeed
-
-    /** 本作品的完整音轨列表（直接来自详情解析结果，无需等待起播即可选择）。 */
-    val tracks: List<AudioTrackEntry>
-        get() {
-            val streams = detail?.streams.orEmpty()
-            if (streams.isNotEmpty()) {
-                return streams.mapIndexed { index, stream ->
-                    parseAudioTrackEntry(
-                        index = index,
-                        rawLabel = stream.label,
-                        quality = stream.quality,
-                    )
-                }
-            }
-            if (isLoadedWorkActive) {
-                return playback?.trackLabels.orEmpty().mapIndexed { index, label ->
-                    parseAudioTrackEntry(index = index, rawLabel = label, quality = "")
-                }
-            }
-            return emptyList()
-        }
-
-    /** 音轨按目录分组后的唯一目录列表（保序，供多目录作品快速筛选如 SE有 / SE無 / 特典）。 */
-    val trackFolders: List<String>
-        get() = tracks.mapNotNull { it.folder }.distinct()
 
     /** 当前活跃音轨下标；本作品未处于播放会话时为 `-1`。 */
     val activeTrackIndex: Int
@@ -210,6 +192,20 @@ private data class AudioRuntimeSlice(
     val sleepTimer: AudioSleepTimerState = AudioSleepTimerState(),
 )
 
+private class AudioWorkPlaylist(
+    val streams: List<VideoStream> = emptyList(),
+    val labels: List<String> = emptyList(),
+) {
+    val tracks: List<AudioTrackEntry> = if (streams.isNotEmpty()) {
+        streams.mapIndexed { index, stream -> parseAudioTrackEntry(index, stream.label, stream.quality) }
+    } else if (labels.isNotEmpty()) {
+        labels.mapIndexed { index, label -> parseAudioTrackEntry(index, label, quality = "") }
+    } else {
+        emptyList()
+    }
+    val folders: List<String> = if (tracks.isEmpty()) emptyList() else tracks.mapNotNullTo(linkedSetOf()) { it.folder }.toList()
+}
+
 private data class AudioPersonalSlice(
     val isFavorite: Boolean,
     val shelves: List<ShelfWithSummary>,
@@ -295,6 +291,7 @@ class AudioWorkViewModel internal constructor(
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private var loadJob: Job? = null
+    private var playlist = AudioWorkPlaylist()
 
     private val personalSliceFlow: Flow<AudioPersonalSlice> = run {
         val favFlow = favoriteRepository?.observeIsFavorite(siteId, FavoriteKind.AUDIO, route.mediaId)
@@ -325,6 +322,15 @@ class AudioWorkViewModel internal constructor(
             preferencesRepository?.settings ?: flowOf(AppSettings()),
         ) { content, runtime, personal, appSettings ->
             latestAppSettings.value = appSettings
+            val streams = content.detail?.streams.orEmpty()
+            val labels = if (streams.isEmpty() && content.matchesPlayback(runtime.playback)) {
+                runtime.playback?.trackLabels.orEmpty()
+            } else {
+                emptyList()
+            }
+            if (streams != playlist.streams || labels != playlist.labels) {
+                playlist = AudioWorkPlaylist(streams, labels)
+            }
             content.copy(
                 playback = runtime.playback,
                 autoContinueQueue = appSettings.autoContinueQueue,
@@ -333,6 +339,8 @@ class AudioWorkViewModel internal constructor(
                 isFavorite = personal.isFavorite,
                 shelves = personal.shelves,
                 containingShelfIds = personal.containingShelfIds,
+                tracks = playlist.tracks,
+                trackFolders = playlist.folders,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), contentState.value)
 

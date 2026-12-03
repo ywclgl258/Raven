@@ -41,4 +41,22 @@ class SiteChallengePolicyTest {
 
         assertNull(policy.extractClearanceCookie(listOf("PHPSESSID=secret-account; ipb_pass_hash=abc")))
     }
+
+    @Test
+    fun limitsChallengeFramesAndRequestsToTheSiteAndTurnstile() {
+        val policy = SiteChallengePolicy(descriptor)
+        val site = "https://coserslove.com"
+        val turnstile = "https://challenges.cloudflare.com"
+
+        assertTrue(policy.allowsResource("GET", "$site/cdn-cgi/challenge-platform"))
+        assertTrue(policy.allowsResource("GET", "$turnstile/turnstile/v0/api.js"))
+        assertFalse(policy.allowsMainFrameRequest("GET", "$turnstile/"))
+        assertFalse(policy.allowsResource("GET", "https://cdn.example/"))
+        assertFalse(policy.allowsResource("GET", "$turnstile:8443/"))
+        assertFalse(policy.allowsResource("GET", "https://other.challenges.cloudflare.com/"))
+
+        assertEquals(setOf("'self'", turnstile), policy.documentPolicies.cspSources(site, "frame-src"))
+        assertEquals(setOf("'self'"), policy.documentPolicies.cspSources(site, "form-action"))
+        assertEquals(setOf("'self'"), policy.documentPolicies.cspSources(turnstile, "frame-src"))
+    }
 }

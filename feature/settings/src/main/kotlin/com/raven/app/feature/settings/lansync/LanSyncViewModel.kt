@@ -56,15 +56,14 @@ data class LanSyncUiState(
         get() {
             val host = localAddresses.firstOrNull() ?: return null
             if (listeningPort !in 1024..65535) return null
-            if (pairingPin.length != LanSyncCrypto.PIN_LENGTH || !pairingPin.all(Char::isDigit)) return null
-            if (localFingerprint.isBlank()) return null
+            if (!LanSyncCrypto.isPairingPin(pairingPin) || !isValidLanDeviceId(localDeviceId)) return null
             return runCatching {
                 LanSyncQrCodec.encode(
                     LanSyncQrPayload(
                         host = host,
                         port = listeningPort,
                         pin = pairingPin,
-                        fingerprint = localFingerprint,
+                        deviceId = localDeviceId,
                     ),
                 )
             }.getOrNull()
@@ -87,6 +86,7 @@ class LanSyncViewModel(
 
     private var discoveryCollectorJob: Job? = null
     private var addressesCollectorJob: Job? = null
+    private var pairingCollectorJob: Job? = null
     private var cachedPullPreview: LanSyncOutcome.PullPreviewReady? = null
     private var pendingMediaSelection: CompletableDeferred<Set<String>>? = null
     private var sessionActive: Boolean = false
@@ -102,7 +102,6 @@ class LanSyncViewModel(
                     localDeviceId = state.localDeviceId,
                     localDeviceName = state.localDeviceName,
                     localFingerprint = LanSyncCrypto.deviceFingerprint(state.localDeviceId),
-                    pairingPin = server.currentPin(),
                     trustedPeers = state.trustedPeers,
                 )
             }
@@ -147,14 +146,6 @@ class LanSyncViewModel(
                 val port = server.start(
                     scope = viewModelScope,
                     onIncomingEvent = ::handleIncomingServerEvent,
-                    onPinRotated = { newPin ->
-                        _uiState.update {
-                            it.copy(
-                                pairingPin = newPin,
-                                errorMessage = "检测到连续配对码校验失败，已自动更换新的 6 位配对码",
-                            )
-                        }
-                    },
                 )
                 val discoverable = _uiState.value.isDiscoverable
                 if (discoverable) {
@@ -172,10 +163,13 @@ class LanSyncViewModel(
                         localDeviceName = trustState.localDeviceName,
                         localFingerprint = LanSyncCrypto.deviceFingerprint(trustState.localDeviceId),
                         listeningPort = port,
-                        pairingPin = server.currentPin(),
                         trustedPeers = trustState.trustedPeers,
                         isStarting = false,
                     )
+                }
+                pairingCollectorJob?.cancel()
+                pairingCollectorJob = viewModelScope.launch {
+                    server.observePairingPin { pin -> _uiState.update { it.copy(pairingPin = pin) } }
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -197,9 +191,11 @@ class LanSyncViewModel(
         sessionActive = false
         startupJob?.cancel()
         startupJob = null
+        pairingCollectorJob?.cancel()
+        pairingCollectorJob = null
         discoveryBridge.stop()
         server.stop()
-        _uiState.update { it.copy(listeningPort = 0, isStarting = false) }
+        _uiState.update { it.copy(listeningPort = 0, pairingPin = "", isStarting = false) }
     }
 
     fun setDiscoverable(enabled: Boolean) {
@@ -230,10 +226,10 @@ class LanSyncViewModel(
     }
 
     fun regeneratePairingPin() {
-        val nextPin = server.rotatePin()
+        if (!server.isRunning()) return
+        server.rotatePin()
         _uiState.update {
             it.copy(
-                pairingPin = nextPin,
                 statusMessage = "已刷新本机配对码",
                 errorMessage = null,
             )
@@ -363,18 +359,7 @@ class LanSyncViewModel(
         if (payload == null) {
             _uiState.update {
                 it.copy(
-                    errorMessage = "配对二维码格式无效或不是受支持的局域网私有地址（仅支持 raven-lan://v1 一次性配对码）",
-                )
-            }
-            return false
-        }
-        val matchedPeer = _uiState.value.discoveredPeers.firstOrNull {
-            it.host == payload.host && it.port == payload.port
-        }
-        if (matchedPeer != null && !matchedPeer.fingerprint.equals(payload.fingerprint, ignoreCase = true)) {
-            _uiState.update {
-                it.copy(
-                    errorMessage = "二维码设备指纹与发现设备不匹配（预期 ${payload.fingerprint}，实际 ${matchedPeer.fingerprint}），已拒绝连接",
+                    errorMessage = "配对二维码无效或版本不兼容，请使用对端新生成的二维码",
                 )
             }
             return false
@@ -385,7 +370,7 @@ class LanSyncViewModel(
                 it.copy(
                     isManualSyncing = true,
                     errorMessage = null,
-                    statusMessage = "已识别配对二维码（指纹 ${payload.fingerprint}），正在建立端到端加密通道…",
+                    statusMessage = "已识别配对二维码（指纹 ${LanSyncCrypto.deviceFingerprint(payload.deviceId)}），正在建立加密连接…",
                     pullPreview = null,
                 )
             }
@@ -393,7 +378,7 @@ class LanSyncViewModel(
             executeSyncTarget(
                 host = payload.host,
                 port = payload.port,
-                expectedDeviceId = matchedPeer?.deviceId,
+                expectedDeviceId = payload.deviceId,
                 pin = payload.pin,
                 rememberDevice = rememberDevice,
                 mode = mode,
@@ -471,7 +456,6 @@ class LanSyncViewModel(
         stopSession()
         discoveryCollectorJob?.cancel()
         addressesCollectorJob?.cancel()
-        super.onCleared()
     }
 
     private suspend fun executeSyncTarget(

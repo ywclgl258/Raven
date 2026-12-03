@@ -1,5 +1,8 @@
 package com.raven.app.core.common.log
 
+import java.net.URI
+import java.net.URISyntaxException
+
 /**
  * Conservative redaction for anything that could be a credential.
  *
@@ -25,23 +28,20 @@ object LogRedactor {
         "(?i)([?&](?:token|key|sig|signature|password|passwd|pwd|auth|session|code)=)[^&#\\s]+",
     )
     private val sessionCookieValue = Regex("(?i)\\b([A-Za-z0-9_-]{2,24})=(?:[A-Za-z0-9%._-]{20,})")
-    private val privateKeyBlock = Regex(
-        "-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
+    private val privateKeyMarker = Regex("-----(BEGIN|END) ([A-Z0-9 ]{0,48}PRIVATE KEY)-----")
+    private val url = Regex("(?i)(?:\\b[a-z][a-z0-9+.-]{0,20}://|(?<![\\w:/])//)[^\\s<>\"'`]+")
+    private val requestPath = Regex("(?<![\\w:/])/(?!/)[^\\s<>\"'`]+")
+    private val searchValue = Regex(
+        "(?i)(?<![\\w-])([\"']?(?:search(?:[ _-]?(?:query|term|keyword))?|query|q|keywords?|kw|安装ID)" +
+            "[\"']?\\s*[:=]\\s*)[^\\r\\n]*",
     )
 
     fun redact(input: String): String {
         if (input.isEmpty()) return input
-        var text = input
-        if (text.length > MAX_LINE_CHARS) {
-            text = text.take(MAX_LINE_CHARS) + "…(已截断)"
-        }
-        return redactPatterns(text)
+        return redactPatterns(clipLeading(input, MAX_LINE_CHARS))
     }
 
-    /**
-     * Redacts multi-line logs/stack tails in full before keeping the newest [maxTailChars] tail,
-     * ensuring recent crashes and logcat lines are preserved instead of clipped from the front.
-     */
+    /** Redacts the input before clipping the tail so multi-line key blocks stay intact. */
     fun redactMultiline(input: String, maxTailChars: Int = Int.MAX_VALUE): String {
         if (input.isEmpty()) return input
         val redacted = redactPatterns(input)
@@ -49,28 +49,61 @@ object LogRedactor {
         return "…(已截断前部)\n" + redacted.takeLast(maxTailChars)
     }
 
+    private fun clipLeading(input: String, maxChars: Int): String =
+        if (input.length <= maxChars) input else input.take(maxChars) + "…(已截断)"
+
     private fun redactPatterns(input: String): String {
-        var text = privateKeyBlock.replace(input, "$REPLACEMENT(private key)")
-        text = cookieHeaderValue.replace(text) { match ->
-            "${match.groupValues[1]}${match.groupValues[2]}$REPLACEMENT"
-        }
-        text = cookieKeyParam.replace(text) { match ->
-            "${match.groupValues[1]}${match.groupValues[2]}${match.groupValues[3]}$REPLACEMENT"
-        }
-        text = secretKeyValue.replace(text) { match ->
-            val key = match.groupValues[1]
-            val separator = match.groupValues[2]
-            val quote = match.groupValues[3]
-            "$key$separator$quote$REPLACEMENT"
-        }
-        text = bearerToken.replace(text) { match -> "${match.groupValues[1]} $REPLACEMENT" }
-        text = urlSecretQuery.replace(text) { match -> match.groupValues[1] + REPLACEMENT }
-        text = sessionCookieValue.replace(text) { match -> "${match.groupValues[1]}=$REPLACEMENT" }
-        return text
+        var text = stripPrivateKeyBlocks(input)
+        text = url.replace(text) { redactUrl(it.value) }
+        text = requestPath.replace(text, REPLACEMENT)
+        text = cookieHeaderValue.replace(text) { "${it.groupValues[1]}${it.groupValues[2]}$REPLACEMENT" }
+        text = cookieKeyParam.replace(text) { "${it.groupValues[1]}${it.groupValues[2]}${it.groupValues[3]}$REPLACEMENT" }
+        text = secretKeyValue.replace(text) { "${it.groupValues[1]}${it.groupValues[2]}${it.groupValues[3]}$REPLACEMENT" }
+        text = bearerToken.replace(text) { "${it.groupValues[1]} $REPLACEMENT" }
+        text = urlSecretQuery.replace(text) { it.groupValues[1] + REPLACEMENT }
+        text = searchValue.replace(text) { it.groupValues[1] + REPLACEMENT }
+        return sessionCookieValue.replace(text) { "${it.groupValues[1]}=$REPLACEMENT" }
     }
 
-    /** Convenience for messages assembled with a URL that may carry a signed query string. */
-    fun redactUrl(url: String): String = urlSecretQuery.replace(url) { match -> match.groupValues[1] + REPLACEMENT }
+    /** Scan only bounded markers, keeping one cursor even when a block is incomplete. */
+    private fun stripPrivateKeyBlocks(input: String): String {
+        var result: StringBuilder? = null
+        var cursor = 0
+        var depth = 0
+        var outerLabel: String? = null
+        for (marker in privateKeyMarker.findAll(input)) {
+            val (kind, label) = marker.destructured
+            when {
+                kind == "BEGIN" -> {
+                    if (depth == 0) {
+                        val output = result ?: StringBuilder().also { result = it }
+                        output.append(input, cursor, marker.range.first).append("$REPLACEMENT(private key)")
+                        outerLabel = label
+                    }
+                    depth++
+                }
+                depth > 1 -> depth--
+                depth == 1 && label == outerLabel -> {
+                    depth = 0
+                    cursor = marker.range.last + 1
+                }
+            }
+        }
+        return result?.apply { if (depth == 0) append(input, cursor, input.length) }?.toString() ?: input
+    }
+
+    /** Returns the URL origin without user info, path, query, or fragment. */
+    fun redactUrl(url: String): String {
+        val uri = try {
+            URI(url)
+        } catch (_: URISyntaxException) {
+            return REPLACEMENT
+        }
+        val host = uri.host ?: return REPLACEMENT
+        val scheme = uri.scheme?.let { "$it:" }.orEmpty()
+        val port = if (uri.port >= 0) ":${uri.port}" else ""
+        return "$scheme//$host$port"
+    }
 
     /** Strips a site cookie jar dump to key names only, so logs stay useful without leaking values. */
     fun cookieNames(raw: String): String = raw.split(';', '\n')

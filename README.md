@@ -15,10 +15,10 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 | **[AGENTS.md](AGENTS.md)** | 仓库协作与发布红线（Agent / IDE / CI 必读） | 核心工程不变量、正式版统一打包与签名一致性红线、锁定 SHA-256 指纹、Debug/Release 边界、交付前 `apksigner` 强制验签清单 |
 | **[docs/SIGNING.md](docs/SIGNING.md)** | 正式发布签名与覆盖安装操作指南 | 签名一致性原因、外部 `RAVEN_SIGNING_HOME/signing.properties` 占位模板、密钥备份清单、多机与 GitHub Actions CI 注入、`validateReleaseSigning` + `RavenUpdater` 双重校验与 `apksigner` 验签步骤 |
 | **[docs/ONBOARDING.md](docs/ONBOARDING.md)** | 新开发者接手与日常开发指南 | 5 分钟环境配置、Windows `kotlin.incremental=false` / AGP 9 / API 37.1 红线、19 模块全景地图、常用命令速查、8 条代码红线（含 ICU `PatternNative` 正则与自动播放不自动全屏）、新增页面/Feature 7 步 SOP、Git 与 Release 签名规范 |
-| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 19 模块依赖 DAG、Koin 14 模块装配约定、设计令牌、32 个 `RavenRoute` 类型（31 个已注册目的地 + `ReaderParent` 导航参数）、Room 27 表与 DataStore 57 个固定 Key + 2 类动态站点 Key、加密备份线协议与 14 条站点协议不变量 |
-| **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 站点插件架构、25 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、`SiteKit` 协议工具、25 站维护总表与排障手册、从零接入新站的实战骨架与契约测试 |
+| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 19 模块依赖 DAG、Koin 装配约定、设计令牌、31 个已注册目的地、Room 27 表、DataStore 偏好、加密备份与站点协议 |
+| **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 34 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、`SiteKit` 协议工具、站点总表、排障与契约测试 |
 | **[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)** | 设计系统与 UI 架构手册 | 品牌与自适应图标（`0.68` 安全区缩放）、色板/排版(`tnum`)/圆角/动效磨砂令牌、`:core:designsystem` 全量组件目录、3-Activity 拓扑与 31 个已注册目的地、Feature Navigator 解耦、无障碍与 `testTag` 规范 |
-| **[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)** | 数据、网络、媒体内核与安全备份手册 | Room 27 表与版本迁移、5 类 OkHttp 客户端与单例 Coil 3、Media3 播放与 4 级缓存、阅读器预读与反混淆、双引擎下载/双存储根迁移、`SessionVault` / `SiteAuthActivity` / `RVNBK01` 备份与签名更新器 |
+| **[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)** | 数据、网络、媒体内核与安全备份手册 | Room 迁移、OkHttp 和 Coil 3、Media3、阅读器、下载、`SessionVault`、加密备份与签名更新器 |
 | **[docs/ROADMAP_AND_OPTIMIZATION_PLAN.md](docs/ROADMAP_AND_OPTIMIZATION_PLAN.md)** | 项目调研、新功能、路线图与优化方案 | `v0.9.6` 全仓基线与短板盘点、12 项新功能详细设计（LAN 代理投屏/真后台音频/阅读器增强/后台同步闭环/FTS/镜像热更新等）、四大热点拆分与百处按钮收口、性能/CI/文档治理与四阶段演进路线图 |
 | **[docs/audit-env.md](docs/audit-env.md)** | 历史审计：构建环境与工具链基线 | JDK 17、Android SDK API 36、Gradle 缓存、Windows 增量编译与 API 37 依赖断层实测依据 |
 | **[docs/audit-app-ux.md](docs/audit-app-ux.md)** | 历史审计：应用架构与 UX 重构输入 | 旧版 R34V 功能盘点与 Raven 现代化重构对比基线 |
@@ -35,13 +35,13 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
   - **Apple HIG 分组内嵌列表 & 单屏表单**：设置、高级筛选、播放偏好与阅读覆盖全面采用圆角分组卡片与单屏 `ModalBottomSheet`，彻底杜绝递归弹窗。
   - **自适应导航壳**：手机 `< 600dp` 采用极简底部导航栏，平板 `>= 600dp` 切换左侧持久 `NavigationRail`，大屏 `>= 1200dp` 展开 `NavigationDrawer`；支持无痕模式提示条、应用 PIN/生物识别锁（`RavenAppLockOverlay`）与隐私防截屏保护（`FLAG_SECURE`）。
 - **3-Activity 无堆栈泄漏边界**
-  - `MainActivity`（`singleTop`）：承载 30 个目的地 Type-Safe Compose `NavHost`、`ACTION_SEND` 分享链接识别与底部确认卡片、SAF 文档读写与阅读器硬件按键。
+  - `MainActivity`（`singleTop`）承载 31 个类型安全的 Compose 导航目的地、分享链接待确认状态、SAF 文档操作与阅读器硬件按键。
   - `PlayerActivity`（`singleTop` + API 26+ PiP）：独立画中画播放壳，相关视频与队列切换全程 **in-place** 切换，支持完整队列面板/任意跳转/移除、可取消的自动连播倒计时、手势调光/音量/快进、倍速、A-B 循环、睡眠定时器与清晰度自动降级。
   - `SiteAuthActivity`（`FLAG_SECURE`）：隔离式 WebView 官方登录状态机，禁用 JS 桥接与本地文件访问、强制拒绝无效 SSL 证书、退出彻底清空 WebView 缓存与 Cookie。
 - **全链路安全、离线与数据迁移**
   - `SessionVault`（AndroidKeyStore AES-256-GCM）统一加密隔离全部登录态，凭据绝不发往媒体 CDN 或更新服务器。
   - 统一 `DownloadCoordinator` 支持视频（Media3 HLS/MP4）与图集（含 JMComic 条带还原 / 完整性审计修复）离线缓存，支持 `/storage/emulated/0/Raven` 公共目录迁移与重装自动接管。
-  - 加密备份 `RVNBK01`（PBKDF2 600,000 次 + AES-256-GCM）完整兼容旧版 `R34VBK01` 无损导入，并在单次 Room `@Transaction` 内原子合并。
+  - 新备份使用 `RVNBK02`（Argon2id 与 AES-256-GCM），恢复支持旧版 Raven `RVNBK01` 和 R34V `R34VBK01`。所选数据在 Room 事务内合并。
 
 ---
 
@@ -49,23 +49,25 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 
 | 层级 | 模块 | 核心职责 |
 |---|---|---|
-| **App Shell** | `:app` | `RavenApplication`（13 模块 Koin 根 + 单例 Coil 3 + `RavenBackgroundMaintenanceWorker`）、`MainActivity`（30 个目的地 `NavHost` + `RavenAppLockOverlay`）、`PlayerActivity`（PiP）、自适应图标与网络安全配置 |
+| **App Shell** | `:app` | `RavenApplication`（Koin 装配、单例 Coil 3、后台维护）、`MainActivity`（31 个导航目的地与隐私锁）、`PlayerActivity`（PiP）、自适应图标与网络安全配置 |
 | **Feature UI** | `:feature:browse` | 影院/瀑布流首页、多本继续阅读、发现高级与日期筛选、全站最近搜索、单站/跨站搜索与来源分页、站点切换搜索、站点功能与目录 |
 | | `:feature:library` | 我的（内容/订阅/本地/账号分组入口）、资料库总览与统计、资料库全文搜索（FTS4）、端侧口味画像与标签调权、订阅设置与订阅更新（单/多/全站点标签组、瀑布流/列表切换）、下载与收藏（统一瀑布流/列表切换）、自定义/智能片单、历史、单图收藏、本地导入与关联清理、标签订阅与全局更新收件箱 |
 | | `:feature:player` | Media3 视频详情与播放器界面、完整播放队列与任意切项、自动连播倒计时、可视化手势 HUD、拖动缩略图预览（本地帧 / WebVTT 雪碧图）、分组控制 Sheet、音轨字幕切换、局域网投屏（`LanCastManager` 本地中继）与 PiP 宿主 |
 | | `:feature:reader` | 图集详情（内嵌视频、片单、底部相似推荐、标签/作者长按菜单）与 4 模式沉浸阅读器（条漫 / 左到右 / 右到左 / 双页）、色彩滤镜与自动白边裁切、拖动页码缩略图浮窗、连载跨话连读、连载选话/已读标记/下一未读、三区翻页、宽图拆分、缩放裁边、缩略图总览、书签与 CBZ/图片导出 |
 | | `:feature:settings` | Apple HIG 分组设置、多站点账号管理、`SiteAuthActivity`、存储迁移、存储空间体检、重复作品清理、加密备份恢复、WebDAV 云同步、网络诊断、局域网离线媒体快传、隐私锁与 GitHub Release 签名校验更新器 |
-| **Site Plugins** | `:sites:video` | 7 个视频站点插件（独立多绑定 `SitePlugin`） |
+| **Site Plugins** | `:sites:video` | 12 个视频站点插件 |
 | | `:sites:comic` | 12 个漫画站点插件（普通漫画 6 + 连载漫画 6，独立多绑定 `SitePlugin`） |
-| | `:sites:gallery` | 6 个写真/图集站点插件（5 站共享 `WordPressPhotoEngine` + `CosersloveSitePlugin` Astro/C1 人工安全验证/AVIF） |
+| | `:sites:gallery` | 9 个写真和图集站点插件 |
+| | `:sites:audio` | 1 个音声站点插件，提供作品和音轨列表 |
 | **Core Engine** | `:core:media` | Media3 播放控制器、4 级缓存、`RouPngDataSource`、局域网投屏、图集页缓存与 JMComic 反混淆渲染、统一视频/图集下载引擎、存储迁移与去重扫描 |
 | | `:core:designsystem` | Dark Obsidian × Apple HIG × Netflix Cinema 令牌、等宽数字排版、`RavenAdaptiveScaffold`（支持 `>= 1200dp` Drawer）、影院/图集卡片、分组列表与底部表单 |
-| | `:core:database` | Room 27 表数据库（Schema v12，含资料库 FTS4 搜索索引与片头跳过规则）、Preferences DataStore（57 个固定 Key + 2 类动态站点 Key）与 15 个领域仓储 |
+| | `:core:database` | Room 27 表（Schema v12，含片库 FTS4 索引与片头跳过规则）、Preferences DataStore 与领域仓储 |
 | | `:core:network` | 共享 OkHttp 连接池、IPv4 优先 DNS、系统代理监听、`HostPacer` 协程限速、302 媒体重定向缓存、加密 CookieJar、单实例分站 Coil 3 `ImageLoader` |
-| | `:core:security` | `SessionVault`、`PrivacyLockStore`、`WebDavCredentialStore`（AndroidKeyStore AES-256-GCM）、`BackupCodec`（`RVNBK01` + `R34VBK01` import）、`BackupValidator` |
+| | `:core:security` | `SessionVault`、`PrivacyLockStore`、`WebDavCredentialStore`、`BackupCodec` 与 `BackupValidator` |
 | **Pure JVM SPI** | `:core:site-spi` | 组合式 `SitePlugin` SPI、不可变 `SiteRegistry`、9 个站点协议工具（`Base62Packer`、`RouPngProtocol`、`CossoraAesProtocol`、`JmcomicStripMath`、`MirrorLeaseRouter` 等） |
-| | `:core:common` | 协程调度器、自然排序、URL 净化、165+ 条分领域中英标签词典、页码选择器与内容过滤器 |
-| | `:core:model` | 全量 `@Serializable` 领域模型、31 个 `RavenRoute` 类型契约与结构化 `SiteException` |
+| | `:core:common` | 协程调度器、自然排序、URL 净化与中英标签词典 |
+| | `:core:model` | `@Serializable` 领域模型、类型安全导航契约与结构化 `SiteException` |
+| **Tools** | `:tools:site-canary` | 无登录态的站点首页、搜索和详情可用性探测 |
 
 ---
 

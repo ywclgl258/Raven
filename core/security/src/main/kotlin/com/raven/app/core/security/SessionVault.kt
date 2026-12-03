@@ -54,11 +54,14 @@ class SessionVault(
         val clearanceCookie: String = "",
         val userAgent: String = "",
         val updatedAt: Long = 0L,
+        // Nullable with default so encrypted records written before this field existed decode cleanly.
+        val issuingOrigin: String? = null,
     ) {
         fun toSession(): ChallengeSession? = ChallengeSession(
             clearanceCookie = clearanceCookie,
             userAgent = userAgent,
             updatedAt = updatedAt,
+            issuingOrigin = issuingOrigin,
         ).takeIf { it.isValid() }
     }
 
@@ -343,6 +346,7 @@ class SessionVault(
                 clearanceCookie = session.clearanceCookie,
                 userAgent = session.userAgent,
                 updatedAt = session.updatedAt,
+                issuingOrigin = session.issuingOrigin,
             )
             val payload = json.encodeToString(record)
             val sealed = seal(payload, associatedData = challengeAadFor(siteId))

@@ -20,11 +20,13 @@ import com.raven.app.feature.settings.lansync.LanSyncFrameCodec
 import com.raven.app.feature.settings.lansync.LanSyncIncomingEvent
 import com.raven.app.feature.settings.lansync.LanSyncMode
 import com.raven.app.feature.settings.lansync.LanSyncServer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -65,7 +67,6 @@ class LanSyncEngineTest {
             appVersion = "0.9.5",
             dispatchers = ioDispatchers,
             defaultDeviceName = deviceName,
-            pbkdf2Iterations = 500,
             allowLoopbackForTest = true,
             clock = clockMs,
         )
@@ -76,7 +77,6 @@ class LanSyncEngineTest {
             appVersion = "0.9.5",
             dispatchers = ioDispatchers,
             defaultDeviceName = deviceName,
-            pbkdf2Iterations = 500,
             allowLoopbackForTest = true,
             clock = clockMs,
         )
@@ -117,6 +117,8 @@ class LanSyncEngineTest {
         )
         val decoded = LanSyncBeacon.decode(beacon.encode(), beacon.encode().size)
         assertEquals(beacon, decoded)
+        val legacyBeacon = beacon.copy(version = 1).encode()
+        assertNull(LanSyncBeacon.decode(legacyBeacon, legacyBeacon.size))
         assertNull(LanSyncBeacon.decode("bad-json".toByteArray(), 8))
 
         val out = ByteArrayOutputStream()
@@ -127,6 +129,13 @@ class LanSyncEngineTest {
         assertThrows(LanSyncException::class.java) {
             LanSyncFrameCodec.readFrame(ByteArrayInputStream(out.toByteArray()), maxPayloadBytes = 2)
         }
+        val legacyFrame = out.toByteArray().also { it[4] = 1 }
+        assertEquals(
+            LanSyncErrorCode.INVALID_PROTOCOL,
+            assertThrows(LanSyncException::class.java) {
+                LanSyncFrameCodec.readFrame(ByteArrayInputStream(legacyFrame), maxPayloadBytes = 64)
+            }.errorCode,
+        )
     }
 
     @Test
@@ -190,9 +199,9 @@ class LanSyncEngineTest {
         )
 
         val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val events = mutableListOf<LanSyncIncomingEvent>()
+        val incoming = CompletableDeferred<LanSyncIncomingEvent>()
         try {
-            val portB = nodeB.server.start(serverScope, onIncomingEvent = { events += it })
+            val portB = nodeB.server.start(serverScope, onIncomingEvent = { incoming.complete(it) })
             val pinB = nodeB.server.currentPin()
             val idA = nodeA.trustStore.loadOrCreate("主力手机").localDeviceId
             val idB = nodeB.trustStore.loadOrCreate("客厅平板").localDeviceId
@@ -206,6 +215,7 @@ class LanSyncEngineTest {
                 rememberDevice = true,
             )
             assertTrue(outcome1.pairedNewDevice)
+            assertEquals("", nodeB.server.currentPin())
             assertEquals(2, outcome1.mergedSummary.favoritesCount)
             assertEquals(2, nodeA.db.favoriteDao.getAll().size)
             assertEquals(2, nodeB.db.favoriteDao.getAll().size)
@@ -213,7 +223,9 @@ class LanSyncEngineTest {
             assertEquals(1, nodeB.db.watchProgressDao.getAll().size)
             assertNotNull(nodeA.trustStore.findTrustedPeer(idB))
             assertNotNull(nodeB.trustStore.findTrustedPeer(idA))
-            assertEquals(1, events.size)
+            val event = withTimeout(1_000) { incoming.await() }
+            assertEquals(idA, event.peerDeviceId)
+            assertEquals(LanSyncMode.TWO_WAY, event.mode)
 
             // 2. Trusted re-sync with no PIN propagates new changes cleanly
             nodeA.db.favoriteDao.upsert(
@@ -238,6 +250,12 @@ class LanSyncEngineTest {
             assertFalse(outcome2.pairedNewDevice)
             assertEquals(3, outcome2.mergedSummary.favoritesCount)
             assertEquals(3, nodeB.db.favoriteDao.getAll().size)
+
+            nodeB.trustStore.removeTrustedPeer(idA)
+            val forgotten = runCatching {
+                nodeA.client.syncTwoWay("127.0.0.1", portB, expectedDeviceId = idB)
+            }.exceptionOrNull()
+            assertEquals(LanSyncErrorCode.NOT_TRUSTED, (forgotten as? LanSyncException)?.errorCode)
         } finally {
             nodeB.server.stop()
             serverScope.cancel()
@@ -245,45 +263,35 @@ class LanSyncEngineTest {
     }
 
     @Test
-    fun `wrong pin rate-limits after 5 failures and rotates pin while untrusted pinless sync is rejected`() = runBlocking {
+    fun `wrong PIN does not establish trust and request budget is charged on admission`() = runBlocking {
         val nodeA = createNode("Phone")
         val nodeB = createNode("Tablet")
         val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val rotatedPins = mutableListOf<String>()
         try {
-            val portB = nodeB.server.start(serverScope, onPinRotated = { rotatedPins += it })
+            val port = nodeB.server.start(serverScope)
             val initialPin = nodeB.server.currentPin()
-            val idB = nodeB.trustStore.loadOrCreate("Tablet").localDeviceId
+            val idA = nodeA.trustStore.loadOrCreate().localDeviceId
+            val idB = nodeB.trustStore.loadOrCreate().localDeviceId
+            val pinless = runCatching {
+                nodeA.client.syncTwoWay(host = "127.0.0.1", port = port, expectedDeviceId = idB)
+            }.exceptionOrNull()
+            assertEquals(LanSyncErrorCode.AUTH_FAILED, (pinless as? LanSyncException)?.errorCode)
 
-            // Pinless connection without prior trust fails validation cleanly before handshake or via NOT_TRUSTED
-            val notTrustedErr = try {
-                nodeA.client.syncTwoWay(host = "127.0.0.1", port = portB, expectedDeviceId = idB, pin = null)
-                null
-            } catch (e: LanSyncException) {
-                e
-            }
-            assertNotNull(notTrustedErr)
-
-            // 5 failed PIN attempts trigger rate limiting & rotation
             val wrongPin = if (initialPin == "123456") "654321" else "123456"
-            repeat(4) {
-                val err = try {
-                    nodeA.client.syncTwoWay(host = "127.0.0.1", port = portB, expectedDeviceId = idB, pin = wrongPin)
-                    null
-                } catch (e: LanSyncException) {
-                    e
-                }
-                assertEquals(LanSyncErrorCode.AUTH_FAILED, err?.errorCode)
+            repeat(5) {
+                val error = runCatching {
+                    nodeA.client.syncTwoWay("127.0.0.1", port, idB, wrongPin)
+                }.exceptionOrNull()
+                assertEquals(LanSyncErrorCode.AUTH_FAILED, (error as? LanSyncException)?.errorCode)
             }
-            val fifthErr = try {
-                nodeA.client.syncTwoWay(host = "127.0.0.1", port = portB, expectedDeviceId = idB, pin = wrongPin)
-                null
-            } catch (e: LanSyncException) {
-                e
-            }
-            assertEquals(LanSyncErrorCode.RATE_LIMITED, fifthErr?.errorCode)
-            assertEquals(1, rotatedPins.size)
+            nodeB.server.rotatePin()
             assertNotEquals(initialPin, nodeB.server.currentPin())
+            val limited = runCatching {
+                nodeA.client.syncTwoWay("127.0.0.1", port, idB, nodeB.server.currentPin())
+            }.exceptionOrNull()
+            assertEquals(LanSyncErrorCode.RATE_LIMITED, (limited as? LanSyncException)?.errorCode)
+            assertNull(nodeA.trustStore.findTrustedPeer(idB))
+            assertNull(nodeB.trustStore.findTrustedPeer(idA))
         } finally {
             nodeB.server.stop()
             serverScope.cancel()
@@ -329,7 +337,6 @@ class LanSyncEngineTest {
             val pushOutcome = nodeA.client.pushSnapshot(
                 host = "127.0.0.1",
                 port = portB,
-                expectedDeviceId = idB,
                 pin = pinB,
                 rememberDevice = true,
             )

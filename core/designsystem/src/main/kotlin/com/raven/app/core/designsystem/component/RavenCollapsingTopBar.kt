@@ -287,8 +287,8 @@ fun RavenLargeTitleHeader(
 @Composable
 fun RavenCollapsingLargeTitleTopBar(
     title: String,
-    collapseFraction: Float = 0f,
     modifier: Modifier = Modifier,
+    collapseFraction: Float = 0f,
     subtitle: String? = null,
     applyStatusBarsPadding: Boolean = true,
     ambientTint: Color? = null,
@@ -346,6 +346,7 @@ fun RavenCollapsingLargeTitleTopBar(
 @Composable
 fun RavenExpandableSearchTopBar(
     title: String?,
+    modifier: Modifier = Modifier,
     subtitle: String? = null,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -362,7 +363,6 @@ fun RavenExpandableSearchTopBar(
     titleContent: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     searchButtonTestTag: String = "topbar_search_button",
-    modifier: Modifier = Modifier,
     onSearch: ((String) -> Unit)? = null,
     titleAlpha: Float = 1f,
     ambientGlowAlpha: Float = 0.12f,

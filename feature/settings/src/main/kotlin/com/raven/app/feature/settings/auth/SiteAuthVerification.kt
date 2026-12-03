@@ -1,5 +1,6 @@
 package com.raven.app.feature.settings.auth
 
+import android.app.Activity
 import android.webkit.WebView
 import androidx.lifecycle.lifecycleScope
 import com.raven.app.core.model.SiteException
@@ -7,24 +8,21 @@ import com.raven.app.core.sitespi.ChallengeSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import android.app.Activity
 
-internal fun SiteAuthSession.collectChallengeClearance(currentUrl: String? = null): String? {
+internal fun SiteAuthSession.collectChallengeClearance(currentUrl: String): String? {
     val activeChallenge = challengePolicy ?: return null
+    if (!activeChallenge.isAllowedMainFrameUrl(currentUrl)) return null
     val manager = cookieManager ?: return null
-    val urls = buildList {
-        if (!currentUrl.isNullOrBlank()) add(currentUrl)
-        add(activeChallenge.startUrl)
-        add("https://${plugin.descriptor.defaultHost}/")
-    }.distinct()
-    return activeChallenge.extractClearanceCookie(urls.map { manager.getCookie(it) })
+    return activeChallenge.extractClearanceCookie(listOf(manager.getCookie(currentUrl)))
 }
 
 internal fun SiteAuthSession.completeChallenge() {
     val web = browser?.takeIf(::isCurrent) ?: return
-    if (challengeLoadFailed || challengePolicy?.isAllowedMainFrameUrl(web.url.orEmpty()) != true) return
+    if (challengeLoadFailed) return
+    val pageUrl = web.url ?: return
+    val page = authHttpsUrl(pageUrl) ?: return
     val store = sessionStore
-    val clearance = collectChallengeClearance(web.url)
+    val clearance = collectChallengeClearance(pageUrl)
     val userAgent = runCatching { web.settings.userAgentString }.getOrNull().orEmpty().trim()
     if (clearance.isNullOrBlank() || userAgent.isBlank()) {
         updateStatus("尚未检测到 cf_clearance 验证凭证，请先在下方页面完成人工安全验证。", isError = true)
@@ -40,6 +38,7 @@ internal fun SiteAuthSession.completeChallenge() {
             clearanceCookie = clearance,
             userAgent = userAgent,
             updatedAt = System.currentTimeMillis(),
+            issuingOrigin = page.newBuilder().encodedPath("/").query(null).fragment(null).build().toString(),
         ),
     )
     activity.setResult(Activity.RESULT_OK)

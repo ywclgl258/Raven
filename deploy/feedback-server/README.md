@@ -4,12 +4,18 @@
 
 ## 部署
 
-在 VPS 上第一次安装时，先设置至少 12 位管理口令，再运行安装脚本。口令写入 `/etc/raven-feedback.env`，不进入仓库。
+首次安装时在终端提供至少 12 位的管理口令。安装程序以服务用户身份将 scrypt 哈希写入数据库。
 
 ```bash
-export RAVEN_FEEDBACK_ADMIN_PASSWORD='至少十二位的口令'
-sudo -E bash deploy/feedback-server/install.sh
+read -rsp 'Admin password: ' RAVEN_FEEDBACK_ADMIN_PASSWORD
+export RAVEN_FEEDBACK_ADMIN_PASSWORD
+sudo --preserve-env=RAVEN_FEEDBACK_ADMIN_PASSWORD bash deploy/feedback-server/install.sh
+unset RAVEN_FEEDBACK_ADMIN_PASSWORD
 ```
+
+再次安装时直接运行 `sudo bash deploy/feedback-server/install.sh`。安装程序预先构建新的应用与虚拟环境，再切换 `/opt/raven-feedback`。已有数据库继续使用，`/etc/raven-feedback.env` 中的其他设置会保留，旧版留下的明文口令项会移除。
+
+需要更换管理员口令时运行 `sudo bash deploy/feedback-server/install.sh --rotate-admin-password`。新口令生效时，数据库会同时撤销全部后台会话。
 
 安装后：
 
@@ -32,23 +38,25 @@ sudo -E bash deploy/feedback-server/install.sh
 ## 安全边界
 
 - 公开接口只接受标题、描述、设备信息和可选日志，不接收账号、Cookie 或备份。
-- 客户端先在设备上打码，服务端再对日志头（`Cookie`/`Set-Cookie`/`Authorization`）、键值凭据、
-  `Bearer`/`Basic`、URL 签名参数、Cookie 对与私钥整段打码一次。
+- 客户端与服务端均对诊断日志脱敏。日志中的 URL 仅保留来源信息，搜索值、凭据和私钥内容会被移除。
 - 后台使用 HttpOnly + Strict Cookie，口令用 scrypt 保存；`/admin` 由 nginx 下发独立 CSP，
   页面脚本是静态 `/admin/app.js`，不依赖内联脚本哈希。
 - 单条日志上限 1.5 MB；`versionCode` 与 `sdkInt` 在写入前按 Android 范围截断，超过 SQLite INTEGER 的溢出值直接返回 422。
 - 公开提交与后台登录按客户端 IP 做进程内限流（默认 30 次/60 秒、10 次/300 秒，超限返回 429）；
   可用 `RAVEN_FEEDBACK_PUBLIC_RATE_LIMIT`、`RAVEN_FEEDBACK_PUBLIC_RATE_WINDOW`、
   `RAVEN_FEEDBACK_LOGIN_RATE_LIMIT`、`RAVEN_FEEDBACK_LOGIN_RATE_WINDOW` 调整。
+- 全局默认每 60 秒最多接收 120 次请求，由 `RAVEN_FEEDBACK_GLOBAL_RATE_LIMIT` 控制，并复用公开接口时间窗口。数据库还限制每小时最多接收 60 条工单，由 `RAVEN_FEEDBACK_MAX_TICKETS_PER_WINDOW` 和 `RAVEN_FEEDBACK_TICKET_WINDOW_SECONDS` 控制。
+- 默认最多保存 500 条工单和合计 256 MiB 附件，可用 `RAVEN_FEEDBACK_MAX_TICKETS` 和 `RAVEN_FEEDBACK_MAX_TOTAL_LOG_BYTES` 调整。达到存储上限时，服务会提示稍后再提交或关闭附件。
+- 工单默认保存 180 天（`RAVEN_FEEDBACK_RETENTION_DAYS`）。服务启动时及每小时同步清理过期工单、事件、附件和未完成的附件写入。
 
 ## 客户端日志采集
 
 应用侧日志实现在 `:core:common` 的 `com.raven.app.core.common.log`，`:app` 的 `RavenDiagnostics` 负责 Android 装配：
 
-- 采集分层：滚动时间线（`filesDir/diagnostics/raven.log`，384 KB 轮转一次，保留上一份）、崩溃记录（`crash.log`，只存 ERROR + 堆栈）、logcat 镜像（`adb logcat` 仍可用）、进程内环形缓冲（1200 条，用于瞬间取快照）。
+- 采集包含滚动时间线（`filesDir/diagnostics/raven.log`，384 KB 轮转，保留上一份）、崩溃记录（`crash.log`）和最多 1,200 条进程内事件。可从存储管理清除这些记录和临时报告。
 - 记录级别：INFO 及以上始终记录；DEBUG/VERBOSE 只在 debug 包或用户在反馈页临时开启「记录详细日志」时记录（不持久化，避免长期磁盘与隐私开销）。
-- 脱敏：写入磁盘前与生成报告时各做一次。覆盖 `password`/`cookie`/`authorization`/`token`/`secret`/`api_key` 等键值、`Bearer`/`Basic` 凭据、URL 上 `token`/`sig`/`session` 等查询参数、私钥整段。
-- 上传内容只有一份文本报告：环境头（版本、包名、设备、ABI、语言、时区、内存）、错误与警告、最近一次错误、事件时间线、上次崩溃、logcat 尾部、滚动文件尾部；不含账号、Cookie 值、浏览内容或备份。
+- 诊断报告只在用户预览或选择「附带诊断日志」后生成。报告包含环境信息、错误与警告、事件时间线、异常类型与堆栈、滚动文件尾部和匿名站点错误统计。
+- 诊断报告排除系统 logcat 和安装 ID。应用也会在工单字段中省略安装 ID，并在预览或提交结束后删除临时报告。
 - 接入点：应用启动、网络请求失败与 429、更新检查与安装包校验、批量下载失败、反馈提交本身都会写一条带标签的事件，便于按标签定位子系统。
 
 ## 站点 Canary 巡检工单

@@ -101,7 +101,7 @@ class SessionCacheInvalidationBindingTest {
             origin.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "http://cdn.example:${cdn.port}/v.mp4"))
             cdn.enqueue(MockResponse().setResponseCode(200).setBody("video-bytes"))
             mediaClient.newCall(Request.Builder().url(mediaOriginUrl).build()).execute().use {
-                assertEquals("video-bytes", it.body!!.string())
+                assertEquals("video-bytes", it.body.string())
             }
             assertNotNull(mediaRedirectCache.getCachedRedirect(mediaOriginUrl))
 
@@ -120,10 +120,10 @@ class SessionCacheInvalidationBindingTest {
                     .setBody("fresh-v2"),
             )
             pool.pageClient.newCall(Request.Builder().url(cachedPageUrl).build()).execute().use {
-                assertEquals("cached-v1", it.body!!.string())
+                assertEquals("cached-v1", it.body.string())
             }
             pool.pageClient.newCall(Request.Builder().url(cachedPageUrl).build()).execute().use {
-                assertEquals("cached-v1", it.body!!.string())
+                assertEquals("cached-v1", it.body.string())
                 assertNotNull("Expected HTTP cache hit before epoch change", it.cacheResponse)
             }
 
@@ -133,7 +133,7 @@ class SessionCacheInvalidationBindingTest {
             assertNull(mediaRedirectCache.getCachedRedirect(mediaOriginUrl))
             pool.pageClient.newCall(Request.Builder().url(cachedPageUrl).build()).execute().use {
                 assertNull("HTTP cache must be evicted after vault epoch move", it.cacheResponse)
-                assertEquals("fresh-v2", it.body!!.string())
+                assertEquals("fresh-v2", it.body.string())
             }
         } finally {
             origin.shutdown()

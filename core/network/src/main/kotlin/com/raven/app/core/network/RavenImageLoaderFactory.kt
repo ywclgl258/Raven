@@ -127,11 +127,10 @@ class SitePartitionedStringKeyer(
  * Coil 3 [Interceptor] that injects per-site `User-Agent`, `Referer`, browser image headers,
  * non-sensitive plugin headers, and site-partitioned memory/disk cache keys onto every HTTP image request.
  *
- * Strictly strips `Authorization` and `Cookie` headers so cover requests NEVER leak credentials.
+ * Removes credential headers before the request enters the dedicated image transport.
  */
 class SiteImageHeadersInterceptor(
     private val siteRegistryProvider: () -> SiteRegistry,
-    private val sessionStoreProvider: () -> com.raven.app.core.sitespi.SiteSessionStore? = { null },
 ) : Interceptor {
 
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
@@ -160,10 +159,7 @@ class SiteImageHeadersInterceptor(
         val existingHeaders = request.httpHeaders
         val headersBuilder = NetworkHeaders.Builder()
         for ((name, values) in existingHeaders.asMap()) {
-            if (name.equals("Authorization", ignoreCase = true) ||
-                name.equals("Cookie", ignoreCase = true) ||
-                name.equals(INTERNAL_SITE_ID_HEADER, ignoreCase = true)
-            ) {
+            if (CrossHostCredentialGuardInterceptor.isCredentialHeader(name) || name.equals(INTERNAL_SITE_ID_HEADER, true)) {
                 continue
             }
             for (value in values) {
@@ -177,9 +173,8 @@ class SiteImageHeadersInterceptor(
             }
         }
 
-        val resolvedSiteId = explicitSiteId ?: plugin?.id
-        if (resolvedSiteId != null) {
-            headersBuilder.set(INTERNAL_SITE_ID_HEADER, resolvedSiteId.value)
+        if (explicitSiteId != null) {
+            headersBuilder.set(INTERNAL_SITE_ID_HEADER, explicitSiteId.value)
         }
 
         val userAgent = descriptor?.networkProfile?.userAgent?.takeIf { it.isNotBlank() }
@@ -214,36 +209,17 @@ class SiteImageHeadersInterceptor(
                 throw IOException(e.message.orEmpty(), e)
             }
             for ((name, value) in decorated) {
-                if (name.equals("Authorization", ignoreCase = true) ||
-                    name.equals("Cookie", ignoreCase = true) ||
-                    name.equals(INTERNAL_SITE_ID_HEADER, ignoreCase = true)
-                ) {
+                if (CrossHostCredentialGuardInterceptor.isCredentialHeader(name) || name.equals(INTERNAL_SITE_ID_HEADER, true)) {
                     continue
                 }
                 setIfMissing(name, value)
             }
             val extraMediaHeaders = plugin.mediaTransportHook.extraMediaHeaders(urlString)
             for ((name, value) in extraMediaHeaders) {
-                if (name.equals("Authorization", ignoreCase = true) ||
-                    name.equals("Cookie", ignoreCase = true) ||
-                    name.equals(INTERNAL_SITE_ID_HEADER, ignoreCase = true)
-                ) {
+                if (CrossHostCredentialGuardInterceptor.isCredentialHeader(name) || name.equals(INTERNAL_SITE_ID_HEADER, true)) {
                     continue
                 }
                 setIfMissing(name, value)
-            }
-            if (com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in descriptor.capabilities &&
-                host.isNotEmpty() &&
-                descriptor.matchesMediaHost(host)
-            ) {
-                val challenge = sessionStoreProvider()?.getChallengeSession(plugin.id)?.takeIf { it.isValid() }
-                if (challenge != null) {
-                    headersBuilder.set("User-Agent", challenge.userAgent)
-                    headersBuilder.set(
-                        "Cookie",
-                        "${com.raven.app.core.sitespi.ChallengeSession.COOKIE_NAME}=${challenge.clearanceCookie}",
-                    )
-                }
             }
         }
 
@@ -299,7 +275,6 @@ class RavenImageLoaderFactory(
     private val context: Context,
     private val imageOkHttpClient: OkHttpClient,
     private val siteRegistryProvider: () -> SiteRegistry,
-    private val sessionStoreProvider: () -> com.raven.app.core.sitespi.SiteSessionStore? = { null },
     private val memoryCacheBytes: Long = DEFAULT_MEMORY_CACHE_BYTES,
     private val diskCacheBytes: Long = DEFAULT_DISK_CACHE_BYTES,
 ) {
@@ -319,7 +294,7 @@ class RavenImageLoaderFactory(
                     .build()
             }
             .components {
-                add(SiteImageHeadersInterceptor(siteRegistryProvider, sessionStoreProvider))
+                add(SiteImageHeadersInterceptor(siteRegistryProvider))
                 add(SitePartitionedUriKeyer(siteRegistryProvider), Uri::class)
                 add(SitePartitionedStringKeyer(siteRegistryProvider), String::class)
                 add(

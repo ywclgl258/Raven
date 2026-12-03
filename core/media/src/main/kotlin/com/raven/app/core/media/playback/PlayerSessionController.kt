@@ -112,7 +112,8 @@ class PlayerSessionController(
         artworkUrl: String,
     ): Boolean {
         val exo = player ?: return false
-        return backgroundPlayback.start(exo, _state.value.isOffline, sessionActivity, title, artworkUrl)
+        val playback = _state.value
+        return backgroundPlayback.start(exo, playback.siteId, playback.isOffline, sessionActivity, title, artworkUrl)
     }
 
     fun setPlaybackHostVisible(visible: Boolean) {

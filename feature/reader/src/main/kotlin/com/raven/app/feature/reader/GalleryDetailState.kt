@@ -96,6 +96,7 @@ data class GalleryDetailUiState(
     val challengeRequired: Boolean = false,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
+    val offlineOnly: Boolean = false,
 ) {
     val hasResumeProgress: Boolean
         get() = resumeTarget?.completed == false

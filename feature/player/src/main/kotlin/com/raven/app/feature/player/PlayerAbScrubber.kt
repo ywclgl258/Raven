@@ -67,8 +67,8 @@ internal fun PlayerAbScrubber(
 
 
     Box(
-        modifier = scrubberInput(
-            durationMs, onScrubStart, onScrubMove, onScrubEnd, modifier, onScrubCancel,
+        modifier = modifier.scrubberInput(
+            durationMs, onScrubStart, onScrubMove, onScrubEnd, onScrubCancel,
             timeBookmarks, playedFraction,
         ),
         contentAlignment = Alignment.Center,

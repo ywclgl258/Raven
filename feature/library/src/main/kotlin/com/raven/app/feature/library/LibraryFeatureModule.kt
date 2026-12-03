@@ -11,7 +11,7 @@ import org.koin.dsl.module
  * Registers [LibraryDownloadGateway] backed by `DownloadCoordinator` plus all Library ViewModels.
  */
 val libraryFeatureModule: Module = module {
-    viewModel { LibrarySearchViewModel(get(), get(), get(), get(), get(), get(), getOrNull(), getOrNull()) }
+    viewModel { LibrarySearchViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { SeriesFollowWorkbenchViewModel(get(), get(), get(), get(), get()) }
 
     single<LibraryDownloadGateway> {

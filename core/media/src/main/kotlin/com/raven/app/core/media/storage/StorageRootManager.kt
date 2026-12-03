@@ -4,13 +4,14 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -141,10 +142,12 @@ class StorageRootManager(
     private val sharedPermissionProvider: (() -> Boolean)? = null,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     constructor(
         context: Context,
         settingsDataStore: SettingsDataStore,
+        privateLibrary: PrivateLibraryAccess,
         dispatchers: AppDispatchers = DefaultAppDispatchers(),
     ) : this(
         context = context.applicationContext,
@@ -153,6 +156,7 @@ class StorageRootManager(
         sharedRootOverride = null,
         sharedPermissionProvider = null,
         dispatchers = dispatchers,
+        privateLibrary = privateLibrary,
     )
 
     private val lock = Any()
@@ -236,10 +240,12 @@ class StorageRootManager(
     suspend fun applyPendingOnColdStart(): StorageStartupResult = withContext(dispatchers.io) {
         val currentSettings = settingsDataStore?.readPersistedSettings()
         val storedLocation = currentSettings?.storageLocation ?: configuredLocation
-        val storedPending = currentSettings?.pendingStorageLocation ?: pendingLocation
+        val storedPending = if (currentSettings == null) pendingLocation else currentSettings.pendingStorageLocation
 
         if (storedPending != null) {
-            val targetWritable = storedPending == StorageLocation.PRIVATE || isSharedWritable(createDirectories = true)
+            val blockedByPrivacy = storedPending == StorageLocation.SHARED && sharedStorageBlockedByPrivacy()
+            val targetWritable = storedPending == StorageLocation.PRIVATE ||
+                (!blockedByPrivacy && isSharedWritable(createDirectories = true))
             val resolved = if (targetWritable) storedPending else StorageLocation.PRIVATE
             settingsDataStore?.setStorageLocation(resolved)
             settingsDataStore?.setPendingStorageLocation(null)
@@ -247,7 +253,11 @@ class StorageRootManager(
                 boundLocation = resolved
                 configuredLocation = resolved
                 pendingLocation = null
-                startupNotice = if (targetWritable) null else SWITCH_FAILED_NOTICE
+                startupNotice = when {
+                    blockedByPrivacy -> "$SHARED_PRIVACY_NOTICE。已继续使用应用内存储。"
+                    !targetWritable -> SWITCH_FAILED_NOTICE
+                    else -> null
+                }
             }
             return@withContext StorageStartupResult(
                 activeLocation = resolved,
@@ -259,7 +269,7 @@ class StorageRootManager(
         // Reinstall adoption: if configured is PRIVATE, private has no downloads, and SHARED has real sidecars.
         var adopted = false
         var effective = storedLocation
-        if (storedLocation == StorageLocation.PRIVATE && canAdoptSharedLibrary()) {
+        if (storedLocation == StorageLocation.PRIVATE && canAdoptSharedLibrary() && !sharedStorageBlockedByPrivacy()) {
             effective = StorageLocation.SHARED
             adopted = true
             settingsDataStore?.setStorageLocation(StorageLocation.SHARED)
@@ -370,15 +380,25 @@ class StorageRootManager(
     fun permissionIntent(): Intent? {
         val appContext = context?.applicationContext ?: return null
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        val packageUri = "package:${appContext.packageName}".toUri()
+        val packageUri = Uri.fromParts("package", appContext.packageName, null)
         val appSpecific = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, packageUri)
         return appSpecific.takeIf { it.resolveActivity(appContext.packageManager) != null }
             ?: Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
     }
 
+    // A combined Media3 cache can contain private spans without a Room projection row.
+    private suspend fun sharedStorageBlockedByPrivacy(): Boolean =
+        privateLibrary?.hasPersistedPrivateData()
+            ?: (settingsDataStore?.readPersistedSettings()?.hiddenSiteIds?.isNotEmpty() == true)
+
+    internal suspend fun checkSharedStoragePrivacy() {
+        check(!sharedStorageBlockedByPrivacy()) { SHARED_PRIVACY_NOTICE }
+    }
+
     suspend fun requestDeferredSwitch(target: StorageLocation) {
         if (target == StorageLocation.SHARED) {
             check(isSharedPermissionGranted()) { "请先授予公共目录存储权限" }
+            checkSharedStoragePrivacy()
         }
         settingsDataStore?.setPendingStorageLocation(target)
         synchronized(lock) {
@@ -565,6 +585,7 @@ class StorageRootManager(
         onProgress: (doneBytes: Long, totalBytes: Long, currentFileName: String) -> Unit = { _, _, _ -> },
     ): StorageMigrationResult = withContext(dispatchers.io) {
         check(isSharedPermissionGranted()) { "请先授予公共目录存储权限" }
+        checkSharedStoragePrivacy()
         val source = layoutOf(StorageLocation.PRIVATE)
         val destination = layoutOf(StorageLocation.SHARED)
         val coroutineCtx = currentCoroutineContext()
@@ -807,6 +828,7 @@ class StorageRootManager(
     companion object {
         const val SHARED_FOLDER_NAME: String = "Raven"
         private const val MAX_SIDECAR_BYTES: Long = 2L * 1024L * 1024L
+        private const val SHARED_PRIVACY_NOTICE = "当前隐私设置不允许将下载迁移至公共目录"
         private const val SWITCH_FAILED_NOTICE =
             "公共目录不可用，已继续使用应用内存储。现有文件保留，可在下载位置中重试。"
 

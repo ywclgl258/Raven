@@ -50,6 +50,18 @@ internal object HitomiProtocol {
     }
 
     fun decodeNozomiIds(bytes: ByteArray): List<Int> {
+        val count = nozomiIdCount(bytes)
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+        return List(count) { buffer.readNozomiId() }
+    }
+
+    fun sortedNozomiIds(bytes: ByteArray): IntArray {
+        val count = nozomiIdCount(bytes)
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+        return IntArray(count) { buffer.readNozomiId() }.apply { sort() }
+    }
+
+    private fun nozomiIdCount(bytes: ByteArray): Int {
         if (bytes.size % 4 != 0) {
             throw SiteException.ParseError("Hitomi 索引长度无效（非 4 字节对齐）", siteId = SiteId.HITOMI)
         }
@@ -57,26 +69,34 @@ internal object HitomiProtocol {
         if (count > MAX_INDEX_IDS) {
             throw SiteException.ParseError("Hitomi 查询结果过多，请使用更具体的关键词", siteId = SiteId.HITOMI)
         }
-        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
-        return List(count) {
-            val id = buffer.int
-            if (id <= 0) throw SiteException.ParseError("Hitomi 索引编号无效：$id", siteId = SiteId.HITOMI)
-            id
-        }
+        return count
+    }
+
+    private fun ByteBuffer.readNozomiId(): Int = int.also { id ->
+        if (id <= 0) throw SiteException.ParseError("Hitomi 索引编号无效：$id", siteId = SiteId.HITOMI)
     }
 
     fun orderedMatches(bytes: ByteArray, matches: Set<Int>?, excluded: Set<Int> = emptySet()): List<Int> {
+        val selected = ArrayList<Int>()
+        forEachRankedId(bytes) { _, id ->
+            if ((matches == null || id in matches) && id !in excluded) selected.add(id)
+        }
+        return selected
+    }
+
+    inline fun forEachRankedId(bytes: ByteArray, reverse: Boolean = false, visit: (Int, Int) -> Unit) {
         if (bytes.size % 4 != 0) {
             throw SiteException.ParseError("Hitomi 排行索引长度无效", siteId = SiteId.HITOMI)
         }
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
-        val selected = ArrayList<Int>()
-        while (buffer.hasRemaining()) {
-            val id = buffer.int
+        var byteOffset = if (reverse) bytes.size - 4 else 0
+        val step = if (reverse) -4 else 4
+        repeat(bytes.size / 4) { index ->
+            val id = buffer.getInt(byteOffset)
             if (id <= 0) throw SiteException.ParseError("Hitomi 排行编号无效：$id", siteId = SiteId.HITOMI)
-            if ((matches == null || id in matches) && id !in excluded) selected.add(id)
+            visit(index, id)
+            byteOffset += step
         }
-        return selected
     }
 
     fun parseBTreeNode(bytes: ByteArray): HitomiSitePlugin.BTreeNode {

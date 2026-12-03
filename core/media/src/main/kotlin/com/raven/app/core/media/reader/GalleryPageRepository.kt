@@ -255,10 +255,19 @@ class GalleryPageRepository(
 
         val detail = try {
             val fresh = gallerySource.loadGalleryDetail(url)
-            if (allowSharedCache && incognito) {
-                incognitoCache.putDetail(siteId, url, fresh)
-            } else if (cacheFile != null) {
-                runCatching { atomicWriteBytes(cacheFile, json.encodeToString(GalleryDetail.serializer(), fresh).toByteArray()) }
+            if (allowSharedCache) {
+                if (cacheFile == null || isIncognito(siteId)) {
+                    incognitoCache.putDetail(siteId, url, fresh)
+                } else {
+                    runCatching {
+                        val bytes = json.encodeToString(GalleryDetail.serializer(), fresh).toByteArray()
+                        if (isIncognito(siteId)) {
+                            incognitoCache.putDetail(siteId, url, fresh)
+                        } else {
+                            atomicWriteBytes(cacheFile, bytes)
+                        }
+                    }
+                }
             }
             fresh
         } catch (ce: CancellationException) {
@@ -269,7 +278,7 @@ class GalleryPageRepository(
             if (!allowSharedCache || error is SiteException.Cancelled || error is SiteException.Forbidden ||
                 (error !is IOException && error !is SiteException)
             ) throw error
-            diskBook?.detail ?: (if (incognito) {
+            diskBook?.detail ?: (if (incognito || isIncognito(siteId)) {
                 incognitoCache.getDetail(siteId, url)
             } else {
                 cacheFile?.let { readJsonFile(it, GalleryDetail.serializer(), MAX_BOOK_JSON_BYTES) }

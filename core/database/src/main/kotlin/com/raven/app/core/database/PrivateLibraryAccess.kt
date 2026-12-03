@@ -122,6 +122,15 @@ class PrivateLibraryAccess(
         return checkNotNull(snapshot(includeUnlocked))
     }
 
+    /** Shared storage cannot use the session's unlock or a lagging visibility snapshot. */
+    suspend fun hasPersistedPrivateData(): Boolean {
+        val before = session.value
+        if (before.restoring) return true
+        val hasPrivateData = readPersistedPolicy().hasPrivateData
+        val after = session.value
+        return hasPrivateData || after.restoring || after.restoreEpoch != before.restoreEpoch
+    }
+
     /** Hold library readers closed until both restored data sources have emitted their privacy flags. */
     internal suspend fun <T> duringRestore(action: suspend () -> T): T {
         _session.update {

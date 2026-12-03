@@ -127,14 +127,16 @@ internal fun LazyListScope.backgroundSyncGroup(
                     onClick = actions.onOpenNotificationSettings,
                 )
             }
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedRow(
-                title = "WebDAV 云同步",
-                subtitle = if (uiState.settings.webDavAutoSync.hasConflict) "发现远端更新，需要确认合并" else "配置或查看加密同步状态",
-                icon = RavenIcons.Outlined.Sync,
-                showChevron = true,
-                onClick = navigator::openWebDav,
-            )
+            if (!uiState.isDecoySession) {
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedRow(
+                    title = "WebDAV 云同步",
+                    subtitle = if (uiState.settings.webDavAutoSync.hasConflict) "发现远端更新，需要确认合并" else "配置或查看加密同步状态",
+                    icon = RavenIcons.Outlined.Sync,
+                    showChevron = true,
+                    onClick = navigator::openWebDav,
+                )
+            }
         }
     }
 }
@@ -151,15 +153,17 @@ internal fun LazyListScope.dataGroup(
             title = SettingsGroup.ABOUT.label,
             footer = "备份仅包含收藏、历史、片单、书签、订阅、屏蔽词及可迁移设置，绝不包含账号凭据或媒体文件。",
         ) {
-            RavenGroupedRow(
-                title = "加密备份与恢复",
-                subtitle = "支持 Raven 原生 (RVNBK01) 及旧版 R34V (R34VBK01) 加密备份导入",
-                icon = RavenIcons.Outlined.Backup,
-                showChevron = true,
-                onClick = navigator::openBackupRestore,
-                modifier = Modifier.testTag("settings_backup_restore_row"),
-            )
-            RavenGroupedDivider(insetWithIcon = true)
+            if (!uiState.isDecoySession) {
+                RavenGroupedRow(
+                    title = "加密备份与恢复",
+                    subtitle = "支持 Raven 原生 (RVNBK02) 及旧版 RVNBK01、R34V (R34VBK01) 加密备份导入",
+                    icon = RavenIcons.Outlined.Backup,
+                    showChevron = true,
+                    onClick = navigator::openBackupRestore,
+                    modifier = Modifier.testTag("settings_backup_restore_row"),
+                )
+                RavenGroupedDivider(insetWithIcon = true)
+            }
             RavenGroupedRow(
                 title = "局域网多设备同步",
                 subtitle = "同一 Wi-Fi 自动发现附近渡鸦设备，端到端加密同步收藏、进度与片单",

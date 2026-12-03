@@ -19,6 +19,7 @@ internal object JavMenuParser {
     const val CDN_DOMAIN = "cdn2020.com"
     private const val CARD = ".video-list-item .card"
     private const val PLAYER = "#primary-player video#seo-main-video[data-m3u8]"
+    private val emptyResultText = setOf("no results", "no results found", "no videos found", "未找到影片", "未找到视频", "沒有搜尋結果")
     private val workCode = Regex("[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+")
     private val siteId get() = SiteId.JAVMENU
 
@@ -27,7 +28,11 @@ internal object JavMenuParser {
 
     fun feed(document: Document): List<MediaItem> {
         val cards = cards(document)
-        if (cards.isEmpty() && document.selectFirst(".page-content") == null) {
+        if (cards.isNotEmpty()) return cards
+        val emptyResult = document.select(".page-content p, .page-content .alert, .page-content .no-results").any {
+            it.text().trim().trimEnd('.', '。').lowercase(Locale.ROOT) in emptyResultText
+        }
+        if (!emptyResult) {
             throw SiteException.ParseError("JavMenu 未返回可识别的视频列表", siteId)
         }
         return cards

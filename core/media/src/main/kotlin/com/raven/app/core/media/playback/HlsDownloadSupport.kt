@@ -64,7 +64,25 @@ object HlsDownloadSupport {
         val raw = metadata.get(METADATA_KEY, "").takeIf { !it.isNullOrBlank() }
             ?: metadata.get(LEGACY_METADATA_KEY, "").takeIf { !it.isNullOrBlank() }
             ?: return null
-        return runCatching { json.decodeFromString(HlsSnapshot.serializer(), raw) }.getOrNull()
+        return decodeSnapshot(raw)
+    }
+
+    private fun decodeSnapshot(raw: String): HlsSnapshot? =
+        runCatching { json.decodeFromString(HlsSnapshot.serializer(), raw) }.getOrNull()
+
+    internal fun validateSnapshot(
+        raw: String,
+        downloadId: String,
+        containsRange: (key: String, position: Long, length: Long) -> Boolean,
+    ): Boolean {
+        val snapshot = decodeSnapshot(raw) ?: return false
+        val prefix = cachePrefix(downloadId)
+        if (snapshot.uri.isBlank() || snapshot.parts.isEmpty() || !containsRange(prefix + snapshot.uri, 0L, 1L)) {
+            return false
+        }
+        return snapshot.parts.all { part ->
+            part.key.startsWith(prefix) && containsRange(part.key, part.position, part.length)
+        }
     }
 
     fun hlsUri(cache: Cache, downloadId: String): String? = readSnapshot(cache, downloadId)?.uri

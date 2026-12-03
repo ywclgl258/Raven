@@ -8,6 +8,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SiteSessionStoreTest {
+    @Test
+    fun `challenge clearance needs an issuer and expires after one day`() {
+        val issued = 100L
+        val session = ChallengeSession("clearance", "FixtureUA", issued, "https://site.example/")
+        assertTrue(session.isValid(issued + 86_399_999))
+        assertFalse(session.isValid(issued + 86_400_000))
+        assertFalse(session.isValid(issued - 1))
+        assertFalse(session.copy(issuingOrigin = null).isValid(issued))
+    }
 
     @Test
     fun `in-memory session store isolates sites and increments auth epoch monotonically`() {

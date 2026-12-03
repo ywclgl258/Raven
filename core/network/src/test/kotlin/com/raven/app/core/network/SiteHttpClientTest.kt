@@ -24,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.ConnectionPool
+import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Dispatcher
 import okhttp3.Dns
@@ -179,6 +180,36 @@ class SiteHttpClientTest {
                     assertNull(sent.getHeader("Authorization"))
                 }
                 assertEquals(cookies, stack.vault.getCookies(SiteId.IWARA))
+            }
+        }
+    }
+
+    @Test
+    fun `shared clients keep unscoped calls and redirects out of the site cookie jar`() {
+        val stack = buildTestStack()
+        val jar = stack.pool.cookieJar
+        jar.replaceSiteCookies(SiteId.IWARA, listOf(Cookie.Builder()
+            .name("session").value("active").hostOnlyDomain("www.iwara.tv").build()))
+
+        MockWebServer().use { server ->
+            server.start()
+            val site = server.url("/page").newBuilder().host("www.iwara.tv").build()
+            val external = site.newBuilder().host("api.github.com").build()
+            val isolated = SiteHttpRequest(site.toString(), siteId = SiteId.IWARA, sessionScope = RequestSessionScope.ISOLATED)
+            val calls = listOf(
+                okhttp3.Request.Builder().url(site).build() to false,
+                okhttp3.Request.Builder().url(external).build() to true,
+                okhttp3.Request.Builder().url(external).tag(SiteRequestTag::class.java, SiteRequestTag(SiteId.IWARA)).build() to true,
+                okhttp3.Request.Builder().url(site).tag(SiteRequestTag::class.java, SiteRequestTag(SiteId.IWARA, isolated)).build() to false,
+            )
+            for ((request, redirect) in calls) {
+                if (redirect) server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", site.toString()))
+                server.enqueue(MockResponse().setHeader("Set-Cookie", "session=changed; Path=/"))
+                stack.pool.pageClient.newCall(request).execute().close()
+                repeat(if (redirect) 2 else 1) {
+                    assertNull(requireNotNull(server.takeRequest(2, TimeUnit.SECONDS)).getHeader("Cookie"))
+                }
+                assertEquals(mapOf("session" to "active"), stack.vault.getCookies(SiteId.IWARA))
             }
         }
     }
@@ -446,7 +477,8 @@ class SiteHttpClientTest {
                     requestSent.countDown()
                     logoutDone.await(10, TimeUnit.SECONDS)
                     return if (request.path == "/after-logout") {
-                        MockResponse().setResponseCode(200).setHeader("Set-Cookie", "session=resurrected; Path=/")
+                        MockResponse().setResponseCode(302).setHeader("Location", "/redirected")
+                            .setHeader("Set-Cookie", "session=resurrected; Path=/")
                     } else {
                         MockResponse().setResponseCode(200).setBody("anonymous")
                     }
@@ -477,6 +509,10 @@ class SiteHttpClientTest {
             worker.join(10_000)
             assertNull("In-flight request should still succeed: $lateError", lateError)
             assertNotNull(lateResponse)
+            requireNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+            val followUp = requireNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+            assertEquals("/redirected", followUp.path)
+            assertNull(followUp.getHeader("Cookie"))
 
             // Logout stands: neither the plain summary nor the sealed jar regained the session.
             assertTrue("Late Set-Cookie restored the cleared session", stack.vault.getCookies(SiteId.IWARA).isEmpty())
@@ -866,12 +902,12 @@ class SiteHttpClientTest {
                 )
                 // Anonymously cacheable request (no authEpoch) -> may be stored.
                 pool.pageClient.newCall(okhttp3.Request.Builder().url("$base/page").build()).execute().use {
-                    assertEquals("v1", it.body!!.string())
+                    assertEquals("v1", it.body.string())
                 }
                 pool.evictHttpCache()
                 server.enqueue(MockResponse().setResponseCode(200).setBody("v2"))
                 pool.pageClient.newCall(okhttp3.Request.Builder().url("$base/page").build()).execute().use {
-                    assertEquals("v2", it.body!!.string())
+                    assertEquals("v2", it.body.string())
                 }
                 assertEquals(2, server.requestCount)
             } finally {

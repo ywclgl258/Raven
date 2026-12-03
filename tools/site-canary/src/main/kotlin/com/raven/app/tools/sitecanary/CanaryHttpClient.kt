@@ -152,7 +152,7 @@ internal class CanaryHttpClient(
     }
 
     private fun readBody(response: Response): ByteArray {
-        val body = response.body ?: return ByteArray(0)
+        val body = response.body
         val type = body.contentType()?.type
         if (type == "image" || type == "video" || type == "audio") {
             throw IOException("Unexpected media response")

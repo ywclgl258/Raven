@@ -70,9 +70,8 @@ private fun MainActivity.HandlePrivateLaunchRequests(lockState: AppLockSessionSt
     LaunchedEffect(requests.pendingOpenActiveAudioWork, lockState.isDecoySession) {
         if (!requests.pendingOpenActiveAudioWork || lockState.isDecoySession) return@LaunchedEffect
         privateLibrary.current()
-        requests.pendingOpenActiveAudioWork = false
-        resolveActiveAudioWorkRoute(audioPlaybackController, appLockCoordinator.state.value, privateLibrary)
-            ?.let { requests.pendingNavigationRoute = it }
+        val route = resolveActiveAudioWorkRoute(audioPlaybackController, appLockCoordinator.state.value, privateLibrary)
+        requests.completeAudioLaunch(route)
     }
 }
 

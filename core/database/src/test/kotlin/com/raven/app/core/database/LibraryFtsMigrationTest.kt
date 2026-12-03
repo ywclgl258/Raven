@@ -5,7 +5,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.raven.app.core.database.dao.LIBRARY_INFIX_SQL
 import com.raven.app.core.database.dao.LIBRARY_PREFIX_SQL
 import com.raven.app.core.database.dao.LibraryFtsDao
-import com.raven.app.core.database.dao.LibrarySearchHit
+import com.raven.app.core.database.dao.LibrarySearchRow
 import com.raven.app.core.database.entity.SmartShelfEntity
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SmartShelfRule
@@ -226,6 +226,31 @@ class LibraryFtsMigrationTest {
     }
 
     @Test
+    fun searchFillsVisiblePrefixBeforeInfixWhenSmartShelvesAreHidden() = runTest {
+        v10Database().use { db ->
+            db.migrate(RavenDatabase.MIGRATION_10_11)
+            fun insertSmartShelf(id: String, name: String, sites: String) {
+                db.execute(
+                    "INSERT INTO smart_shelves (id, name, rule, is_pinned, created_at, filter_json) " +
+                        "VALUES ('$id', '$name', 'RECENT', 0, 100, '{\"siteIds\":[$sites]}')",
+                )
+            }
+            insertSmartShelf("prefix", "Mix Public", "\"ehentai\"")
+            insertSmartShelf("infix", "Remix Public", "\"ehentai\"")
+            repeat(34) { index ->
+                insertSmartShelf("hidden-prefix-$index", "Mix Private", "\"ehentai\",\"nhentai\"")
+                insertSmartShelf("hidden-infix-$index", "Remix Private", "\"ehentai\",\"nhentai\"")
+            }
+
+            val search = JdbcLibraryFtsDao(db)
+            val hidden = listOf("nhentai")
+            assertEquals("prefix", search.search("Mix", limit = 1, hiddenSites = hidden).single().targetId)
+            assertEquals(listOf("prefix", "infix"), search.search("Mix", limit = 2, hiddenSites = hidden).map { it.targetId })
+            assertEquals("hidden-prefix-33", search.search("Mix", limit = 1, hiddenSites = hidden, revealPrivate = true).single().targetId)
+        }
+    }
+
+    @Test
     fun version12PreservesLegacySearchBaselinesAndReindexesAudioProgress() {
         v10Database().use { db ->
             db.migrate(RavenDatabase.MIGRATION_10_11)
@@ -352,36 +377,40 @@ class LibraryFtsMigrationTest {
 
         override suspend fun searchPrefix(
             matchQuery: String,
+            maxRowId: Long,
             limit: Int,
             hiddenSites: List<String>,
             revealPrivate: Boolean,
-        ): List<LibrarySearchHit> = query(
-            LIBRARY_PREFIX_SQL.replace(":matchQuery", "?").bindVisibility(hiddenSites).replace(":limit", "?"),
-            listOf(matchQuery, revealPrivate) + hiddenSites + listOf(limit),
+        ): List<LibrarySearchRow> = query(
+            LIBRARY_PREFIX_SQL.replace(":matchQuery", "?").replace(":maxRowId", "?")
+                .bindVisibility(hiddenSites).replace(":limit", "?"),
+            listOf(matchQuery, maxRowId, revealPrivate) + hiddenSites + listOf(limit),
         )
 
         override suspend fun searchInfix(
             fragment: String,
             excluded: List<Long>,
+            maxRowId: Long,
             limit: Int,
             hiddenSites: List<String>,
             revealPrivate: Boolean,
-        ): List<LibrarySearchHit> = query(
+        ): List<LibrarySearchRow> = query(
             LIBRARY_INFIX_SQL.replace(":excluded", excluded.joinToString(",") { "?" })
-                .replace(":fragment", "?").bindVisibility(hiddenSites).replace(":limit", "?"),
-            excluded + listOf(fragment, revealPrivate) + hiddenSites + listOf(limit),
+                .replace(":fragment", "?").replace(":maxRowId", "?")
+                .bindVisibility(hiddenSites).replace(":limit", "?"),
+            excluded + listOf(fragment, maxRowId, revealPrivate) + hiddenSites + listOf(limit),
         )
 
         private fun String.bindVisibility(hiddenSites: List<String>): String =
             replace(":revealPrivate", "?").replace(":hiddenSites", hiddenSites.joinToString(",") { "?" })
 
-        private fun query(sql: String, values: List<Any>): List<LibrarySearchHit> =
+        private fun query(sql: String, values: List<Any>): List<LibrarySearchRow> =
             db.prepareStatement(sql).use { statement ->
                 values.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
                 statement.executeQuery().use { rows ->
                     buildList {
                         while (rows.next()) {
-                            add(LibrarySearchHit(
+                            add(LibrarySearchRow(
                                 rowId = rows.getLong("rowid"),
                                 source = rows.getString("source"),
                                 siteId = rows.getString("site_id"),

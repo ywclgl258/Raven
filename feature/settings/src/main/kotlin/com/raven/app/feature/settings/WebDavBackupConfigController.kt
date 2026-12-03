@@ -7,6 +7,8 @@ import com.raven.app.core.security.WebDavCredentialStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,7 +94,7 @@ internal class WebDavBackupConfigController(
             } catch (failure: Exception) {
                 state.update { it.copy(webDavError = failure.message ?: "保存自动上传设置失败，请重试") }
             } finally {
-                state.update { it.copy(isWebDavBusy = false) }
+                if (currentCoroutineContext().isActive) state.update { it.copy(isWebDavBusy = false) }
             }
         }
     }

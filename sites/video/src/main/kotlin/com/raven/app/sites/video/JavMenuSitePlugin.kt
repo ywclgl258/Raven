@@ -23,7 +23,6 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.appendPageQuery
 import com.raven.app.core.sitespi.numberedFeedPage
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
 class JavMenuSitePlugin(private val http: HttpClientAdapter) :
@@ -95,16 +94,11 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
         return appendPageQuery(JavMenuParser.BASE_URL + endpoint, request.page)
     }
 
-    private suspend fun fetchPage(url: String, allowCache: Boolean = true): Pair<Document, Boolean> {
-        val (response, html) = VideoSiteSupport.fetchHtml(
-            http, id, url, allowCache = allowCache, recognizesPage = JavMenuParser::recognizesPage, allowCookies = false,
+    private suspend fun fetchPage(url: String, allowCache: Boolean = true): Pair<Document, Boolean> =
+        http.fetchVideoDocument(
+            descriptor, url, allowCache, JavMenuParser::recognizesPage,
+            acceptsUrl = { JavMenuParser.siteUri(it) != null }, allowCookies = false,
         )
-        val finalUrl = response.finalUrl.ifBlank { url }
-        if (JavMenuParser.siteUri(finalUrl) == null) {
-            throw SiteException.ParseError("JavMenu 页面跳转到了站外", id)
-        }
-        return Jsoup.parse(html, finalUrl) to response.fromCache
-    }
 
     companion object {
         private const val DEFAULT_SECTION = "censored"

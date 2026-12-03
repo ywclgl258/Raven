@@ -61,7 +61,7 @@ internal fun WebDavCredentials(
     SettingsTextField(
         value = uiState.webDavPassphrase,
         onValueChange = webDavActions.onWebDavPassphraseChange,
-        label = "备份文件端到端加密口令（至少 ${BackupCodec.MIN_PASSWORD_LENGTH} 位）",
+        label = "备份文件加密口令（新备份至少 ${BackupCodec.MIN_PASSWORD_LENGTH} 个字符）",
         isPassword = true,
         passwordVisible = form.webDavPassphraseVisible,
         onTogglePasswordVisibility = { form.webDavPassphraseVisible = !form.webDavPassphraseVisible },
@@ -120,7 +120,7 @@ internal fun WebDavForm(
         footer = if (uiState.webDavLastSyncAt > 0L) {
             "仅支持 HTTPS WebDAV 地址；凭据与加密口令均经硬件级密钥加密保存于本机，最近同步时间：${SettingsFormatters.formatTimestamp(uiState.webDavLastSyncAt)}。"
         } else {
-            "仅支持 HTTPS WebDAV 地址；上传前在本地先执行 RVNBK01 端到端加密，服务端无法窥探任何数据。"
+            "仅支持 HTTPS WebDAV 地址；上传前在本地先执行 RVNBK02 端到端加密，服务端无法窥探任何数据。"
         },
     ) {
         Column(

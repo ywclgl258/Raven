@@ -2,31 +2,31 @@ package com.raven.app.feature.settings.auth
 
 import android.graphics.Bitmap
 import android.net.http.SslError
+import android.os.Build
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import java.io.ByteArrayInputStream
+import androidx.annotation.RequiresApi
 
 internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebViewClient() {
-    // WebView skips shouldOverrideUrlLoading for form POSTs. Reject an unsafe
-    // destination before the network stack receives the body.
+    // The request callback also covers form POSTs, which skip the navigation callback.
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-        if (!request.isForMainFrame && request.url.scheme == "https") return null
-        val lock = lockCoordinator.state.value
-        val currentPhase = phaseRef.get()
-        val urlString = request.url.toString()
-        val allowed = if (verificationMode == VerificationMode.CHALLENGE) {
-            challengePolicy?.allowsMainFrameRequest(request.method, urlString) == true
-        } else {
-            policy?.allowsMainFrameRequest(currentPhase, request.method, urlString) == true
+        if (canUseBrowser(view)) {
+            val currentPhase = phaseRef.get()
+            val url = request.url.toString()
+            val allowed = if (request.isForMainFrame) {
+                allowsMainFrameRequest(currentPhase, request.method, url)
+            } else {
+                allowsResource(currentPhase, request.method, url)
+            }
+            if (allowed) return null
         }
-        if (request.isForMainFrame && lock.lockInitialized && !lock.isLocked && allowed) return null
         return WebResourceResponse(
-            "text/plain", "UTF-8", 403, "Blocked", emptyMap(),
-            ByteArrayInputStream("请求已拦截".toByteArray()),
+            "text/plain", "UTF-8", 403, "Blocked", emptyMap(), null,
         )
     }
 
@@ -34,24 +34,24 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
         view: WebView,
         request: WebResourceRequest,
     ): Boolean {
-        if (!request.isForMainFrame) return false
         if (!isCurrent(view)) return true
         val url = request.url.toString()
+        if (!request.isForMainFrame) {
+            // Empty frames inherit their creator's policy. Other frame URLs use the HTTPS allowlist.
+            return url != "about:blank" && !allowsResource(phase, request.method, url)
+        }
         if (verificationMode == VerificationMode.CHALLENGE) {
-            return challengePolicy?.isAllowedMainFrameUrl(url) != true
+            val allowed = allowsMainFrameRequest(phase, request.method, url)
+            if (!allowed) failTarget("已拦截非官方安全验证地址。")
+            return !allowed
         }
         val activePolicy = policy ?: return true
         return when (activePolicy.onMainFrameNavigation(phase, url)) {
-            SiteAuthNavigation.ALLOW -> false
+            SiteAuthNavigation.ALLOW -> !allowsMainFrameRequest(phase, request.method, url)
             SiteAuthNavigation.BLOCK -> true
             SiteAuthNavigation.FAIL_TARGET -> {
                 view.stopLoading()
-                val reason = if (activePolicy.isAllowedUrl(url)) {
-                    "未能打开 ${plugin.descriptor.displayName} 权限验证页，可重试或重新登录。"
-                } else {
-                    "目标页面跳转到非官方 HTTPS 地址，已停止加载。可重试或重新登录。"
-                }
-                failTarget(reason)
+                failTarget(targetNavigationError(activePolicy, url))
                 true
             }
         }
@@ -60,31 +60,20 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         if (!isCurrent(view)) return
         if (verificationMode == VerificationMode.CHALLENGE) {
-            challengeLoadFailed = challengePolicy?.isAllowedMainFrameUrl(url) != true
-            if (challengeLoadFailed) {
+            if (!allowsMainFrameRequest(phase, "GET", url)) {
                 view.stopLoading()
-                handleMainFrameError(view, url, "已拦截非官方安全验证地址。")
+                failTarget("已拦截非官方安全验证地址。")
             }
             return
         }
         val activePolicy = policy ?: return
-        if (!activePolicy.isAllowedUrl(url)) {
+        val navigation = activePolicy.onMainFrameNavigation(phase, url)
+        if (navigation != SiteAuthNavigation.ALLOW) {
             view.stopLoading()
-            failTarget("已拦截非官方登录地址。")
+            if (navigation == SiteAuthNavigation.FAIL_TARGET) failTarget(targetNavigationError(activePolicy, url))
             return
         }
-        if (phase != SiteAuthPhase.LOADING_TARGET) return
-        if (activePolicy.failsOnPageStarted(phase, url)) {
-            view.stopLoading()
-            val reason = if (activePolicy.isAllowedUrl(url)) {
-                "未能打开 ${plugin.descriptor.displayName} 权限验证页，可重试或重新登录。"
-            } else {
-                "目标页面跳转到非官方 HTTPS 地址，已停止加载。可重试或重新登录。"
-            }
-            failTarget(reason)
-        } else {
-            targetVisitStarted = true
-        }
+        if (phase == SiteAuthPhase.LOADING_TARGET) targetVisitStarted = true
     }
 
     override fun onPageFinished(view: WebView, url: String) {
@@ -137,9 +126,10 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
     ) {
         if (request.isForMainFrame) {
             if (verificationMode == VerificationMode.CHALLENGE &&
-                (errorResponse.statusCode == 403 || errorResponse.statusCode == 503)
+                (errorResponse.statusCode == 403 || errorResponse.statusCode == 503) &&
+                allowsMainFrameRequest(phase, request.method, request.url.toString())
             ) {
-                // Cloudflare challenge pages intentionally respond with HTTP 403/503 while rendering the widget.
+                // Official challenge pages can render the widget while responding with HTTP 403/503.
                 return
             }
             val message = if (verificationMode == VerificationMode.CHALLENGE) {
@@ -187,4 +177,25 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
             )
         }
     }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        onBrowserRendererGone(view)
+        return true
+    }
 }
+
+private fun SiteAuthSession.allowsResource(phase: SiteAuthPhase, method: String, url: String): Boolean =
+    if (verificationMode == VerificationMode.CHALLENGE) {
+        (phase == SiteAuthPhase.FORUM || phase == SiteAuthPhase.TARGET_READY) &&
+            challengePolicy?.allowsResource(method, url) == true
+    } else {
+        policy?.allowsResource(phase, method, url) == true
+    }
+
+private fun SiteAuthSession.targetNavigationError(policy: SiteAuthPolicy, url: String): String =
+    if (policy.isAllowedUrl(url)) {
+        "未能打开 ${plugin.descriptor.displayName} 权限验证页，可重试或重新登录。"
+    } else {
+        "目标页面跳转到非官方 HTTPS 地址，已停止加载。可重试或重新登录。"
+    }

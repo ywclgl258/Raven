@@ -42,36 +42,22 @@ object ChineseScriptNormalizer {
         '數' to '数', '據' to '据', '驗' to '验', '覺' to '觉', '聽' to '听',
         '響' to '响', '簡' to '简', '組' to '组', '掃' to '扫', '縮' to '缩',
         '錯' to '错', '誤' to '误', '確' to '确', '際' to '际', '臉' to '脸',
-        '膚' to '肤', '腰' to '腰', '腿' to '腿', '醫' to '医', '院' to '院',
-        '軍' to '军', '艦' to '舰', '娘' to '娘', '櫻' to '樱', '華' to '华',
-        '對' to '对', '與' to '与', '從' to '从', '開' to '开', '關' to '关',
-        '門' to '门', '間' to '间', '時' to '时', '電' to '电', '車' to '车',
-        '書' to '书', '經' to '经', '驗' to '验', '優' to '优', '質' to '质',
-        '顏' to '颜', '色' to '色', '發' to '发', '育' to '育', '經' to '经',
-        '歷' to '历', '傳' to '传', '說' to '说', '記' to '记', '憶' to '忆',
-        '夢' to '梦', '魘' to '魇', '覺' to '觉', '醒' to '醒', '淚' to '泪',
-        '濕' to '湿', '潤' to '润', '滑' to '滑', '軟' to '软', '硬' to '硬',
-        '緊' to '紧', '鬆' to '松', '擴' to '扩', '張' to '张', '開' to '开',
-        '閉' to '闭', '監' to '监', '禁' to '禁', '拘' to '拘', '籠' to '笼',
-        '鐵' to '铁', '銀' to '银', '金' to '金', '銅' to '铜', '寶' to '宝',
-        '貝' to '贝', '財' to '财', '貴' to '贵', '賤' to '贱', '貧' to '贫',
-        '窮' to '穷', '富' to '富', '豪' to '豪', '華' to '华', '麗' to '丽',
-        '艷' to '艳', '豔' to '艳', '嫵' to '妩', '媚' to '媚', '騷' to '骚',
-        '蕩' to '荡', '淫' to '淫', '慾' to '欲', '望' to '望', '癡' to '痴',
-        '纏' to '缠', '綿' to '绵', '溫' to '温', '順' to '顺', '從' to '从',
-        '歸' to '归', '屬' to '属', '專' to '专', '屬' to '属', '獨' to '独',
-        '佔' to '占', '據' to '据', '奪' to '夺', '搶' to '抢', '竊' to '窃',
-        '偷' to '偷', '窺' to '窥', '視' to '视', '攝' to '摄', '影' to '影',
-        '錄' to '录', '像' to '像', '播' to '播', '放' to '放', '戲' to '戏',
-        '劇' to '剧', '場' to '场', '景' to '景', '設' to '设', '定' to '定',
-        '繪' to '绘', '師' to '师', '畫' to '画', '集' to '集', '雜' to '杂',
-        '誌' to '志', '單' to '单', '行' to '行', '本' to '本', '短' to '短',
-        '篇' to '篇', '長' to '长', '全' to '全', '彩' to '彩', '黑' to '黑',
-        '線' to '线', '稿' to '稿', '塗' to '涂', '鴉' to '鸦', '無' to '无',
-        '字' to '字', '對' to '对', '白' to '白', '台' to '台', '灣' to '湾',
-        '港' to '港', '澳' to '澳', '日' to '日', '韓' to '韩', '歐' to '欧',
-        '美' to '美', '亞' to '亚', '洲' to '洲', '語' to '语', '翻' to '翻',
-        '譯' to '译', '校' to '校', '對' to '对', '嵌' to '嵌', '修' to '修',
+        '膚' to '肤', '醫' to '医', '軍' to '军', '艦' to '舰', '櫻' to '樱',
+        '對' to '对', '與' to '与', '從' to '从', '關' to '关', '門' to '门',
+        '間' to '间', '時' to '时', '電' to '电', '車' to '车', '書' to '书',
+        '經' to '经', '優' to '优', '質' to '质', '發' to '发', '歷' to '历',
+        '傳' to '传', '說' to '说', '記' to '记', '憶' to '忆', '夢' to '梦',
+        '魘' to '魇', '淚' to '泪', '濕' to '湿', '潤' to '润', '軟' to '软',
+        '緊' to '紧', '鬆' to '松', '擴' to '扩', '張' to '张', '閉' to '闭',
+        '監' to '监', '籠' to '笼', '鐵' to '铁', '銀' to '银', '銅' to '铜',
+        '寶' to '宝', '貝' to '贝', '財' to '财', '貴' to '贵', '賤' to '贱',
+        '貧' to '贫', '窮' to '穷', '麗' to '丽', '艷' to '艳', '豔' to '艳',
+        '嫵' to '妩', '騷' to '骚', '蕩' to '荡', '慾' to '欲', '纏' to '缠',
+        '綿' to '绵', '溫' to '温', '順' to '顺', '歸' to '归', '屬' to '属',
+        '專' to '专', '佔' to '占', '搶' to '抢', '竊' to '窃', '窺' to '窥',
+        '攝' to '摄', '戲' to '戏', '設' to '设', '雜' to '杂', '誌' to '志',
+        '線' to '线', '塗' to '涂', '鴉' to '鸦', '灣' to '湾', '韓' to '韩',
+        '歐' to '欧', '亞' to '亚',
     )
 
     /**
@@ -79,21 +65,14 @@ object ChineseScriptNormalizer {
      * Fast-paths ASCII-only strings with zero allocation.
      */
     fun toSimplified(text: String): String {
-        if (text.isEmpty()) return text
-        var changed = false
         var out: StringBuilder? = null
         for (i in text.indices) {
             val ch = text[i]
             val mapped = if (ch.code >= 0x3400) TRAD_TO_SIMP[ch] else null
-            if (mapped != null && mapped != ch) {
-                if (!changed) {
-                    changed = true
-                    out = StringBuilder(text.length).append(text, 0, i)
-                }
-                out!!.append(mapped)
-            } else if (changed) {
-                out!!.append(ch)
+            if (mapped != null && out == null) {
+                out = StringBuilder(text.length).append(text, 0, i)
             }
+            out?.append(mapped ?: ch)
         }
         return out?.toString() ?: text
     }

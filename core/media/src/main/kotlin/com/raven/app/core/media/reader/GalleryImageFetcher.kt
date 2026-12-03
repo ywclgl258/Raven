@@ -9,6 +9,7 @@ import com.raven.app.core.network.HostPacer
 import com.raven.app.core.network.SiteErrorReporter
 import com.raven.app.core.network.SiteHttpErrorMapper
 import com.raven.app.core.network.SiteRequestTag
+import com.raven.app.core.network.imageRefererForTarget
 import com.raven.app.core.network.recordSiteFailure
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.ImageUnscrambler
@@ -130,8 +131,7 @@ internal class GalleryImageFetcher(
         val targetUrl = page.originalImageUrl?.takeIf { preferOriginal && it.isNotBlank() } ?: page.imageUrl
         val parsedTarget = targetUrl.toHttpUrlOrNull()
             ?: throw SiteException.Network("无效的图片地址：$targetUrl", siteId = siteId)
-        val referer = refererHint?.takeIf { it.isNotBlank() }
-            ?: page.pageUrl.substringBefore('#').takeIf { it.startsWith("http", ignoreCase = true) }
+        val referer = refererHint?.takeIf { it.isNotBlank() } ?: page.pageUrl
 
         val reqBuilder = Request.Builder()
             .url(parsedTarget)
@@ -143,12 +143,11 @@ internal class GalleryImageFetcher(
                         url = targetUrl,
                         siteId = siteId,
                         kind = SiteRequestKind.IMAGE,
+                        allowCookies = false,
                     ),
                 ),
             )
-        if (!referer.isNullOrBlank()) {
-            reqBuilder.header("Referer", referer)
-        }
+        imageRefererForTarget(referer, parsedTarget)?.let { reqBuilder.header("Referer", it) }
 
         val plugin = siteRegistryProvider().get(siteId)
         hostPacer?.paceForImageWithJitter(parsedTarget.host, plugin?.descriptor)

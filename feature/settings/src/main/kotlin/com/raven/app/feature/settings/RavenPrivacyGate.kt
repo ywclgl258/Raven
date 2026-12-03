@@ -1,6 +1,5 @@
 package com.raven.app.feature.settings
 
-import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,29 +32,34 @@ fun RavenPrivacyGate(
         if (!state.isLocked) {
             val safeCover = state.safeCoverMode || state.isDecoySession || LocalSafeCoverMode.current
             CompositionLocalProvider(LocalSafeCoverMode provides safeCover) {
-                savedState.SaveableStateProvider("unlocked", content)
+                savedState.SaveableStateProvider(if (state.isDecoySession) "guest" else "unlocked", content)
             }
             return@Box
         }
-        val deadline = state.lockoutUntilElapsedMs
-        fun remainingSeconds(): Int {
-            val remainingMillis = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-            return ((remainingMillis + 999L) / 1000L).toInt()
-        }
-        var remaining by remember(deadline) { mutableIntStateOf(remainingSeconds()) }
-        LaunchedEffect(deadline) {
-            if (deadline == 0L) return@LaunchedEffect
-            while (remaining > 0) {
-                delay(1000L)
-                remaining = remainingSeconds()
-            }
-            coordinator.onLockoutExpired()
-        }
-        RavenAppLockOverlay(
-            onSubmitPinAsync = { coordinator.verifyPin(it) },
-            errorMessage = state.errorMessage,
-            lockoutSecondsRemaining = remaining,
-            onBiometricClick = onBiometricClick,
-        )
+        RavenPinOverlay(coordinator, state, onBiometricClick)
     }
+}
+
+@Composable
+private fun RavenPinOverlay(
+    coordinator: AppLockSessionCoordinator,
+    state: AppLockSessionState,
+    onBiometricClick: (() -> Unit)?,
+) {
+    val deadline = state.lockoutUntilElapsedMs
+    var remaining by remember(deadline) { mutableIntStateOf(coordinator.lockoutSecondsRemaining().toInt()) }
+    LaunchedEffect(deadline) {
+        if (deadline == 0L) return@LaunchedEffect
+        while (remaining > 0) {
+            delay(1_000L)
+            remaining = coordinator.lockoutSecondsRemaining().toInt()
+        }
+        coordinator.onLockoutExpired()
+    }
+    RavenAppLockOverlay(
+        onSubmitPinAsync = { coordinator.verifyPin(it) },
+        errorMessage = state.errorMessage,
+        lockoutSecondsRemaining = remaining,
+        onBiometricClick = onBiometricClick,
+    )
 }

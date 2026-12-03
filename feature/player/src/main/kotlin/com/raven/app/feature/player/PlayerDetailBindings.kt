@@ -32,7 +32,7 @@ internal fun PlayerDetailBindings(
     uiState: PlayerUiState,
     overlay: PlayerOverlayState,
     compactRelated: Boolean,
-    paneModifier: Modifier,
+    modifier: Modifier,
 ) {
     val context = LocalContext.current
     PlayerDetailPane(
@@ -84,6 +84,6 @@ internal fun PlayerDetailBindings(
             overlay.activeSheet = PlayerSheet.Cast
         },
         onOpenShelfPicker = { overlay.activeSheet = PlayerSheet.ShelfPicker },
-        modifier = paneModifier,
+        modifier = modifier,
     )
 }

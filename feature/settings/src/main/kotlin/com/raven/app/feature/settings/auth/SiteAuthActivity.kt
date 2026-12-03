@@ -4,18 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
-import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.feature.settings.RavenPrivacyGate
-import android.app.Activity
 
 /**
  * Dedicated `FLAG_SECURE` isolated WebView authentication Activity for sites declaring
@@ -29,7 +25,7 @@ import android.app.Activity
  *    `LOAD_NO_CACHE`.
  * 4. Every SSL error is cancelled unconditionally (`handler.cancel()`).
  * 5. Required cookies are verified via `plugin.authProvider.importCookies(...)` BEFORE persisting.
- * 6. All WebView cookies, storage, history, form data, and disk cache are wiped on exit.
+ * 6. The auth profile is purged before a fresh flow and when the flow ends.
  */
 class SiteAuthActivity : ComponentActivity() {
     private val session by lazy(LazyThreadSafetyMode.NONE) { SiteAuthSession(this) }
@@ -38,7 +34,7 @@ class SiteAuthActivity : ComponentActivity() {
         // Hard security invariant: enforce FLAG_SECURE BEFORE any content view is attached.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
-        if (!session.initialize(intent, savedInstanceState)) {
+        if (!session.initialize(intent)) {
             setResult(RESULT_CANCELED)
             finish()
             return
@@ -58,19 +54,12 @@ class SiteAuthActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                val web = session.browser?.takeIf(session::isCurrent)
-                if (session.phase == SiteAuthPhase.FORUM && web?.canGoBack() == true) {
-                    web.goBack()
-                } else {
+                if (!session.goBackInLogin()) {
                     setResult(RESULT_CANCELED)
                     finish()
                 }
             }
         })
-    }
-    override fun onSaveInstanceState(outState: Bundle) {
-        session.saveBrowserState(outState)
-        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {

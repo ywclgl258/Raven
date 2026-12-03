@@ -175,17 +175,8 @@ class RelamanhuaSitePlugin(
         override suspend fun logout() {
             val token = sessionStore?.getBearerToken(SiteId.RELAMANHUA)
             if (!token.isNullOrBlank()) {
-                for (host in CopyHotApiSupport.HOTMANGA_API_HOSTS) {
-                    val sent = runCatching {
-                        httpClient.postForm(
-                            url = "https://$host/api/v3/logout",
-                            fields = emptyMap(),
-                            siteId = SiteId.RELAMANHUA,
-                            headers = CopyHotApiSupport.buildHotmangaHeaders(token),
-                            followRedirects = false,
-                        )
-                    }.onFailure { if (it is CancellationException) throw it }.isSuccess
-                    if (sent) break
+                httpClient.logoutCopyAccount(SiteId.RELAMANHUA, CopyHotApiSupport.HOTMANGA_API_HOSTS) {
+                    CopyHotApiSupport.buildHotmangaHeaders(token)
                 }
             }
             sessionStore?.clearSite(SiteId.RELAMANHUA)

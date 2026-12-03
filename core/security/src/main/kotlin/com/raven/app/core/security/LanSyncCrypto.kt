@@ -18,39 +18,25 @@ import java.util.zip.GZIPOutputStream
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
 import javax.crypto.Mac
-import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
-/**
- * Derived ephemeral keys for one authenticated LAN sync TCP session.
- * Call [wipe] in `finally` to zero sensitive key material from memory.
- */
-class LanSyncSessionKeys(
+/** Ephemeral keys and role-specific confirmation tags for one LAN sync session. */
+class LanSyncSessionKeys internal constructor(
     val sessionKey: ByteArray,
     val clientAuthTag: ByteArray,
     val serverAuthTag: ByteArray,
-    val trustedSharedSecret: ByteArray,
+    val trustedSharedSecret: ByteArray?,
 ) {
     fun wipe() {
         sessionKey.fill(0)
         clientAuthTag.fill(0)
         serverAuthTag.fill(0)
-        trustedSharedSecret.fill(0)
+        trustedSharedSecret?.fill(0)
     }
 }
 
-/**
- * Cryptographic primitives for Raven's end-to-end encrypted LAN multi-device sync.
- *
- * Strictly restricted to JCA APIs supported from Android API 24 (Android 7.0) and JVM 17:
- * - Ephemeral ECDH on NIST P-256 (`secp256r1`)
- * - Pairing PIN stretching via `PBKDF2WithHmacSHA1`
- * - HKDF-like session & mutual-authentication key derivation via `HmacSHA256` / `SHA-256`
- * - Authenticated per-frame encryption via `AES/GCM/NoPadding` (256-bit key, 128-bit tag, 96-bit IV)
- * - Bounded GZIP compression to protect against decompression bombs
- */
+/** Cryptographic primitives for authenticated, end-to-end encrypted LAN sync. */
 object LanSyncCrypto {
 
     const val EC_CURVE: String = "secp256r1"
@@ -60,16 +46,12 @@ object LanSyncCrypto {
     const val GCM_TAG_BITS: Int = 128
     const val GCM_TAG_BYTES: Int = GCM_TAG_BITS / 8
     const val PIN_LENGTH: Int = 6
-    const val PIN_PBKDF2_ITERATIONS: Int = 100_000
     const val MAX_EC_PUBLIC_KEY_BYTES: Int = 256
-    private const val KDF_ALGORITHM: String = "PBKDF2WithHmacSHA1"
     private const val HMAC_ALGORITHM: String = "HmacSHA256"
     private const val CIPHER_TRANSFORMATION: String = "AES/GCM/NoPadding"
 
-    private val INFO_SESSION_KEY = "raven-lan-sync-enc-v1".toByteArray(Charsets.UTF_8)
-    private val INFO_CLIENT_AUTH = "raven-lan-sync-cauth-v1".toByteArray(Charsets.UTF_8)
-    private val INFO_SERVER_AUTH = "raven-lan-sync-sauth-v1".toByteArray(Charsets.UTF_8)
-    private val INFO_TRUST_SECRET = "raven-lan-sync-trust-v1".toByteArray(Charsets.UTF_8)
+    private val HKDF_BLOCK = byteArrayOf(1)
+    private const val HKDF_DOMAIN = "raven-lan-sync/v2"
 
     fun generateEphemeralKeyPair(random: SecureRandom = SecureRandom()): KeyPair {
         val kpg = KeyPairGenerator.getInstance("EC")
@@ -77,9 +59,7 @@ object LanSyncCrypto {
         return kpg.generateKeyPair()
     }
 
-    fun encodePublicKey(publicKey: PublicKey): ByteArray = publicKey.encoded
-
-    fun decodePublicKey(encoded: ByteArray): PublicKey {
+    private fun decodePublicKey(encoded: ByteArray): PublicKey {
         require(encoded.isNotEmpty() && encoded.size <= MAX_EC_PUBLIC_KEY_BYTES) {
             "无效的 ECDH 公钥长度"
         }
@@ -95,95 +75,50 @@ object LanSyncCrypto {
         return agreement.generateSecret()
     }
 
-    fun derivePinAuthSecret(
-        pin: CharArray,
-        salt: ByteArray,
-        iterations: Int = PIN_PBKDF2_ITERATIONS,
-    ): ByteArray {
-        require(pin.size == PIN_LENGTH && pin.all { it in '0'..'9' }) {
-            "配对码必须为 $PIN_LENGTH 位数字"
-        }
-        require(iterations >= 1) { "PBKDF2 iterations must be positive" }
-        val spec = PBEKeySpec(pin, salt, iterations, KEY_BYTES * 8)
-        return try {
-            SecretKeyFactory.getInstance(KDF_ALGORITHM).generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-        }
-    }
+    fun isPairingPin(pin: String): Boolean = pin.length == PIN_LENGTH && pin.all { it in '0'..'9' }
 
-    fun computePinSalt(
-        clientNonce: ByteArray,
-        serverNonce: ByteArray,
-        serverDeviceId: String,
-    ): ByteArray = sha256(
-        "raven-lan-pin-salt-v1".toByteArray(Charsets.UTF_8),
-        clientNonce,
-        serverNonce,
-        serverDeviceId.toByteArray(Charsets.UTF_8),
-    )
-
-    fun deriveHandshakeKeys(
+    fun deriveTrustedSessionKeys(
         ecdhSecret: ByteArray,
-        authSecretBytes: ByteArray,
-        clientNonce: ByteArray,
-        serverNonce: ByteArray,
-        clientPublicKey: ByteArray,
-        serverPublicKey: ByteArray,
+        trustedSecret: ByteArray,
         transcriptHash: ByteArray,
     ): LanSyncSessionKeys {
-        require(authSecretBytes.size == KEY_BYTES) { "Auth secret must be $KEY_BYTES bytes" }
-        val salt = sha256(clientNonce, serverNonce, clientPublicKey, serverPublicKey)
-        val ikm = ByteArray(ecdhSecret.size + authSecretBytes.size)
-        val prk: ByteArray
-        try {
-            System.arraycopy(ecdhSecret, 0, ikm, 0, ecdhSecret.size)
-            System.arraycopy(authSecretBytes, 0, ikm, ecdhSecret.size, authSecretBytes.size)
-            prk = hmacSha256(key = salt, data = ikm)
-        } finally {
-            ikm.fill(0)
-        }
+        require(ecdhSecret.size == KEY_BYTES && trustedSecret.size == KEY_BYTES)
+        return deriveSessionKeys(trustedSecret, ecdhSecret, transcriptHash, "trusted-ecdh", issueTrustSecret = false)
+    }
 
+    internal fun derivePairingSessionKeys(
+        pakeSecret: ByteArray,
+        transcriptHash: ByteArray,
+    ): LanSyncSessionKeys =
+        deriveSessionKeys(transcriptHash, pakeSecret, transcriptHash, "pin-jpake", issueTrustSecret = true)
+
+    private fun deriveSessionKeys(
+        salt: ByteArray,
+        keyMaterial: ByteArray,
+        transcriptHash: ByteArray,
+        mode: String,
+        issueTrustSecret: Boolean,
+    ): LanSyncSessionKeys {
+        require(transcriptHash.size == KEY_BYTES)
+        // RFC 5869 extract followed by independent, single-block SHA-256 expansions.
+        val prk = hmacSha256(salt, keyMaterial)
+        fun expand(purpose: String): ByteArray = hmacSha256(
+            prk,
+            "$HKDF_DOMAIN/$mode/$purpose".toByteArray(Charsets.UTF_8),
+            transcriptHash,
+            HKDF_BLOCK,
+        )
         return try {
-            val sessionKey = hmacSha256(prk, INFO_SESSION_KEY, byteArrayOf(0x01))
-            val clientAuthTag = hmacSha256(prk, INFO_CLIENT_AUTH, transcriptHash)
-            val serverAuthTag = hmacSha256(prk, INFO_SERVER_AUTH, transcriptHash)
-            val trustedSharedSecret = hmacSha256(prk, INFO_TRUST_SECRET, byteArrayOf(0x01))
             LanSyncSessionKeys(
-                sessionKey = sessionKey,
-                clientAuthTag = clientAuthTag,
-                serverAuthTag = serverAuthTag,
-                trustedSharedSecret = trustedSharedSecret,
+                sessionKey = expand("session-key"),
+                clientAuthTag = expand("confirm-client"),
+                serverAuthTag = expand("confirm-server"),
+                trustedSharedSecret = if (issueTrustSecret) expand("peer-trust") else null,
             )
         } finally {
             prk.fill(0)
-            salt.fill(0)
         }
     }
-
-    fun computeTranscriptHash(
-        clientDeviceId: String,
-        serverDeviceId: String,
-        syncMode: String,
-        authMode: String,
-        clientNonce: ByteArray,
-        serverNonce: ByteArray,
-        clientPublicKey: ByteArray,
-        serverPublicKey: ByteArray,
-    ): ByteArray = sha256(
-        clientDeviceId.toByteArray(Charsets.UTF_8),
-        byteArrayOf(0),
-        serverDeviceId.toByteArray(Charsets.UTF_8),
-        byteArrayOf(0),
-        syncMode.toByteArray(Charsets.UTF_8),
-        byteArrayOf(0),
-        authMode.toByteArray(Charsets.UTF_8),
-        byteArrayOf(0),
-        clientNonce,
-        serverNonce,
-        clientPublicKey,
-        serverPublicKey,
-    )
 
     fun encryptFrame(
         sessionKey: ByteArray,
@@ -285,11 +220,5 @@ object LanSyncCrypto {
         mac.init(SecretKeySpec(key, HMAC_ALGORITHM))
         parts.forEach(mac::update)
         return mac.doFinal()
-    }
-
-    private fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
-        val mac = Mac.getInstance(HMAC_ALGORITHM)
-        mac.init(SecretKeySpec(key, HMAC_ALGORITHM))
-        return mac.doFinal(data)
     }
 }

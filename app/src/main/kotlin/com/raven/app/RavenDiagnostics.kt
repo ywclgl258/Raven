@@ -1,10 +1,8 @@
 package com.raven.app
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.os.Build
 import android.os.Process
-import android.util.Log
 import com.raven.app.core.common.log.Diagnostics
 import com.raven.app.core.common.log.LogClock
 import com.raven.app.core.common.log.RavenLog
@@ -18,15 +16,13 @@ import java.net.URI
 import java.util.Locale
 
 /**
- * Android side of the diagnostic log: environment header, logcat mirror, and the upload snapshot.
+ * Android supplies the environment header and owns the lifetime of diagnostic snapshots.
  *
  * Install order matters. [install] must run in `Application.onCreate` before anything else logs so a
  * crash during startup is still recorded.
  */
 object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
-    private const val PREFS = "raven_diagnostics"
-    private const val KEY_INSTALL_ID = "install_id"
-    private const val LOGCAT_MAX_LINES = "600"
+    private val snapshotLock = Any()
     private val siteErrors = AnonymousSiteErrorCounts()
 
     @Volatile
@@ -36,9 +32,6 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
     private var appContext: Context? = null
 
     @Volatile
-    private var appInfo: RavenAppInfo? = null
-
-    @Volatile
     private var installedAtElapsedMs: Long = 0L
 
     fun install(context: Context, info: RavenAppInfo, debuggable: Boolean) {
@@ -46,18 +39,22 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
         installedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
         val appContext = context.applicationContext
         val dir = File(appContext.filesDir, "diagnostics")
+        val preferences = appContext.getSharedPreferences("raven_diagnostics", Context.MODE_PRIVATE)
+        if (!preferences.getBoolean("redacted_logs", false)) {
+            File(dir, "raven.log").delete()
+            File(dir, "raven.log.1").delete()
+            File(dir, "crash.log").delete()
+            preferences.edit().remove("install_id").putBoolean("redacted_logs", true).apply()
+        }
+        snapshotDirectory(appContext).deleteRecursively()
         val engine = Diagnostics(
             timelineFile = File(dir, "raven.log"),
             crashFile = File(dir, "crash.log"),
             header = { environmentHeader(appContext, info) },
-            logcat = { dumpLogcat() },
             verboseByDefault = debuggable,
         )
         engine.install()
-        // Mirror into logcat so `adb logcat` still works while developing, without a second call site.
-        RavenLog.addSink(LogcatSink)
         this.appContext = appContext
-        this.appInfo = info
         this.diagnostics = engine
         RavenLog.i(TAG, "diagnostics installed version=${info.versionName} (${info.versionCode})")
     }
@@ -68,25 +65,22 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
         siteErrors.record(siteId, type, mirrorHost, httpStatus)
     }
 
-    override fun snapshot(): File? {
-        val engine = diagnostics ?: return null
-        val context = appContext ?: return null
-        val target = File(File(context.cacheDir, "feedback").apply { mkdirs() }, "raven-diagnostics.txt")
-        return runCatching { engine.writeSnapshot(target) }
-            .onFailure { RavenLog.w(TAG, "写入诊断报告失败", it) }
-            .getOrNull()
+    override fun snapshot(): File? = synchronized(snapshotLock) {
+        val engine = diagnostics ?: return@synchronized null
+        val context = appContext ?: return@synchronized null
+        var target: File? = null
+        try {
+            val file = File.createTempFile("raven-diagnostics-", ".txt", snapshotDirectory(context).apply { mkdirs() })
+            target = file
+            engine.writeSnapshot(file)
+        } catch (error: java.io.IOException) {
+            target?.delete()
+            RavenLog.w(TAG, "写入诊断报告失败", error)
+            null
+        }
     }
 
     override fun bytes(): Long = diagnostics?.bytes() ?: 0L
-
-    override fun installId(): String {
-        val context = appContext ?: return "unavailable"
-        val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.getString(KEY_INSTALL_ID, null)?.let { return it }
-        val created = java.util.UUID.randomUUID().toString()
-        prefs.edit().putString(KEY_INSTALL_ID, created).apply()
-        return created
-    }
 
     override fun isVerbose(): Boolean = RavenLog.isVerbose()
 
@@ -102,11 +96,12 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
         return File(context.filesDir, "diagnostics/crash.log").let { it.isFile && it.length() > 0L }
     }
 
-    /** Wipes both the timeline and the crash record; used after the user confirms a report is sent. */
-    fun clear() {
+    /** Clears app-managed diagnostic data, including any unused upload snapshots. */
+    fun clear() = synchronized(snapshotLock) {
         diagnostics?.clear()
         siteErrors.clear()
-        RavenLog.i(TAG, "diagnostics cleared")
+        appContext?.let { snapshotDirectory(it).deleteRecursively() }
+        Unit
     }
 
     private fun environmentHeader(context: Context, info: RavenAppInfo): Map<String, String> = buildMap {
@@ -119,7 +114,6 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
         put("语言", Locale.getDefault().toLanguageTag())
         put("时区", java.util.TimeZone.getDefault().id)
         put("屏幕", context.resources.displayMetrics.let { "${it.widthPixels}x${it.heightPixels} @${it.density}" })
-        put("安装ID", installId())
         put("进程ID", Process.myPid().toString())
         put("运行时长", runtimeSinceStart())
         put("内存", memorySnapshot(context))
@@ -144,41 +138,7 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
         "heap=${heapMb}MB/${maxMb}MB 可用=${lowMb}MB 低内存=${memoryInfo.lowMemory}"
     }.getOrDefault("unknown")
 
-    /**
-     * Best-effort logcat tail for this process only. On Android 10+ without READ_LOGS this returns
-     * often-empty output; the timeline above is the primary source, so an empty tail is harmless.
-     */
-    private fun dumpLogcat(): String = runCatching {
-        val process = ProcessBuilder(
-            "logcat",
-            "-d",
-            "-t",
-            LOGCAT_MAX_LINES,
-            "--pid=${Process.myPid()}",
-            "-v",
-            "threadtime",
-        ).redirectErrorStream(true).start()
-        try {
-            process.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            runCatching { process.destroy() }
-        }
-    }.getOrDefault("")
-
-    /** Mirrors every captured entry into logcat with the original tag, so `adb logcat` still works. */
-    private object LogcatSink : RavenLog.Sink {
-        override fun write(entry: RavenLog.Entry) {
-            val priority = when (entry.level) {
-                RavenLog.Level.VERBOSE -> Log.VERBOSE
-                RavenLog.Level.DEBUG -> Log.DEBUG
-                RavenLog.Level.INFO -> Log.INFO
-                RavenLog.Level.WARN -> Log.WARN
-                RavenLog.Level.ERROR -> Log.ERROR
-            }
-            if (!Log.isLoggable(entry.tag, priority)) return
-            Log.println(priority, entry.tag, entry.message + (entry.throwable?.let { "\n$it" } ?: ""))
-        }
-    }
+    private fun snapshotDirectory(context: Context): File = File(context.cacheDir, "feedback")
 
     private const val TAG = "RavenDiagnostics"
 

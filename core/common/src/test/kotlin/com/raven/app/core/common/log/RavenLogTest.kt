@@ -66,7 +66,9 @@ class RavenLogTest {
         assertFalse(joined.contains("payloadpart"))
         assertFalse(joined.contains("hunter2"))
         assertTrue(joined.contains("[redacted]"))
-        assertTrue(joined.contains("page=2"))
+        assertFalse(joined.contains("page=2"))
+        assertFalse(joined.contains("/v1/items"))
+        assertTrue(joined.contains("https://api.example"))
     }
 
     @Test
@@ -79,7 +81,7 @@ class RavenLogTest {
         val timelineIndex = report.indexOf("事件时间线")
         assertTrue(errorIndex in 1 until timelineIndex)
         assertTrue(report.contains("版本: 0.9.2"))
-        assertTrue(report.contains("IllegalStateException: blocked"))
+        assertTrue(report.contains("IllegalStateException"))
         assertTrue(report.contains("chapter 4 opened"))
     }
 
@@ -115,17 +117,29 @@ class RavenLogTest {
             timelineFile = File(dir, "raven.log"),
             crashFile = File(dir, "crash.log"),
             header = { mapOf("包名" to "com.raven.app", "设备" to "Pixel") },
-            logcat = { "E/AndroidRuntime: boom" },
         )
         diagnostics.install()
-        RavenLog.e("Player", "codec init failed", RuntimeException("vm crash"))
+        RavenLog.e("Player", "codec init failed", RuntimeException(
+            "https://site.test/private-path?extra=secret-query\nwrapped exception search terms",
+            IllegalArgumentException("/private/download"),
+        ).apply { stackTrace = emptyArray() })
         val text = diagnostics.writeSnapshot(File(dir, "report.txt")).readText()
         assertTrue(text.contains("Raven 诊断报告"))
         assertTrue(text.contains("包名: com.raven.app"))
         assertTrue(text.contains("codec init failed"))
-        assertTrue(text.contains("logcat"))
+        assertTrue(text.contains("Caused by: java.lang.IllegalArgumentException"))
+        assertFalse(text.contains("private-path"))
+        assertFalse(text.contains("secret-query"))
+        assertFalse(text.contains("wrapped exception"))
+        assertFalse(text.contains("private/download"))
         assertTrue(text.contains("日志文件尾部"))
         assertNotNull(diagnostics.lastErrorSummary())
+        diagnostics.clear()
+        assertTrue(RavenLog.snapshot().isEmpty())
+        assertEquals(null, diagnostics.lastErrorSummary())
+        assertEquals(0L, diagnostics.bytes())
+        val cleared = diagnostics.writeSnapshot(File(dir, "report.txt")).readText()
+        assertFalse(cleared.contains("codec init failed"))
         dir.deleteRecursively()
     }
 

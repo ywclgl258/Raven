@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.flowOf
 fun SettingsScreenContent(
     uiState: SettingsUiState,
     navigator: SettingsNavigator,
-    route: RavenRoute.Settings = RavenRoute.Settings(),
     modifier: Modifier = Modifier,
+    route: RavenRoute.Settings = RavenRoute.Settings(),
     onToggleReduceTransparency: (Boolean) -> Unit,
     onToggleTranslateTags: (Boolean) -> Unit,
     onToggleAutoFullscreen: (Boolean) -> Unit,

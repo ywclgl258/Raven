@@ -22,13 +22,14 @@ def main() -> None:
             notes_path = args[index + 1]
             index += 2
             continue
+
         forwarded.append(args[index])
         index += 1
 
     if notes_path:
         notes = pathlib.Path(notes_path).read_text(encoding="utf-8").strip()
         if notes:
-            forwarded.extend(["--release-notes", notes])
+            forwarded.append(f"--release-notes={notes}")
 
     sys.argv = ["publish.py", *forwarded]
     runpy.run_path(str(pathlib.Path(__file__).with_name("publish.py")), run_name="__main__")

@@ -72,7 +72,7 @@ internal fun LazyListScope.discoveredDevices(
             RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
                 title = "二维码配对（选图识码 / 粘贴配对链接）",
-                subtitle = "识别对端展示的 raven-lan://v1 一次性二维码自动建立加密配对",
+                subtitle = "使用对端展示的一次性二维码建立加密配对",
                 icon = RavenIcons.Outlined.QrCodeScanner,
                 showChevron = true,
                 onClick = { onOpen(LanSyncDialog.QR_IMPORT) },

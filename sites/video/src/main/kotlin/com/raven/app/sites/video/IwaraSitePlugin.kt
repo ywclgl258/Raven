@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
@@ -601,10 +602,14 @@ class IwaraSitePlugin(
     }
 
     private suspend fun optionalArray(load: suspend () -> JsonArray): JsonArray = try {
-        withTimeoutOrNull(1_200L) { load() } ?: JsonArray(emptyList())
+        withTimeoutOrNull(1_200L) { load() } ?: run {
+            RavenLog.w(TAG, "Iwara optional request timed out")
+            JsonArray(emptyList())
+        }
     } catch (ce: CancellationException) {
         throw ce
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        RavenLog.w(TAG, "Iwara optional request failed: ${error.javaClass.simpleName}")
         JsonArray(emptyList())
     }
 
@@ -673,6 +678,7 @@ class IwaraSitePlugin(
     }
 
     companion object {
+        private const val TAG = "IwaraSitePlugin"
         const val BASE_URL: String = "https://www.iwara.tv"
         const val API_BASE: String = "https://apiq.iwara.tv"
         const val IMAGE_CDN: String = "https://i.iwara.tv"

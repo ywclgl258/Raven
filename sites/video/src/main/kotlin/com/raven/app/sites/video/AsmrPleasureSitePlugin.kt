@@ -126,7 +126,9 @@ class AsmrPleasureSitePlugin(private val http: HttpClientAdapter) :
             feedSorts = listOf(FeedSort.DEFAULT),
             searchScopes = emptyList(),
             sections = listOf(FREE_SECTION),
-            networkProfile = SiteNetworkProfile(apiHosts = setOf(AsmrPleasureParser.API_HOST)),
+            networkProfile = SiteNetworkProfile(
+                apiHosts = setOf(AsmrPleasureParser.API_HOST, AsmrPleasureParser.EMBED_HOST),
+            ),
         )
     }
 }

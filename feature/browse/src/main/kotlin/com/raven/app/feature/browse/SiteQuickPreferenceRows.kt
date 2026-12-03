@@ -105,7 +105,7 @@ internal fun SiteAccessPreferences(
         RavenGroupedRow(
             title = if (isAgeConfirmation) stringResource(R.string.browse_age_confirmation_label) else "账号与会话管理",
             subtitle = when {
-                isAgeConfirmation -> uiState.site?.defaultHost
+                isAgeConfirmation -> uiState.site.defaultHost
                 isAuthenticated -> uiState.authState.username ?: "已保持加密会话"
                 else -> "登录账号或导入加密 Cookie"
             },

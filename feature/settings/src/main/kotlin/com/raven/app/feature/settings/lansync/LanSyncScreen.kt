@@ -79,9 +79,9 @@ fun LanSyncScreenContent(
     onConfirmPullPreview: () -> Unit,
     onCancelPullPreview: () -> Unit,
     onRemoveTrustedPeer: (String) -> Unit,
+    modifier: Modifier = Modifier,
     onConfirmMediaSelection: (Set<String>) -> Unit = {},
     onCancelMediaSelection: () -> Unit = {},
-    modifier: Modifier = Modifier,
     onQrPairSync: (String, Boolean) -> Boolean = { _, _ -> false },
     onReportQrError: (String) -> Unit = {},
 ) {

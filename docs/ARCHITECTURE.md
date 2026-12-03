@@ -105,20 +105,20 @@ All four `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 1 | `:core:model` | Pure JVM | `com.raven.app.core.model` | All `@Serializable` domain, feed, personal, backup models, `SiteCapability` (incl. `LISTING_TAGS`, `SERVER_EXCLUDE_TAGS`), `RavenRoute` (31 routes), `SiteException` | **LOCKED by Foundation Lead** — additive changes only with coordinator approval |
 | 2 | `:core:common` | Pure JVM | `com.raven.app.core.common` | `AppDispatchers`, `NaturalSortComparator`, `UrlSanitizer`, `TagDictionary`, `TimestampParser`, `PageSelectionParser` | **LOCKED by Foundation Lead** |
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | Composable `SitePlugin` SPI, `SitePacingPolicy`, `HttpClientAdapter`, immutable `SiteRegistry`, pure-Kotlin `SiteKit` utilities | **LOCKED by Foundation Lead** |
-| 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `SessionVault`, `PrivacyLockStore` (monotonic lockout + Decoy/Guest PIN), `WebDavCredentialStore`, `LanSyncCrypto`, `BackupCodec` (`RVNBK01` + `R34VBK01` import) | Core Infra Builder |
+| 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `SessionVault`, `PrivacyLockStore`, `WebDavCredentialStore`, `LanSyncCrypto`, `BackupCodec` (`RVNBK02` export and legacy restore) | Core Infra Builder |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | Shared `RavenOkHttpPool` (8 primary clients: `page`/`api`/`image`/`media`/`probe`/`lan` + isolated `externalApi`/`externalDownload`), coroutine `HostPacer` (driven by `SitePacingPolicy`), `Ipv4FirstDns`, `SystemProxySelector`, `MediaRedirectCache`, encrypted `SiteCookieJar`, `SiteHttpClient`, single Coil3 `ImageLoader` | Core Infra Builder |
-| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 27 Room entities (schema v12) incl. `local_media_metadata`, `series_skip_rules` & FTS4 `library_search_fts`, 15 repositories + `PrivateLibraryAccess`, `SettingsDataStore` (57 fixed keys + 2 dynamic per-site key families) with DB-layer incognito write guards | Core Infra Builder |
+| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 27 Room entities (schema v12), FTS4 library index, 15 repositories, `PrivateLibraryAccess`, and `SettingsDataStore` with incognito write guards | Core Infra Builder |
 | 7 | `:core:designsystem` | Android Lib + Compose | `com.raven.app.core.designsystem` | Raven Obsidian × Apple HIG × Netflix Cinema tokens (incl. AA `CrimsonFill`/`ErrorFill`/`InkTertiary`), V2 adaptive shell (`>= 1200dp` permanent Drawer + incognito `consumeWindowInsets`), `LocalSafeCoverMode` (Boss Key), `RavenFloatingToolbar`, `Modifier.ravenDragMultiSelect`, `extractAmbientCoverColor`, sheets & HUD | Design System Builder |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `StreamSelection`, 4-tier caches, `RouPngDataSource`, `GalleryPageRepository` (with in-memory incognito cache), JMComic unscrambler, `DownloadCoordinator`, `OfflineAutoCleanup` (`pinnedKeep` + `sourceRoot` + series retention), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
-| 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 7 video plugins: `hanime1`, `r34v`, `iwara` (dual-media), `missav`, `jable`, `rouvideo`, `pornhub` + JVM fixture tests | Video Sites Builder |
+| 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 12 video plugins with JVM fixture tests | Video Sites Builder |
 | 10 | `:sites:comic` | Pure JVM | `com.raven.app.sites.comic` | 12 comic plugins: 6 standard (`ehentai`, `exhentai`, `nhentai`, `hitomi`, `wnacg`, `jmcomic`) + 6 serial (`mangacopy`, `relamanhua`, `manwa2`, `baozimh`, `hipmh`, `guazimanhua`) + JVM fixture tests | Comic Sites Builder |
-| 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | 5 photo plugins: `4khd`, `everia`, `4kup`, `galleryepic`, `cosplaytele` (dual-media Cossora) + shared `WordPressPhotoEngine` + JVM fixture tests | Photo/Gallery Sites Builder |
+| 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | 9 photo and gallery plugins, shared `WordPressPhotoEngine`, and JVM fixture tests | Photo/Gallery Sites Builder |
 | 12 | `:sites:audio` | Pure JVM | `com.raven.app.sites.audio` | 1 audio/ASMR plugin: `asmr100` (`MediaKind.AUDIO`) + JVM fixture tests | Audio Sites Builder |
 | 13 | `:feature:browse` | Android Lib + Compose | `com.raven.app.feature.browse` | Video/Audio Cinema Home (Hero/Top 10/Shelves), Comic/Photo Masonry Home, Explore with advanced/date filters, Single/Cross-Site Search, Site Switcher Drawer, Site Functions, Directory | Browse Feature Builder |
 | 14 | `:feature:library` | Android Lib + Compose | `com.raven.app.feature.library` | Grouped Profile hub, ranged `StatsScreen`, Library Hub, Shelves, Smart Shelves, Favorites/Downloads (`pinnedKeep` + drag multi-select + floating toolbar), Subscriptions (smart cadence prediction), Global Inbox, History, Image Favorites, Local Library | Library Feature Builder |
 | 15 | `:feature:player` | Android Lib + Compose | `com.raven.app.feature.player` | Video Detail & Media3 Player UI, Audio Work Screen (`AudioWork`), Queue sheet, Tabletop foldable control deck (`PlayerTabletopControlDeck`), Visual Gestures HUD, `LoudnessEnhancer` volume boost, subtitle styling, intro/outro skip rules, PiP Host | Player Feature Builder |
 | 16 | `:feature:reader` | Android Lib + Compose | `com.raven.app.feature.reader` | Gallery Detail (widescreen `>=840dp` dual-pane, embedded videos, shelf picker, recommendations) & 4-mode Reader (`STRIP`/`LTR`/`RTL`/`SPREAD`), Book Posture hinge avoidance, 4 tap-zone presets, strip gap, smart edge background, auto-webtoon detection, wide-page split, CBZ/Image Export | Reader Feature Builder |
-| 17 | `:feature:settings` | Android Lib + Compose | `com.raven.app.feature.settings` | Grouped Inset Settings, Site Accounts + `SiteAuthActivity`, Storage Health/Migration, Duplicate Scanner, Encrypted Backup/Restore, WebDAV Sync (with conflict diff card), LAN Sync (with zero-credential QR pairing), Privacy Lock (Main + Decoy PIN), Updater | Settings Feature Builder |
+| 17 | `:feature:settings` | Android Lib + Compose | `com.raven.app.feature.settings` | Settings, site accounts, storage migration, encrypted backup and WebDAV, LAN sync v2, privacy lock and updater | Settings Feature Builder |
 | 18 | `:app` | Android App + Compose | `com.raven.app` | `RavenApplication` (Koin root + `RavenBackgroundMaintenanceWorker`), `MainActivity`, `PlayerActivity` (PiP), Type-Safe `NavHost` (31 routes), `AudioMiniBar`, `network_security_config.xml` + `isrg_root_x1.pem` | App Integration Builder |
 | 19 | `:tools:site-canary` | Pure JVM CLI | `com.raven.app.tools.sitecanary` | Standalone CLI site availability & protocol health canary (`CanaryRunner`, `CanaryHttpClient`); excluded from release APK | Tooling / Ops |
 | 20 | `build-logic` | Included Build | — | Shared Gradle convention plugins for AGP built-in Kotlin, Android API 37.1 for compilation, `minSdk = 24`, and JVM target 17 | Build System |
@@ -466,21 +466,19 @@ WebDAV `endpointUrl`, username, password, backup passphrase, remote filename, an
   - `Ipv4FirstDns`: Sorts IPv4 ahead of IPv6 to prevent broken dual-stack AAAA timeouts (`everia.club` etc.).
   - `SystemProxySelector`: Selects first system/PAC proxy without silently falling back to `DIRECT`; network/proxy callbacks flush connection pools and increment `routeEpoch`.
 
-### 7.2 Encrypted Backup Format (`RVNBK01` + Legacy `R34VBK01` Import)
+### 7.2 Encrypted backup format
 
-| Property | Native Raven Format (`RVNBK01`) | Legacy R34V Import (`R34VBK01`) |
+New exports use `RVNBK02\0`. Every version uses a 36-byte header with an 8-byte magic value, a 16-byte salt, and a 12-byte IV. AES-256-GCM authenticates this header as associated data and encrypts up to 16 MiB of UTF-8 JSON.
+
+| Format | Operation | Key derivation |
 |---|---|---|
-| **Magic Header** | 8 bytes: ASCII `"RVNBK01"` + `0x00` pad byte (`52 56 4E 42 4B 30 31 00`) | 8 bytes: ASCII `"R34VBK01"` (`52 33 34 56 42 4B 30 31`) |
+| `RVNBK02\0` | Export and restore | Argon2id v1.3, 32 MiB, three passes, parallelism one |
+| `RVNBK01\0` | Restore | PBKDF2-HMAC-SHA1, 600,000 iterations |
+| `R34VBK01` | Restore and convert | PBKDF2-HMAC-SHA1, 600,000 iterations |
 
-**Exact Binary Wire Format (Deterministic & Unambiguous)**:
-- **Native Raven Export (`RVNBK01`)**:
-  - Header (`36 bytes`): `magic[8]` = `"RVNBK01\u0000"` (7 ASCII bytes `"RVNBK01"` + 1 null version pad byte `0x00`) + `salt[16]` + `iv[12]`.
-  - KDF: `PBKDF2WithHmacSHA1(password, salt, iterations = 600_000, keyLength = 256)` (native API 24+ compatible).
-  - Cipher: `AES/GCM/NoPadding` (128-bit tag), AAD = entire 36-byte header.
-  - Plaintext: UTF-8 JSON encoding of `RavenBackupPayload` (`schemaVersion = 1`, max `16 MiB`), password >= 8 characters.
-- **Legacy R34V Import (`R34VBK01`)**:
-  - Detected when `bytes[0..7]` equals `"R34VBK01"` (`0x52 33 34 56 42 4B 30 31`).
-  - Uses identical 36-byte header layout, `PBKDF2WithHmacSHA1(600_000, 256)`, and `AES/GCM/NoPadding` with 36-byte header AAD.
+New exports and WebDAV uploads require a passphrase of at least 12 characters. Use the original passphrase to restore an older backup, including a WebDAV backup saved before the requirement changed.
+
+- **Legacy R34V data**
   - Legacy JSON (`LibraryBackup`: `schema`, `at`, `sites[]`, `personal`, `settings`) is decoded via a dedicated `@Serializable` legacy DTO adapter inside `:core:security` and converted losslessly into `RavenBackupPayload`:
     * `SiteBackup.favorites/watches/readings/subscriptions/blocked/searches/language` -> flattened into explicit `siteId` collections.
     * `PersonalLibrary.shelves/bookmarks/imageFavorites/timeBookmarks/inboxes/savedSearches/readerModes` -> mapped to Raven equivalents (preserving `watch-later` shelf ID and retired `kbj`/`netflav` records as read-only historical entries).

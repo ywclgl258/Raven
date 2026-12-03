@@ -83,6 +83,7 @@ fun ExploreScreen(
 fun ExploreScreenContent(
     uiState: ExploreUiState,
     navigator: BrowseNavigator,
+    modifier: Modifier = Modifier,
     recommendations: ExploreRecommendationsUiState = ExploreRecommendationsUiState(),
     onRefreshRecommendations: () -> Unit = {},
     onAdjustRecommendationTag: (TagRef, LibraryTagPreference) -> Unit = { _, _ -> },
@@ -101,7 +102,6 @@ fun ExploreScreenContent(
     onLoadNextPage: () -> Unit,
     onToggleWatchLater: (MediaItem) -> Unit,
     onSaveBrowsePosition: (workId: String, throughPage: Int) -> Unit,
-    modifier: Modifier = Modifier,
     onSelectStartupDefaultSite: (SiteId?) -> Unit = {},
     onReorderPinnedSites: (List<SiteId>) -> Unit = {},
     onSetDynamicSiteSorting: (Boolean) -> Unit = {},

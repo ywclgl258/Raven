@@ -61,6 +61,11 @@ class RavenActivityPrivacyTest {
                 prefs.setAppLockEnabled(true)
             }
             launchAuth().use { scenario ->
+                scenario.onActivity {
+                    lock.onSettingsLoaded(runBlocking { prefs.currentSettings() })
+                    lock.onAppBackgrounded(1L)
+                    lock.onAppForegrounded(3_600_001L)
+                }
                 runBlocking { assertTrue(lock.verifyPin("641982")) }
                 compose.onNodeWithTag("site_auth_activity_root").assertIsDisplayed()
                 scenario.moveToState(Lifecycle.State.CREATED)

@@ -150,7 +150,7 @@ internal class RavenReaderNavigator(
             )
         } else {
             navController.navigate(
-                RavenRoute.GalleryDetail(siteId = siteId.value, mediaId = mediaId, url = url, parent = parent),
+                RavenRoute.GalleryDetail(siteId = siteId.value, mediaId = mediaId, url = url, offlineOnly = offlineOnly, parent = parent),
             )
         }
     }

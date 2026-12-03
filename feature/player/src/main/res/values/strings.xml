@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_dlna_cleartext_notice">DLNA casts use unencrypted HTTP. Other devices on the local network may be able to see the video.</string>
+</resources>

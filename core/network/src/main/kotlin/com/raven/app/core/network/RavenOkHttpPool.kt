@@ -57,7 +57,7 @@ class RavenOkHttpPool(
         .callTimeout(0, TimeUnit.SECONDS)
         .build()
 
-    private val credentialGuard = CrossHostCredentialGuardInterceptor(siteRegistryProvider)
+    private val credentialGuard = CrossHostCredentialGuardInterceptor(siteRegistryProvider, sessionStoreProvider)
 
     /**
      * Outermost application interceptor on every cookie-bearing client: captures the account
@@ -75,7 +75,7 @@ class RavenOkHttpPool(
         .cookieJar(cookieJar)
         .cache(httpCache)
         .addInterceptor(cookieEpochGuard)
-        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.PAGE, siteRegistryProvider, sessionStoreProvider))
+        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.PAGE, siteRegistryProvider))
         .addNetworkInterceptor(credentialGuard)
         .build()
 
@@ -87,22 +87,21 @@ class RavenOkHttpPool(
         .cookieJar(cookieJar)
         .cache(httpCache)
         .addInterceptor(cookieEpochGuard)
-        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.API, siteRegistryProvider, sessionStoreProvider))
+        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.API, siteRegistryProvider))
         .addNetworkInterceptor(credentialGuard)
         .build()
 
     /**
-     * High-resolution gallery/cover image client (no total call timeout so slow links can complete
-     * up to 24 MiB original pages; 30s read stall timeout; no HTTP cache — Coil/GalleryCache own caching).
+     * Gallery and cover image client with a 30s read stall timeout and no total call timeout.
+     * Image caches belong to Coil and the gallery reader. Account cookies stay out of this client.
      */
     val imageClient: OkHttpClient = sharedBase.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(0, TimeUnit.SECONDS)
-        .cookieJar(cookieJar)
+        .cookieJar(CookieJar.NO_COOKIES)
         .cache(null)
-        .addInterceptor(cookieEpochGuard)
-        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.IMAGE, siteRegistryProvider, sessionStoreProvider))
+        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.IMAGE, siteRegistryProvider))
         .addInterceptor(SiteImageTransportUnwrapInterceptor(siteRegistryProvider))
         .addNetworkInterceptor(credentialGuard)
         .build()
@@ -111,9 +110,8 @@ class RavenOkHttpPool(
      * Streaming & download media client: no call timeout, 30s read timeout, no HTTP cache,
      * integrated [MediaRedirectCache] (application + network interceptors) and `<video>` fetch shape.
      *
-     * [SiteRequestHeaderInterceptor] runs BEFORE [mediaRedirectCache] so origin-scoped `Referer`,
-     * `User-Agent`, `extraMediaHeaders`, and `CredentialScopeOriginTag` are attached while the
-     * request still carries the registered site host (before a cache hit rewrites it to a CDN URL).
+     * [SiteRequestHeaderInterceptor] attaches origin-scoped `Referer`, `User-Agent`, and
+     * `extraMediaHeaders` before [mediaRedirectCache] can rewrite a request to a CDN URL.
      */
     val mediaClient: OkHttpClient = sharedBase.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -122,7 +120,7 @@ class RavenOkHttpPool(
         .cookieJar(cookieJar)
         .cache(null)
         .addInterceptor(cookieEpochGuard)
-        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.MEDIA, siteRegistryProvider, sessionStoreProvider))
+        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.MEDIA, siteRegistryProvider))
         .addInterceptor(mediaRedirectCache.interceptor)
         .addNetworkInterceptor(mediaRedirectCache.networkInterceptor)
         .addNetworkInterceptor(credentialGuard)
@@ -197,10 +195,6 @@ class RavenOkHttpPool(
         .cookieJar(CookieJar.NO_COOKIES)
         .build()
 
-    private val imageNoCookieClient: OkHttpClient = imageClient.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .build()
-
     private val imageNoRedirectClient: OkHttpClient = imageClient.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
@@ -216,10 +210,6 @@ class RavenOkHttpPool(
         .build()
 
     private val mediaNoCookieNoRedirectClient: OkHttpClient = mediaNoRedirectClient.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .build()
-
-    private val imageNoCookieNoRedirectClient: OkHttpClient = imageNoRedirectClient.newBuilder()
         .cookieJar(CookieJar.NO_COOKIES)
         .build()
 
@@ -252,12 +242,7 @@ class RavenOkHttpPool(
                 !allowCookies -> mediaNoCookieClient
                 else -> mediaClient
             }
-            SiteRequestKind.IMAGE -> when {
-                !request.followRedirects && !allowCookies -> imageNoCookieNoRedirectClient
-                !request.followRedirects -> imageNoRedirectClient
-                !allowCookies -> imageNoCookieClient
-                else -> imageClient
-            }
+            SiteRequestKind.IMAGE -> if (request.followRedirects) imageClient else imageNoRedirectClient
             SiteRequestKind.API -> when {
                 !request.followRedirects && !allowCookies -> apiNoCookieNoRedirectClient
                 !request.followRedirects -> apiNoRedirectClient

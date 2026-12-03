@@ -45,9 +45,10 @@ data class DownloadCatalogRow(
     )
 }
 
-data class DownloadPinnedRow(
+data class DownloadOrganizationRow(
     @ColumnInfo(name = "id") val id: String,
     @ColumnInfo(name = "pinned_keep") val pinnedKeep: Boolean,
+    @ColumnInfo(name = "group_name") val groupName: String,
 )
 
 /**
@@ -56,7 +57,7 @@ data class DownloadPinnedRow(
  * source compatibility with test fakes across feature modules.
  */
 @Dao
-interface LibraryQueryDao {
+interface LibraryQueryDao : DownloadRetentionDao {
     @Query(
         """
         SELECT id, site_id, media_id, url, title, cover_url, kind, status, created_at,
@@ -67,8 +68,8 @@ interface LibraryQueryDao {
     )
     fun observeDownloadCatalogRows(): Flow<List<DownloadCatalogRow>>
 
-    @Query("SELECT id, pinned_keep FROM download_items WHERE id IN (:ids)")
-    suspend fun getDownloadPinnedStates(ids: List<String>): List<DownloadPinnedRow>
+    @Query("SELECT id, pinned_keep, group_name FROM download_items WHERE id IN (:ids)")
+    suspend fun getDownloadOrganization(ids: List<String>): List<DownloadOrganizationRow>
 
     @Query("SELECT * FROM media_tag_cache WHERE site_id = :siteId AND media_id IN (:mediaIds)")
     suspend fun getMediaTagsBySiteAndIds(siteId: String, mediaIds: List<String>): List<MediaTagCacheEntity>

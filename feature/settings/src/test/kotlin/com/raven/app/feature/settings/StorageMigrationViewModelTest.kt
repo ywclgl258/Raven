@@ -1,12 +1,17 @@
 package com.raven.app.feature.settings
 
 import app.cash.turbine.test
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.dao.PrivateLibraryDao
+import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -104,6 +109,94 @@ class StorageMigrationViewModelTest {
             assertTrue(File(sharedDir, "comics/nhentai/book1/0.image").isFile)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun committedHiddenShelfBlocksMigrationBeforeCopyEvenWhenPrivateSpaceIsUnlocked() = runTest {
+        val db = FakeDatabaseBundle()
+        var hiddenRows = emptyList<PrivateLibraryIdentity>()
+        val privateLibrary = PrivateLibraryAccess(
+            db.settingsDataStore,
+            object : PrivateLibraryDao {
+                override fun observeHiddenLibrary() = flowOf(emptyList<PrivateLibraryIdentity>())
+                override suspend fun readHiddenLibrary() = hiddenRows
+            },
+            backgroundScope,
+        )
+        val privateDir = tempFolder.newFolder("private-policy")
+        val sharedDir = tempFolder.newFolder("shared-policy")
+        val storage = StorageRootManager(
+            context = null,
+            settingsDataStore = db.settingsDataStore,
+            privateRootOverride = privateDir,
+            sharedRootOverride = sharedDir,
+            sharedPermissionProvider = { true },
+            dispatchers = mainDispatcherRule.appDispatchers,
+            privateLibrary = privateLibrary,
+        )
+        val book = File(storage.ensure().comicsDir, "nhentai/book").apply { mkdirs() }
+        File(book, "book.json").writeText("""{"id":"book"}""")
+        File(book, "page.image").writeText("private page")
+        File(book, "complete").writeText("1")
+        var videoCopyCalled = false
+        val vm = StorageMigrationViewModel(
+            storageRootManager = storage,
+            migrationExecutor = StorageMigrationExecutor { onProgress ->
+                storage.migratePrivateToShared(copyVideos = { videoCopyCalled = true }, onProgress = onProgress)
+            },
+            dispatchers = mainDispatcherRule.appDispatchers,
+        )
+        advanceUntilIdle()
+        privateLibrary.unlock()
+        hiddenRows = listOf(PrivateLibraryIdentity(null, "hidden-shelf"), PrivateLibraryIdentity("nhentai", "book"))
+
+        vm.startMigrationToShared()
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertFalse(state.isMigrating)
+        assertTrue(state.errorMessage.orEmpty().contains("隐私设置"))
+        assertNull(state.lastResult)
+        assertNull(db.settingsDataStore.readPersistedSettings().pendingStorageLocation)
+        assertFalse(videoCopyCalled)
+        assertTrue(sharedDir.listFiles().orEmpty().isEmpty())
+        assertEquals("private page", File(book, "page.image").readText())
+    }
+
+    @Test
+    fun hiddenSiteBlocksReservationAndPreviouslyReservedSharedSwitchAtColdStart() = runTest {
+        val db = FakeDatabaseBundle()
+        val privateDir = tempFolder.newFolder("private-pending-policy")
+        val sharedDir = tempFolder.newFolder("shared-pending-policy")
+        fun storageManager() = StorageRootManager(
+            context = null,
+            settingsDataStore = db.settingsDataStore,
+            privateRootOverride = privateDir,
+            sharedRootOverride = sharedDir,
+            sharedPermissionProvider = { true },
+            dispatchers = mainDispatcherRule.appDispatchers,
+        )
+        val storage = storageManager()
+        db.settingsDataStore.setSiteHidden(SiteId.NHENTAI, true)
+
+        val blocked = runCatching { storage.requestDeferredSwitch(StorageLocation.SHARED) }.exceptionOrNull()
+        assertTrue(blocked is IllegalStateException)
+        assertNull(storage.status().pendingLocation)
+        assertNull(db.settingsDataStore.readPersistedSettings().pendingStorageLocation)
+
+        db.settingsDataStore.setSiteHidden(SiteId.NHENTAI, false)
+        storage.requestDeferredSwitch(StorageLocation.SHARED)
+        db.settingsDataStore.setSiteHidden(SiteId.NHENTAI, true)
+        val restarted = storageManager()
+        val result = restarted.applyPendingOnColdStart()
+
+        assertFalse(result.appliedPending)
+        assertEquals(StorageLocation.PRIVATE, result.activeLocation)
+        assertTrue(result.notice.orEmpty().contains("隐私设置"))
+        assertNull(restarted.status().pendingLocation)
+        assertNull(db.settingsDataStore.readPersistedSettings().pendingStorageLocation)
+        assertEquals(StorageLocation.PRIVATE, db.settingsDataStore.readPersistedSettings().storageLocation)
+        assertTrue(sharedDir.listFiles().orEmpty().isEmpty())
     }
 
     @Test

@@ -1,16 +1,15 @@
 package com.raven.app.feature.settings.auth
 
+import android.app.Activity
 import android.content.Intent
-import android.os.Bundle
 import android.webkit.CookieManager
-import android.webkit.WebStorage
 import android.webkit.WebView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.ViewModelProvider
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.model.SiteId
@@ -20,13 +19,12 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.feature.settings.AppLockSessionCoordinator
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import org.koin.android.ext.android.inject
 import org.koin.android.ext.android.getKoin
-import android.app.Activity
 
 internal class SiteAuthSession(val activity: SiteAuthActivity) {
+    val browserData = ViewModelProvider(activity)[SiteAuthBrowserData::class.java]
     val lockCoordinator: AppLockSessionCoordinator by activity.inject()
     lateinit var plugin: SitePlugin
     var verificationMode: VerificationMode = VerificationMode.LOGIN
@@ -42,12 +40,13 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
     val phaseRef = AtomicReference(SiteAuthPhase.RESETTING)
     var pageProgress by mutableIntStateOf(0)
     var webSessionNonce by mutableIntStateOf(0)
+    var browserAvailable by mutableStateOf(true)
 
-    var browser: WebView? = null
+    @Volatile var browser: WebView? = null
+    @Volatile var browserPrepared = false
     var cookieManager: CookieManager? = null
-    var savedBrowserState: Bundle? = null
-    var verificationJob: kotlinx.coroutines.Job? = null
-    var pendingLoadJob: kotlinx.coroutines.Job? = null
+    var verificationJob: Job? = null
+    var pendingLoadJob: Job? = null
     var resumeVerification = false
     var forumErrorShown = false
     var challengeLoadFailed = false
@@ -63,22 +62,11 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
         statusIsError = isError
     }
 
-    fun loadUrlWhenLockReady(web: WebView, url: String) {
-        pendingLoadJob?.cancel()
-        val lock = lockCoordinator.state.value
-        if (lock.lockInitialized && !lock.isLocked) {
-            web.loadUrl(url)
-            return
-        }
-        pendingLoadJob = activity.lifecycleScope.launch {
-            lockCoordinator.state.first { it.lockInitialized && !it.isLocked }
-            if (isCurrent(web)) {
-                web.loadUrl(url)
-            }
-        }
+    fun loadPage(web: WebView, url: String) {
+        if (isCurrent(web) && allowsMainFrameRequest(phase, "GET", url)) web.loadUrl(url)
     }
 
-    fun initialize(intent: Intent, savedInstanceState: Bundle?): Boolean {
+    fun initialize(intent: Intent): Boolean {
         val rawSiteId = intent.getStringExtra(SiteAuthActivity.EXTRA_SITE_ID).orEmpty().trim()
         val koin = runCatching { activity.getKoin() }.getOrNull()
         val registry = koin?.getOrNull<SiteRegistry>()
@@ -102,10 +90,12 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
                 return false
             }
             plugin = resolvedPlugin
-            challengePolicy = SiteChallengePolicy(
+            val resolvedPolicy = SiteChallengePolicy(
                 descriptor = resolvedPlugin.descriptor,
                 requestedTargetUrl = intent.getStringExtra(SiteAuthActivity.EXTRA_TARGET_URL),
             )
+            if (!resolvedPolicy.isAllowedMainFrameUrl(resolvedPolicy.startUrl)) return false
+            challengePolicy = resolvedPolicy
         } else {
             val resolvedMode = resolvedPlugin.authProvider.mode as? AuthMode.WebViewCookie
             if (resolvedMode == null) {
@@ -113,16 +103,20 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
             }
             plugin = resolvedPlugin
             authMode = resolvedMode
-            policy = SiteAuthPolicy(descriptor = resolvedPlugin.descriptor, mode = resolvedMode)
+            val resolvedPolicy = SiteAuthPolicy(descriptor = resolvedPlugin.descriptor, mode = resolvedMode)
+            if (!resolvedPolicy.acceptsPage(SiteAuthPhase.FORUM, resolvedMode.loginUrl) ||
+                !resolvedPolicy.isTargetUrl(resolvedMode.targetUrl)
+            ) return false
+            policy = resolvedPolicy
         }
 
-        val savedPhase = savedInstanceState?.getString(STATE_PHASE)
-            ?.let { name -> SiteAuthPhase.entries.firstOrNull { it.name == name } }
-        updatePhase(savedPhase?.afterRecreation() ?: SiteAuthPhase.RESETTING)
-        resumeVerification = savedPhase == SiteAuthPhase.VERIFYING
-        savedBrowserState = savedInstanceState?.getBundle(STATE_BROWSER)
-        updateStatus(savedInstanceState?.getString(STATE_STATUS) ?: openingLoginMessage(), isError = false)
-        forumErrorShown = savedInstanceState?.getBoolean(STATE_FORUM_ERROR) ?: false
+        val checkpoint = browserData.checkpoint
+        browserData.checkpoint = null
+        updatePhase(checkpoint?.phase ?: SiteAuthPhase.RESETTING)
+        updateStatus(checkpoint?.status ?: openingLoginMessage(), isError = checkpoint?.isError == true)
+        resumeVerification = checkpoint?.resumeVerification == true
+        forumErrorShown = checkpoint?.forumErrorShown == true
+        browserAvailable = checkpoint?.browserAvailable ?: true
         return true
     }
 
@@ -137,6 +131,7 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
             statusIsError = statusIsError,
             pageProgress = pageProgress,
             webSessionNonce = webSessionNonce,
+            browserAvailable = browserAvailable,
             onClose = {
                 activity.setResult(Activity.RESULT_CANCELED)
                 activity.finish()
@@ -151,36 +146,21 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
             onRestart = ::restartFlow,
             onOpenExternalBrowser = ::openInExternalBrowser,
             createWebView = ::createSecureWebView,
-            onReleaseWebView = ::releaseBrowser,
+            onReleaseWebView = { releaseBrowser(it) },
         )
-    }
-    fun saveBrowserState(outState: Bundle) {
-        outState.putString(STATE_PHASE, phase.name)
-        outState.putString(STATE_STATUS, statusMessage)
-        outState.putBoolean(STATE_FORUM_ERROR, forumErrorShown)
-        val webBundle = Bundle()
-        if (browser?.saveState(webBundle) != null) {
-            outState.putBundle(STATE_BROWSER, webBundle)
-        }
     }
 
     fun close() {
-        browser?.let(::releaseBrowser)
-        if (activity.isFinishing) {
-            runCatching { WebStorage.getInstance().deleteAllData() }
-            (cookieManager ?: runCatching { CookieManager.getInstance() }.getOrNull())?.let { manager ->
-                runCatching {
-                    manager.removeAllCookies { manager.flush() }
-                }
-            }
+        browser?.let { releaseBrowser(it) }
+        if (activity.isChangingConfigurations) {
+            browserData.checkpoint = SiteAuthCheckpoint(
+                phase = phase.afterRecreation(),
+                status = statusMessage,
+                isError = statusIsError,
+                forumErrorShown = forumErrorShown,
+                resumeVerification = resumeVerification,
+                browserAvailable = browserAvailable,
+            )
         }
-        cookieManager = null
-    }
-
-    companion object {
-        private const val STATE_PHASE: String = "phase"
-        private const val STATE_STATUS: String = "status"
-        private const val STATE_FORUM_ERROR: String = "forum_error"
-        private const val STATE_BROWSER: String = "browser"
     }
 }

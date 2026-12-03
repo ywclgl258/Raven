@@ -96,6 +96,21 @@ class XxCosplaySitePluginTest {
     }
 
     @Test
+    fun redirectedDetailMustIdentifyTheRequestedAlbumBeforeCaching() = runTest {
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml(ALBUM, DETAIL, finalUrl = "$ORIGIN/albums/river-walk")
+        }
+        val plugin = XxCosplaySitePlugin(http)
+        val failure = runCatching { plugin.loadGalleryDetail(ALBUM) }.exceptionOrNull()
+        assertTrue(failure is SiteException.ParseError)
+
+        http.stubHtml(ALBUM, DETAIL, finalUrl = "https://www.xxcosplay.com/albums/forest-light/?ref=fixture")
+        val page = plugin.resolvePageImage("$ALBUM#2-1-1", preferOriginal = true, forceReload = false)
+        assertEquals(SECOND_IMAGE, page.imageUrl)
+        assertEquals(listOf(ALBUM, ALBUM), http.recordedRequests.map { it.url })
+    }
+
+    @Test
     fun directoryRowsRouteToArtistAndTagAlbumListings() = runTest {
         val http = FakeHttpClientAdapter().apply {
             stubHtml("$ORIGIN/artists?page=2", """

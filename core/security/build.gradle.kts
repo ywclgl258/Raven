@@ -12,6 +12,7 @@ dependencies {
     api(project(":core:site-spi"))
     implementation(project(":core:common"))
     implementation(libs.androidx.core.ktx)
+    implementation(libs.bouncycastle.provider)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(platform(libs.koin.bom))

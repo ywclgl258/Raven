@@ -5,10 +5,9 @@ Run from the repository root::
 
     python -m unittest discover -s deploy/update-server/tests -v
 
-Two suites:
+Offline checks cover release inputs, website fields, the publication sequence, retry,
+immutability and retention without an Android SDK.
 
-* :class:`StructureTests` — manifest/asset ordering, retention grace, locking, version monotonicity,
-  idempotency, size caps. Uses a deterministic stub for APK validation so it needs no SDK.
 * :class:`RealApkValidationTests` — runs the *official* ``aapt2`` / ``apksigner`` validators against
   the APKs Gradle already produced, proving a plain ZIP, a debug build, a version mismatch and a
   foreign certificate are all rejected while the genuine release APK is accepted.
@@ -19,12 +18,15 @@ Nothing here touches a deployed web root: every test works under ``tempfile.mkdt
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
+import zipfile
 import tempfile
 import unittest
 
@@ -35,6 +37,7 @@ RELEASE_PROPERTIES = REPO_ROOT / "release.properties"
 RELEASE_APK = REPO_ROOT / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
 DEBUG_APK = REPO_ROOT / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
 BUILD_TOOLS = Path(os.environ.get("RAVEN_TEST_BUILD_TOOLS", r"D:\Android\Sdk\build-tools\36.0.0"))
+POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
 
 
 def make_args(apk: Path, web_root: Path, properties: Path, **overrides) -> argparse.Namespace:
@@ -114,7 +117,6 @@ class StructureTests(unittest.TestCase):
         apk = self.ws.apk(seed=1)
         result = self.publish(apk, self.ws.properties(version_name="0.9.1", version_code=14))
 
-        self.assertEqual(9000014, result["releaseId"] if "releaseId" in result else 9000014)
         manifest = self.ws.manifest()
         self.assertEqual(9000014, manifest["id"])
         self.assertEqual("v0.9.1", manifest["tag_name"])
@@ -332,9 +334,10 @@ class StructureTests(unittest.TestCase):
             self.publish(self.ws.apk(seed=2), self.ws.properties(version_name="9.6.0", version_code=421))
         self.assertIn("同步递增 versionName", str(caught.exception))
 
-    def test_missing_leading_zero_segment_still_compares_correctly(self) -> None:
-        self.publish(self.ws.apk(seed=1), self.ws.properties(version_name="9.7", version_code=430))
-        # 9.7.0 == 9.7 -> rejected as not newer than the published name.
+    def test_legacy_two_component_manifest_still_compares_as_equal(self) -> None:
+        self.publish(self.ws.apk(seed=1), self.ws.properties(version_name="9.7.0", version_code=430))
+        latest = self.ws.web_root / "raven/releases/latest"
+        support.publisher.atomic_json(latest, dict(self.ws.manifest(), tag_name="v9.7"))
         with self.assertRaises(support.PublishError):
             self.publish(self.ws.apk(seed=2), self.ws.properties(version_name="9.7.0", version_code=431))
         # 9.7.1 is a genuine increase, accepted.
@@ -347,6 +350,213 @@ class StructureTests(unittest.TestCase):
         (assets / ".9000200.deadbeef.part").write_bytes(b"partial")
         self.publish(self.ws.apk(seed=1), self.ws.properties(version_name="8.0.0", version_code=200))
         self.assertEqual(["9000200"], self.ws.assets())
+
+    def test_new_release_requires_canonical_android_version(self) -> None:
+        apk = self.ws.apk()
+        properties = self.ws.properties(version_name="0.9.13", version_code=26)
+        for field, values in {
+            "versionName": ["0.9", "v0.9.13", "0.09.13", "0.9.13-rc.1", "0.9.13+build", "2147483648.0.0"],
+            "versionCode": ["0", "+26", "026", "2_6", "2147483648"],
+        }.items():
+            original = properties.read_text(encoding="utf-8")
+            for invalid in values:
+                with self.subTest(field=field, invalid=invalid):
+                    properties.write_text(re.sub(rf"(?m)^{field}=.*$", f"{field}={invalid}", original), encoding="utf-8")
+                    with self.assertRaisesRegex(support.PublishError, field):
+                        self.publish(apk, properties)
+            properties.write_text(original, encoding="utf-8")
+        with properties.open("a", encoding="utf-8") as output:
+            output.write("versionName=0.9.14\n")
+        with self.assertRaisesRegex(support.PublishError, "versionName"):
+            self.publish(apk, properties)
+        self.assertFalse((self.ws.web_root / "raven").exists())
+
+
+class WebsitePublishTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.ws = Workspace()
+        self.addCleanup(self.ws.cleanup)
+        self.site = self.ws.staging.parent / "site"
+        self.checker = support.stub_checker()
+
+    def release(self, version_name: str, version_code: int) -> argparse.Namespace:
+        apk = self.ws.apk(seed=version_code)
+        inputs = self.ws.staging / version_name
+        inputs.mkdir()
+        properties = support.write_properties(inputs, version_name=version_name, version_code=version_code)
+        page = inputs / "index.html"
+        page.write_text(f"<html>Raven v{version_name}</html>\n", encoding="utf-8")
+        return make_args(
+            apk, self.ws.web_root, properties, site_root=self.site, site_page=page,
+            expected_sha256=support.file_sha256(apk), keep_previous=1,
+        )
+
+    def publish(self, args: argparse.Namespace, **overrides) -> dict:
+        return support.publisher.publish(args, **{"apk_checker": self.checker, **overrides})
+
+    def test_publishes_verified_snapshot_after_original_input_changes(self) -> None:
+        args = self.release("1.0.0", 10)
+        verified_bytes = args.apk.read_bytes()
+
+        def verify_then_replace_source(snapshot: Path, **options) -> support.ApkIdentity:
+            self.assertNotEqual(args.apk, snapshot)
+            if os.name == "posix":
+                self.assertEqual(0, snapshot.parent.stat().st_mode & 0o077)
+            identity = self.checker(snapshot, **options)
+            args.apk.write_bytes(b"a different input after verification")
+            return identity
+
+        self.publish(args, apk_checker=verify_then_replace_source)
+        self.assertEqual(verified_bytes, (self.site / "download/Raven-v1.0.0-release.apk").read_bytes())
+        self.assertEqual(verified_bytes, (self.ws.web_root / "raven/releases/assets/9000010").read_bytes())
+        self.assertEqual(f"sha256:{args.expected_sha256}", self.ws.manifest()["assets"][0]["digest"])
+
+    def test_oversized_input_is_refused_before_any_publication(self) -> None:
+        args = self.release("1.0.0", 10)
+        oversized = args.apk.with_name("oversized.apk")
+        with zipfile.ZipFile(oversized, "w", compression=zipfile.ZIP_STORED) as archive:
+            archive.writestr("assets/payload.bin", bytes(support.publisher.MAX_APK_BYTES + 1))
+        args.apk = oversized
+        args.expected_sha256 = "0" * 64
+        with self.assertRaisesRegex(support.PublishError, "大小须介于"):
+            self.publish(args)
+        self.assertFalse((self.site / "download").exists())
+        self.assertFalse((self.ws.web_root / "raven").exists())
+        oversized.unlink()
+
+    def test_upload_digest_mismatch_never_advances_either_channel(self) -> None:
+        args = self.release("1.0.0", 10)
+        args.expected_sha256 = "0" * 64
+        with self.assertRaisesRegex(support.PublishError, "本地验签"):
+            self.publish(args)
+        self.assertFalse(self.site.exists())
+        self.assertFalse((self.ws.web_root / "raven").exists())
+
+    def test_retry_after_interruption_before_and_after_manifest_swap(self) -> None:
+        self.publish(self.release("1.0.0", 10))
+        history = self.ws.web_root.parent / ".raven-update-state/publish-history.json"
+        history.unlink()  # Older publishers may have left only latest and its asset.
+        old_site_asset = self.site / "download/Raven-v1.0.0-release.apk"
+        old_bytes = old_site_asset.read_bytes()
+        new = self.release("1.0.1", 11)
+        new_site_asset = self.site / "download/Raven-v1.0.1-release.apk"
+        new_update_asset = self.ws.web_root / "raven/releases/assets/9000011"
+        site_index = self.site / "index.html"
+
+        def interrupt_before_swap(path: Path, manifest: dict) -> None:
+            self.assertEqual(new.site_page.read_text(encoding="utf-8"), site_index.read_text(encoding="utf-8"))
+            for asset in (new_site_asset, new_update_asset):
+                self.assertEqual(new.expected_sha256, support.file_sha256(asset))
+            raise OSError("interrupted before manifest swap")
+
+        with self.assertRaisesRegex(OSError, "before manifest swap"):
+            self.publish(new, write_manifest=interrupt_before_swap)
+        self.assertEqual("v1.0.0", self.ws.manifest()["tag_name"])
+        self.assertEqual(old_bytes, old_site_asset.read_bytes())
+        self.assertIn("9000010", self.ws.assets())
+        times = {path: path.stat().st_mtime_ns for path in (new_site_asset, new_update_asset, site_index)}
+        with self.assertRaisesRegex(support.PublishError, "尚未完成"):
+            self.publish(self.release("1.0.2", 12))
+
+        def interrupt_after_swap(path: Path, manifest: dict) -> None:
+            support.publisher.atomic_json(path, manifest)
+            raise OSError("interrupted after manifest swap")
+
+        with self.assertRaisesRegex(OSError, "after manifest swap"):
+            self.publish(new, write_manifest=interrupt_after_swap)
+        self.assertEqual("v1.0.1", self.ws.manifest()["tag_name"])
+        self.publish(new)
+        self.assertEqual(times, {path: path.stat().st_mtime_ns for path in times})
+        self.assertEqual(["9000010", "9000011"], self.ws.assets())
+        self.assertEqual(old_bytes, old_site_asset.read_bytes())
+
+    def test_published_site_apk_cannot_be_replaced_with_different_bytes(self) -> None:
+        args = self.release("1.0.0", 10)
+        apk = self.site / "download/Raven-v1.0.0-release.apk"
+        apk.parent.mkdir(parents=True)
+        apk.write_bytes(b"already served bytes")
+        with self.assertRaisesRegex(support.PublishError, "已存在且内容不同"):
+            self.publish(args)
+        self.assertEqual(b"already served bytes", apk.read_bytes())
+        self.assertFalse((self.site / "index.html").exists())
+        self.assertFalse((self.ws.web_root / "raven").exists())
+
+
+@unittest.skipUnless(POWERSHELL, "PowerShell is required for script validation")
+class PowerShellValidationTests(unittest.TestCase):
+    def run_cases(self, cases: list[dict], invoke: str) -> None:
+        command = r"""
+            $ErrorActionPreference = 'Stop'
+            $parseErrors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile(
+                'deploy/release-to-vps.ps1', [ref]$null, [ref]$parseErrors
+            )
+            if ($parseErrors) { throw ($parseErrors | Out-String) }
+            foreach ($definition in $ast.FindAll({
+                param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
+            }, $false)) {
+                . ([scriptblock]::Create($definition.Extent.Text))
+            }
+            foreach ($case in (Get-Content -LiteralPath $env:RAVEN_TEST_RELEASE_CASES -Raw -Encoding UTF8 | ConvertFrom-Json)) {
+                $failure = ''
+                try { __INVOKE__ } catch { $failure = $_.Exception.Message }
+                if (($case.error -and -not $failure.Contains($case.error)) -or (-not $case.error -and $failure)) {
+                    throw "Case '$($case.name)' expected '$($case.error)', got '$failure'"
+                }
+            }
+        """.replace("__INVOKE__", invoke)
+        with tempfile.TemporaryDirectory() as work:
+            inputs = Path(work) / "cases.json"
+            inputs.write_text(json.dumps(cases), encoding="utf-8")
+            result = subprocess.run(
+                [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", command], cwd=REPO_ROOT,
+                env={**os.environ, "RAVEN_TEST_RELEASE_CASES": str(inputs)}, capture_output=True, timeout=10,
+            )
+        self.assertEqual(0, result.returncode, (result.stdout + result.stderr).decode("utf-8", errors="replace"))
+
+    def test_website_checks_each_current_release_field(self) -> None:
+        version = support.publisher.release_properties(RELEASE_PROPERTIES)["versionName"]
+        tag = f"v{version}"
+        stale = "v0.0.1"
+        hash_value = hashlib.sha256(b"offline APK fixture").hexdigest()
+        site = (REPO_ROOT / "deploy/website/index.html").read_text(encoding="utf-8")
+        site, replacements = re.subn(r'(<code class="hash">)[0-9a-fA-F]{64}', rf"\g<1>{hash_value}", site)
+        self.assertEqual(1, replacements)
+        cases = [{"name": "current page", "html": site, "error": ""}]
+        for old, new, error in (
+            (f"ANDROID&nbsp; / &nbsp;{tag}", f"ANDROID&nbsp; / &nbsp;{stale}", "hero must display"),
+            (f'{tag} ·', f'{stale} ·', "download section must display"),
+            (f'release-version">{tag}<', f'release-version">{stale}<', "current changelog must display"),
+            (f"/releases/tag/{tag}", f"/releases/tag/{stale}", "current changelog must link"),
+            (f"/download/{tag}/Raven-{tag}", f"/download/{stale}/Raven-{stale}", "APK downloads must link"),
+            (f"ywclgl258.us.ci/download/Raven-{tag}", f"ywclgl258.us.ci/download/Raven-{stale}", "APK downloads must link"),
+            (f"/download/{tag}/SHA256SUMS.txt", f"/download/{stale}/SHA256SUMS.txt", "checksum download must link"),
+            (hash_value, "0" * 64, "displays SHA-256"),
+        ):
+            self.assertIn(old, site)
+            cases.append({"name": old, "html": site.replace(old, new, 1), "error": error})
+        for case in cases:
+            case.update(version=version, sha256=hash_value)
+        self.run_cases(cases, "Assert-WebPage $case.html 'fixture' $case.version $case.sha256")
+
+    def test_version_and_manifest_validation_fail_closed(self) -> None:
+        versions = [("0.9.13", "26", ""), ("0.9.13-rc.1", "26", "versionName"), ("0.9.13", "+26", "versionCode")]
+        self.run_cases([
+            {"name": version + "/" + code, "version": version, "code": code, "error": error}
+            for version, code, error in versions
+        ], "Assert-ReleaseVersion $case.version $case.code")
+
+        digest = "a" * 64
+        base = "https://example.invalid/releases"
+        asset = {"id": 9000026, "name": "Raven-0.9.13-universal-release.apk", "size": 11,
+                 "browser_download_url": f"{base}/assets/9000026", "digest": f"sha256:{digest}"}
+        manifest = {"tag_name": "v0.9.13", "id": 9000026, "draft": False, "prerelease": False,
+                    "html_url": f"{base}/latest", "body": f"Expected digest: sha256:{digest}", "assets": [asset]}
+        cases = [{"name": "current manifest", "content": json.dumps(manifest), "error": ""}]
+        for field, stale in (("digest", "sha256:" + "b" * 64), ("size", 12), ("browser_download_url", f"{base}/assets/9000025")):
+            wrong = dict(manifest, assets=[dict(asset, **{field: stale})])
+            cases.append({"name": field, "content": json.dumps(wrong), "error": "manifest asset does not match"})
+        self.run_cases(cases, f"Assert-UpdateManifest $case.content '0.9.13' 9000026 11 '{digest}' '{base}'")
 
 
 class RealApkValidationTests(unittest.TestCase):

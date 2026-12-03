@@ -43,10 +43,10 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 
 @Composable
-internal fun ReaderMorphRowBadge(leadingIcon: @Composable () -> Unit, iconBadgeModifier: Modifier) {
+internal fun ReaderMorphRowBadge(leadingIcon: @Composable () -> Unit, modifier: Modifier) {
     val colors = LocalRavenColors.current
     Box(
-        modifier = iconBadgeModifier
+        modifier = modifier
             .size(32.dp)
             .clip(RavenShapes.ControlShape)
             .background(colors.surface2)

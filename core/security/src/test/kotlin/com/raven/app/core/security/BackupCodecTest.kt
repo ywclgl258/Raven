@@ -17,6 +17,7 @@ import com.raven.app.core.model.SmartShelfRule
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,13 +106,12 @@ class BackupCodecTest {
     )
 
     @Test
-    fun `native RVNBK01 encodes exact 8-byte magic encrypts with PBKDF2-600k AES-256-GCM and round-trips`() {
+    fun `native RVNBK02 encrypts with Argon2id and round-trips`() {
         val original = sampleNativePayload()
         val wire = codec.encode(original, password)
 
-        // Exact 8-byte magic "RVNBK01\u0000" (52 56 4E 42 4B 30 31 00)
-        assertArrayEquals(BackupCodec.RAVEN_MAGIC_BYTES, wire.copyOfRange(0, 8))
-        assertEquals(BackupFormat.RAVEN_V1, codec.detectFormat(wire))
+        assertArrayEquals("RVNBK02\u0000".toByteArray(), wire.copyOfRange(0, 8))
+        assertEquals(BackupFormat.RAVEN_V2, codec.detectFormat(wire))
         assertFalse(String(wire, Charsets.UTF_8).contains("测试收藏视频"))
 
         // Fresh random salt & IV on every export
@@ -121,19 +121,31 @@ class BackupCodecTest {
         assertFalse(wire.copyOfRange(24, 36).contentEquals(wire2.copyOfRange(24, 36)))
 
         val decoded = codec.decode(wire, password)
-        assertEquals(BackupFormat.RAVEN_V1, decoded.format)
+        assertEquals(BackupFormat.RAVEN_V2, decoded.format)
         assertEquals(original, decoded.payload)
         assertEquals(1, decoded.summary.favoritesCount)
         assertEquals(1, decoded.summary.watchProgressCount)
     }
 
     @Test
+    fun `RVNBK01 imports with the existing backup password`() {
+        val payload = sampleNativePayload()
+        val oldPassword = "old-pass".toCharArray()
+        val json = Json.encodeToString(RavenBackupPayload.serializer(), payload)
+        val wire = codec.encryptWireBytes(BackupCodec.RAVEN_MAGIC_BYTES, json.toByteArray(), oldPassword)
+
+        val decoded = codec.decode(wire, oldPassword)
+        assertEquals(BackupFormat.RAVEN_V1, decoded.format)
+        assertEquals(payload, decoded.payload)
+    }
+
+    @Test
     fun `rejects weak password wrong password tampered header AAD tampered tag and unknown formats`() {
         val payload = sampleNativePayload()
 
-        // Password < 8 chars
+        // A password accepted for legacy imports is too short for new exports.
         assertThrows(BackupCodecException::class.java) {
-            codec.encode(payload, "short7!".toCharArray())
+            codec.encode(payload, "old-pass".toCharArray())
         }
 
         val wire = codec.encode(payload, password)

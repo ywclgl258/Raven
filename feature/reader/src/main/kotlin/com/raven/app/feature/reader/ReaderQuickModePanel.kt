@@ -27,11 +27,11 @@ internal fun ReaderQuickModePanel(
     currentMode: ReaderMode,
     currentFit: ReaderFit,
     isLandscapeViewport: Boolean,
+    modifier: Modifier = Modifier,
     stripPageGapDp: Int = 0,
     onSelectMode: (ReaderMode) -> Unit,
     onSelectFit: (ReaderFit) -> Unit,
     onSelectStripGap: (Int) -> Unit = {},
-    modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current

@@ -9,6 +9,7 @@ import com.raven.app.core.security.BackupValidator
 import com.raven.app.core.security.DecodedBackup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -35,7 +36,7 @@ internal class BackupImportController(
         if (documentUri.isNullOrBlank() || state.value.isRestoring) return
         releaseStagedImport()
         val generation = importGeneration
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             state.update {
                 it.copy(
                     activeTab = BackupRestoreTab.IMPORT,
@@ -58,7 +59,7 @@ internal class BackupImportController(
                 if (detected == null) {
                     rawBytes.fill(0)
                     safBridge.releaseUriGrant(documentUri)
-                    reportReadError("所选文件不是受支持的 Raven (RVNBK01) 或 R34V (R34VBK01) 加密备份")
+                    reportReadError("所选文件不是受支持的 Raven 或 R34V 加密备份")
                     return@launch
                 }
 

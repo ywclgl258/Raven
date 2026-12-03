@@ -22,24 +22,23 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-/** Serves one selected media source over HTTP to a renderer on the same private IPv4 subnet. */
+/** Serves one selected media source over HTTP to the selected renderer's IPv4 address. */
 internal class LanCastHttpProxy(
     private val io: CoroutineDispatcher,
-    private val bindForRenderer: (Inet4Address) -> LanCastBinding? = ::findLanCastBinding,
-    private val peerAllowed: (LanCastBinding, InetAddress) -> Boolean = LanCastBinding::allows,
+    private val bindForRenderer: (Inet4Address) -> Inet4Address? = ::findLanCastBindAddress,
 ) {
     private val random = SecureRandom()
 
     @OptIn(ExperimentalStdlibApi::class)
     fun start(opener: LanCastSourceOpener, mimeHint: String?, renderer: Inet4Address): Session {
         val root = Resource(opener.rootUri, opener.isHls)
-        val binding = bindForRenderer(renderer) ?: throw IOException("未找到与投屏设备同网段的局域网地址")
+        val bindAddress = bindForRenderer(renderer) ?: throw IOException("未找到与投屏设备同网段的局域网地址")
         val server = ServerSocket()
         try {
             server.reuseAddress = true
-            server.bind(InetSocketAddress(binding.address, 0), MAX_CLIENTS)
+            server.bind(InetSocketAddress(bindAddress, 0), MAX_CLIENTS)
             val token = ByteArray(16).also(random::nextBytes).toHexString()
-            return Session(opener, mimeHint, root, binding, server, token).also { it.start() }
+            return Session(opener, mimeHint, root, renderer, server, token).also { it.start() }
         } catch (failure: Throwable) {
             runCatching { server.close() }
             throw failure
@@ -52,7 +51,7 @@ internal class LanCastHttpProxy(
         private val opener: LanCastSourceOpener,
         mimeHint: String?,
         private val root: Resource,
-        private val binding: LanCastBinding,
+        private val renderer: Inet4Address,
         private val server: ServerSocket,
         token: String,
     ) : Closeable {
@@ -61,7 +60,7 @@ internal class LanCastHttpProxy(
         private val children = mutableMapOf<String, Resource>()
         private val childPaths = mutableMapOf<Resource, String>()
         private val tokenBytes = token.toByteArray(Charsets.US_ASCII)
-        private val baseUrl = "http://${binding.address.hostAddress}:${server.localPort}/stream/$token"
+        private val baseUrl = "http://${server.inetAddress.hostAddress}:${server.localPort}/stream/$token"
         private val rootPath = "media${extensionFor(root).ifEmpty { ".mp4" }}"
         val url = "$baseUrl/$rootPath"
         val mimeType = if (root.manifest) LanCastHlsPlaylist.MIME_HLS else
@@ -125,7 +124,7 @@ internal class LanCastHttpProxy(
             socket.soTimeout = REQUEST_TIMEOUT_MS
             val output = BufferedOutputStream(socket.getOutputStream())
             try {
-                if (!peerAllowed(binding, socket.inetAddress)) {
+                if (socket.inetAddress != renderer) {
                     writeHeaders(output, "403 Forbidden")
                     return
                 }
@@ -363,14 +362,9 @@ internal class LanCastHttpProxy(
 internal fun lanCastDlnaFeatures(seekable: Boolean): String =
     "DLNA.ORG_OP=${if (seekable) "01" else "00"};DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 
-internal class LanCastBinding(val address: Inet4Address, private val prefix: Int) {
-    fun allows(peer: InetAddress): Boolean =
-        peer is Inet4Address && peer.isSiteLocalAddress && sameSubnet(address, peer, prefix)
-}
-
-private fun findLanCastBinding(renderer: Inet4Address): LanCastBinding? {
+private fun findLanCastBindAddress(renderer: Inet4Address): Inet4Address? {
     if (!renderer.isSiteLocalAddress) return null
-    var best: LanCastBinding? = null
+    var best: Inet4Address? = null
     var bestPrefix = 0
     for (network in NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()) {
         if (!network.isUp || network.isLoopback || network.isPointToPoint) continue
@@ -378,7 +372,7 @@ private fun findLanCastBinding(renderer: Inet4Address): LanCastBinding? {
             val address = entry.address as? Inet4Address ?: continue
             val prefix = entry.networkPrefixLength.toInt()
             if (prefix in (bestPrefix + 1)..32 && address.isSiteLocalAddress && sameSubnet(address, renderer, prefix)) {
-                best = LanCastBinding(address, prefix)
+                best = address
                 bestPrefix = prefix
             }
         }

@@ -75,9 +75,13 @@ def build_document(store: FeedbackStore, log_dir: Path, include_resolved: bool =
 def _section(index: int, item: dict, log_dir: Path) -> list[str]:
     log_path = log_dir / f"{item['id']}.log"
     log_lines: list[str] = []
-    if log_path.is_file():
-        text = log_path.read_text(encoding="utf-8", errors="replace")
-        log_lines = text.splitlines()[-LOG_TAIL_LINES:]
+    if item["hasLog"]:
+        try:
+            text = log_path.read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:
+            pass  # Retention removed the attachment after this ticket was read.
+        else:
+            log_lines = text.splitlines()[-LOG_TAIL_LINES:]
 
     # Untrusted values are serialized as JSON, not spliced into Markdown. Newlines and backticks
     # inside a ticket or log line stay escaped/quoted, so an excerpt can never close the fence and

@@ -122,7 +122,7 @@ private fun RavenFilterChipImpl(
         label = "ravenChipBorderColor",
     )
 
-    val clickModifier = filterChipClickModifier(
+    val clickModifier = Modifier.filterChipClickModifier(
         selected = selected,
         enabled = enabled,
         interactionSource = interactionSource,
@@ -142,7 +142,7 @@ private fun RavenFilterChipImpl(
             .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {
-        val chipRimModifier = filterChipRimModifier(
+        val chipRimModifier = Modifier.filterChipRimModifier(
             colors = colors,
             enabled = enabled,
             selected = selected,
@@ -221,14 +221,14 @@ private fun resolveFilterChipBorderColor(
     else -> colors.lightRimTop.copy(alpha = 0.14f)
 }
 
-private fun filterChipClickModifier(
+private fun Modifier.filterChipClickModifier(
     selected: Boolean,
     enabled: Boolean,
     interactionSource: MutableInteractionSource,
     onLongClick: (() -> Unit)?,
     onClick: () -> Unit,
 ): Modifier = if (onLongClick == null) {
-    Modifier.selectable(
+    selectable(
         selected = selected,
         enabled = enabled,
         interactionSource = interactionSource,
@@ -237,7 +237,7 @@ private fun filterChipClickModifier(
         onClick = onClick,
     )
 } else {
-    Modifier
+    this
         .combinedClickable(
             enabled = enabled,
             interactionSource = interactionSource,
@@ -249,7 +249,7 @@ private fun filterChipClickModifier(
         .semantics { this.selected = selected }
 }
 
-private fun filterChipRimModifier(
+private fun Modifier.filterChipRimModifier(
     colors: RavenExtendedColors,
     enabled: Boolean,
     selected: Boolean,
@@ -257,21 +257,21 @@ private fun filterChipRimModifier(
     reduceTransparency: Boolean,
     borderColor: Color,
 ): Modifier = when {
-    selected && !usesSharedHighlight && !reduceTransparency -> Modifier.border(
+    selected && !usesSharedHighlight && !reduceTransparency -> border(
         width = 0.5.dp,
         brush = Brush.verticalGradient(
             colors = listOf(Color.White.copy(alpha = 0.45f), Color.Transparent),
         ),
         shape = RavenShapes.PillShape,
     )
-    !selected && enabled && !reduceTransparency -> Modifier.border(
+    !selected && enabled && !reduceTransparency -> border(
         width = 0.5.dp,
         brush = Brush.verticalGradient(
             colors = listOf(colors.lightRimTop, colors.hairline),
         ),
         shape = RavenShapes.PillShape,
     )
-    else -> Modifier.border(0.5.dp, borderColor, RavenShapes.PillShape)
+    else -> border(0.5.dp, borderColor, RavenShapes.PillShape)
 }
 
 /**

@@ -12,12 +12,14 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
+import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.repository.HistoryRepository
@@ -50,9 +52,9 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     private val launcherAppearance: LauncherAppearance by inject()
     internal val audioPlaybackController: AudioPlaybackController by inject()
 
-    private val pendingStateStorage by lazy { PendingHostStateStorage(cacheDir) }
+    private val dispatchers: AppDispatchers by inject()
 
-    internal val requests = MainLaunchRequests()
+    internal val requests by viewModels<MainLaunchRequests>()
     internal val hostNotices = MutableSharedFlow<HostNotice>(extraBufferCapacity = 8)
     private val readerWindow by lazy { MainReaderWindow(window) }
     internal val biometrics by lazy { MainBiometricUnlock(this, launcherAppearance, appLockCoordinator) }
@@ -76,16 +78,16 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.STANDARD_UI)
         (application as RavenApplication).observeFirstFrame(window.decorView)
         systemActions.pendingInstallApk = savedInstanceState?.getString(STATE_INSTALL_APK)?.let(::File)
-        requests.pendingLauncherShortcut = savedInstanceState?.getString(STATE_LAUNCHER_SHORTCUT)?.let { name ->
-            LauncherShortcut.entries.find { it.name == name }
-        }
-        if (savedInstanceState?.getBoolean(STATE_OPEN_UPDATE_INBOX) == true) {
-            requests.pendingNavigationRoute = RavenRoute.GlobalInbox
-        }
-        pendingStateStorage.read(savedInstanceState)?.let { pending ->
-            requests.pendingNavigationRoute = pending.route ?: requests.pendingNavigationRoute
-            requests.pendingOpenActiveAudioWork = pending.openActiveAudio
-            requests.pendingSharedLink = pending.sharedText?.let(siteRegistry::sharedLinkPrompt)
+        if (requests.startPersistence(PendingHostStateStorage(cacheDir), savedInstanceState, siteRegistry, dispatchers.io)) {
+            requests.pendingLauncherShortcut = savedInstanceState?.getString(STATE_LAUNCHER_SHORTCUT)?.let { name ->
+                LauncherShortcut.entries.find { it.name == name }
+            }
+            if (savedInstanceState?.getBoolean(STATE_OPEN_UPDATE_INBOX) == true &&
+                PendingHostStateStorage.copySavedState(savedInstanceState) == null
+            ) {
+                requests.pendingNavigationRoute = RavenRoute.GlobalInbox
+            }
+            requests.handleIncomingIntent(intent, siteRegistry, savedInstanceState)
         }
         DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
         lifecycle.addObserver(
@@ -95,7 +97,6 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         )
 
         if (savedInstanceState == null) {
-            requests.handleIncomingIntent(intent, siteRegistry)
             requestNotificationPermissionIfNeeded()
         }
 
@@ -108,8 +109,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         outState.putString(STATE_INSTALL_APK, systemActions.pendingInstallApk?.absolutePath)
         outState.putString(STATE_LAUNCHER_SHORTCUT, requests.pendingLauncherShortcut?.name)
         outState.putBoolean(STATE_OPEN_UPDATE_INBOX, requests.pendingNavigationRoute == RavenRoute.GlobalInbox)
-        val pending = PendingHostState(requests.pendingNavigationRoute, requests.pendingSharedLink?.rawText, requests.pendingOpenActiveAudioWork)
-        pendingStateStorage.write(outState, pending)
+        requests.savePreparedState(outState)
         super.onSaveInstanceState(outState)
     }
 
@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     }
 
     override fun onDestroy() {
-        if (isFinishing) pendingStateStorage.discard()
+        if (isFinishing) requests.finishPersistence()
         super.onDestroy()
     }
 

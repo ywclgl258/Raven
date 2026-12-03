@@ -25,16 +25,11 @@ Required release facts (all fail-closed):
 If any of ``apksigner`` / ``aapt2`` (and their Java runtime) is unavailable, publishing aborts with
 an explicit message — there is no cryptographic fallback path here.
 
-Publication ordering (why clients never see a dangling manifest):
-
-    lock -> stage asset -> fsync asset -> rename asset -> rename manifest -> history ledger -> prune
-
-The manifest is the single pointer clients read, so it is replaced *last*. Dying at any earlier
-step leaves the previously published manifest and its asset untouched; the orphan asset is inert
-and is pruned by the next successful run. History is recorded only after the manifest swap, so a
-failed publication can never consume the keep-previous budget and evict the live manifest's asset.
-Previous assets are retained for a grace window so a client that already fetched an older manifest
-can still download.
+Publication stages a private APK snapshot before SDK verification. Both public downloads use
+those verified bytes. A website release installs both versioned files, replaces the website
+index atomically, and replaces the updater's ``latest`` pointer last. A durable pending marker
+allows the same release to finish after interruption without changing either immutable APK URL.
+Previous updater assets remain available for the configured grace window.
 
 Republishing the same version with different bytes is refused: assets are served with
 ``Cache-Control: immutable``, so a silently swapped payload would never reach clients that already
@@ -45,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import errno
 import hashlib
 import json
 import os
@@ -54,13 +50,16 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
-import uuid
 import zipfile
 
 MIRROR_RELEASE_ID_BASE = 9_000_000
 DEFAULT_PACKAGE_NAME = "com.raven.app"
 SUPPORTED_MIN_SDK = 24
+MAX_VERSION_NUMBER = 2_147_483_647
+STABLE_VERSION_NAME = re.compile(r"(?:0|[1-9][0-9]{0,9})(?:\.(?:0|[1-9][0-9]{0,9})){2}")
+MAX_APK_BYTES = 512 * 1024 * 1024
 MAX_PROPERTIES_BYTES = 64 * 1024
 MAX_MANIFEST_BYTES = 512 * 1024
 MAX_RELEASE_NOTES_CHARS = 8_000
@@ -75,7 +74,7 @@ BUILD_TOOLS_ENV_VARS = ("ANDROID_BUILD_TOOLS", "ANDROID_HOME", "ANDROID_SDK_ROOT
 
 
 class PublishError(Exception):
-    """A refused publish. Nothing under the web root has been modified."""
+    """The requested release cannot proceed safely."""
 
 
 class SignatureError(PublishError):
@@ -111,8 +110,37 @@ def release_properties(path: Path) -> dict[str, str]:
             continue
         key, separator, value = line.partition("=")
         if separator:
-            values[key.strip()] = value.strip()
+            key = key.strip()
+            if key in values:
+                raise PublishError(f"release.properties 包含重复字段：{key}")
+            values[key] = value.strip()
     return values
+
+
+def _release_version(properties: dict[str, str]) -> tuple[str, int]:
+    name = properties.get("versionName", "")
+    if not STABLE_VERSION_NAME.fullmatch(name) or max(map(int, name.split("."))) > MAX_VERSION_NUMBER:
+        raise PublishError("release.properties versionName 必须是 major.minor.patch 格式的正式版本号")
+    code = properties.get("versionCode", "")
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", code) or int(code) > MAX_VERSION_NUMBER:
+        raise PublishError("release.properties versionCode 必须是 1 到 2147483647 的十进制整数")
+    return name, int(code)
+
+def _snapshot_apk(apk: Path, snapshot: Path) -> None:
+    """Copy the APK into the locked snapshot, refusing any size change mid-copy."""
+    with apk.open("rb") as source, snapshot.open("xb") as target:
+        remaining = os.fstat(source.fileno()).st_size
+        if not 0 < remaining <= MAX_APK_BYTES:
+            raise PublishError(f"APK 大小须介于 1 和 {MAX_APK_BYTES} 字节之间")
+        while chunk := source.read(CHUNK_SIZE):
+            remaining -= len(chunk)
+            if remaining < 0:
+                raise PublishError("暂存过程中 APK 大小发生变化")
+            target.write(chunk)
+        if remaining:
+            raise PublishError("暂存过程中 APK 大小发生变化")
+        target.flush()
+        os.fsync(target.fileno())
 
 
 def _fsync_dir(path: Path) -> None:
@@ -142,17 +170,15 @@ def _ensure_regular_file(path: Path, *, what: str) -> None:
 def atomic_write_text(path: Path, text: str, *, mode: int = 0o644) -> None:
     _ensure_regular_file(path, what="目标文件")
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
-    try:
-        with temporary.open("w", encoding="utf-8", newline="\n") as output:
-            output.write(text)
+    with tempfile.TemporaryDirectory(prefix=f".{path.name}.", dir=path.parent) as work:
+        temporary = Path(work) / path.name
+        with temporary.open("xb") as output:
+            output.write(text.encode("utf-8"))
             output.flush()
             os.fsync(output.fileno())
         os.chmod(temporary, mode)
         os.replace(temporary, path)
         _fsync_dir(path.parent)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def atomic_json(path: Path, value: object, *, mode: int = 0o644) -> None:
@@ -516,29 +542,45 @@ def _sha256_file(path: Path) -> str:
 # ---------------------------------------------------------------------------------------------
 
 
-def _stage_asset(apk: Path, assets_dir: Path, release_id: int, expected_sha256: str) -> int:
-    """Copy the APK in and fsync it before any manifest can reference it."""
-    asset_path = assets_dir / str(release_id)
-    temporary = assets_dir / f".{release_id}.{uuid.uuid4().hex}.part"
-    digest = hashlib.sha256()
-    size = 0
-    try:
-        with apk.open("rb") as source, temporary.open("wb") as target:
+def _asset_exists(path: Path, identity: ApkIdentity) -> bool:
+    _ensure_regular_file(path, what="待发布资产")
+    if not path.is_file():
+        return False
+    if path.stat().st_size != identity.size or _sha256_file(path) != identity.sha256:
+        raise PublishError(f"资产 {path.name} 已存在且内容不同，禁止原地替换同一版本，请递增版本号")
+    return True
+
+
+def _stage_asset(apk: Path, asset_path: Path, expected_sha256: str, *, link_snapshot: bool = False) -> None:
+    """Publish complete, verified bytes before any public page can reference them."""
+    asset_path.parent.mkdir(parents=True, exist_ok=True)
+    if link_snapshot:
+        # Use the verified inode for the update channel when staging shares its filesystem.
+        # The website has a separate inode so its file cannot change the update asset.
+        os.chmod(apk, 0o644)
+        try:
+            os.link(apk, asset_path)
+        except OSError as error:
+            if error.errno != errno.EXDEV:
+                raise
+        else:
+            _fsync_dir(asset_path.parent)
+            return
+
+    with tempfile.TemporaryDirectory(prefix=f".{asset_path.name}.", dir=asset_path.parent) as work:
+        temporary = Path(work) / asset_path.name
+        digest = hashlib.sha256()
+        with temporary.open("xb") as target, apk.open("rb") as source:
             while chunk := source.read(CHUNK_SIZE):
                 target.write(chunk)
                 digest.update(chunk)
-                size += len(chunk)
             target.flush()
             os.fsync(target.fileno())
+        if digest.hexdigest() != expected_sha256:
+            raise PublishError("发布过程中安装包内容发生变化，已中止")
         os.chmod(temporary, 0o644)
-        actual = digest.hexdigest()
-        if actual.lower() != expected_sha256.lower():
-            raise PublishError("发布过程中安装包内容发生变化，已中止（未改动任何线上文件）")
         os.replace(temporary, asset_path)
-        _fsync_dir(assets_dir)
-    finally:
-        temporary.unlink(missing_ok=True)
-    return size
+        _fsync_dir(asset_path.parent)
 
 
 def _load_history(state_dir: Path) -> list[dict]:
@@ -660,28 +702,23 @@ def publish(
         raise PublishError(f"base_url 必须是 http(s) URL：{args.base_url}")
 
     properties = release_properties(args.release_properties)
-    version_name = properties.get("versionName", "").strip()
-    try:
-        version_code = int(properties.get("versionCode", "0"))
-    except ValueError as error:
-        raise PublishError(f"release.properties versionCode 不是整数：{error}") from error
-    pinned_cert = properties.get("releaseCertificate", "").strip().replace(":", "").upper()
-    if not version_name or version_code <= 0:
-        raise PublishError("release.properties 必须包含正整数 versionCode 与非空 versionName")
+    version_name, version_code = _release_version(properties)
+    pinned_cert = properties.get("releaseCertificate", "").replace(":", "").upper()
     if not re.fullmatch(r"[0-9A-F]{64}", pinned_cert):
         raise PublishError("release.properties releaseCertificate 必须是 64 位十六进制 SHA-256")
 
-    # Authoritative APK validation — still nothing written under the web root.
-    identity = apk_checker(
-        apk,
-        expected_package=getattr(args, "expected_package", DEFAULT_PACKAGE_NAME),
-        expected_version_code=version_code,
-        expected_version_name=version_name,
-        expected_cert_sha256=pinned_cert,
-        toolchain=toolchain,
-        apksigner=getattr(args, "apksigner", None),
-        aapt2=getattr(args, "aapt2", None),
-    )
+    expected_sha256 = getattr(args, "expected_sha256", None)
+    if expected_sha256 is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", expected_sha256):
+        raise PublishError("expected-sha256 必须是 64 位十六进制 SHA-256")
+
+    site_root = getattr(args, "site_root", None)
+    site_page = getattr(args, "site_page", None)
+    if (site_root is None) != (site_page is None):
+        raise PublishError("site-root 与 site-page 必须一起提供")
+    site_index = site_root.resolve() / "index.html" if site_root is not None else None
+    site_html = site_page.read_text(encoding="utf-8") if site_page is not None else None
+    if site_html is not None and not site_html.strip():
+        raise PublishError("待发布官网页面为空")
 
     release_id = MIRROR_RELEASE_ID_BASE + version_code
     base_url = args.base_url.rstrip("/")
@@ -695,11 +732,41 @@ def publish(
     keep_previous = max(1, int(getattr(args, "keep_previous", DEFAULT_KEEP_PREVIOUS)))
     writer = write_manifest or atomic_json
 
-    safe_version = re.sub(r"[^0-9A-Za-z._-]+", "-", version_name)
-    file_name = f"Raven-{safe_version}-universal-release.apk"
+    file_name = f"Raven-{version_name}-universal-release.apk"
     notes = (args.release_notes or "").strip()[:MAX_RELEASE_NOTES_CHARS]
+    asset_path = assets_dir / str(release_id)
+    site_asset = (
+        site_index.parent / "download" / f"Raven-v{version_name}-release.apk" if site_index is not None else None
+    )
+    pending_path = state_dir / "pending-site-release.json"
+    history_path = state_dir / "publish-history.json"
 
-    with PublishLock(state_dir / "publish.lock"):
+    with PublishLock(state_dir / "publish.lock"), tempfile.TemporaryDirectory(dir=state_dir, prefix=".apk-") as work:
+        snapshot = Path(work) / "release.apk"
+        _snapshot_apk(apk, snapshot)
+        identity = apk_checker(
+            snapshot,
+            expected_package=getattr(args, "expected_package", DEFAULT_PACKAGE_NAME),
+            expected_version_code=version_code,
+            expected_version_name=version_name,
+            expected_cert_sha256=pinned_cert,
+            toolchain=toolchain,
+            apksigner=getattr(args, "apksigner", None),
+            aapt2=getattr(args, "aapt2", None),
+        )
+        if expected_sha256 is not None and identity.sha256 != expected_sha256.lower():
+            raise PublishError("VPS 安装包 SHA-256 与本地验签安装包不一致")
+
+        site_release = (
+            {"id": release_id, "versionName": version_name, "sha256": identity.sha256, "index": str(site_index)}
+            if site_index is not None else None
+        )
+        pending_release = load_published_manifest(pending_path)
+        if pending_release is not None and pending_release != site_release:
+            raise PublishError(
+                f"官网发布 v{pending_release.get('versionName')} 尚未完成，请使用原安装包和官网目录重试"
+            )
+
         previous = load_published_manifest(manifest_path)
         previous_tag = ""
         previous_code = None
@@ -738,48 +805,56 @@ def publish(
                     "与已发布版本同名会让客户端无法区分，请同步递增 versionName"
                 )
 
-        assets_dir.mkdir(parents=True, exist_ok=True)
-        os.chmod(assets_dir, 0o755)
-        asset_path = assets_dir / str(release_id)
-        _ensure_regular_file(asset_path, what="待发布资产")
-
-        same_version = bool(previous_tag) and previous_tag == f"v{version_name}"
-        existing_sha = _sha256_file(asset_path) if asset_path.is_file() else None
-        if existing_sha is not None and existing_sha.lower() != identity.sha256.lower():
-            raise PublishError(
-                f"发布 id {release_id} 已存在且内容不同（{existing_sha} != {identity.sha256}）；"
-                "资产以 immutable 缓存分发，禁止原地替换同一版本，请递增 versionCode"
-            )
-        if same_version and existing_sha is None:
+        same_version = previous_tag == f"v{version_name}"
+        if same_version and not _asset_exists(asset_path, identity):
             raise PublishError(
                 f"已发布 v{version_name} 但缺少对应资产 id {release_id}，渠道状态不一致，拒绝静默补发"
             )
-        # Same version + same bytes: no asset rewrite, manifest only if metadata changed.
-        idempotent = same_version and existing_sha is not None
+        asset_exists = same_version or _asset_exists(asset_path, identity)
+        idempotent = same_version
+        site_asset_exists = site_asset is not None and _asset_exists(site_asset, identity)
+        if site_index is not None:
+            _ensure_regular_file(site_index, what="官网首页")
 
-        if idempotent:
-            size = asset_path.stat().st_size
-        else:
-            _stage_asset(apk, assets_dir, release_id, identity.sha256)
-            size = identity.size
+        history = _load_history(state_dir)
+        if previous_id is not None and not any(entry.get("id") == previous_id for entry in history):
+            # This release was already public. Record it before changing latest so a crash after
+            # the swap cannot lose it from the grace window on a retry with no older ledger.
+            history.insert(0, {
+                "id": previous_id,
+                "versionCode": previous_code,
+                "versionName": previous_tag.removeprefix("v"),
+                "sha256": None,
+                "publishedAt": 0,
+            })
+            atomic_json(history_path, {"entries": history[:MAX_HISTORY_ENTRIES]})
 
-        manifest = _manifest(
-            identity, release_id=release_id, file_name=file_name, base_url=base_url, notes=notes
-        )
-        if size != identity.size:
-            # Only possible in the idempotent branch if the file was truncated behind our back.
-            raise PublishError(f"资产文件大小 {size} 与发布声明 {identity.size} 不一致，拒绝发布")
+        if site_asset is not None and not site_asset_exists:
+            _stage_asset(snapshot, site_asset, identity.sha256)
+        if not asset_exists:
+            assets_dir.mkdir(parents=True, exist_ok=True)
+            os.chmod(assets_dir, 0o755)
+            _stage_asset(snapshot, asset_path, identity.sha256, link_snapshot=True)
 
-        # Record history only after the manifest swap succeeds. A failed publish therefore leaves
-        # no history entry to consume the keep-previous budget, and the asset referenced by the
-        # still-live manifest is retained explicitly below even if history is missing or stale.
+        if site_index is not None and site_html is not None:
+            if pending_release is None:
+                atomic_json(pending_path, site_release, mode=0o600)
+            # Avoid changing a complete page on a retry after an interrupted manifest swap.
+            if not site_index.is_file() or site_index.read_bytes() != site_html.encode("utf-8"):
+                atomic_write_text(site_index, site_html)
+
+        manifest = _manifest(identity, release_id=release_id, file_name=file_name, base_url=base_url, notes=notes)
+        # Only finalized releases enter the retention ledger. The update pointer changes after
+        # both APKs and the website are ready. An interrupted joint release can resume under the lock.
+        if manifest_path.is_symlink():
+            raise PublishError(f"已发布清单是符号链接，拒绝发布：{manifest_path}")
         previous_manifest_text = manifest_path.read_text(encoding="utf-8") if manifest_path.is_file() else None
         new_manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
         if previous_manifest_text != new_manifest_text:
             # The manifest is the only pointer clients follow: replace it last, atomically.
             writer(manifest_path, manifest)
 
-        history = [entry for entry in _load_history(state_dir) if entry.get("id") != release_id]
+        history = [entry for entry in history if entry.get("id") != release_id]
         history.insert(0, {
             "id": release_id,
             "versionCode": version_code,
@@ -787,16 +862,8 @@ def publish(
             "sha256": identity.sha256.lower(),
             "publishedAt": int(time.time()),
         })
-        if previous_id is not None and previous_id != release_id:
-            history.append({
-                "id": previous_id,
-                "versionCode": previous_code,
-                "versionName": previous_tag.removeprefix("v") or None,
-                "sha256": None,
-                "publishedAt": 0,
-            })
         history = _dedupe_history(history)[:MAX_HISTORY_ENTRIES]
-        atomic_json(state_dir / "publish-history.json", {"entries": history})
+        atomic_json(history_path, {"entries": history})
 
         keep_ids = _retention_ids(
             history,
@@ -805,6 +872,9 @@ def publish(
             always_keep=(previous_id,),
         )
         removed = _prune_assets(assets_dir, keep_ids)
+        if site_release is not None:
+            pending_path.unlink()
+            _fsync_dir(state_dir)
 
     return {
         "versionName": version_name,
@@ -813,7 +883,7 @@ def publish(
         "minSdkVersion": identity.min_sdk,
         "signatureSchemes": list(identity.schemes),
         "certSha256": identity.cert_sha256,
-        "size": size,
+        "size": identity.size,
         "sha256": identity.sha256.lower(),
         "idempotent": idempotent,
         "metadata": f"{base_url}/latest",
@@ -831,6 +901,9 @@ def main() -> None:
     parser.add_argument("--web-root", type=Path, default=Path("/var/www/raven-update/public"))
     parser.add_argument("--base-url", default="https://ywclgl258.us.ci:8443/raven/releases")
     parser.add_argument("--release-notes", default="Raven 正式版更新。")
+    parser.add_argument("--expected-sha256", help="SHA-256 of the locally verified APK")
+    parser.add_argument("--site-root", type=Path, help="Public website root for a joint release")
+    parser.add_argument("--site-page", type=Path, help="Validated website index for a joint release")
     parser.add_argument("--expected-package", default=DEFAULT_PACKAGE_NAME)
     parser.add_argument("--state-dir", type=Path, default=None)
     parser.add_argument("--keep-previous", type=int, default=DEFAULT_KEEP_PREVIOUS)

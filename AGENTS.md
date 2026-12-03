@@ -110,7 +110,7 @@ apksigner verify --verbose --print-certs --min-sdk-version 23 --max-sdk-version 
   ```powershell
   .\deploy\release-to-vps.ps1 -Build -Notes "本次更新说明"
   ```
-  脚本会依次校验 APK 包名/版本/v1+v2+v3 签名与证书指纹、上传 APK 与 `release.properties`、运行 VPS `publish.py`、复制官网 APK 镜像、上传官网页面，并回读 `latest` 与官网校验版本。
+  脚本在本地校验 APK 包名、版本、签名与证书指纹。VPS 使用同一份已校验的 APK 更新两个下载入口，替换官网页面后提交 `latest`，并回读官网与清单核对版本。
 - 只上传已构建 APK、跳过 Gradle 构建时：
   ```powershell
   .\deploy\release-to-vps.ps1 -Apk .\app\build\outputs\apk\release\app-release.apk -Notes "本次更新说明"
@@ -130,5 +130,5 @@ apksigner verify --verbose --print-certs --min-sdk-version 23 --max-sdk-version 
 - 新开发者接手、环境红线与日常开发命令：[docs/ONBOARDING.md](docs/ONBOARDING.md)
 - 19 模块系统架构与工程契约：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - 设计系统与 UI 架构手册：[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)
-- 24 站插件架构与新站接入：[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)
+- 34 站插件架构与新站接入：[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)
 - 数据、媒体内核、加密备份与更新器：[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)

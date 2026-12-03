@@ -53,6 +53,18 @@ class JavMenuSitePluginTest {
     }
 
     @Test
+    fun searchDistinguishesAnExplicitEmptyResultFromChangedMarkup() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = JavMenuSitePlugin(http)
+        http.onGet("$ORIGIN/search?wd=missing", body = "<main class='page-content'><p>No results found.</p></main>")
+        http.onGet("$ORIGIN/search?wd=changed", body = "<main class='page-content'><article>Changed card</article></main>")
+
+        assertFalse(plugin.search(FeedRequest(SiteId.JAVMENU, query = "missing")).hasMore)
+        val result = suspendRunCatching { plugin.search(FeedRequest(SiteId.JAVMENU, query = "changed")) }
+        assertTrue(result.exceptionOrNull() is SiteException.ParseError)
+    }
+
+    @Test
     fun detailUsesThePublicMainPlayerHlsAndScopesVerificationToTheSite() = runTest {
         val http = FakeHttpClientAdapter()
         http.onGet(DETAIL, finalUrl = "$ORIGIN/zh/DEMO-123", body = detail(PLAYLIST))

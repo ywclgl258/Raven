@@ -226,7 +226,6 @@ class PlayerViewModel internal constructor(
         subtitles.cancel()
         mediaLoader.dispose()
         playback.release()
-        super.onCleared()
     }
 
     companion object {

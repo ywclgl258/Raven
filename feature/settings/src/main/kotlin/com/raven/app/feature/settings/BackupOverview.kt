@@ -87,7 +87,7 @@ internal fun LazyListScope.backupOverview(
 internal fun BackupTopBar(navigator: SettingsNavigator, colors: RavenExtendedColors) {
     RavenTopBar(
         title = "加密备份与恢复",
-        subtitle = "RVNBK01 原生 · 兼容 R34VBK01 导入",
+        subtitle = "RVNBK02 原生 · 支持旧版 Raven 和 R34V 备份",
         navigationIcon = {
             RavenIconButton(
                 onClick = navigator::navigateBack,

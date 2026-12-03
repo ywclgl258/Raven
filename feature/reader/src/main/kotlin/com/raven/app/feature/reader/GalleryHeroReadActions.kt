@@ -80,7 +80,7 @@ internal fun RowScope.GalleryOfflineReadAction(
     uiState: GalleryDetailUiState,
     onOpenReader: (startPage: Int, offlineOnly: Boolean) -> Unit,
 ) {
-    if (uiState.isLocal || !uiState.canOpenOffline) return
+    if (uiState.isLocal || uiState.offlineOnly || !uiState.canOpenOffline) return
     RavenSecondaryButton(
         text = "离线读",
         leadingIcon = RavenIcons.Outlined.OfflinePin,

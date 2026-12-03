@@ -7,6 +7,7 @@ import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.dao.DownloadItemDao
+import com.raven.app.core.database.dao.DownloadRetentionDao
 import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.dao.ImageFavoriteDao
 import com.raven.app.core.database.dao.PageBookmarkDao
@@ -87,6 +88,8 @@ class CleanupAndStorageFixesTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    private val unusedRetention = DownloadRetentionDao { _, _, _, _, _, _ -> error("Retention is disabled") }
+
     private fun testPreferences(): PreferencesRepository {
         val state = MutableStateFlow(emptyPreferences())
         val store = object : DataStore<Preferences> {
@@ -158,6 +161,25 @@ class CleanupAndStorageFixesTest {
         pinnedKeep = pinnedKeep,
     )
 
+    private fun progressFor(
+        item: DownloadItemEntity,
+        kind: MediaKind = MediaKind.SERIAL_COMIC,
+        seriesId: String? = null,
+    ) = ReadingProgressEntity(
+        siteId = item.siteId,
+        mediaId = item.mediaId,
+        url = item.url,
+        title = item.title,
+        coverUrl = "",
+        kind = kind,
+        currentPage = 10,
+        totalPages = 10,
+        scrollOffsetPx = 0,
+        updatedAt = item.updatedAt,
+        completed = true,
+        seriesId = seriesId,
+    )
+
     @Test
     fun cleanupPropagatesCancellationAndCountsFailedDeletesWithoutBlockingOtherItems() = runBlocking {
         val items = listOf("first", "second").map { comicDownload(it, it, 1L, "") }
@@ -165,12 +187,17 @@ class CleanupAndStorageFixesTest {
         val prefs = testPreferences().apply { setOfflineCleanup(OfflineAutoCleanupPolicy.WEEK) }
         var cancel = true
         val attempts = mutableListOf<String>()
-        val cleanup = OfflineAutoCleanup(dao, prefs, dummyCoordinator(), deleteAction = { id, _ ->
-            attempts += id
-            if (cancel) throw CancellationException("cancel cleanup")
-            if (id == items.first().id) throw IOException("unavailable")
-            dao.deleteById(id)
-        })
+        val cleanup = OfflineAutoCleanup(
+            dao, prefs, dummyCoordinator(),
+            readingProgressDao = InMemoryReadingProgressDao(),
+            retentionDao = unusedRetention,
+            deleteAction = { id, _ ->
+                attempts += id
+                if (cancel) throw CancellationException("cancel cleanup")
+                if (id == items.first().id) throw IOException("unavailable")
+                dao.deleteById(id)
+            },
+        )
         try {
             cleanup.run()
             throw AssertionError("Cleanup must propagate cancellation")
@@ -216,36 +243,7 @@ class CleanupAndStorageFixesTest {
                 ageCandidates = listOf(agedItem, agedPinned),
             )
             val readingDao = InMemoryReadingProgressDao(
-                listOf(
-                    ReadingProgressEntity(
-                        siteId = SiteId.JMCOMIC.value,
-                        mediaId = "s2:ch1",
-                        url = "https://example.test/s2/ch1",
-                        title = "ch1",
-                        coverUrl = "",
-                        kind = MediaKind.SERIAL_COMIC,
-                        currentPage = 10,
-                        totalPages = 10,
-                        scrollOffsetPx = 0,
-                        updatedAt = now - 1_000L,
-                        completed = true,
-                        seriesId = "s2",
-                    ),
-                    ReadingProgressEntity(
-                        siteId = SiteId.JMCOMIC.value,
-                        mediaId = "s2:ch2",
-                        url = "https://example.test/s2/ch2",
-                        title = "ch2",
-                        coverUrl = "",
-                        kind = MediaKind.SERIAL_COMIC,
-                        currentPage = 10,
-                        totalPages = 10,
-                        scrollOffsetPx = 0,
-                        updatedAt = now - 1_000L,
-                        completed = true,
-                        seriesId = "s2",
-                    ),
-                ),
+                listOf(progressFor(readCh, seriesId = "s2"), progressFor(readPinnedCh, seriesId = "s2")),
             )
 
             val deletedCalls = mutableListOf<Pair<String, String>>()
@@ -259,6 +257,13 @@ class CleanupAndStorageFixesTest {
                 clockMs = { now },
                 activeMediaKeys = readers::keys,
                 readingProgressDao = readingDao,
+                retentionDao = DownloadRetentionDao { siteId, seriesId, id, _, _, keepCount ->
+                    assertEquals(ch2Excess.siteId, siteId)
+                    assertEquals("s1", seriesId)
+                    assertEquals(ch2Excess.id, id)
+                    assertEquals(2, keepCount)
+                    true
+                },
                 deleteAction = { id, sourceRoot ->
                     deletedCalls += id to sourceRoot
                     dao.deleteById(id)
@@ -292,6 +297,55 @@ class CleanupAndStorageFixesTest {
             assertTrue(dao.getById(ch3Kept.id) != null)
             assertTrue(dao.getById(ch4Newest.id) != null)
         }
+
+    @Test
+    fun finishedChapterCleanupRequiresSerialEvidenceAndRechecksOnlyTheCandidate() = runBlocking {
+        val legacy = comicDownload("legacy", "opaque-chapter", 1, "/private")
+        val composite = comicDownload("composite", "series:ch2", 2, "/private")
+        val moved = comicDownload("moved", "chapter-3", 3, "/private")
+        val standalone = comicDownload("standalone", "namespace:book", 4, "/private")
+        val photo = comicDownload("photo", "photo", 5, "/private").copy(kind = DownloadKind.PHOTO)
+        val parent = comicDownload("parent", "series", 6, "/private")
+        val unknownSerial = comicDownload("unknown-serial", "unlinked", 7, "/private")
+        val unfinished = comicDownload("unfinished", "chapter-4", 8, "/private")
+        val dao = InMemoryDownloadDao(
+            listOf(legacy, composite, moved, standalone, photo, parent, unknownSerial, unfinished),
+            ageCandidates = emptyList(),
+        )
+        val reads = InMemoryReadingProgressDao(
+            listOf(
+                progressFor(legacy, MediaKind.COMIC, seriesId = "series"),
+                progressFor(composite),
+                progressFor(moved, seriesId = "series"),
+                progressFor(standalone, MediaKind.COMIC),
+                progressFor(photo, MediaKind.PHOTO, seriesId = "series"),
+                progressFor(parent, seriesId = parent.mediaId),
+                progressFor(unknownSerial),
+                progressFor(unfinished, seriesId = "series").copy(completed = false),
+            ),
+        )
+        val deleted = mutableListOf<String>()
+        val cleanup = OfflineAutoCleanup(
+            dao = dao,
+            preferences = testPreferences().apply { setAutoDeleteReadChapters(true) },
+            downloads = dummyCoordinator(),
+            readingProgressDao = reads,
+            retentionDao = unusedRetention,
+            deleteAction = { id, _ ->
+                deleted += id
+                dao.deleteById(id)
+                if (id == legacy.id) dao.upsert(moved.copy(localPath = "/migrated"))
+            },
+        )
+
+        assertEquals(listOf(legacy.id, composite.id, moved.id), cleanup.preview().map { it.id })
+        cleanup.run()
+
+        assertEquals(listOf(legacy.id, composite.id), deleted)
+        assertEquals("/migrated", dao.getById(moved.id)?.localPath)
+        assertEquals(2, dao.fullReads)
+        assertEquals(2, reads.fullReads)
+    }
 
     @Test
     fun `deleteLocalBookCompletely clears favorites, image favorites, page and time bookmarks, shelves, and history`() =
@@ -493,6 +547,9 @@ class CleanupAndStorageFixesTest {
         private val ageCandidates: List<DownloadItemEntity>,
     ) : DownloadItemDao {
         private val map = MutableStateFlow(initial.associateBy { it.id })
+        var fullReads = 0
+            private set
+
         override fun observeAll() = map.map { it.values.toList() }
         override fun observeByStatus(status: DownloadStatus) = map.map { it.values.filter { e -> e.status == status } }
         override fun observeByStatuses(statuses: List<DownloadStatus>) = map.map { it.values.filter { e -> e.status in statuses } }
@@ -502,9 +559,13 @@ class CleanupAndStorageFixesTest {
         override fun observeCompletedCount() = map.map { it.values.count { e -> e.status == DownloadStatus.COMPLETED } }
         override suspend fun getById(id: String) = map.value[id]
         override suspend fun getByMedia(siteId: String, mediaId: String) = map.value.values.filter { it.siteId == siteId && it.mediaId == mediaId }
-        override suspend fun getAll() = map.value.values.toList()
+        override suspend fun getAll(): List<DownloadItemEntity> {
+            fullReads++
+            return map.value.values.toList()
+        }
         override suspend fun autoCleanupCandidates(cutoff: Long, hiddenSites: List<String>, downloadId: String?): List<DownloadItemEntity> =
-            ageCandidates.filter { it.id in map.value && it.siteId !in hiddenSites && (downloadId == null || it.id == downloadId) }
+            ageCandidates.mapNotNull { map.value[it.id] }
+                .filter { it.siteId !in hiddenSites && (downloadId == null || it.id == downloadId) }
         override suspend fun upsert(entity: DownloadItemEntity) { map.value = map.value + (entity.id to entity) }
         override suspend fun upsertAll(entities: List<DownloadItemEntity>) { map.value = map.value + entities.associateBy { it.id } }
         override suspend fun updateStatus(id: String, status: DownloadStatus, errorCategory: DownloadErrorCategory?, errorMessage: String?, retryAtEpochMs: Long?, updatedAt: Long) = Unit
@@ -520,12 +581,18 @@ class CleanupAndStorageFixesTest {
 
     private class InMemoryReadingProgressDao(initial: List<ReadingProgressEntity> = emptyList()) : ReadingProgressDao {
         private val rows = MutableStateFlow(initial.associateBy { "${it.siteId}:${it.mediaId}" })
+        var fullReads = 0
+            private set
+
         override fun observeRecent(limit: Int) = rows.map { it.values.take(limit) }
         override fun observeAll() = rows.map { it.values.toList() }
         override fun observeBySite(siteId: String) = rows.map { it.values.filter { r -> r.siteId == siteId } }
         override fun observeOne(siteId: String, mediaId: String) = rows.map { it["$siteId:$mediaId"] }
         override suspend fun getOne(siteId: String, mediaId: String) = rows.value["$siteId:$mediaId"]
-        override suspend fun getAll() = rows.value.values.toList()
+        override suspend fun getAll(): List<ReadingProgressEntity> {
+            fullReads++
+            return rows.value.values.toList()
+        }
         override suspend fun upsert(entity: ReadingProgressEntity) { rows.value = rows.value + ("${entity.siteId}:${entity.mediaId}" to entity) }
         override suspend fun upsertAll(entities: List<ReadingProgressEntity>) { entities.forEach { upsert(it) } }
         override suspend fun delete(siteId: String, mediaId: String) { rows.value = rows.value - "$siteId:$mediaId" }

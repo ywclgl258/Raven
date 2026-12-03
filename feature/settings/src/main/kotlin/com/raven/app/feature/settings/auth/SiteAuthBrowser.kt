@@ -2,124 +2,168 @@ package com.raven.app.feature.settings.auth
 
 import android.annotation.SuppressLint
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.raven.app.core.common.log.RavenLog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /**
- * Official forum login requires JavaScript; ZERO native JS interfaces are exposed,
- * file/content access and third-party cookies are disabled, mixed content is blocked,
- * and every TLS error is rejected unconditionally.
+ * The official login and challenge pages require JavaScript. The browser confines frames and
+ * subresources to the configured HTTPS origins and rejects every TLS certificate error.
  */
 @SuppressLint("SetJavaScriptEnabled")
-internal fun SiteAuthSession.createSecureWebView(): WebView? = try {
-    if (verificationMode == VerificationMode.LOGIN &&
-        !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-    ) {
-        updatePhase(SiteAuthPhase.FORUM)
-        updateStatus(
-            "当前设备的 Android System WebView 版本过低（不支持安全脚本隔离）。请前往应用商店更新 Android System WebView，或点击「用浏览器打开」登录后返回使用「手动导入 Cookie」。",
-            isError = true,
-        )
-        return null
-    }
-    val web = WebView(activity).apply {
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.allowFileAccess = false
-        settings.allowContentAccess = false
-        @Suppress("DEPRECATION")
-        settings.allowFileAccessFromFileURLs = false
-        @Suppress("DEPRECATION")
-        settings.allowUniversalAccessFromFileURLs = false
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        settings.cacheMode = WebSettings.LOAD_NO_CACHE
-        settings.javaScriptCanOpenWindowsAutomatically = false
-        settings.setSupportMultipleWindows(false)
+internal fun SiteAuthSession.createSecureWebView(): WebView? {
+    if (!browserAvailable) return null
+    return try {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            if (!browserData.claim()) {
+                showBrowserUnavailable("已有站点正在验证，请返回原验证页面，或点击「用浏览器打开」。")
+                return null
+            }
+            val web = WebView(activity).also { browser = it }
+            cookieManager = browserData.attach(web).apply {
+                setAcceptCookie(true)
+                setAcceptThirdPartyCookies(web, false)
+            }
+            web.settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
+                @Suppress("DEPRECATION")
+                allowFileAccessFromFileURLs = false
+                @Suppress("DEPRECATION")
+                allowUniversalAccessFromFileURLs = false
+                @Suppress("DEPRECATION")
+                saveFormData = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                cacheMode = WebSettings.LOAD_NO_CACHE
+                javaScriptCanOpenWindowsAutomatically = false
+                setSupportMultipleWindows(false)
+            }
 
-        // Install before loading any page in LOGIN mode. Challenge mode keeps main-frame
-        // navigation locked via shouldInterceptRequest/shouldOverrideUrlLoading so Cloudflare's
-        // visual challenge form can submit cleanly within the site origin.
-        if (verificationMode == VerificationMode.LOGIN) {
-            val activePolicy = requireNotNull(policy)
-            WebViewCompat.addDocumentStartJavaScript(
-                this,
-                """
-                    (() => {
-                        if (window !== window.top) return;
-                        const install = () => {
-                            if (!document.head) return false;
-                            const policy = document.createElement('meta');
-                            policy.httpEquiv = 'Content-Security-Policy';
-                            policy.content = ${org.json.JSONObject.quote(activePolicy.formActionPolicy)};
-                            document.head.prepend(policy);
-                            return true;
-                        };
-                        if (!install()) {
-                            const observer = new MutationObserver(() => {
-                                if (install()) observer.disconnect();
-                            });
-                            observer.observe(document, {childList: true, subtree: true});
-                        }
-                    })();
-                """.trimIndent(),
-                setOf("*"),
-            )
-        }
-
-        webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                if (view != null && isCurrent(view)) {
-                    pageProgress = if (newProgress >= 100) 0 else newProgress.coerceIn(1, 99)
+            // Keep this call inside the positive AndroidX feature check for lint and older WebViews.
+            val policies = requireNotNull(policy?.documentPolicies ?: challengePolicy?.documentPolicies)
+            WebViewCompat.addDocumentStartJavaScript(web, documentPolicyScript(policies), policies.keys)
+            web.webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    if (view != null && isCurrent(view)) {
+                        pageProgress = if (newProgress >= 100) 0 else newProgress.coerceIn(1, 99)
+                    }
                 }
             }
+            web.webViewClient = navigationClient()
+            prepareBrowser(web)
+            web.takeIf { browser === it }
+        } else {
+            showBrowserUnavailable("当前设备的 Android System WebView 版本过低，请更新系统 WebView，或点击「用浏览器打开」。")
+            null
         }
-
-        webViewClient = navigationClient()
+    } catch (error: RuntimeException) {
+        RavenLog.w("SiteAuth", "Unable to initialize WebView (${error.javaClass.simpleName})")
+        browser?.let { releaseBrowser(it) }
+        browserData.reset()
+        showBrowserUnavailable("系统 WebView 不可用，请更新 Android System WebView，或点击「用浏览器打开」。")
+        null
     }
-
-    browser = web
-    cookieManager = CookieManager.getInstance().apply {
-        setAcceptCookie(true)
-        setAcceptThirdPartyCookies(web, false)
-    }
-    restoreOrStart(web)
-    web
-} catch (_: RuntimeException) {
-    browser?.let(::releaseBrowser)
-    val message = if (verificationMode == VerificationMode.CHALLENGE) {
-        updatePhase(SiteAuthPhase.TARGET_FAILED)
-        "系统 WebView 不可用，请更新 Android System WebView，或点击「用浏览器打开」。"
-    } else {
-        updatePhase(SiteAuthPhase.FORUM)
-        "系统 WebView 不可用，请更新 Android System WebView，或改用外部浏览器登录后手动导入 Cookie。"
-    }
-    updateStatus(message, isError = true)
-    null
 }
 
-internal fun SiteAuthSession.releaseBrowser(web: WebView) {
-    if (browser === web) {
-        browser = null
-        pendingLoadJob?.cancel()
-        pendingLoadJob = null
-        verificationJob?.cancel()
-        verificationJob = null
-        pageProgress = 0
-        if (phase == SiteAuthPhase.VERIFYING) {
-            updatePhase(SiteAuthPhase.TARGET_READY)
-            resumeVerification = true
+private fun documentPolicyScript(policies: Map<String, String>): String = """
+    (() => {
+        const csp = ${JSONObject(policies)}[location.origin];
+        if (!csp) return;
+        const install = () => {
+            if (!document.head) return false;
+            const policy = document.createElement('meta');
+            policy.httpEquiv = 'Content-Security-Policy';
+            policy.content = csp;
+            const referrer = document.createElement('meta');
+            referrer.name = 'referrer';
+            referrer.content = 'same-origin';
+            document.head.prepend(policy, referrer);
+            return true;
+        };
+        if (!install()) {
+            const observer = new MutationObserver(() => {
+                if (install()) observer.disconnect();
+            });
+            observer.observe(document, {childList: true, subtree: true});
         }
+    })();
+""".trimIndent()
+
+private fun SiteAuthSession.prepareBrowser(web: WebView) {
+    pendingLoadJob = activity.lifecycleScope.launch {
+        try {
+            browserData.prepare()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: RuntimeException) {
+            if (browser === web) {
+                releaseBrowser(web)
+                showBrowserUnavailable("无法清空临时 WebView 数据，请重新尝试，或点击「用浏览器打开」。")
+            }
+            return@launch
+        }
+        lockCoordinator.state.first { it.lockInitialized && !it.isLocked }
+        if (browser !== web || activity.isFinishing || activity.isDestroyed) return@launch
+        browserPrepared = true
+        restoreOrStart(web)
     }
-    runCatching {
-        web.stopLoading()
-        web.clearCache(true)
-        web.clearHistory()
-        web.clearFormData()
-        (web.parent as? ViewGroup)?.removeView(web)
-        web.destroy()
+}
+
+private fun SiteAuthSession.showBrowserUnavailable(message: String) {
+    browserAvailable = false
+    resumeVerification = false
+    val challenge = verificationMode == VerificationMode.CHALLENGE
+    updatePhase(if (challenge) SiteAuthPhase.TARGET_FAILED else SiteAuthPhase.FORUM)
+    val fallback = if (challenge) "" else "在浏览器登录后可返回并手动导入 Cookie。"
+    updateStatus(message + fallback, isError = true)
+}
+
+internal fun SiteAuthSession.onBrowserRendererGone(web: WebView) {
+    if (browser !== web) return
+    releaseBrowser(web, rendererGone = true)
+    browserData.reset()
+    showBrowserUnavailable("系统 WebView 已停止运行，请重新尝试，或点击「用浏览器打开」。")
+}
+
+internal fun SiteAuthSession.releaseBrowser(web: WebView, rendererGone: Boolean = false) {
+    if (browser !== web) return
+    browserPrepared = false
+    browser = null
+    cookieManager = null
+    pendingLoadJob?.cancel()
+    pendingLoadJob = null
+    verificationJob?.cancel()
+    verificationJob = null
+    pageProgress = 0
+    if (phase == SiteAuthPhase.VERIFYING) {
+        updatePhase(SiteAuthPhase.TARGET_READY)
+        resumeVerification = true
+    }
+    try {
+        if (!rendererGone) {
+            web.stopLoading()
+            web.clearCache(true)
+            web.clearHistory()
+            web.clearFormData()
+        }
+    } catch (error: RuntimeException) {
+        RavenLog.w("SiteAuth", "Unable to clear WebView (${error.javaClass.simpleName})")
+    } finally {
+        try {
+            (web.parent as? ViewGroup)?.removeView(web)
+            web.destroy()
+        } catch (error: RuntimeException) {
+            RavenLog.w("SiteAuth", "Unable to dispose WebView (${error.javaClass.simpleName})")
+        }
     }
 }

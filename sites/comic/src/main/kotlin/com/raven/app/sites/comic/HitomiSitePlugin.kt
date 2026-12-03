@@ -68,7 +68,7 @@ class HitomiSitePlugin(
         clockMs = clockMs,
     )
     private val detailCache = LruCache<String, JsonObject>(maxEntries = 32, clockMs = clockMs)
-    private val searchCache = LruCache<String, List<Int>>(
+    private val searchCache = LruCache<String, HitomiSearchPage>(
         maxEntries = 8,
         ttlMs = SEARCH_CACHE_TTL_MS,
         clockMs = clockMs,
@@ -287,6 +287,7 @@ class HitomiSitePlugin(
 
         val pageIds: List<Int>
         val totalPages: Int?
+        var totalCount: Int? = null
         var nextCursor: String? = null
         var hasMore: Boolean
 
@@ -332,10 +333,10 @@ class HitomiSitePlugin(
                 hasMore = request.page < computedTotalPages && pageIds.isNotEmpty()
             }
         } else {
-            val allIds = executeSearch(query, terms, popular, request.language, oldest, popularPeriod)
-            val start = (request.page - 1) * PAGE_SIZE
-            pageIds = if (start < allIds.size) allIds.subList(start, minOf(start + PAGE_SIZE, allIds.size)) else emptyList()
-            val computedTotalPages = ((allIds.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
+            val result = executeSearch(query, terms, request, popular, oldest, popularPeriod)
+            pageIds = result.ids
+            totalCount = result.totalCount
+            val computedTotalPages = ((result.totalCount + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
             totalPages = computedTotalPages
             hasMore = request.page < computedTotalPages && pageIds.isNotEmpty()
         }
@@ -361,6 +362,7 @@ class HitomiSitePlugin(
             nextPage = if (hasMore) request.page + 1 else null,
             nextCursor = nextCursor,
             hasMore = hasMore,
+            totalCount = totalCount,
             totalPages = totalPages,
             title = feedHeading(request),
         )
@@ -400,13 +402,61 @@ class HitomiSitePlugin(
     private suspend fun executeSearch(
         query: String,
         terms: List<SearchTerm>,
+        request: FeedRequest,
+        popular: Boolean,
+        oldest: Boolean,
+        popularPeriod: String,
+    ): HitomiSearchPage {
+        val offset = (request.page - 1) * PAGE_SIZE
+        val cacheKey = "$query|$popular|$popularPeriod|$oldest|${request.language.name}"
+        if (terms.isNotEmpty() && terms.all { it.excluded }) {
+            return searchCache.getOrPutSuspend("$cacheKey|${request.page}") {
+                executeExclusionSearch(terms, request.language, offset, popular, oldest, popularPeriod)
+            }
+        }
+
+        val allIds = executeSearchIds(cacheKey, terms, popular, request.language, oldest, popularPeriod)
+        val ids = if (offset < allIds.size) allIds.subList(offset, minOf(offset + PAGE_SIZE, allIds.size)) else emptyList()
+        return HitomiSearchPage(ids, allIds.size)
+    }
+
+    private suspend fun executeExclusionSearch(
+        terms: List<SearchTerm>,
+        language: ComicLanguage,
+        offset: Int,
+        popular: Boolean,
+        oldest: Boolean,
+        popularPeriod: String,
+    ): HitomiSearchPage {
+        val excluded = HashSet<Int>()
+        for (term in terms) {
+            currentCoroutineContext().ensureActive()
+            excluded.addAll(searchTermIds(term))
+        }
+
+        val languageIndexes = language.languageKeys().map { lang ->
+            val bytes = fetchBinary(nozomiUrl("language:$lang", popular = false), allowMissing = true).bytes
+            HitomiProtocol.sortedNozomiIds(bytes)
+        }
+        if (languageIndexes.isNotEmpty() && languageIndexes.all { it.isEmpty() }) return HitomiSearchPage(emptyList())
+
+        val orderedIndex = if (popular || languageIndexes.isEmpty()) {
+            fetchBinary(HitomiProtocol.nozomiUrl("", popular, popularPeriod)).bytes
+        } else {
+            null
+        }
+        return pageHitomiExclusions(orderedIndex, languageIndexes, excluded, offset, PAGE_SIZE, oldest)
+    }
+
+    private suspend fun executeSearchIds(
+        cacheKey: String,
+        terms: List<SearchTerm>,
         popular: Boolean,
         language: ComicLanguage,
         oldest: Boolean,
         popularPeriod: String,
     ): List<Int> {
-        val cacheKey = "$query|$popular|$popularPeriod|$oldest|${language.name}"
-        searchCache.get(cacheKey)?.let { return it }
+        searchCache.get(cacheKey)?.let { return it.ids }
 
         var included: Set<Int>? = null
         val excluded = HashSet<Int>()
@@ -414,11 +464,7 @@ class HitomiSitePlugin(
         // Evaluate positive terms first to short-circuit empty intersections early
         for (term in terms.sortedBy { it.excluded }) {
             currentCoroutineContext().ensureActive()
-            val ids = if (term.value.contains(':')) {
-                decodeNozomiIds(fetchBinary(nozomiUrl(term.value, popular = false), allowMissing = true).bytes)
-            } else {
-                lookupWordInBTree(term.value)
-            }
+            val ids = searchTermIds(term)
             if (term.excluded) {
                 excluded.addAll(ids)
             } else {
@@ -445,7 +491,6 @@ class HitomiSitePlugin(
 
         val candidates = included
         val finalIds = if (popular || candidates == null) {
-            // Hitomi starts a negative-only query from the global Nozomi index.
             val bytes = fetchBinary(HitomiProtocol.nozomiUrl("", popular, popularPeriod)).bytes
             val matches = HitomiProtocol.orderedMatches(bytes, candidates, excluded)
             if (oldest) matches.asReversed() else matches
@@ -455,9 +500,15 @@ class HitomiSitePlugin(
             matches
         }
         if (finalIds.size <= MAX_CACHED_SEARCH_RESULTS) {
-            searchCache.put(cacheKey, finalIds)
+            searchCache.put(cacheKey, HitomiSearchPage(finalIds))
         }
         return finalIds
+    }
+
+    private suspend fun searchTermIds(term: SearchTerm): List<Int> = if (term.value.contains(':')) {
+        decodeNozomiIds(fetchBinary(nozomiUrl(term.value, popular = false), allowMissing = true).bytes)
+    } else {
+        lookupWordInBTree(term.value)
     }
 
     internal suspend fun lookupWordInBTree(term: String): List<Int> {

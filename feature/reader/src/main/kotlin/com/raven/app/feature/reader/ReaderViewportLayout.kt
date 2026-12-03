@@ -37,8 +37,10 @@ internal fun ReaderViewportLayout(
 ) {
     val colors = LocalRavenColors.current
     BoxWithConstraints(
-        modifier = (scrollTouch?.observe(modifier, { viewModel.uiState.value.resumeStripScrollAfterTouch }) {
-            viewModel.setSmoothStripScroll(false)
+        modifier = (scrollTouch?.run {
+            modifier.observeTouches({ viewModel.uiState.value.resumeStripScrollAfterTouch }) {
+                viewModel.setSmoothStripScroll(false)
+            }
         } ?: modifier)
             .fillMaxSize()
             .background(colors.canvas)

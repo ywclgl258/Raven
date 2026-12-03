@@ -36,7 +36,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.androidx.room.testing)
-    testImplementation("org.xerial:sqlite-jdbc:3.41.2.2")
+    testImplementation(libs.sqlite.jdbc)
 
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.room.testing)

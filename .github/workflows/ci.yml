@@ -35,11 +35,12 @@ jobs:
     outputs:
       r8_sensitive: ${{ steps.detect.outputs.r8_sensitive }}
       db_or_smoke: ${{ steps.detect.outputs.db_or_smoke }}
+      screenshot_sensitive: ${{ steps.detect.outputs.screenshot_sensitive }}
 
     steps:
       - name: Checkout
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           fetch-depth: 0
 
@@ -58,11 +59,12 @@ jobs:
           emit_outputs() {
             echo "r8_sensitive=$1" | tee -a "$GITHUB_OUTPUT"
             echo "db_or_smoke=$2" | tee -a "$GITHUB_OUTPUT"
+            echo "screenshot_sensitive=$3" >> "$GITHUB_OUTPUT"
           }
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "workflow_dispatch detected; heavy jobs are controlled by dispatch inputs."
-            emit_outputs "false" "false"
+            emit_outputs "false" "false" "false"
             exit 0
           fi
 
@@ -99,13 +101,14 @@ jobs:
           fi
 
           if [ "$FALLBACK" = "true" ]; then
-            echo "Diff unavailable (force-push, initial branch push, or fallback); enabling both gates safely."
-            emit_outputs "true" "true"
+            echo "Diff unavailable, enabling all verification gates."
+            emit_outputs "true" "true" "true"
             exit 0
           fi
 
           r8_sensitive="false"
           db_or_smoke="false"
+          screenshot_sensitive="false"
 
           while IFS= read -r file; do
             if [ -z "$file" ]; then
@@ -117,13 +120,18 @@ jobs:
                 ;;
             esac
             case "$file" in
-              core/database/*|core/media/*|app/src/androidTest/*|app/src/main/AndroidManifest.xml|release.properties)
+              core/database/*|core/media/*|core/designsystem/src/*|app/src/*|feature/*/src/*|release.properties)
                 db_or_smoke="true"
+                ;;
+            esac
+            case "$file" in
+              app/src/*|core/designsystem/*|feature/*|build-logic/*|gradle/libs.versions.toml|settings.gradle.kts|.github/workflows/ci.yml)
+                screenshot_sensitive="true"
                 ;;
             esac
           done <<< "$CHANGED_FILES"
 
-          emit_outputs "$r8_sensitive" "$db_or_smoke"
+          emit_outputs "$r8_sensitive" "$db_or_smoke" "$screenshot_sensitive"
 
   verify:
     name: JVM Tests, Lint & Debug Builds
@@ -132,16 +140,16 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
@@ -160,22 +168,25 @@ jobs:
 
   screenshot-verify:
     name: Compose Screenshot Verification (JVM)
-    if: github.event_name == 'workflow_dispatch' && inputs.run_screenshots == true
+    needs: changes
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.run_screenshots == true) ||
+      (github.event_name != 'workflow_dispatch' && needs.changes.outputs.screenshot_sensitive == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
@@ -185,7 +196,7 @@ jobs:
 
       - name: Upload screenshot comparison reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: compose-screenshot-diffs
           path: |
@@ -199,16 +210,16 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Verify documentation and source baselines
         shell: pwsh
@@ -232,16 +243,16 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
@@ -261,7 +272,7 @@ jobs:
           sudo chmod a+rw /dev/kvm
 
       - name: Verify minified app behavior on Android 14
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           target: google_apis
@@ -283,7 +294,7 @@ jobs:
 
       - name: Upload R8 smoke test report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: r8-smoke-test-report
           path: ${{ runner.temp }}/r8-smoke.txt
@@ -309,16 +320,16 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
@@ -335,7 +346,7 @@ jobs:
           sudo chmod a+rw /dev/kvm
 
       - name: Run instrumented tests on Android 14
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           target: google_apis
@@ -368,7 +379,7 @@ jobs:
 
       - name: Upload instrumented test reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: instrumented-test-reports-${{ matrix.suite }}
           path: |

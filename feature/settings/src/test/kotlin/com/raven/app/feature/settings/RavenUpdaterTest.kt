@@ -1,6 +1,7 @@
 package com.raven.app.feature.settings
 
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -172,6 +173,7 @@ class RavenUpdaterTest {
             val updatesDir = tempFolder.newFolder("updates-download")
             val stateStore = InMemoryUpdateStateStore()
             var verifyCalls = 0
+            var freeBytes = fakeApkBytes.size.toLong()
             val client = OkHttpClient()
 
             val updater = RavenUpdater(
@@ -188,6 +190,7 @@ class RavenUpdaterTest {
                 supportedAbisProvider = { listOf("arm64-v8a") },
                 dispatchers = mainDispatcherRule.appDispatchers,
                 releasesApiBaseUrlOverride = server.url("/repos/ywclgl258/raven/releases").toString(),
+                usableSpaceBytes = { freeBytes },
             )
 
             val checkOutcome = updater.checkForUpdate(manual = true)
@@ -203,9 +206,12 @@ class RavenUpdaterTest {
             assertEquals("v1.3.0", stateStore.state.pendingTag)
             assertEquals(expectedSha256, stateStore.state.pendingSha256)
 
-            // Second call reuses verified cached APK without hitting network again (server queue is empty!)
+            freeBytes = 0L
+            // The verified cached file satisfies the zero-free-space reuse path: no new request,
+            // no extra signature verification, and no disk-space gate for an already stored APK.
             val reused = updater.downloadAndVerify(available.release)
             assertEquals(verifiedApk.canonicalPath, reused.canonicalPath)
+            assertEquals(2, verifyCalls)
             assertEquals(2, server.requestCount)
         } finally {
             server.shutdown()
@@ -327,6 +333,72 @@ class RavenUpdaterTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun `oversized manifest assets and downloads without enough disk space are rejected before requesting bytes`() = runTest {
+        val limit = RavenUpdater.MAX_APK_BYTES
+        val oversized = GitHubReleaseAssetDto(id = 1, name = "raven-arm64-v8a.apk", size = Long.MAX_VALUE)
+        val valid = GitHubReleaseAssetDto(id = 2, name = "raven-universal.apk", size = limit)
+        assertEquals(valid, RavenUpdater.selectReleaseAsset(listOf(oversized, valid), supportedAbis = listOf("arm64-v8a")))
+
+        val updatesDir = tempFolder.newFolder("download-budget")
+        val client = OkHttpClient.Builder().addInterceptor { error("unexpected APK request") }.build()
+        val updater = RavenUpdater(
+            appInfo = RavenAppInfo("1.0.0", 1L, isDebug = false, packageName = "com.raven.app"),
+            metadataClient = client,
+            downloadClient = client,
+            updatesDir = updatesDir,
+            signatureVerifier = object : ApkSignatureVerifier {
+                override fun verify(apkFile: File, releaseTag: String) = error("unexpected signature verification")
+            },
+            stateStore = InMemoryUpdateStateStore(),
+            dispatchers = mainDispatcherRule.appDispatchers,
+            usableSpaceBytes = { target ->
+                assertTrue(target.isDirectory)
+                limit - 1L
+            },
+        )
+
+        val tooLarge = runCatching { updater.downloadAndVerify(releaseWithSize(limit + 1L)) }.exceptionOrNull()
+        assertTrue(tooLarge is UpdateVerificationException)
+        val noSpace = runCatching { updater.downloadAndVerify(releaseWithSize(limit)) }.exceptionOrNull()
+        assertTrue(noSpace is IOException && noSpace.message.orEmpty().contains("空间不足"))
+        assertFalse(updatesDir.walkTopDown().any { it.isFile })
+    }
+
+    @Test
+    fun `chunked APK cannot exceed the declared size or leave a partial file`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setChunkedBody("0123456789", 3))
+            server.start()
+            val updatesDir = tempFolder.newFolder("chunked-apk")
+            val client = OkHttpClient()
+            val updater = RavenUpdater(
+                appInfo = RavenAppInfo("1.0.0", 1L, isDebug = false, packageName = "com.raven.app"),
+                metadataClient = client,
+                downloadClient = client,
+                updatesDir = updatesDir,
+                signatureVerifier = object : ApkSignatureVerifier {
+                    override fun verify(apkFile: File, releaseTag: String) = error("unexpected signature verification")
+                },
+                stateStore = InMemoryUpdateStateStore(),
+                dispatchers = mainDispatcherRule.appDispatchers,
+                releasesApiBaseUrlOverride = server.url("/releases").toString(),
+            )
+            val failure = runCatching { updater.downloadAndVerify(releaseWithSize(5L)) }.exceptionOrNull()
+            assertTrue(failure is UpdateVerificationException)
+            assertFalse(updatesDir.walkTopDown().any { it.isFile })
+        }
+    }
+
+    private fun releaseWithSize(size: Long) = RavenReleaseInfo(
+        releaseId = 10L,
+        tagName = "v1.1.0",
+        title = "Raven 1.1.0",
+        releaseNotes = "",
+        htmlUrl = "",
+        asset = RavenReleaseAsset(10L, 20L, "raven-release.apk", size, "", null),
+    )
 
     @Test
     fun `package version must match release tag and strictly advance installed code`() {

@@ -21,6 +21,7 @@ import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.R
+import com.raven.app.core.model.SiteId
 
 /** Main-thread handoff between the video host and the service. Both use the same ExoPlayer. */
 internal class PlayerBackgroundPlayback(
@@ -61,6 +62,7 @@ internal class PlayerBackgroundPlayback(
 
     fun start(
         player: ExoPlayer,
+        siteId: SiteId?,
         offline: Boolean,
         sessionActivity: PendingIntent,
         title: String,
@@ -85,7 +87,7 @@ internal class PlayerBackgroundPlayback(
             .build()
         val videoEnabled = C.TRACK_TYPE_VIDEO !in player.trackSelectionParameters.disabledTrackTypes
         session.setSessionActivity(sessionActivity)
-        request = Request(player, bridge, session, detail, videoEnabled)
+        request = Request(player, bridge, session, detail, siteId, videoEnabled)
         bridge.setControlsEnabled(true)
         if (videoEnabled) setVideoTrackDisabled(player, disabled = true)
         player.setWakeMode(if (offline) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
@@ -152,6 +154,7 @@ internal class PlayerBackgroundPlayback(
         val sessionPlayer: BackgroundSessionPlayer,
         val session: MediaSession,
         val metadata: MediaMetadata,
+        val siteId: SiteId?,
         val restoreVideo: Boolean,
     ) {
         var onRevoked: (() -> Unit)? = null

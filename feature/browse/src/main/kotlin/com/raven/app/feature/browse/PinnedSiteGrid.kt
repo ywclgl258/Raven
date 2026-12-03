@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,7 +49,7 @@ internal fun SiteSwitcherReorderablePinnedGrid(
     val feedback = LocalRavenFeedback.current
     val density = LocalDensity.current
     val gapPx = remember(density) { with(density) { 8.dp.toPx() } }
-    var measuredRowHeightPx by remember(density) { mutableStateOf(with(density) { 56.dp.toPx() }) }
+    var measuredRowHeightPx by remember(density) { mutableFloatStateOf(with(density) { 56.dp.toPx() }) }
     val rowStridePx = (measuredRowHeightPx + gapPx).coerceAtLeast(1f)
     val drag = remember { PinnedSiteDrag() }
     val safeColumns = columns.coerceAtLeast(1)

@@ -1,9 +1,13 @@
 package com.raven.app.feature.settings
 
 import app.cash.turbine.test
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
+import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.StorageRootManager
@@ -24,8 +28,10 @@ import com.raven.app.core.security.VaultCipher
 import com.raven.app.core.security.VaultStorage
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import java.io.File
+import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -90,8 +96,8 @@ class SettingsViewModelTest {
         isDebug: Boolean = false,
         imageLoader: ImageLoader? = null,
         registry: com.raven.app.core.sitespi.SiteRegistry? = null,
+        db: FakeDatabaseBundle = FakeDatabaseBundle(),
     ): Pair<SettingsViewModel, FakeDatabaseBundle> {
-        val db = FakeDatabaseBundle()
         val sessionStore = InMemorySiteSessionStore()
         sessionStore.saveCookies(SiteId.R34V, mapOf("PHPSESSID" to "abc"))
         sessionStore.saveUsername(SiteId.R34V, "raven-user")
@@ -211,6 +217,7 @@ class SettingsViewModelTest {
             dispatchers = mainDispatcherRule.appDispatchers,
             elapsedRealtimeMs = { 1_000L },
         )
+        appLockCoordinator.onSettingsLoaded(AppSettings())
 
         val vm = SettingsViewModel(
             preferencesRepository = db.preferencesRepository,
@@ -571,6 +578,7 @@ class SettingsViewModelTest {
             advanceUntilIdle()
             assertTrue(pinDisableOk)
             assertFalse(db.preferencesRepository.currentSettings().appLockEnabled)
+            assertTrue(db.preferencesRepository.currentSettings().appLockExplicitlyDisabled)
 
             // 7. Clearing main PIN with verified PIN clears both main PIN and decoy PIN
             var clearOk = false
@@ -583,6 +591,35 @@ class SettingsViewModelTest {
             vm.assertAndAcknowledgeFeedback("已关闭并清除应用锁 PIN")
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `settings write failure reports feedback and leaves the previous value available for retry`() = runTest {
+        val backingStore = InMemoryPreferencesDataStore()
+        var writeFailure: Exception? = CancellationException("test write cancelled")
+        val dataStore = object : DataStore<Preferences> by backingStore {
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                writeFailure?.let { throw it }
+                return backingStore.updateData(transform)
+            }
+        }
+        val (vm, db) = buildFixture(db = FakeDatabaseBundle(SettingsDataStore(dataStore)))
+
+        vm.setReduceTransparency(true)
+        advanceUntilIdle()
+        assertNull(vm.feedbackEvents.first())
+
+        writeFailure = IOException("temporary write failure")
+
+        vm.setReduceTransparency(true)
+        advanceUntilIdle()
+        assertFalse(db.preferencesRepository.currentSettings().reduceTransparency)
+        vm.assertAndAcknowledgeFeedback("设置保存失败，请重试")
+
+        writeFailure = null
+        vm.setReduceTransparency(true)
+        advanceUntilIdle()
+        assertTrue(db.preferencesRepository.currentSettings().reduceTransparency)
     }
 
     private suspend fun SettingsViewModel.assertAndAcknowledgeFeedback(expected: String) {
@@ -650,7 +687,8 @@ class SettingsViewModelTest {
         coordinator.setSafeCoverMode(false)
         assertTrue(coordinator.state.value.safeCoverMode)
 
-        // Main PIN unlocks normal session (decoy off)
+        coordinator.onAppBackgrounded(10_000L)
+        coordinator.onAppForegrounded(11_000L)
         assertTrue(coordinator.verifyPin("2580", nowElapsedMs = 10_000L))
         assertFalse(coordinator.state.value.isLocked)
         assertFalse(coordinator.state.value.isDecoySession)

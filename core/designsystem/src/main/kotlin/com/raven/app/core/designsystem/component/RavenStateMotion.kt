@@ -74,11 +74,11 @@ fun RavenAnimatedLabel(
  * while scrolling to avoid restarting the entrance as items return to the viewport.
  */
 @Composable
-fun rememberStaggeredRevealModifier(
+fun Modifier.staggeredReveal(
     index: Int,
     animate: Boolean = true,
 ): Modifier {
-    if (!animate || index !in (0 until RavenMotion.STAGGER_MAX_ITEMS)) return Modifier
+    if (!animate || index !in (0 until RavenMotion.STAGGER_MAX_ITEMS)) return this
     // Keep the stagger brief even when the viewport fits all eight items.
     val delayMillis = RavenMotion.listStaggerDelayMs(index, stepMs = 12)
     val motionReduced = LocalMotionReduced.current
@@ -99,15 +99,15 @@ fun rememberStaggeredRevealModifier(
         )
     }
 
-    if (motionReduced) return Modifier
-    return Modifier.graphicsLayer {
+    if (motionReduced) return this
+    return graphicsLayer {
         val eased = progress.value.coerceIn(0f, 1f)
         alpha = eased
         translationY = (1f - eased) * 6.dp.toPx()
     }
 }
 
-/** Convenience wrapper around [rememberStaggeredRevealModifier] for a list row or section. */
+/** Adds a staggered entrance to a list row or section. */
 @Composable
 fun RavenStaggeredReveal(
     index: Int,
@@ -115,6 +115,6 @@ fun RavenStaggeredReveal(
     animate: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val reveal = rememberStaggeredRevealModifier(index = index, animate = animate)
-    Box(modifier = modifier.then(reveal)) { content() }
+    val reveal = modifier.staggeredReveal(index = index, animate = animate)
+    Box(modifier = reveal) { content() }
 }

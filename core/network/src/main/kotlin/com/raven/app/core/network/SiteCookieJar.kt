@@ -1,9 +1,11 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.security.SessionVaultException
+import com.raven.app.core.sitespi.ChallengeSession
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -25,13 +27,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  *    `d\u0001<raw>` so host-only scoping never expands to subdomains across restarts.
  * 3. Always merges [com.raven.app.core.sitespi.AuthProvider.defaultCookies] (e.g., `nw=1` for
  *    E-Hentai / ExHentai) on matching registered site hosts.
- * 4. Response writes are guarded by the epoch the call **left** under, captured by
- *    [SiteCookieEpochInterceptor] before the request hits the network and read back here through
- *    [SiteCookieEpochScope]. The comparison happens inside
- *    [SiteSessionStore.storeSessionSnapshotIfEpoch] and therefore atomically with the write, under
- *    the store's own lock — so a `Set-Cookie` that arrives after a logout can never restore the
- *    cleared session (NET-09), while two concurrent requests to the same URL stay correctly paired
- *    because the scope is per-call (thread-scoped around `chain.proceed`), not URL-keyed.
+ * 4. Only [SiteCookieEpochInterceptor]-scoped calls may read or write a matching account.
+ *    [SiteSessionStore.storeSessionSnapshotIfEpoch] compares the dispatch epoch atomically with
+ *    each write. Each redirect hop uses the same captured account and epoch.
  * 5. Cookie-jar writes never bump the epoch for a byte-identical snapshot. Renewal of an identical
  *    `Set-Cookie` (same name/value, new expiry) is detected and skipped entirely, so a routine
  *    session refresh never cancels authenticated requests that are already in flight.
@@ -64,21 +62,16 @@ class SiteCookieJar(
         val plugin = resolveRegisteredSite(url.host) ?: return
         val descriptor = plugin.descriptor
         val accountId = plugin.id.accountId
+        val dispatchEpoch = SiteCookieEpochScope.epochFor(accountId) ?: return
         val now = clockMs()
-
-        // Epoch captured at dispatch, when this response came from a real network call.
-        // A null scope means the caller invoked the jar directly (WebView import / explicit
-        // replace), which is synchronous by construction: no in-flight response can race it, so the
-        // write proceeds unguarded. Real OkHttp responses always arrive inside the scope set by
-        // SiteCookieEpochInterceptor on the shared pool.
-        val dispatchEpoch = SiteCookieEpochScope.epochFor(accountId)
 
         synchronized(lock) {
             try {
+                if (sessionStore.authEpoch(accountId) != dispatchEpoch) return
                 val bucket = loadSiteCookiesLocked(plugin, now).toMutableList()
                 var mutated = false
                 for (cookie in cookies) {
-                    if (!descriptor.matchesHost(cookie.domain)) continue
+                    if (!descriptor.matchesHost(cookie.domain) || isChallengeClearance(descriptor, cookie.name)) continue
                     if (cookie.expiresAt <= now) {
                         // Explicit deletion still has to be applied to the persisted bucket.
                         if (bucket.removeAll { existing -> sameCookieIdentity(existing, cookie) }) mutated = true
@@ -105,15 +98,19 @@ class SiteCookieJar(
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         val plugin = resolveRegisteredSite(url.host) ?: return emptyList()
+        val accountId = plugin.id.accountId
+        val dispatchEpoch = SiteCookieEpochScope.epochFor(accountId) ?: return emptyList()
         val descriptor = plugin.descriptor
         val now = clockMs()
 
         val (stored, accountDescriptors) = synchronized(lock) {
             val cookies = runCatching { loadSiteCookiesLocked(plugin, now) }.getOrDefault(emptyList())
+            if (sessionStore.authEpoch(accountId) != dispatchEpoch) return emptyList()
             cookies to accountDescriptorsLocked(plugin)
         }
         val directMatches = stored.filter { cookie ->
             cookie.expiresAt > now &&
+                !isChallengeClearance(descriptor, cookie.name) &&
                 descriptor.matchesHost(cookie.domain) &&
                 cookie.matches(url)
         }
@@ -124,6 +121,7 @@ class SiteCookieJar(
         } else {
             val seenAliasNames = HashSet<String>()
             stored.mapNotNull { cookie ->
+                if (isChallengeClearance(descriptor, cookie.name)) return@mapNotNull null
                 if (cookie.expiresAt <= now) return@mapNotNull null
                 if (cookie.name in directNames || cookie.name in seenAliasNames) return@mapNotNull null
                 // Same-descriptor cookies (e.g. apex host-only vs www subdomain) keep strict matching.
@@ -147,12 +145,14 @@ class SiteCookieJar(
         }
         val effectiveStored = directMatches + aliasedMatches
 
+        if (!url.isHttps) return effectiveStored
         val defaults = plugin.authProvider.defaultCookies(url.host)
         if (defaults.isEmpty()) {
             return effectiveStored
         }
         val filtered = effectiveStored.filterNot { it.name in defaults.keys }
         val injected = defaults.mapNotNull { (name, value) ->
+            if (isChallengeClearance(descriptor, name)) return@mapNotNull null
             runCatching {
                 Cookie.Builder()
                     .name(name)
@@ -314,7 +314,7 @@ class SiteCookieJar(
         val previousBlob = sessionStore.getSecret(accountId, JAR_SECRET_KEY)
         val previousSummary = sessionStore.getCookies(accountId)
         if (previousBlob == encodedLines && previousSummary == plainSummary) {
-            lastSyncedEpoch[accountId] = sessionStore.authEpoch(accountId)
+            lastSyncedEpoch[accountId] = expectedEpoch ?: sessionStore.authEpoch(accountId)
             return
         }
 
@@ -348,8 +348,12 @@ class SiteCookieJar(
             lastSyncedEpoch.remove(accountId)
             return
         }
-        lastSyncedEpoch[accountId] = sessionStore.authEpoch(accountId)
+        lastSyncedEpoch[accountId] = expectedEpoch ?: sessionStore.authEpoch(accountId)
     }
+
+    private fun isChallengeClearance(descriptor: SiteDescriptor, name: String): Boolean =
+        name.equals(ChallengeSession.COOKIE_NAME, ignoreCase = true) &&
+            descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION)
 
     companion object {
         internal const val JAR_SECRET_KEY: String = "__raven_okhttp_cookie_jar_v1"

@@ -12,16 +12,30 @@ internal class GalleryDetailNavigation(
     private val detail: GalleryDetail,
     private val parent: RavenRoute.ReaderParent?,
 ) {
-    private fun read(item: MediaItem, page: Int, offline: Boolean) =
-        navigator.openReader(item.siteId, item.id, item.url, page, offline, null, parent)
+    private fun read(item: MediaItem, page: Int, offline: Boolean = false) =
+        navigator.openReader(
+            siteId = item.siteId,
+            mediaId = item.id,
+            url = item.url,
+            startPage = page,
+            offlineOnly = uiState.offlineOnly || offline || item.siteId.isLocal,
+            parent = parent,
+        )
+
     fun openReader(page: Int, offline: Boolean) = read(detail.item, page, offline)
-    fun openResume(target: GalleryResumeTarget) = read(target.item, target.startPage, target.item.siteId.isLocal)
+    fun openResume(target: GalleryResumeTarget) = read(target.item, target.startPage)
     fun openChapter(chapter: MediaItem) {
         val saved = uiState.readingProgressByMediaId[chapter.id]
         val page = saved?.currentPage?.takeIf { !saved.completed && it > 0 } ?: 1
-        read(chapter, page, chapter.siteId.isLocal)
+        read(chapter, page)
     }
-    fun openChapterDetail(chapter: MediaItem) = navigator.openGallery(chapter.siteId, chapter.id, chapter.url, parent = parent)
+    fun openChapterDetail(chapter: MediaItem) = navigator.openGallery(
+        siteId = chapter.siteId,
+        mediaId = chapter.id,
+        url = chapter.url,
+        offlineOnly = uiState.offlineOnly,
+        parent = parent,
+    )
     fun openVideo(item: MediaItem) = navigator.openVideo(item.siteId, item.id, item.url, item.title, item.coverUrl)
     fun openRelated(item: MediaItem) {
         when {

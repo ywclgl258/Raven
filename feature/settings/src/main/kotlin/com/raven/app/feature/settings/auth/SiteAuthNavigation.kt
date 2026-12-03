@@ -5,73 +5,73 @@ import android.webkit.WebView
 import androidx.core.net.toUri
 
 internal fun SiteAuthSession.restoreOrStart(web: WebView) {
-    val previousState = savedBrowserState
-    savedBrowserState = null
-
     if (verificationMode == VerificationMode.CHALLENGE) {
-        challengeLoadFailed = false
-        updatePhase(SiteAuthPhase.RESETTING)
-        updateStatus(openingLoginMessage())
+        if (phase == SiteAuthPhase.TARGET_FAILED) return
         val start = challengePolicy?.startUrl ?: return
-        cookieManager?.removeAllCookies {
-            if (isCurrent(web)) {
-                updatePhase(SiteAuthPhase.FORUM)
-                loadUrlWhenLockReady(web, start)
-            }
-        } ?: run {
-            updatePhase(SiteAuthPhase.FORUM)
-            loadUrlWhenLockReady(web, start)
-        }
+        challengeLoadFailed = false
+        updatePhase(SiteAuthPhase.FORUM)
+        loadPage(web, start)
         return
     }
-    val restoredHistory = previousState?.takeUnless { phase == SiteAuthPhase.RESETTING }
-        ?.let { runCatching { web.restoreState(it) }.getOrNull() }
     val activeAuth = authMode ?: return
     val activePolicy = policy ?: return
     when (phase) {
-        SiteAuthPhase.RESETTING -> {
-            cookieManager?.removeAllCookies {
-                if (isCurrent(web) && phase == SiteAuthPhase.RESETTING) {
-                    updatePhase(SiteAuthPhase.FORUM)
-                    loadUrlWhenLockReady(web, activeAuth.loginUrl)
-                }
-            } ?: run {
+        SiteAuthPhase.RESETTING, SiteAuthPhase.FORUM -> {
+            updatePhase(SiteAuthPhase.FORUM)
+            loadPage(web, activeAuth.loginUrl)
+        }
+        SiteAuthPhase.COPYING_IDENTITY -> {
+            val values = collectLoginCookies()
+            if (activePolicy.hasRequiredIdentity(values)) {
+                copyIdentityToTarget(web, values)
+            } else {
                 updatePhase(SiteAuthPhase.FORUM)
-                loadUrlWhenLockReady(web, activeAuth.loginUrl)
+                loadPage(web, activeAuth.loginUrl)
             }
         }
-        SiteAuthPhase.FORUM -> {
-            val restoredUrl = restoredHistory?.currentItem?.url
-            if (restoredUrl == null || !activePolicy.isAllowedUrl(restoredUrl)) {
-                loadUrlWhenLockReady(web, activeAuth.loginUrl)
-            }
-        }
-        SiteAuthPhase.COPYING_IDENTITY -> copyIdentityToTarget(web, collectLoginCookies())
         SiteAuthPhase.LOADING_TARGET -> openTargetSite(web)
         SiteAuthPhase.TARGET_FAILED -> Unit
         SiteAuthPhase.TARGET_READY -> {
-            if (restoredHistory?.currentItem == null) {
-                loadUrlWhenLockReady(web, activeAuth.targetUrl)
-            }
             if (resumeVerification) {
                 resumeVerification = false
-                verifyTarget(web)
+                openTargetSite(web)
+            } else {
+                loadPage(web, activeAuth.targetUrl)
             }
         }
         SiteAuthPhase.VERIFYING -> Unit
     }
 }
 
+internal fun SiteAuthSession.canUseBrowser(web: WebView): Boolean =
+    browser === web && browserPrepared && lockCoordinator.state.value.let { it.lockInitialized && !it.isLocked }
+
 internal fun SiteAuthSession.isCurrent(web: WebView): Boolean =
-    browser === web && !activity.isFinishing && !activity.isDestroyed && !lockCoordinator.state.value.isLocked
+    canUseBrowser(web) && !activity.isFinishing && !activity.isDestroyed
+
+internal fun SiteAuthSession.allowsMainFrameRequest(currentPhase: SiteAuthPhase, method: String, url: String): Boolean =
+    if (verificationMode == VerificationMode.CHALLENGE) {
+        (currentPhase == SiteAuthPhase.FORUM || currentPhase == SiteAuthPhase.TARGET_READY) &&
+            challengePolicy?.allowsMainFrameRequest(method, url) == true
+    } else {
+        policy?.allowsMainFrameRequest(currentPhase, method, url) == true
+    }
+
+internal fun SiteAuthSession.goBackInLogin(): Boolean {
+    val web = browser?.takeIf(::isCurrent) ?: return false
+    if (phase != SiteAuthPhase.FORUM) return false
+    val history = web.copyBackForwardList()
+    if (history.currentIndex < 1) return false
+    val previous = history.getItemAtIndex(history.currentIndex - 1)?.url ?: return false
+    if (!allowsMainFrameRequest(phase, "GET", previous)) return false
+    web.goBack()
+    return true
+}
 
 internal fun SiteAuthSession.handleMainFrameError(view: WebView, url: String, message: String) {
     if (!isCurrent(view)) return
     if (verificationMode == VerificationMode.CHALLENGE) {
-        challengeLoadFailed = true
-        pageProgress = 0
-        updatePhase(SiteAuthPhase.TARGET_FAILED)
-        updateStatus(message, isError = true)
+        failTarget(message)
         return
     }
     if (policy?.handlesMainFrameError(phase, url, targetVisitStarted) != true) return
@@ -85,6 +85,7 @@ internal fun SiteAuthSession.handleMainFrameError(view: WebView, url: String, me
 }
 
 internal fun SiteAuthSession.failTarget(message: String) {
+    if (verificationMode == VerificationMode.CHALLENGE) challengeLoadFailed = true
     targetVisitStarted = false
     pageProgress = 0
     updatePhase(SiteAuthPhase.TARGET_FAILED)
@@ -92,6 +93,10 @@ internal fun SiteAuthSession.failTarget(message: String) {
 }
 
 internal fun SiteAuthSession.restartFlow() {
+    browser?.let { releaseBrowser(it) }
+    browserData.reset()
+    browserAvailable = true
+    resumeVerification = false
     targetVisitStarted = false
     pageProgress = 0
     updatePhase(SiteAuthPhase.RESETTING)
@@ -104,10 +109,10 @@ internal fun SiteAuthSession.openInExternalBrowser() {
     val target = if (verificationMode == VerificationMode.CHALLENGE) {
         challengePolicy?.startUrl
     } else {
-        authMode?.loginUrl
+        authMode?.loginUrl?.takeIf { policy?.acceptsPage(SiteAuthPhase.FORUM, it) == true }
     } ?: return
     runCatching {
-        activity.startActivity(Intent(Intent.ACTION_VIEW, target.toUri()))
+        activity.startActivity(Intent(Intent.ACTION_VIEW, target.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
     }.onFailure {
         val message = if (verificationMode == VerificationMode.CHALLENGE) {
             "未找到可用的外部浏览器，可在此页重新加载验证。"
@@ -136,7 +141,7 @@ internal fun SiteAuthSession.retryTarget(web: WebView) {
     forumErrorShown = true
     updateStatus("尚未取得登录会话，请先在官方页面完成登录。", isError = true)
     web.stopLoading()
-    loadUrlWhenLockReady(web, activeAuth.loginUrl)
+    loadPage(web, activeAuth.loginUrl)
 }
 
 internal fun SiteAuthSession.openTargetSite(web: WebView) {
@@ -145,7 +150,7 @@ internal fun SiteAuthSession.openTargetSite(web: WebView) {
     updatePhase(SiteAuthPhase.LOADING_TARGET)
     updateStatus("正在加载 ${plugin.descriptor.displayName} 权限校验页…", isError = false)
     web.stopLoading()
-    loadUrlWhenLockReady(web, activeAuth.targetUrl)
+    loadPage(web, activeAuth.targetUrl)
 }
 
 internal fun SiteAuthSession.openingLoginMessage(): String = if (verificationMode == VerificationMode.CHALLENGE) {

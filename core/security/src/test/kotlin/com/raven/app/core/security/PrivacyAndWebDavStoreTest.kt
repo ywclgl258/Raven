@@ -138,7 +138,7 @@ class PrivacyAndWebDavStoreTest {
             endpointUrl = " https://dav.example.com:8443/a%2fb///?path=folder%2F/&view=raw/ ",
             username = "alice",
             password = "test-password",
-            backupPassphrase = "test-backup-passphrase",
+            backupPassphrase = "test-cloud-backup-passphrase",
         )
         val expectedUrl = "https://dav.example.com:8443/a%2fb?path=folder%2F/&view=raw/"
         val saved = store.save(config)
@@ -187,7 +187,7 @@ class PrivacyAndWebDavStoreTest {
                 endpointUrl = "https://dav.example.com/raven/",
                 username = "alice",
                 password = "secret-dav-password",
-                backupPassphrase = "strong-password-123",
+                backupPassphrase = "test-cloud-backup-passphrase",
                 remoteFileName = "my-backup.rvnbk",
                 autoSyncEnabled = true,
             ),

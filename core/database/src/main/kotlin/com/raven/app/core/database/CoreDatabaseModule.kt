@@ -201,7 +201,6 @@ val coreDatabaseModule: Module = module {
     single {
         LibrarySearchRepository(
             libraryFtsDao = get(),
-            smartShelfDao = get(),
             privateLibrary = get(),
         )
     }

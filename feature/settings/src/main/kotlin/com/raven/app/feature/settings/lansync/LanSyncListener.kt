@@ -1,6 +1,5 @@
 package com.raven.app.feature.settings.lansync
 
-import java.io.Closeable
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -14,13 +13,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Owns the listening socket and accepted connections for one active LAN session. */
 internal class LanSyncListener(
     private val dispatcher: CoroutineDispatcher,
+    private val maxConnections: Int = 8,
+    private val handshakeTimeoutMs: Long = LanSyncConstants.HANDSHAKE_TIMEOUT_MS,
     private val openSocket: () -> ServerSocket = ::openListener,
 ) {
     private val lock = Any()
@@ -31,7 +31,12 @@ internal class LanSyncListener(
 
     fun listeningPort(): Int = synchronized(lock) { active?.socket?.localPort ?: 0 }
 
-    suspend fun start(scope: CoroutineScope, handle: suspend (Socket) -> Unit): Int {
+    suspend fun start(
+        scope: CoroutineScope,
+        onBound: () -> Unit = {},
+        onClosed: () -> Unit = {},
+        handle: suspend (Socket, LanSyncHandshakeDeadline) -> Unit,
+    ): Int {
         val (request, previous) = synchronized(lock) {
             ++generation to active.also { active = null }
         }
@@ -43,11 +48,12 @@ internal class LanSyncListener(
                 unownedSocket = openSocket()
             }
             val socket = checkNotNull(unownedSocket)
-            val session = Session(socket)
+            val session = Session(socket, onClosed)
             val port = socket.localPort
             synchronized(lock) {
                 if (generation != request) throw CancellationException("LAN listener startup superseded")
                 scope.coroutineContext.ensureActive()
+                onBound()
                 session.job = scope.launch(dispatcher, start = CoroutineStart.LAZY) { session.accept(handle) }
                 active = session
                 unownedSocket = null
@@ -71,11 +77,12 @@ internal class LanSyncListener(
         previous?.stop()
     }
 
-    private class Session(val socket: ServerSocket) {
+    private inner class Session(val socket: ServerSocket, private val onClosed: () -> Unit) {
         private val connections = mutableSetOf<Socket>()
+        private var closed = false
         lateinit var job: Job
 
-        suspend fun accept(handle: suspend (Socket) -> Unit) = coroutineScope {
+        suspend fun accept(handle: suspend (Socket, LanSyncHandshakeDeadline) -> Unit) = coroutineScope {
             try {
                 while (isActive) {
                     val client = try {
@@ -85,18 +92,21 @@ internal class LanSyncListener(
                     } catch (_: IOException) {
                         break
                     }
+                    val acceptedAtNanos = System.nanoTime()
                     val registered = synchronized(connections) {
-                        !socket.isClosed && isActive && connections.add(client)
+                        !closed && isActive && connections.size < maxConnections && connections.add(client)
                     }
                     if (!registered) {
                         client.closeQuietly()
-                        break
+                        continue
                     }
                     launch {
                         try {
-                            handle(client)
-                        } catch (failure: IOException) {
-                            if (currentCoroutineContext().isActive) throw failure
+                            client.useLanConnection(acceptedAtNanos, handshakeTimeoutMs) { deadline ->
+                                handle(client, deadline)
+                            }
+                        } catch (_: IOException) {
+                            // A closed or timed-out peer connection ends only this handler.
                         }
                     }.invokeOnCompletion {
                         client.closeQuietly()
@@ -113,10 +123,15 @@ internal class LanSyncListener(
             closeSockets()
         }
 
-        fun closeSockets() = synchronized(connections) {
-            socket.closeQuietly()
-            connections.forEach { it.closeQuietly() }
-            connections.clear()
+        fun closeSockets() {
+            synchronized(connections) {
+                if (closed) return
+                closed = true
+                socket.closeQuietly()
+                connections.forEach { it.closeQuietly() }
+                connections.clear()
+            }
+            onClosed()
         }
     }
 }
@@ -139,8 +154,4 @@ private fun bindListener(port: Int): ServerSocket {
         socket.closeQuietly()
         throw failure
     }
-}
-
-private fun Closeable.closeQuietly() {
-    runCatching { close() }
 }

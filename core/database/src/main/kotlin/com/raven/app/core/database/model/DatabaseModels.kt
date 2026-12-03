@@ -132,6 +132,8 @@ data class AppSettings(
     val autoDeleteReadChapters: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val dynamicColorEnabled: Boolean = false,
+    /** True when the device-local lock preference contains an explicit false. */
+    val appLockExplicitlyDisabled: Boolean = false,
 ) {
     fun isIncognitoForSite(siteId: String?): Boolean =
         incognitoMode || (siteId != null && siteId in incognitoSiteIds)

@@ -181,7 +181,7 @@ val settingsFeatureModule: Module = module {
             imageLoader = getOrNull(),
             privacyLockStore = getOrNull(),
             privateLibrary = getOrNull(),
-            appLockCoordinator = getOrNull(),
+            appLockCoordinator = get(),
         )
     }
 
@@ -214,6 +214,7 @@ val settingsFeatureModule: Module = module {
             webDavCredentialStore = getOrNull(),
             webDavSyncClient = getOrNull(),
             preferencesRepository = getOrNull(),
+            appLockCoordinator = get(),
         )
     }
 

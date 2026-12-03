@@ -45,7 +45,7 @@ class BackupRestoreViewModelTest {
     }
 
     @Test
-    fun `native RVNBK01 export encrypts with valid magic releases SAF grant and round-trips through import preview and atomic merge`() = runTest {
+    fun `native RVNBK02 export encrypts with valid magic releases SAF grant and round-trips through import preview and atomic merge`() = runTest {
         val (vm, db, saf) = createEnv()
 
         // Seed local data to export
@@ -78,7 +78,7 @@ class BackupRestoreViewModelTest {
         )
 
         val exportUri = "content://saf/raven-export.rvnbk"
-        val pass = "RavenPass#2026"
+        val pass = "test-export-passphrase"
 
         vm.uiState.test {
             awaitItem()
@@ -104,7 +104,7 @@ class BackupRestoreViewModelTest {
             assertTrue(exportUri in saf.releasedGrants)
 
             val encryptedBytes = saf.files[exportUri]!!
-            assertArrayEquals(BackupCodec.RAVEN_MAGIC_BYTES, encryptedBytes.copyOfRange(0, 8))
+            assertArrayEquals(BackupCodec.RAVEN_V2_MAGIC_BYTES, encryptedBytes.copyOfRange(0, BackupCodec.MAGIC_BYTES))
 
             // Wipe local DB and re-import via SAF
             db.favoriteDao.deleteAll()
@@ -115,8 +115,7 @@ class BackupRestoreViewModelTest {
             advanceUntilIdle()
             val selected = expectMostRecentItem()
             assertTrue(selected.hasSelectedImportFile)
-            assertEquals(BackupFormat.RAVEN_V1, selected.detectedImportFormat)
-
+            assertEquals(BackupFormat.RAVEN_V2, selected.detectedImportFormat)
             // Wrong password fails cleanly without releasing staged file
             vm.updateImportPassword("WrongPassword99")
             vm.decryptAndPreviewImport()
@@ -132,7 +131,7 @@ class BackupRestoreViewModelTest {
             val previewState = expectMostRecentItem()
             val preview = previewState.importPreview
             assertNotNull(preview)
-            assertEquals(BackupFormat.RAVEN_V1, preview!!.format)
+            assertEquals(BackupFormat.RAVEN_V2, preview!!.format)
             assertEquals(1, preview.summary.favoritesCount)
             assertEquals(1, preview.summary.watchProgressCount)
 

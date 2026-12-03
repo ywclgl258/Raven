@@ -1,0 +1,17 @@
+[Unit]
+Description=Prune expired Raven feedback and orphaned attachments
+
+[Service]
+Type=oneshot
+User=raven-feedback
+Group=raven-feedback
+WorkingDirectory=/opt/raven-feedback
+Environment=RAVEN_FEEDBACK_DATA=/var/lib/raven-feedback
+EnvironmentFile=-/etc/raven-feedback.env
+UnsetEnvironment=RAVEN_FEEDBACK_ADMIN_PASSWORD
+ExecStart=/opt/raven-feedback/.venv/bin/python -I -B /opt/raven-feedback/store.py maintain
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/raven-feedback
+UMask=0077

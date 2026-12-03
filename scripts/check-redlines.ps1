@@ -1,12 +1,17 @@
-﻿# Raven §6.1 static source checks. Compatible with both Windows PowerShell 5.1 and PowerShell 7+.
-# -UpdateBaseline refreshes config/redlines-baseline.json to match current oversized (>=1000-line) files.
+﻿# Raven source redlines. Compatible with Windows PowerShell 5.1 and PowerShell 7+.
+# Use -UpdateBaseline to record an intentional reduction or adoption of existing size debt.
 param([switch]$UpdateBaseline)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $rootPrefix = $root.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
 $baselinePath = Join-Path $root 'config/redlines-baseline.json'
-$lineLimit = 1000
+$fileLineLimit = 250
+$composableLineLimit = 80
+$dataTables = @(
+    'core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/icon/RavenIcons.kt',
+    'core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/motion/RavenMorphIcons.kt'
+)
 
 function Get-RelativeUnixPath([string]$fullPath) {
     if ($fullPath.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -90,13 +95,54 @@ function Find-UnescapedRegexClosers([string]$pattern) {
     }
 }
 
-$callPattern = [regex]"\bRegex\s*\(\s*(?:pattern\s*=\s*)?(?<literal>$rawString|$string)"
+$callPattern = [regex]"\bRegex\s*\(\s*(?:pattern\s*=\s*)?(?:(?<literal>$rawString|$string)|(?<constant>[A-Za-z_]\w*)\s*(?=[,)]))"
+$constantPattern = [regex]"(?m)\bconst\s+val\s+(?<name>[A-Za-z_]\w*)\s*(?::\s*String\s*)?=\s*(?<literal>$rawString|$string)(?=[ \t]*(?:\r?$|[;}]))"
+$arguments = '\((?>[^()]|\((?<paren>)|\)(?<-paren>))*(?(paren)(?!))\)'
+$composablePattern = [regex]"(?m)^[ \t]*@(?:androidx\.compose\.runtime\.)?Composable\b(?:\s+|@[\w.]+(?:[ \t]*$arguments)?)*?(?:(?:private|internal|public|protected|inline|operator|override|tailrec|suspend)\s+)*fun\s+[^\r\n({}=]*?(?<name>[A-Za-z_]\w*)\s*$arguments(?:\s*:[^\r\n={]*)?\s*(?:=[^\r\n{]*)?(?<brace>\{)"
 $deprecatedPattern = [regex]'@(?:kotlin\.)?Deprecated\b(?:\s*\((?:[^()]|\((?<Paren>)|\)(?<-Paren>))*(?(Paren)(?!))\))?\s*(?:(?:@\w+|\b\w+)\s+)*?(?:(?:fun\s+(?:<[^>]+>\s*)?(?:[\w.<>?]+\.)?|(?:class|interface|object|typealias|val|var)\s+)(?<name>\w+))'
 $liveSiteIdPattern = [regex]'\bSiteId\s*\.\s*(?:R34V|HANIME1|IWARA|MISSAV|JABLE|ROUVIDEO|PORNHUB|EHENTAI|EXHENTAI|NHENTAI|HITOMI|WNACG|JMCOMIC|MANGACOPY|RELAMANHUA|MANWA2|BAOZIMH|GUAZIMANHUA|HIPMH|FOURKHD|EVERIA|FOURKUP|GALLERYEPIC|COSPLAYTELE|COSERSLOVE|ASMR100|HOHOJ|FOAMGIRL|XXCOSPLAY|LEAKGALLERY|JAVMENU|COSPIE|NUDEBIRD|ASMRPLEASURE)\b'
 $liveSiteDomainLiteralPattern = [regex]'(?i)(?:rule34video\.com|hanime1\.me|iwara\.tv|missav\.(?:ws|ai|com|live)|jable\.(?:vip|tv)|rou\.video|pornhub\.com|e-hentai\.org|exhentai\.org|nhentai\.net|hitomi\.la|wnacg\.(?:com|org)|18comic\.|jmcomic|mangacopy\.|relamanhua\.|manwa2?\.|baozimh\.|guazimanhua\.|hipmh\.|4khd\.|everia\.club|4kup\.|galleryepic\.|cosplaytele\.|coserslove\.|asmr100\.|hohoj\.tv|foamgirl\.net|xxcosplay\.com|leakgallery\.com|javmenu\.com|cospie\.xyz|nudebird\.biz|asmrpleasure\.com)'
 $okHttpPoolAllowlist = @(
     'core/network/src/main/kotlin/com/raven/app/core/network/RavenOkHttpPool.kt'
 )
+
+function Find-OversizedComposables($file) {
+    $declarations = $composablePattern.Matches($file.Code)
+    if ($declarations.Count -eq 0) { return }
+    $blocks = [System.Collections.Generic.Dictionary[int,int]]::new()
+    $open = [System.Collections.Generic.Stack[int]]::new()
+    foreach ($brace in [regex]::Matches($file.Code, '[{}]')) {
+        if ($brace.Value -eq '{') { $open.Push($brace.Index) }
+        elseif ($open.Count -gt 0) { $blocks.Add($open.Pop(), $brace.Index) }
+    }
+    $ordinals = [System.Collections.Generic.Dictionary[string,int]]::new([System.StringComparer]::Ordinal)
+    foreach ($declaration in $declarations) {
+        $name = $declaration.Groups['name'].Value
+        if (!$ordinals.ContainsKey($name)) { $ordinals.Add($name, 0) }
+        $ordinals[$name]++
+        $braceIndex = $declaration.Groups['brace'].Index
+        if (!$blocks.ContainsKey($braceIndex)) { continue }
+        $start = $declaration.Index
+        $length = [regex]::Matches($file.Code.Substring($start, $blocks[$braceIndex] - $start + 1), '\n').Count + 1
+        if ($length -le $composableLineLimit) { continue }
+        [pscustomobject]@{
+            Id = "$($file.Path)::$name#$($ordinals[$name])"
+            Location = "$($file.Path):$([regex]::Matches($file.Code.Substring(0, $start), '\n').Count + 1)"
+            Lines = $length
+            Limit = $composableLineLimit
+        }
+    }
+}
+
+function Get-RegexConstants($file) {
+    $constants = [System.Collections.Generic.Dictionary[string,string]]::new([System.StringComparer]::Ordinal)
+    foreach ($match in $constantPattern.Matches($file.WithLiterals)) {
+        if ($file.Code[$match.Index] -ne 'c') { continue }
+        $name = $match.Groups['name'].Value
+        $constants[$name] = if ($constants.ContainsKey($name)) { '' } else { $match.Groups['literal'].Value }
+    }
+    return ,$constants
+}
 
 $findings = @(foreach ($file in $files) {
     if ($file.Module.StartsWith(':feature:') -or $file.Module -eq ':app') {
@@ -137,9 +183,17 @@ $findings = @(foreach ($file in $files) {
         }
         if ($referenceCount -le 1) { Write-Finding $file 'deprecated-unreferenced' $match.Index }
     }
+    $constants = Get-RegexConstants $file
     foreach ($match in $callPattern.Matches($file.WithLiterals)) {
         if ($file.Code[$match.Index] -ne 'R') { continue }
-        $pattern = Convert-RegexLiteral $match.Groups['literal'].Value
+        $literal = $match.Groups['literal'].Value
+        if (!$literal) {
+            $name = $match.Groups['constant'].Value
+            if (!$constants.ContainsKey($name)) { continue }
+            $literal = $constants[$name]
+            if (!$literal) { continue }
+        }
+        $pattern = Convert-RegexLiteral $literal
         $problems = @(Find-UnescapedRegexClosers $pattern)
         if ($problems.Count -gt 0) {
             Write-Finding $file "regex-unescaped-bracket ($($problems -join ', '))" $match.Index
@@ -147,39 +201,31 @@ $findings = @(foreach ($file in $files) {
     }
 })
 
-$oversized = @($files | Where-Object { $_.LineCount -ge $lineLimit } | Sort-Object Path)
+$oversized = @(foreach ($file in $files) {
+    if ($file.LineCount -gt $fileLineLimit -and $file.Path -cnotin $dataTables) {
+        [pscustomobject]@{ Id = $file.Path; Location = $file.Path; Lines = $file.LineCount; Limit = $fileLineLimit }
+    }
+    Find-OversizedComposables $file
+})
 if ($UpdateBaseline) {
-    $oversizedPaths = @($oversized | ForEach-Object { $_.Path })
-    $jsonOut = if ($oversizedPaths.Count -eq 0) {
-        "[]"
-    } else {
-        ConvertTo-Json -InputObject $oversizedPaths
-    }
-    [System.IO.File]::WriteAllText($baselinePath, ($jsonOut + "`n"), [System.Text.UTF8Encoding]::new($false))
+    $rows = @($oversized | Sort-Object Id | ForEach-Object {
+        '  ' + (ConvertTo-Json -Compress -InputObject ([ordered]@{ id = $_.Id; lines = $_.Lines }))
+    })
+    $json = "[`n" + ($rows -join ",`n") + "`n]`n"
+    [System.IO.File]::WriteAllText($baselinePath, $json, [System.Text.UTF8Encoding]::new($false))
 }
-$baselineRaw = Get-Content -Raw -LiteralPath $baselinePath | ConvertFrom-Json
-$baseline = @()
-if ($null -ne $baselineRaw) {
-    foreach ($entry in @($baselineRaw)) {
-        if ($entry -is [System.Array]) {
-            foreach ($nested in $entry) {
-                if ($nested) { $baseline += [string]$nested }
-            }
-        } elseif ($entry) {
-            $baseline += [string]$entry
-        }
+
+$baseline = [System.Collections.Generic.Dictionary[string,int]]::new([System.StringComparer]::Ordinal)
+foreach ($entry in (Get-Content -Raw -Encoding UTF8 -LiteralPath $baselinePath | ConvertFrom-Json)) {
+    $baseline.Add($entry.id, $entry.lines)
+}
+foreach ($entry in $oversized) {
+    $ceiling = if ($baseline.ContainsKey($entry.Id)) { $baseline[$entry.Id] } else { $entry.Limit }
+    if ($entry.Lines -gt $ceiling) {
+        $findings += "oversized-source: $($entry.Location) $($entry.Id) has $($entry.Lines) lines (limit $ceiling)"
     }
 }
-$oversizedPathsNow = @($oversized | ForEach-Object { $_.Path })
-foreach ($stale in $baseline) {
-    if ($stale -cnotin $oversizedPathsNow) {
-        $findings += "stale-baseline-entry: $stale is under $lineLimit lines (run with -UpdateBaseline to prune)"
-    }
-}
-foreach ($file in $oversized) {
-    $message = "oversized-file: $($file.Path) has $($file.LineCount) lines (must be under $lineLimit)"
-    if ($file.Path -cin $baseline) { Write-Warning $message } else { $findings += $message }
-}
+
 if ($findings.Count -gt 0) {
     $findings | Sort-Object | ForEach-Object { [Console]::Error.WriteLine($_) }
     exit 1

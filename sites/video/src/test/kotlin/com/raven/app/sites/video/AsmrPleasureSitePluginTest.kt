@@ -36,7 +36,8 @@ class AsmrPleasureSitePluginTest {
         val http = FakeHttpClientAdapter()
         http.onGet(DETAIL_API, body = detailJson())
         http.onGet(EMBED, body = packedPlayer(STREAM))
-        val detail = AsmrPleasureSitePlugin(http).videoSource.loadVideoDetail(DETAIL)
+        val plugin = AsmrPleasureSitePlugin(http)
+        val detail = plugin.videoSource.loadVideoDetail(DETAIL)
         val stream = detail.streams.single()
         assertTrue(stream.isHls)
         assertEquals("application/vnd.apple.mpegurl", stream.mimeTypeHint)
@@ -44,6 +45,9 @@ class AsmrPleasureSitePluginTest {
         assertEquals("https://shounen.xyz/", stream.headers["Referer"])
         assertEquals(listOf(DETAIL_API, EMBED), http.requests.map { it.url })
         assertTrue(http.requests.all { it.sessionScope == RequestSessionScope.ISOLATED && !it.allowCookies })
+        assertTrue(http.requests.all { it.siteId == plugin.id })
+        assertTrue(plugin.descriptor.matchesRequestHost("shounen.xyz"))
+        assertFalse(plugin.descriptor.matchesRequestHost("untrusted.shounen.xyz"))
         assertTrue(detail.externalPlayers.isEmpty())
     }
 

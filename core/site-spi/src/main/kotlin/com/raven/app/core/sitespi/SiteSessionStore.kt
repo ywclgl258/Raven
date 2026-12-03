@@ -8,16 +8,24 @@ import com.raven.app.core.model.SiteId
  * Stored separately from account cookies/tokens in encrypted storage and NEVER exported to backups.
  * Only the single non-identity [COOKIE_NAME] (`cf_clearance`) cookie and matching WebView [userAgent]
  * may be attached to sites declaring `SiteCapability.CHALLENGE_VERIFICATION`.
+ *
+ * [issuingOrigin] is the canonical HTTPS origin of the WebView page that supplied the cookie.
+ * Legacy records decode with a null origin and require fresh verification. WebView exposes the
+ * cookie value without its expiry, so Raven also caps the saved session's lifetime locally.
  */
 data class ChallengeSession(
     val clearanceCookie: String,
     val userAgent: String,
-    val updatedAt: Long = 0L,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val issuingOrigin: String? = null,
 ) {
-    fun isValid(): Boolean = clearanceCookie.isNotBlank() && userAgent.isNotBlank()
+    fun isValid(nowMs: Long = System.currentTimeMillis()): Boolean =
+        clearanceCookie.isNotBlank() && userAgent.isNotBlank() && !issuingOrigin.isNullOrBlank() &&
+            updatedAt in 1..nowMs && nowMs - updatedAt < MAX_AGE_MS
 
     companion object {
         const val COOKIE_NAME: String = "cf_clearance"
+        private const val MAX_AGE_MS = 24L * 60 * 60 * 1000
     }
 }
 

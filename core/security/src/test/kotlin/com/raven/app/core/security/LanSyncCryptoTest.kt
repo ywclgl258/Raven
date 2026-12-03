@@ -3,84 +3,86 @@ package com.raven.app.core.security
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.security.GeneralSecurityException
+import java.security.SecureRandom
 
 class LanSyncCryptoTest {
 
     @Test
-    fun `ecdh plus matching pin derives identical session and mutual auth keys while wrong pin diverges`() {
-        val clientKp = LanSyncCrypto.generateEphemeralKeyPair()
-        val serverKp = LanSyncCrypto.generateEphemeralKeyPair()
-        val clientPub = LanSyncCrypto.encodePublicKey(clientKp.public)
-        val serverPub = LanSyncCrypto.encodePublicKey(serverKp.public)
+    fun `matching PIN authenticates both roles and yields a fresh session`() {
+        val (client, server) = exchangePin("482910", "482910")
+        val (nextClient, nextServer) = exchangePin("482910", "482910")
+        try {
+            assertArrayEquals(client.sessionKey, server.sessionKey)
+            assertArrayEquals(client.clientAuthTag, server.clientAuthTag)
+            assertArrayEquals(client.serverAuthTag, server.serverAuthTag)
+            assertArrayEquals(client.trustedSharedSecret, server.trustedSharedSecret)
+            assertFalse(LanSyncCrypto.constantTimeEquals(client.clientAuthTag, server.serverAuthTag))
+            assertFalse(LanSyncCrypto.constantTimeEquals(client.sessionKey, nextServer.sessionKey))
+            assertArrayEquals(nextClient.sessionKey, nextServer.sessionKey)
+        } finally {
+            listOf(client, server, nextClient, nextServer).forEach(LanSyncSessionKeys::wipe)
+        }
+    }
 
-        val clientNonce = LanSyncCrypto.randomBytes(LanSyncCrypto.NONCE_BYTES)
-        val serverNonce = LanSyncCrypto.randomBytes(LanSyncCrypto.NONCE_BYTES)
-        val serverId = "server-device-01"
-        val clientId = "client-device-01"
+    @Test
+    fun `different PIN or transcript fails mutual confirmation`() {
+        val (wrongClient, server) = exchangePin("482911", "482910")
+        val (changedClient, unchangedServer) = exchangePin("482910", "482910", differentTranscript = true)
+        try {
+            assertFalse(LanSyncCrypto.constantTimeEquals(wrongClient.clientAuthTag, server.clientAuthTag))
+            assertFalse(LanSyncCrypto.constantTimeEquals(wrongClient.serverAuthTag, server.serverAuthTag))
+            assertFalse(LanSyncCrypto.constantTimeEquals(changedClient.clientAuthTag, unchangedServer.clientAuthTag))
+            assertFalse(LanSyncCrypto.constantTimeEquals(changedClient.serverAuthTag, unchangedServer.serverAuthTag))
+        } finally {
+            listOf(wrongClient, server, changedClient, unchangedServer).forEach(LanSyncSessionKeys::wipe)
+        }
+    }
 
-        val clientEcdh = LanSyncCrypto.computeEcdhSharedSecret(clientKp.private, serverPub)
-        val serverEcdh = LanSyncCrypto.computeEcdhSharedSecret(serverKp.private, clientPub)
-        assertArrayEquals(clientEcdh, serverEcdh)
+    @Test
+    fun `trusted peers require their existing secret and fresh ECDH`() {
+        val clientPair = LanSyncCrypto.generateEphemeralKeyPair()
+        val serverPair = LanSyncCrypto.generateEphemeralKeyPair()
+        val clientEcdh = LanSyncCrypto.computeEcdhSharedSecret(clientPair.private, serverPair.public.encoded)
+        val serverEcdh = LanSyncCrypto.computeEcdhSharedSecret(serverPair.private, clientPair.public.encoded)
+        val transcript = LanSyncCrypto.sha256(clientPair.public.encoded, serverPair.public.encoded)
+        val peerSecret = LanSyncCrypto.randomBytes(LanSyncCrypto.KEY_BYTES)
+        val wrongSecret = peerSecret.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
+        val client = LanSyncCrypto.deriveTrustedSessionKeys(clientEcdh, peerSecret, transcript)
+        val server = LanSyncCrypto.deriveTrustedSessionKeys(serverEcdh, peerSecret, transcript)
+        val wrong = LanSyncCrypto.deriveTrustedSessionKeys(serverEcdh, wrongSecret, transcript)
+        try {
+            assertArrayEquals(client.sessionKey, server.sessionKey)
+            assertArrayEquals(client.serverAuthTag, server.serverAuthTag)
+            assertFalse(LanSyncCrypto.constantTimeEquals(client.clientAuthTag, wrong.clientAuthTag))
+            assertNull(client.trustedSharedSecret)
+        } finally {
+            listOf(client, server, wrong).forEach(LanSyncSessionKeys::wipe)
+        }
+    }
 
-        val salt = LanSyncCrypto.computePinSalt(clientNonce, serverNonce, serverId)
-        val pinAuthClient = LanSyncCrypto.derivePinAuthSecret("482910".toCharArray(), salt, iterations = 1_000)
-        val pinAuthServer = LanSyncCrypto.derivePinAuthSecret("482910".toCharArray(), salt, iterations = 1_000)
-        val wrongPinAuth = LanSyncCrypto.derivePinAuthSecret("000000".toCharArray(), salt, iterations = 1_000)
-
-        val transcript = LanSyncCrypto.computeTranscriptHash(
-            clientDeviceId = clientId,
-            serverDeviceId = serverId,
-            syncMode = "TWO_WAY",
-            authMode = "PIN",
-            clientNonce = clientNonce,
-            serverNonce = serverNonce,
-            clientPublicKey = clientPub,
-            serverPublicKey = serverPub,
-        )
-
-        val clientKeys = LanSyncCrypto.deriveHandshakeKeys(
-            ecdhSecret = clientEcdh,
-            authSecretBytes = pinAuthClient,
-            clientNonce = clientNonce,
-            serverNonce = serverNonce,
-            clientPublicKey = clientPub,
-            serverPublicKey = serverPub,
-            transcriptHash = transcript,
-        )
-        val serverKeys = LanSyncCrypto.deriveHandshakeKeys(
-            ecdhSecret = serverEcdh,
-            authSecretBytes = pinAuthServer,
-            clientNonce = clientNonce,
-            serverNonce = serverNonce,
-            clientPublicKey = clientPub,
-            serverPublicKey = serverPub,
-            transcriptHash = transcript,
-        )
-        val wrongKeys = LanSyncCrypto.deriveHandshakeKeys(
-            ecdhSecret = clientEcdh,
-            authSecretBytes = wrongPinAuth,
-            clientNonce = clientNonce,
-            serverNonce = serverNonce,
-            clientPublicKey = clientPub,
-            serverPublicKey = serverPub,
-            transcriptHash = transcript,
-        )
-
-        assertArrayEquals(clientKeys.sessionKey, serverKeys.sessionKey)
-        assertArrayEquals(clientKeys.clientAuthTag, serverKeys.clientAuthTag)
-        assertArrayEquals(clientKeys.serverAuthTag, serverKeys.serverAuthTag)
-        assertArrayEquals(clientKeys.trustedSharedSecret, serverKeys.trustedSharedSecret)
-        assertFalse(LanSyncCrypto.constantTimeEquals(wrongKeys.clientAuthTag, serverKeys.clientAuthTag))
-
-        clientKeys.wipe()
-        serverKeys.wipe()
-        wrongKeys.wipe()
-        assertTrue(clientKeys.sessionKey.all { it == 0.toByte() })
+    private fun exchangePin(
+        clientPin: String,
+        serverPin: String,
+        differentTranscript: Boolean = false,
+    ): Pair<LanSyncSessionKeys, LanSyncSessionKeys> {
+        val random = SecureRandom()
+        val clientNonce = LanSyncCrypto.randomBytes(LanSyncCrypto.NONCE_BYTES, random)
+        val serverNonce = LanSyncCrypto.randomBytes(LanSyncCrypto.NONCE_BYTES, random)
+        val client = LanSyncPake(LanSyncPake.Role.CLIENT, "client", clientNonce, clientPin, random)
+        val server = LanSyncPake(LanSyncPake.Role.SERVER, "server", serverNonce, serverPin, random)
+        val clientRound1 = client.createRound1()
+        val serverRound1 = server.createRound1()
+        val clientRound2 = client.acceptRound1("server", serverNonce, serverRound1)
+        val serverRound2 = server.acceptRound1("client", clientNonce, clientRound1)
+        val transcript = LanSyncCrypto.sha256(clientRound1, serverRound1, clientRound2, serverRound2)
+        val clientTranscript = if (differentTranscript) LanSyncCrypto.sha256(transcript) else transcript
+        return client.deriveSessionKeys(serverRound2, clientTranscript) to server.deriveSessionKeys(clientRound2, transcript)
     }
 
     @Test

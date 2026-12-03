@@ -1,9 +1,11 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.sitespi.ChallengeSession
 import com.raven.app.core.sitespi.DEFAULT_ACCEPT_LANGUAGE
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteAuthCancelledException
@@ -12,6 +14,7 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.SiteSessionStore
 import java.util.Locale
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -33,14 +36,16 @@ data class SiteRequestTag(
     val siteRequest: SiteHttpRequest? = null,
 )
 
-/**
- * Tracks the original site host that initiated a request before any application-level headers
- * were attached, so [CrossHostCredentialGuardInterceptor] can strip credentials on cross-host hops.
- */
-internal data class CredentialScopeOriginTag(
-    val siteId: SiteId?,
-    val originHost: String,
-)
+private fun sameOrigin(first: HttpUrl, second: HttpUrl): Boolean =
+    first.scheme == second.scheme && first.host == second.host && first.port == second.port
+
+/** Keeps a gallery page's path and query for same-origin image loads. */
+fun imageRefererForTarget(referer: String, target: HttpUrl): String? {
+    val page = referer.toHttpUrlOrNull() ?: return null
+    val builder = page.newBuilder().username("").password("").fragment(null)
+    if (!sameOrigin(page, target)) builder.encodedPath("/").query(null)
+    return builder.build().toString()
+}
 
 /**
  * Wraps a [RequestBody] as one-shot so OkHttp never silently replays sensitive login POST bodies
@@ -196,7 +201,6 @@ internal object BrowserHeaders {
 internal class SiteRequestHeaderInterceptor(
     private val defaultKind: SiteRequestKind,
     private val siteRegistryProvider: () -> SiteRegistry,
-    private val sessionStoreProvider: () -> com.raven.app.core.sitespi.SiteSessionStore? = { null },
 ) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -213,12 +217,6 @@ internal class SiteRequestHeaderInterceptor(
         val isolated = tag?.siteRequest?.sessionScope == RequestSessionScope.ISOLATED
 
         val builder = original.newBuilder()
-        if (plugin != null && original.tag(CredentialScopeOriginTag::class.java) == null) {
-            builder.tag(
-                CredentialScopeOriginTag::class.java,
-                CredentialScopeOriginTag(siteId = plugin.id, originHost = host),
-            )
-        }
 
         // Cloudflare rejects a blank User-Agent; always guarantee a non-blank UA.
         if (original.header("User-Agent") == null) {
@@ -249,12 +247,11 @@ internal class SiteRequestHeaderInterceptor(
                     kind = effectiveKind,
                 )
                 val decorated = decorateWithinInterceptor(plugin, siteReq, host)
-                val allowAuthCredentials = descriptor.matchesRequestHost(host) &&
+                val allowAuthCredentials = isExplicitSiteTag && descriptor.matchesRequestHost(host) &&
                     effectiveKind != SiteRequestKind.PROBE &&
                     (effectiveKind != SiteRequestKind.IMAGE || plugin.authProvider.requiresAuthGate)
                 for ((name, value) in decorated) {
-                    val isCredentialHeader = name.equals("Authorization", ignoreCase = true) ||
-                        name.equals("Cookie", ignoreCase = true)
+                    val isCredentialHeader = CrossHostCredentialGuardInterceptor.isCredentialHeader(name)
                     if (isCredentialHeader && !allowAuthCredentials) {
                         continue
                     }
@@ -267,9 +264,7 @@ internal class SiteRequestHeaderInterceptor(
             if (effectiveKind == SiteRequestKind.MEDIA || effectiveKind == SiteRequestKind.IMAGE) {
                 val extraMediaHeaders = plugin.mediaTransportHook.extraMediaHeaders(original.url.toString())
                 for ((name, value) in extraMediaHeaders) {
-                    val isCredentialHeader = name.equals("Authorization", ignoreCase = true) ||
-                        name.equals("Cookie", ignoreCase = true)
-                    if (isCredentialHeader) continue
+                    if (CrossHostCredentialGuardInterceptor.isCredentialHeader(name)) continue
                     if (original.header(name) == null) {
                         builder.header(name, value)
                     }
@@ -277,63 +272,11 @@ internal class SiteRequestHeaderInterceptor(
             }
 
             BrowserHeaders.applyBrowserShape(builder, original, descriptor, effectiveKind)
-            applyChallengeSessionHeaders(
-                builder = builder,
-                original = original,
-                descriptor = descriptor,
-                host = host,
-                effectiveKind = effectiveKind,
-                isolated = isolated,
-                sessionStore = sessionStoreProvider(),
-            )
         } else if (effectiveKind == SiteRequestKind.MEDIA) {
             BrowserHeaders.applyMediaShape(builder, fetchSite = "cross-site")
         }
 
         return chain.proceed(builder.build())
-    }
-
-    /**
-     * Strategy C1 controlled challenge passthrough:
-     * Only for sites explicitly declaring [com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION],
-     * attaches ONLY the single non-identity `cf_clearance` cookie and matching WebView `User-Agent`
-     * to that site's `allHosts` (PAGE/API) or `mediaDomains` (IMAGE/MEDIA). Account credentials are
-     * never touched or leaked.
-     */
-    private fun applyChallengeSessionHeaders(
-        builder: Request.Builder,
-        original: Request,
-        descriptor: SiteDescriptor,
-        host: String,
-        effectiveKind: SiteRequestKind,
-        isolated: Boolean,
-        sessionStore: com.raven.app.core.sitespi.SiteSessionStore?,
-    ) {
-        if (isolated || effectiveKind == SiteRequestKind.PROBE || sessionStore == null) return
-        if (com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION !in descriptor.capabilities) return
-        val hostAllowed = when (effectiveKind) {
-            SiteRequestKind.PAGE, SiteRequestKind.API -> descriptor.matchesRequestHost(host)
-            SiteRequestKind.IMAGE, SiteRequestKind.MEDIA -> descriptor.matchesMediaHost(host)
-            SiteRequestKind.PROBE -> false
-        }
-        if (!hostAllowed) return
-        val session = sessionStore.getChallengeSession(descriptor.id)?.takeIf { it.isValid() } ?: return
-        builder.header("User-Agent", session.userAgent)
-        val clearancePair = "${com.raven.app.core.sitespi.ChallengeSession.COOKIE_NAME}=${session.clearanceCookie}"
-        if (effectiveKind == SiteRequestKind.IMAGE || effectiveKind == SiteRequestKind.MEDIA) {
-            builder.header("Cookie", clearancePair)
-        } else {
-            val existingCookie = original.header("Cookie").orEmpty()
-            val merged = mergeSingleCookiePair(existingCookie, com.raven.app.core.sitespi.ChallengeSession.COOKIE_NAME, session.clearanceCookie)
-            builder.header("Cookie", merged)
-        }
-    }
-
-    private fun mergeSingleCookiePair(existing: String, name: String, value: String): String {
-        val parts = existing.split(';')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("$name=", ignoreCase = true) }
-        return (parts + "$name=$value").joinToString("; ")
     }
 
     /**
@@ -366,101 +309,94 @@ internal class SiteRequestHeaderInterceptor(
     }
 }
 
-/**
- * Network-layer defense-in-depth interceptor ensuring manually attached `Authorization` or
- * `Cookie` headers NEVER leak onto a redirected third-party CDN or foreign host.
- *
- * Per-hop confinement: credentials survive only while the hop host stays inside the tagged site's
- * request allowlist ([com.raven.app.core.model.SiteDescriptor.matchesRequestHost] — primary/mirror
- * hosts plus declared `apiHosts`). The first hop that leaves the allowlist is scrubbed, and since
- * OkHttp re-enters this network interceptor for every redirect, later hops cannot regain them.
- *
- * Unscoped requests (e.g. user WebDAV Basic Auth without site/redirect origin tags) are untouched.
- */
+/** Confines credentials and image referers to their allowed destinations on each network hop. */
 internal class CrossHostCredentialGuardInterceptor(
     private val siteRegistryProvider: () -> SiteRegistry,
+    private val sessionStoreProvider: () -> SiteSessionStore,
 ) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (!hasCredentialHeaders(request)) {
+        val original = chain.call().request()
+        val tag = original.tag(SiteRequestTag::class.java)
+        val siteId = tag?.siteId
+        val siteRequest = tag?.siteRequest
+        val onOriginalOrigin = sameOrigin(request.url, original.url)
+        val hasCredentials = CREDENTIAL_HEADERS.any { request.header(it) != null }
+        val referer = request.header("Referer")
+        val safeReferer = if (referer != null && siteRequest?.kind == SiteRequestKind.IMAGE) {
+            imageRefererForTarget(referer, request.url)
+        } else referer
+
+        val registry = siteId?.let { siteRegistryProvider() }
+        val descriptor = siteId?.let { registry?.get(it)?.descriptor }
+        val isolated = siteRequest?.sessionScope == RequestSessionScope.ISOLATED
+        val hopHost = request.url.host
+        val allowAccountHeaders = if (siteId == null) onOriginalOrigin else {
+            hasCredentials && descriptor?.matchesRequestHost(original.url.host) == true &&
+                (descriptor.matchesRequestHost(hopHost) || registry?.findForHost(hopHost)?.id?.accountId == siteId.accountId) &&
+                (isolated || isCurrentEpoch(siteId.accountId, siteRequest?.authEpoch))
+        }
+
+        val managesChallenge = descriptor?.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) == true
+        val clearance = if (siteId != null && onOriginalOrigin && managesChallenge && !isolated &&
+            siteRequest?.kind != SiteRequestKind.PROBE && descriptor.matchesMediaHost(hopHost)
+        ) challengeFor(siteId, request.url) else null
+        val currentCookie = request.header("Cookie").takeIf { allowAccountHeaders }
+        val cookie = if (managesChallenge) challengeCookieHeader(currentCookie, clearance?.clearanceCookie) else currentCookie
+        val stripCredentials = hasCredentials && !allowAccountHeaders
+
+        if (!stripCredentials && safeReferer == referer && cookie == currentCookie && clearance == null) {
             return chain.proceed(request)
         }
-
-        val hopHost = request.url.host
-        val registry = siteRegistryProvider()
-        val siteTag = request.tag(SiteRequestTag::class.java)
-        val scopeOrigin = request.tag(CredentialScopeOriginTag::class.java)
-        val redirectOrigin = request.tag(MediaRedirectCache.RedirectOriginTag::class.java)
-
-        var stripCredentials = false
-        val taggedSiteId = siteTag?.siteId ?: scopeOrigin?.siteId ?: redirectOrigin?.accountId
-        if (taggedSiteId != null) {
-            val descriptor = registry.get(taggedSiteId)?.descriptor
-            if (descriptor == null || !descriptor.matchesRequestHost(hopHost)) {
-                stripCredentials = true
-            }
+        val sanitized = request.newBuilder()
+        if (stripCredentials) CREDENTIAL_HEADERS.forEach { sanitized.removeHeader(it) }
+        if (cookie != currentCookie) {
+            if (cookie == null) sanitized.removeHeader("Cookie") else sanitized.header("Cookie", cookie)
         }
-        if (!stripCredentials && redirectOrigin != null) {
-            val originHost = redirectOrigin.originUrl.toHttpUrlOrNull()?.host
-            if (originHost != null && !hopHost.equals(originHost, ignoreCase = true)) {
-                val originPlugin = registry.findForMediaHost(originHost)
-                    ?: registry.allPlugins().firstOrNull { it.descriptor.matchesRequestHost(originHost) }
-                if (originPlugin == null || !originPlugin.descriptor.matchesRequestHost(hopHost)) {
-                    stripCredentials = true
+        if (safeReferer != referer) {
+            if (safeReferer == null) sanitized.removeHeader("Referer") else sanitized.header("Referer", safeReferer)
+        }
+        if (clearance != null) sanitized.header("User-Agent", clearance.userAgent)
+        return chain.proceed(sanitized.build())
+    }
+
+    private fun isCurrentEpoch(accountId: SiteId, requestEpoch: Long?): Boolean {
+        val epoch = requestEpoch ?: SiteCookieEpochScope.epochFor(accountId) ?: return true
+        return runCatching { sessionStoreProvider().authEpoch(accountId) }.getOrNull() == epoch
+    }
+
+    private fun challengeFor(siteId: SiteId, target: HttpUrl): ChallengeSession? {
+        if (!target.isHttps) return null
+        val session = sessionStoreProvider().getChallengeSession(siteId)?.takeIf { it.isValid() } ?: return null
+        val issuer = session.issuingOrigin?.toHttpUrlOrNull() ?: return null
+        return session.takeIf {
+            sameOrigin(issuer, target) && issuer.encodedPath == "/" && issuer.encodedQuery == null &&
+                issuer.fragment == null && issuer.username.isEmpty() && issuer.password.isEmpty()
+        }
+    }
+
+    private fun challengeCookieHeader(existing: String?, clearance: String?): String? {
+        if (existing == null && clearance == null) return null
+        return buildString {
+            existing?.splitToSequence(';')?.forEach { segment ->
+                val pair = segment.trim()
+                if (pair.isNotEmpty() && !pair.substringBefore('=').trim().equals(ChallengeSession.COOKIE_NAME, true)) {
+                    if (isNotEmpty()) append("; ")
+                    append(pair)
                 }
             }
-        }
-
-        if (!stripCredentials) {
-            return chain.proceed(request)
-        }
-        val descriptor = taggedSiteId?.let { registry.get(it)?.descriptor }
-        val allowChallengeCookieOnMediaHost = descriptor != null &&
-            com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in descriptor.capabilities &&
-            descriptor.matchesMediaHost(hopHost)
-        val preservedClearance = if (allowChallengeCookieOnMediaHost) {
-            extractSingleCookieValue(
-                request.header("Cookie"),
-                com.raven.app.core.sitespi.ChallengeSession.COOKIE_NAME,
-            )
-        } else {
-            null
-        }
-        val sanitized = request.newBuilder().apply {
-            for (header in CREDENTIAL_HEADERS) {
-                removeHeader(header)
+            if (clearance != null) {
+                if (isNotEmpty()) append("; ")
+                append(ChallengeSession.COOKIE_NAME).append('=').append(clearance)
             }
-            if (!preservedClearance.isNullOrBlank()) {
-                header(
-                    "Cookie",
-                    "${com.raven.app.core.sitespi.ChallengeSession.COOKIE_NAME}=$preservedClearance",
-                )
-            }
-        }.build()
-        return chain.proceed(sanitized)
+        }.ifEmpty { null }
     }
-
-    private fun extractSingleCookieValue(cookieHeader: String?, targetName: String): String? {
-        if (cookieHeader.isNullOrBlank()) return null
-        for (segment in cookieHeader.split(';')) {
-            val trimmed = segment.trim()
-            val eq = trimmed.indexOf('=')
-            if (eq <= 0) continue
-            val name = trimmed.substring(0, eq).trim()
-            if (name.equals(targetName, ignoreCase = true)) {
-                return trimmed.substring(eq + 1).trim().takeIf { it.isNotEmpty() }
-            }
-        }
-        return null
-    }
-
-    private fun hasCredentialHeaders(request: Request): Boolean =
-        CREDENTIAL_HEADERS.any { request.header(it) != null }
 
     companion object {
-        /** Headers that carry user identity or a bearer secret and must never cross an allowlist boundary. */
-        private val CREDENTIAL_HEADERS: List<String> = listOf(
+        fun isCredentialHeader(name: String): Boolean = CREDENTIAL_HEADERS.any { it.equals(name, ignoreCase = true) }
+
+        private val CREDENTIAL_HEADERS = listOf(
             "Authorization",
             "Cookie",
             "Proxy-Authorization",
@@ -500,14 +436,13 @@ internal class SiteImageTransportUnwrapInterceptor(
             return response
         }
 
-        val body = response.body ?: return response
+        val body = response.body
         val contentLength = body.contentLength()
         if (contentLength > MAX_IMAGE_UNWRAP_BYTES) {
             return response
         }
         val originalContentType = body.contentType()
         val rawBytes = readBoundedBytes(body, MAX_IMAGE_UNWRAP_BYTES)
-            ?: return response
 
         val unwrapped = hook.unwrapMediaBytes(urlString, rawBytes)
         return if (unwrapped != null) {
@@ -525,7 +460,7 @@ internal class SiteImageTransportUnwrapInterceptor(
         }
     }
 
-    private fun readBoundedBytes(body: okhttp3.ResponseBody, maxBytes: Long): ByteArray? {
+    private fun readBoundedBytes(body: okhttp3.ResponseBody, maxBytes: Long): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val buf = ByteArray(8_192)
         var total = 0L

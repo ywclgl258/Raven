@@ -1,6 +1,7 @@
 package com.raven.app.feature.library
 
-import com.raven.app.core.database.dao.LibrarySearchHit
+import com.raven.app.core.database.domain.LibrarySearchHit
+import com.raven.app.core.database.domain.LibrarySearchSource
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
@@ -19,7 +20,7 @@ class LibrarySearchNavigationTest {
         navigator.audioRoute = null
 
         navigator.openSearchHit(LibrarySearchHit(
-            1, "watch_progress", site.value, item.id, item.id, item.kind.name, item.title, "", url = item.url,
+            LibrarySearchSource.WATCH_PROGRESS, site, item.id, item.id, item.kind.name, item.title, "", url = item.url,
         ))
         assertEquals(expected.copy(coverUrl = ""), navigator.audioRoute)
     }

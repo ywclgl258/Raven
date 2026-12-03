@@ -4,8 +4,9 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -76,8 +77,9 @@ class PendingHostStateAndroidTest {
         }
     }
 
+    @OptIn(ExperimentalTestApi::class)
     private fun awaitTag(tag: String) {
-        compose.waitUntil(15_000L) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMillis = 15_000L)
     }
 
     private fun withAppLocked(test: (AppLockSessionCoordinator) -> Unit) {
@@ -113,15 +115,16 @@ class PendingHostStateAndroidTest {
         val cipher = SoftwareAesGcmVaultCipher()
         val state = PendingHostState(RavenRoute.Downloads(), "large private share ".repeat(10_000))
         try {
-            val saved = Bundle()
-            PendingHostStateStorage(directory, cipher).write(saved, state)
+            val writer = PendingHostStateStorage(directory, cipher)
+            val saved = requireNotNull(writer.prepare(state))
             val spill = directory.listFiles()!!.single()
             assertFalse(spill.readBytes().decodeToString().contains("large private share"))
             val recreated = PendingHostStateStorage(directory, cipher)
             assertEquals(state, recreated.read(saved))
             val consumed = Bundle()
-            recreated.write(consumed, PendingHostState())
+            PendingHostStateStorage.writeSavedState(consumed, saved, PendingHostState().pendingMask)
             assertNull(PendingHostStateStorage(directory, cipher).read(consumed))
+            recreated.retainCheckpoints()
             assertFalse(spill.exists())
         } finally {
             directory.listFiles()?.forEach { it.delete() }

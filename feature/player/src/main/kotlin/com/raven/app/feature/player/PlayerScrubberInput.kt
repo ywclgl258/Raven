@@ -22,12 +22,11 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.model.TimeBookmark
 
 @Composable
-internal fun scrubberInput(
+internal fun Modifier.scrubberInput(
     durationMs: Long,
     onScrubStart: (Long) -> Unit,
     onScrubMove: (Long) -> Unit,
     onScrubEnd: (Long) -> Unit,
-    modifier: Modifier,
     onScrubCancel: () -> Unit,
     timeBookmarks: List<TimeBookmark>,
     playedFraction: Float,
@@ -44,7 +43,7 @@ internal fun scrubberInput(
         val raw = (dur * fraction.coerceIn(0f, 1f)).toLong()
         return snapToNearestBookmark(raw, dur, bookmarksState)?.positionMs ?: raw
     }
-    return modifier
+    return this
         .height(48.dp)
         .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
         .semantics {

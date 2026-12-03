@@ -8,6 +8,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,7 +42,7 @@ internal fun SpreadReaderViewport(
             navigator, uiState, events, onSheetChanged, onZoomedChanged, pagerState, sheets,
             isZoomedState,
         )
-    var viewportWidthPx by remember { mutableStateOf(0) }
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
     val bookPostureSplit = rememberBookPostureSplit(viewportWidthPx)
 
     HorizontalPager(

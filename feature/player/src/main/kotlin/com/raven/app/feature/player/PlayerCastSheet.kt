@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenCircularProgress
@@ -73,11 +74,10 @@ internal fun PlayerCastSheet(
     onStopCast: () -> Unit,
     onLaunchSystemExternalPlayer: () -> Boolean,
 ) {
-    val colors = LocalRavenColors.current
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         title = "局域网投屏与系统播放器",
-        subtitle = "仅扫描局域网私有网段 DLNA 设备，不上传任何播放信息",
+        subtitle = stringResource(R.string.player_dlna_cleartext_notice),
     ) {
         Column(
             modifier = Modifier

@@ -145,6 +145,7 @@ class GalleryDetailViewModel(
                 else -> siteId.value
             },
             isLocal = !isInvalidSiteId && siteId.isLocal,
+            offlineOnly = offlineOnly,
         ),
     )
     val uiState: StateFlow<GalleryDetailUiState> = _uiState.asStateFlow()
@@ -160,7 +161,6 @@ class GalleryDetailViewModel(
         if (abandoned.isNotEmpty()) persistenceScope?.launch(dispatchers.io) {
             abandoned.forEach { gateway.discard(it) }
         }
-        super.onCleared()
     }
 
     /** Selective download sheet + page-range validation (see [GalleryDownloadPlanner]). */
@@ -334,7 +334,7 @@ class GalleryDetailViewModel(
             }
         }
 
-        _uiState.update { it.copy(seriesFollowSupported = plugin?.seriesSource != null) }
+        _uiState.update { it.copy(seriesFollowSupported = !offlineOnly && plugin?.seriesSource != null) }
 
         viewModelScope.launch(dispatchers.main) {
             combine(
@@ -532,9 +532,13 @@ class GalleryDetailViewModel(
     }
 
     /** 手动刷新章节列表（详情页「选集」面板打开时调用）。 */
-    fun refreshChapters() = chapters.refreshChapters()
+    fun refreshChapters() {
+        if (!offlineOnly) chapters.refreshChapters()
+    }
 
-    fun toggleSeriesFollow() = chapters.toggleSeriesFollow()
+    fun toggleSeriesFollow() {
+        if (!offlineOnly) chapters.toggleSeriesFollow()
+    }
 
     fun formatTagLabel(tag: TagRef): String =
         formatTagLabelInternal(tag, _uiState.value.translateTags)

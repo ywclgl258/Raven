@@ -7,13 +7,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.database.dao.LibrarySearchHit
+import com.raven.app.core.database.domain.LibrarySearchHit
+import com.raven.app.core.database.domain.LibrarySearchSource
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.MediaItem
-import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun LibrarySearchResults(
@@ -51,7 +51,7 @@ internal fun LibrarySearchResults(
             item(key = "section_indexed") {
                 RavenGroupedSection(title = "资料库结果 (${state.indexed.size})") {
                     state.indexed.forEachIndexed { index, hit ->
-                        val open: (() -> Unit)? = if (hit.source == "tag_translations") null else {
+                        val open: (() -> Unit)? = if (hit.source == LibrarySearchSource.TAG_TRANSLATION) null else {
                             {
                                 onIndexed(hit)
                             }
@@ -77,18 +77,18 @@ internal fun LibrarySearchResults(
 }
 
 private val searchSources = mapOf(
-    "favorites" to ("收藏" to RavenIcons.Outlined.FavoriteBorder),
-    "media_likes" to ("点赞" to RavenIcons.Outlined.FavoriteBorder),
-    "smart_shelves" to ("片单" to RavenIcons.Outlined.AutoAwesome),
-    "shelves" to ("片单" to RavenIcons.Outlined.Collections),
-    "shelf_items" to ("片单" to RavenIcons.Outlined.Collections),
-    "watch_progress" to ("历史" to RavenIcons.Outlined.History),
-    "reading_progress" to ("历史" to RavenIcons.Outlined.History),
-    "time_bookmarks" to ("书签" to RavenIcons.Outlined.BookmarkBorder),
-    "page_bookmarks" to ("书签" to RavenIcons.Outlined.BookmarkBorder),
-    "image_favorites" to ("图片收藏" to RavenIcons.Outlined.Image),
-    "download_items" to ("下载" to RavenIcons.Outlined.Download),
-    "series_follows" to ("连载追更" to RavenIcons.Outlined.NotificationsActive),
-    "local_media_metadata" to ("本地元数据" to RavenIcons.Outlined.FolderZip),
-    "tag_translations" to ("标签译名" to RavenIcons.Outlined.Translate),
+    LibrarySearchSource.FAVORITE to ("收藏" to RavenIcons.Outlined.FavoriteBorder),
+    LibrarySearchSource.LIKED_MEDIA to ("点赞" to RavenIcons.Outlined.FavoriteBorder),
+    LibrarySearchSource.SMART_SHELF to ("片单" to RavenIcons.Outlined.AutoAwesome),
+    LibrarySearchSource.SHELF to ("片单" to RavenIcons.Outlined.Collections),
+    LibrarySearchSource.SHELF_ITEM to ("片单" to RavenIcons.Outlined.Collections),
+    LibrarySearchSource.WATCH_PROGRESS to ("历史" to RavenIcons.Outlined.History),
+    LibrarySearchSource.READING_PROGRESS to ("历史" to RavenIcons.Outlined.History),
+    LibrarySearchSource.TIME_BOOKMARK to ("书签" to RavenIcons.Outlined.BookmarkBorder),
+    LibrarySearchSource.PAGE_BOOKMARK to ("书签" to RavenIcons.Outlined.BookmarkBorder),
+    LibrarySearchSource.IMAGE_FAVORITE to ("图片收藏" to RavenIcons.Outlined.Image),
+    LibrarySearchSource.DOWNLOAD to ("下载" to RavenIcons.Outlined.Download),
+    LibrarySearchSource.SERIES_FOLLOW to ("连载追更" to RavenIcons.Outlined.NotificationsActive),
+    LibrarySearchSource.LOCAL_METADATA to ("本地元数据" to RavenIcons.Outlined.FolderZip),
+    LibrarySearchSource.TAG_TRANSLATION to ("标签译名" to RavenIcons.Outlined.Translate),
 )

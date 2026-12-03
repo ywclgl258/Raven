@@ -4,7 +4,6 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.sitespi.ChallengeSession
 import java.util.Locale
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Mode selector for [SiteAuthActivity].
@@ -27,26 +26,18 @@ internal class SiteChallengePolicy(
     val descriptor: SiteDescriptor,
     requestedTargetUrl: String? = null,
 ) {
-    val allowedHosts: Set<String> = descriptor.allHosts
-        .map { it.trim().lowercase(Locale.ROOT) }
-        .filter { it.isNotEmpty() }
-        .toSet()
+    val allowedHosts: Set<String> = normalizeAuthHosts(descriptor.allHosts) - CHALLENGE_HOST
+    val startUrl: String = requestedTargetUrl?.let(::authHttpsUrl)
+        ?.takeIf { it.host in allowedHosts }
+        ?.toString()
+        ?: "${descriptor.baseUrl}/"
 
-    val startUrl: String = requestedTargetUrl
-        ?.trim()
-        ?.takeIf(::isAllowedMainFrameUrl)
-        ?: "https://${descriptor.defaultHost}/"
+    internal val documentPolicies = authDocumentPolicies(allowedHosts, allowChallenge = true, formHosts = allowedHosts)
 
     /**
      * Main-frame navigation stays strictly confined to the site's official HTTPS hosts.
      */
-    fun isAllowedMainFrameUrl(url: String): Boolean {
-        val parsed = url.toHttpUrlOrNull() ?: return false
-        if (!parsed.isHttps || parsed.port != 443 || parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) {
-            return false
-        }
-        return parsed.host.lowercase(Locale.ROOT) in allowedHosts
-    }
+    fun isAllowedMainFrameUrl(url: String): Boolean = authHttpsUrl(url)?.host in allowedHosts
 
     fun allowsMainFrameRequest(method: String, url: String): Boolean {
         if (!isAllowedMainFrameUrl(url)) return false
@@ -55,6 +46,9 @@ internal class SiteChallengePolicy(
             else -> false
         }
     }
+
+    internal fun allowsResource(method: String, url: String): Boolean =
+        allowsAuthResource(method, url, allowedHosts, allowChallenge = true)
 
     /**
      * Extracts ONLY the single non-identity `cf_clearance` cookie value from raw WebView cookie

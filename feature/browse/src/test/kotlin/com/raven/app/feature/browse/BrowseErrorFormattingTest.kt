@@ -82,7 +82,7 @@ class BrowseErrorFormattingTest {
                 assertFalse("RateLimited must not show auth gate", rateLimitedState.authGateRequired)
                 assertNotNull(rateLimitedState.errorMessage)
                 assertTrue(rateLimitedState.errorMessage!!.contains("限流"))
-                assertTrue(rateLimitedState.errorMessage!!.contains("20 秒"))
+                assertTrue(rateLimitedState.errorMessage.contains("20 秒"))
 
                 // HTTP 403 Forbidden (non-challenge) must also not open the login gate.
                 nextError = SiteException.Forbidden(
@@ -95,7 +95,7 @@ class BrowseErrorFormattingTest {
                 val forbiddenState = expectMostRecentItem()
                 assertFalse("Plain 403 Forbidden must not show auth gate", forbiddenState.authGateRequired)
                 assertNotNull(forbiddenState.errorMessage)
-                assertTrue(forbiddenState.errorMessage!!.contains("路线") || forbiddenState.errorMessage!!.contains("节点"))
+                assertTrue(forbiddenState.errorMessage!!.contains("路线") || forbiddenState.errorMessage.contains("节点"))
 
                 // Genuine AuthRequired still opens the auth gate.
                 nextError = SiteException.AuthRequired("此页面需要登录，请在设置中登录", siteId = SiteId.R34V)

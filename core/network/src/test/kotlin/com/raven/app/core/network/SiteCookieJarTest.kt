@@ -15,6 +15,7 @@ import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import okhttp3.Cookie
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,11 +78,25 @@ class SiteCookieJarTest {
         ),
     )
 
-    private fun newJar(): Triple<SiteCookieJar, SessionVault, InMemoryVaultStorage> {
+    private fun newJar(): Triple<ScopedJarRequests, SessionVault, InMemoryVaultStorage> {
         val storage = InMemoryVaultStorage()
         val vault = SessionVault(SoftwareAesGcmVaultCipher(), storage)
         val jar = SiteCookieJar(sessionStore = vault, siteRegistry = registry)
-        return Triple(jar, vault, storage)
+        return Triple(ScopedJarRequests(jar, vault), vault, storage)
+    }
+
+    private inner class ScopedJarRequests(private val jar: SiteCookieJar, private val store: SiteSessionStore) {
+        fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = withScope(url) { jar.saveFromResponse(url, cookies) }
+
+        fun loadForRequest(url: HttpUrl): List<Cookie> = withScope(url) { jar.loadForRequest(url) }
+
+        fun clearSite(siteId: SiteId) = jar.clearSite(siteId)
+
+        private fun <T> withScope(url: HttpUrl, block: () -> T): T {
+            val accountId = registry.findForHost(url.host)?.id?.accountId ?: SiteId.R34V
+            val epoch = SiteCookieEpochScope.epochFor(accountId) ?: store.authEpoch(accountId)
+            return SiteCookieEpochScope.runScoped(SiteCookieEpochScope.Account(accountId, epoch), block)
+        }
     }
 
     @Test
@@ -228,7 +243,7 @@ class SiteCookieJarTest {
             override fun clearSite(siteId: SiteId) {}
             override fun authEpoch(siteId: SiteId): Long = 0L
         }
-        val jar = SiteCookieJar(sessionStore = brokenStore, siteRegistry = registry)
+        val jar = ScopedJarRequests(SiteCookieJar(brokenStore, registry), brokenStore)
         val cookie = Cookie.Builder()
             .name("sid")
             .value("123")
@@ -271,7 +286,7 @@ class SiteCookieJarTest {
 
         // 1. Request leaves while logged in: the scope captures the current epoch.
         val dispatchEpoch = vault.authEpoch(SiteId.R34V)
-        val scopedWrite = SiteCookieEpochScope.runScoped(SiteId.R34V, dispatchEpoch, host) {
+        val scopedWrite = SiteCookieEpochScope.runScoped(SiteCookieEpochScope.Account(SiteId.R34V, dispatchEpoch)) {
             // 2. Logout completes BEFORE the server releases its Set-Cookie (user pressed logout).
             jar.clearSite(SiteId.R34V)
             // 3. Server releases the response cookie carrying the OLD session.
@@ -300,12 +315,12 @@ class SiteCookieJarTest {
         // Account B signs in while request A is still in flight.
         jar.clearSite(SiteId.R34V)
         val epochB = vault.authEpoch(SiteId.R34V)
-        SiteCookieEpochScope.runScoped(SiteId.R34V, epochB, host) {
+        SiteCookieEpochScope.runScoped(SiteCookieEpochScope.Account(SiteId.R34V, epochB)) {
             jar.saveFromResponse("https://$host/login/".toHttpUrl(), listOf(futureCookie("PHPSESSID", "account-B", host)))
         }
 
         // Only now does request A's response land, still carrying epoch A.
-        SiteCookieEpochScope.runScoped(SiteId.R34V, epochA, host) {
+        SiteCookieEpochScope.runScoped(SiteCookieEpochScope.Account(SiteId.R34V, epochA)) {
             jar.saveFromResponse("https://$host/".toHttpUrl(), listOf(futureCookie("PHPSESSID", "account-A-late", host)))
         }
 
@@ -326,7 +341,7 @@ class SiteCookieJarTest {
 
         // Call A leaves under the old epoch and is held in flight.
         val threadA = Thread {
-            SiteCookieEpochScope.runScoped(SiteId.R34V, oldEpoch, host) {
+            SiteCookieEpochScope.runScoped(SiteCookieEpochScope.Account(SiteId.R34V, oldEpoch)) {
                 newDone.await()
                 jar.saveFromResponse(
                     "https://$host/".toHttpUrl(),
@@ -339,7 +354,7 @@ class SiteCookieJarTest {
         // Call B leaves after a logout/login and completes FIRST.
         jar.clearSite(SiteId.R34V)
         val newEpoch = vault.authEpoch(SiteId.R34V)
-        SiteCookieEpochScope.runScoped(SiteId.R34V, newEpoch, host) {
+        SiteCookieEpochScope.runScoped(SiteCookieEpochScope.Account(SiteId.R34V, newEpoch)) {
             jar.saveFromResponse("https://$host/login/".toHttpUrl(), listOf(futureCookie("PHPSESSID", "fresh-B", host)))
         }
         newDone.countDown()
@@ -389,7 +404,7 @@ class SiteCookieJarTest {
         var now = 1_000_000L
         val storage = InMemoryVaultStorage()
         val vault = SessionVault(SoftwareAesGcmVaultCipher(), storage)
-        val jar = SiteCookieJar(sessionStore = vault, siteRegistry = registry, clockMs = { now })
+        val jar = ScopedJarRequests(SiteCookieJar(vault, registry, clockMs = { now }), vault)
         val host = "rule34video.com"
 
         jar.saveFromResponse(
@@ -441,18 +456,16 @@ class SiteCookieJarTest {
     }
 
     @Test
-    fun `ISOLATED request scope never reads or writes the site cookie bucket`() {
-        val (jar, vault, _) = newJar()
+    fun `out-of-scope cookie callbacks cannot read or write a registered site`() {
+        val store = SessionVault(SoftwareAesGcmVaultCipher(), InMemoryVaultStorage())
+        val jar = SiteCookieJar(store, registry)
         val host = "hanime1.me"
-        jar.saveFromResponse("https://$host/login".toHttpUrl(), listOf(futureCookie("PHPSESSID", "live-session", host)))
-        val epochBefore = vault.authEpoch(SiteId.HANIME1)
+        val url = "https://$host/".toHttpUrl()
+        store.saveCookies(SiteId.HANIME1, mapOf("PHPSESSID" to "live-session"))
 
-        // A candidate login handshake runs in RequestSessionScope.ISOLATED: SiteHttpClient picks a
-        // NO_COOKIES client and the jar is never consulted, so the response's Set-Cookie cannot reach
-        // the vault. Verified at pool level in SiteHttpClientTest; here assert the jar stays untouched.
-        assertNull(SiteCookieEpochScope.epochFor(SiteId.HANIME1))
-        assertEquals("live-session", vault.getCookies(SiteId.HANIME1)["PHPSESSID"])
-        assertEquals(epochBefore, vault.authEpoch(SiteId.HANIME1))
+        assertTrue(jar.loadForRequest(url).isEmpty())
+        jar.saveFromResponse(url, listOf(futureCookie("PHPSESSID", "ignored", host)))
+        assertEquals(mapOf("PHPSESSID" to "live-session"), store.getCookies(SiteId.HANIME1))
     }
 
     @Test

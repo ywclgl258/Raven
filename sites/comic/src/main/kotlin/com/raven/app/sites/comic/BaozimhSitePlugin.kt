@@ -160,11 +160,14 @@ class BaozimhSitePlugin(
                 val resp = executeTextChecked(url, host, SiteRequestKind.API)
                 val root = runCatching { json.parseToJsonElement(resp).jsonObject }.getOrNull()
                     ?: throw SiteException.ParseError("包子漫畫列表 JSON 格式异常", siteId = SiteId.BAOZIMH)
-                val items = root.safeArray("items").orEmpty().mapNotNull { (it as? JsonObject)?.let(parser::parseAmpComic) }
-                if (items.isEmpty()) {
-                    throw SiteException.ParseError("包子漫畫列表为空或结构变更", siteId = SiteId.BAOZIMH)
+                val entries = root.safeArray("items")
+                    ?: throw SiteException.ParseError("包子漫畫列表缺少条目字段", siteId = SiteId.BAOZIMH)
+                val items = entries.mapNotNull { (it as? JsonObject)?.let(parser::parseAmpComic) }
+                if (entries.isNotEmpty() && items.isEmpty()) {
+                    throw SiteException.ParseError("包子漫畫列表结构变更", siteId = SiteId.BAOZIMH)
                 }
-                val hasNext = !root.safeString("next").isBlank() || items.size >= PAGE_SIZE
+                val hasNext = items.isNotEmpty() &&
+                    (root.safeString("next").isNotBlank() || ("next" !in root && items.size >= PAGE_SIZE))
                 FeedPage(
                     items = items,
                     hasMore = hasNext,

@@ -45,7 +45,7 @@ internal fun LanQrDisplaySheet(
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         title = "本机一次性配对二维码",
-        subtitle = "仅含局域网地址、一次性 6 位配对码与设备指纹，绝不含任何 Cookie 或永久凭据",
+        subtitle = "请在另一台设备识别此二维码，配对后或 5 分钟后失效。",
         modifier = Modifier.testTag("lan_sync_qr_display_sheet"),
     ) {
         Column(

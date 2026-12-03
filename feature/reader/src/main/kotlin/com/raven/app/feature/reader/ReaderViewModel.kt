@@ -237,7 +237,6 @@ class ReaderViewModel internal constructor(
 
     override fun onCleared() {
         controllers.close()
-        super.onCleared()
     }
 
     companion object {

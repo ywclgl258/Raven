@@ -11,20 +11,14 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.raven.app.core.security.LanSyncCrypto
 import java.net.URLDecoder
-import java.net.URLEncoder
 import java.util.EnumMap
 
-/**
- * Ephemeral, credential-free LAN pairing payload encoded inside a QR code.
- *
- * Security invariant: ONLY carries private LAN IPv4, TCP port, 6-digit one-time pairing PIN,
- * and device public fingerprint. Never carries site cookies, tokens, master PINs, or backup keys.
- */
+/** Address, one-time PIN and device identity carried by a v2 pairing QR code. */
 data class LanSyncQrPayload(
     val host: String,
     val port: Int,
     val pin: String,
-    val fingerprint: String,
+    val deviceId: String,
 )
 
 /** Square monochrome QR matrix (`size * size`, `true` = dark module). */
@@ -46,12 +40,11 @@ data class LanSyncQrMatrix(
 
 object LanSyncQrCodec {
     const val SCHEME: String = "raven-lan"
-    const val VERSION_HOST: String = "v1"
+    const val VERSION_HOST: String = "v2"
     private const val PREFIX: String = "$SCHEME://$VERSION_HOST?"
     private const val MAX_URI_LENGTH: Int = 512
 
-    private val ALLOWED_QUERY_KEYS = setOf("host", "port", "pin", "fp")
-    private val FINGERPRINT_REGEX = Regex("^[A-Za-z0-9:_-]{4,64}$")
+    private val ALLOWED_QUERY_KEYS = setOf("host", "port", "pin", "id")
 
     fun encode(
         payload: LanSyncQrPayload,
@@ -63,18 +56,17 @@ object LanSyncQrCodec {
         }
         require(payload.port in 1024..65535) { "局域网同步端口超出合法范围" }
         val pin = payload.pin.trim()
-        require(pin.length == LanSyncCrypto.PIN_LENGTH && pin.all(Char::isDigit)) {
+        require(LanSyncCrypto.isPairingPin(pin)) {
             "一次性配对码必须为 ${LanSyncCrypto.PIN_LENGTH} 位数字"
         }
-        val fp = payload.fingerprint.trim()
-        require(FINGERPRINT_REGEX.matches(fp)) { "设备指纹格式无效" }
+        require(isValidLanDeviceId(payload.deviceId)) { "设备标识格式无效" }
 
         return buildString {
             append(PREFIX)
-            append("host=").append(urlEncode(host))
+            append("host=").append(host)
             append("&port=").append(payload.port)
             append("&pin=").append(pin)
-            append("&fp=").append(urlEncode(fp))
+            append("&id=").append(payload.deviceId)
         }
     }
 
@@ -106,15 +98,15 @@ object LanSyncQrCodec {
         val port = params["port"]?.toIntOrNull() ?: return null
         if (port !in 1024..65535) return null
         val pin = params["pin"] ?: return null
-        if (pin.length != LanSyncCrypto.PIN_LENGTH || !pin.all(Char::isDigit)) return null
-        val fp = params["fp"] ?: return null
-        if (!FINGERPRINT_REGEX.matches(fp)) return null
+        if (!LanSyncCrypto.isPairingPin(pin)) return null
+        val deviceId = params["id"] ?: return null
+        if (!isValidLanDeviceId(deviceId)) return null
 
         return LanSyncQrPayload(
             host = host,
             port = port,
             pin = pin,
-            fingerprint = fp,
+            deviceId = deviceId,
         )
     }
 
@@ -162,6 +154,4 @@ object LanSyncQrCodec {
         }
         MultiFormatReader().decode(bitmap, hints).text
     }.getOrNull()
-
-    private fun urlEncode(value: String): String = URLEncoder.encode(value, "UTF-8")
 }

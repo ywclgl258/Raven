@@ -9,8 +9,8 @@ import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
 
-/** A result from one library table. Use [rowId] to distinguish multiple records for the same work. */
-data class LibrarySearchHit(
+/** Room projection. The row ID orders records and distinguishes entries for the same work. */
+data class LibrarySearchRow(
     @ColumnInfo(name = "rowid") val rowId: Long,
     val source: String,
     @ColumnInfo(name = "site_id") val siteId: String,
@@ -33,39 +33,63 @@ abstract class LibraryFtsDao {
         limit: Int = 50,
         hiddenSites: List<String> = emptyList(),
         revealPrivate: Boolean = false,
-    ): List<LibrarySearchHit> {
+    ): List<LibrarySearchRow> {
         if (limit <= 0) return emptyList()
         val fragment = query.trim().take(256)
         val matchQuery = libraryPrefixQuery(fragment) ?: return emptyList()
         val boundedLimit = limit.coerceAtMost(200)
-        val prefix = searchPrefix(matchQuery, boundedLimit, hiddenSites, revealPrivate)
-        val remaining = boundedLimit - prefix.size
-        val combined = if (remaining == 0) {
-            prefix
-        } else {
-            prefix + searchInfix(fragment, prefix.map(LibrarySearchHit::rowId), remaining, hiddenSites, revealPrivate)
+        val hiddenSiteIds = if (revealPrivate) emptySet() else hiddenSites.mapTo(hashSetOf(), SiteId::of)
+        val prefix = collectVisibleHits(boundedLimit, hiddenSiteIds) { maxRowId, batchSize ->
+            searchPrefix(matchQuery, maxRowId, batchSize, hiddenSites, revealPrivate)
         }
-        return filterMultiSiteSmartShelves(combined, hiddenSites, revealPrivate)
+        val remaining = boundedLimit - prefix.size
+        if (remaining == 0) return prefix
+
+        val excluded = prefix.map(LibrarySearchRow::rowId)
+        return prefix + collectVisibleHits(remaining, hiddenSiteIds) { maxRowId, batchSize ->
+            searchInfix(fragment, excluded, maxRowId, batchSize, hiddenSites, revealPrivate)
+        }
+    }
+
+    // Page through candidates because multi-site smart-shelf visibility requires decoding the filter.
+    private suspend fun collectVisibleHits(
+        limit: Int,
+        hiddenSiteIds: Set<SiteId>,
+        load: suspend (maxRowId: Long, limit: Int) -> List<LibrarySearchRow>,
+    ): List<LibrarySearchRow> {
+        if (hiddenSiteIds.isEmpty()) return load(Long.MAX_VALUE, limit)
+
+        val result = ArrayList<LibrarySearchRow>(limit)
+        val batchSize = limit.coerceAtLeast(32)
+        var maxRowId = Long.MAX_VALUE
+        while (true) {
+            val candidates = load(maxRowId, batchSize)
+            for (visible in filterMultiSiteSmartShelves(candidates, hiddenSiteIds)) {
+                result.add(visible)
+                if (result.size == limit) return result
+            }
+            if (candidates.size < batchSize) return result
+            val lastRowId = candidates.last().rowId
+            if (lastRowId == Long.MIN_VALUE) return result
+            maxRowId = lastRowId - 1
+        }
     }
 
     private suspend fun filterMultiSiteSmartShelves(
-        hits: List<LibrarySearchHit>,
-        hiddenSites: List<String>,
-        revealPrivate: Boolean,
-    ): List<LibrarySearchHit> {
-        if (revealPrivate || hiddenSites.isEmpty()) return hits
+        hits: List<LibrarySearchRow>,
+        hiddenSiteIds: Set<SiteId>,
+    ): List<LibrarySearchRow> {
         val smartShelfIds = hits.asSequence()
             .filter { it.source == "smart_shelves" }
             .map { it.targetId }
             .distinct()
             .toList()
         if (smartShelfIds.isEmpty()) return hits
-        val hiddenSiteSet = hiddenSites.mapTo(hashSetOf()) { SiteId.of(it) }
         val shelvesById = loadSmartShelvesByIds(smartShelfIds).associateBy { it.id }
         return hits.filter { hit ->
             if (hit.source != "smart_shelves") return@filter true
             val entity = shelvesById[hit.targetId] ?: return@filter false
-            isSmartShelfVisibleForHiddenSites(entity.toDomain(), hiddenSiteSet)
+            isSmartShelfVisibleForHiddenSites(entity.toDomain(), hiddenSiteIds)
         }
     }
 
@@ -75,19 +99,21 @@ abstract class LibraryFtsDao {
     @Query(LIBRARY_PREFIX_SQL)
     protected abstract suspend fun searchPrefix(
         matchQuery: String,
+        maxRowId: Long,
         limit: Int,
         hiddenSites: List<String>,
         revealPrivate: Boolean,
-    ): List<LibrarySearchHit>
+    ): List<LibrarySearchRow>
 
     @Query(LIBRARY_INFIX_SQL)
     protected abstract suspend fun searchInfix(
         fragment: String,
         excluded: List<Long>,
+        maxRowId: Long,
         limit: Int,
         hiddenSites: List<String>,
         revealPrivate: Boolean,
-    ): List<LibrarySearchHit>
+    ): List<LibrarySearchRow>
 }
 
 internal fun isSmartShelfVisibleForHiddenSites(
@@ -138,8 +164,9 @@ AND (:revealPrivate OR (
 """
 
 internal const val LIBRARY_PREFIX_SQL = HIDDEN_LIBRARY_CTE + SELECT_LIBRARY_HIT +
-    "WHERE library_search_fts MATCH :matchQuery " + VISIBLE_LIBRARY_HIT + "ORDER BY rowid DESC LIMIT :limit"
+    "WHERE library_search_fts MATCH :matchQuery AND rowid <= :maxRowId " +
+    VISIBLE_LIBRARY_HIT + "ORDER BY rowid DESC LIMIT :limit"
 
 internal const val LIBRARY_INFIX_SQL = HIDDEN_LIBRARY_CTE + SELECT_LIBRARY_HIT +
-    "WHERE rowid NOT IN (:excluded) AND instr(lower(search_text), lower(:fragment)) > 0 " +
+    "WHERE rowid NOT IN (:excluded) AND instr(lower(search_text), lower(:fragment)) > 0 AND rowid <= :maxRowId " +
     VISIBLE_LIBRARY_HIT + "ORDER BY rowid DESC LIMIT :limit"

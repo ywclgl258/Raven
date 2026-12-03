@@ -38,6 +38,10 @@ internal object XxCosplayParser {
     }
 
     fun detail(document: Document, album: ResolvedLink.Gallery): GalleryDetail {
+        val finalAlbum = XxCosplayRoutes.resolve(document.location()) as? ResolvedLink.Gallery
+        if (finalAlbum?.id != album.id) {
+            throw SiteException.ParseError("XXCosplay 详情地址与所选图集不匹配", siteId)
+        }
         val header = document.selectFirst("main article > header")
         val title = header?.selectFirst("h1")?.text()?.takeIf { it.isNotBlank() }
             ?: throw SiteException.ParseError("XXCosplay 未找到图集标题", siteId)

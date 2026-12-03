@@ -37,7 +37,7 @@ class LogFileSink(
         runCatching {
             val current = if (file.isFile) file.readText() else ""
             val previous = rotatedFile().takeIf { it.isFile }?.readText().orEmpty()
-            (previous + current).takeLast(maxChars)
+            LogRedactor.redactMultiline(previous + current, maxChars)
         }.getOrDefault("")
     }
 
@@ -90,7 +90,7 @@ class CrashFileSink(
     }
 
     fun tail(maxChars: Int = 60_000): String = synchronized(this) {
-        runCatching { if (file.isFile) file.readText().takeLast(maxChars) else "" }.getOrDefault("")
+        runCatching { if (file.isFile) LogRedactor.redactMultiline(file.readText(), maxChars) else "" }.getOrDefault("")
     }
 
     fun totalBytes(): Long = synchronized(this) {

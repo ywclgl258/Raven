@@ -17,7 +17,7 @@ class ChallengeSessionVaultTest {
         val session = ChallengeSession(
             clearanceCookie = "cf-token-xyz",
             userAgent = "Mozilla/5.0 RavenWebView",
-            updatedAt = 1_700_000_000L,
+            issuingOrigin = "https://gallery.example/",
         )
 
         vault.saveChallengeSession(cosers, session)
@@ -44,5 +44,32 @@ class ChallengeSessionVaultTest {
         vault.clearChallengeSession(cosers)
         assertNull(vault.getChallengeSession(cosers))
         assertTrue(vault.listChallengeSiteIds().isEmpty())
+    }
+
+    @Test
+    fun `legacy encrypted challenge record needs verification again`() {
+        val storage = InMemoryVaultStorage()
+        val vault = SessionVault(cipher = SoftwareAesGcmVaultCipher(), storage = storage)
+        val site = SiteId("legacy-cf")
+        val legacyRecord = """{"clearanceCookie":"legacy-token","userAgent":"LegacyUA/1.0","updatedAt":42}"""
+        storage.putString(
+            SessionVault.challengeStorageKey(site),
+            vault.seal(legacyRecord, associatedData = SessionVault.challengeAadFor(site)),
+        )
+
+        assertNull(vault.getChallengeSession(site))
+        assertTrue(vault.listChallengeSiteIds().isEmpty())
+
+        // Fresh verification overwrites the legacy record.
+        vault.saveChallengeSession(
+            site,
+            ChallengeSession(
+                clearanceCookie = "legacy-token",
+                userAgent = "LegacyUA/1.0",
+                issuingOrigin = "https://challenge.example/",
+            ),
+        )
+        vault.evictMemoryCache()
+        assertEquals("https://challenge.example/", vault.getChallengeSession(site)?.issuingOrigin)
     }
 }

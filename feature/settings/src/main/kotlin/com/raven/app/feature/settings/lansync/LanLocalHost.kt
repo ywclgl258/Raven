@@ -59,14 +59,14 @@ internal fun LanPairingCode(
                     color = colors.inkPrimary,
                 )
                 Text(
-                    text = "在发起方设备选择本机并输入此 6 位数字",
+                    text = if (uiState.pairingPin.isNotEmpty()) "请在另一台设备输入此 6 位数字" else "生成新配对码后即可配对",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary,
                 )
             }
             RavenStatusPill(
-                text = if (uiState.listeningPort > 0) "待命中" else "准备中",
-                tone = if (uiState.listeningPort > 0) RavenStatusTone.SUCCESS else RavenStatusTone.NEUTRAL,
+                text = if (uiState.pairingPin.isNotEmpty()) "可配对" else "暂无配对码",
+                tone = if (uiState.pairingPin.isNotEmpty()) RavenStatusTone.SUCCESS else RavenStatusTone.NEUTRAL,
             )
         }
 
@@ -91,9 +91,10 @@ internal fun LanPairingCode(
                 modifier = Modifier.testTag("lan_sync_pin_text"),
             )
             SettingsSecondaryButton(
-                text = "刷新",
+                text = if (uiState.pairingPin.isEmpty()) "生成" else "刷新",
                 icon = RavenIcons.Outlined.Refresh,
                 onClick = onRegeneratePin,
+                enabled = uiState.listeningPort > 0,
                 modifier = Modifier.testTag("lan_sync_rotate_pin_button"),
             )
         }
@@ -128,7 +129,7 @@ internal fun LanLocalHostSection(
 
     RavenGroupedSection(
         title = "本机发现与配对码",
-        footer = "当另一台设备首次向本机发起同步时，输入下方 6 位配对码即可完成加密配对；连续输错 5 次会自动轮换新配对码。",
+        footer = "配对码可用一次，5 分钟后过期。已信任设备可直接同步。",
     ) {
         RavenGroupedSwitchRow(
             title = "允许附近渡鸦设备发现我",

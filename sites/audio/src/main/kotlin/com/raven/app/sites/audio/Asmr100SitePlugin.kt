@@ -101,6 +101,11 @@ class Asmr100SitePlugin(
     )
 
     override val feedSource: FeedSource = object : FeedSource {
+        private suspend fun loadOptionalShelf(request: FeedRequest): FeedPage? =
+            suspendRunCatching { loadFeed(request) }
+                .onFailure { RavenLog.w(id.value, "可选首页栏目 ${request.section} 加载失败: ${it.javaClass.simpleName}") }
+                .getOrNull()
+
         override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
             val latestRequest =
                 asmrHomeRequest(Asmr100QueryBuilder.SECTION_LATEST, FeedSort.NEWEST, language)
@@ -121,19 +126,14 @@ class Asmr100SitePlugin(
 
             val latestDeferred = async { loadFeed(latestRequest) }
             val popularDeferred = async {
-                suspendRunCatching { loadFeed(recommenderRequest) }
-                    .getOrNull()
+                loadOptionalShelf(recommenderRequest)
                     ?.takeIf { it.items.isNotEmpty() }
                     ?.let { it to recommenderRequest }
-                    ?: suspendRunCatching { loadFeed(popularRequest) }
-                        .getOrNull()
-                        ?.let { it to popularRequest }
+                    ?: loadOptionalShelf(popularRequest)?.let { it to popularRequest }
             }
-            val recommendDeferred = async {
-                suspendRunCatching { loadFeed(recommendRequest) }.getOrNull()
-            }
-            val subtitledDeferred = async { suspendRunCatching { loadFeed(subtitledRequest) }.getOrNull() }
-            val topRatedDeferred = async { suspendRunCatching { loadFeed(topRatedRequest) }.getOrNull() }
+            val recommendDeferred = async { loadOptionalShelf(recommendRequest) }
+            val subtitledDeferred = async { loadOptionalShelf(subtitledRequest) }
+            val topRatedDeferred = async { loadOptionalShelf(topRatedRequest) }
 
             val latestPage = latestDeferred.await()
             val popularPair = popularDeferred.await()

@@ -69,14 +69,12 @@ internal fun PlayerActivity.handlePipChange(isInPictureInPictureMode: Boolean) {
 
 private fun PlayerActivity.armPipLockTimer() {
     pipLockTimerJob?.cancel()
-    pipLockTimerJob = lifecycleScope.launch {
-        val settings = runCatching { preferencesRepository.currentSettings() }
-            .getOrElse { latestAppSettings }
-        if (!settings.appLockEnabled) return@launch
-        delay(settings.appLockTimeoutSeconds.coerceAtLeast(0) * 1_000L)
-        // Equivalent to returning to the foreground: the coordinator decides whether the
-        // configured timeout elapsed and flips `isLocked`, which pauses/exit the PiP window.
-        appLockCoordinator.onAppForegrounded()
+    val timeoutMs = appLockCoordinator.backgroundLockTimeoutMillis()
+    pipLockTimerJob = timeoutMs?.let { delayMillis ->
+        lifecycleScope.launch {
+            delay(delayMillis)
+            appLockCoordinator.onAppForegrounded()
+        }
     }
 }
 

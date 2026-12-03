@@ -70,7 +70,6 @@ class FeedbackClientTest {
                 androidRelease = "14",
                 sdkInt = 34,
                 locale = "zh-CN",
-                installId = "install-1",
             ),
             log,
         )
@@ -81,6 +80,7 @@ class FeedbackClientTest {
         assertTrue(body.contains("播放中断"))
         assertTrue(body.contains("player stalled"))
         assertFalse(body.contains("cookie"))
+        assertFalse(body.contains("installId"))
     }
 
     @Test
@@ -123,7 +123,6 @@ class FeedbackClientTest {
                 androidRelease = "14",
                 sdkInt = 34,
                 locale = "zh-CN",
-                installId = "install-test",
             ), logFile = null)
         }
         runCurrent()
@@ -140,6 +139,7 @@ class FeedbackClientTest {
         val log = folder.newFile("snap.txt").apply { writeText("log line") }
         var captured: FeedbackSubmission? = null
         var attempts = 0
+        val attachments = mutableListOf<String?>()
         val client = object : FeedbackClient(
             httpClient = OkHttpClient(),
             appInfo = appInfo,
@@ -147,6 +147,7 @@ class FeedbackClientTest {
         ) {
             override suspend fun submit(submission: FeedbackSubmission, logFile: File?): FeedbackAccepted {
                 captured = submission
+                attachments.add(logFile?.readText())
                 if (++attempts == 1) throw FeedbackException("反馈服务暂时不可用，请稍后重试。")
                 return FeedbackAccepted(ok = true, id = "RV-20261127-DEF456", status = "new")
             }
@@ -155,7 +156,6 @@ class FeedbackClientTest {
             private var flag = false
             override fun snapshot(): File? = log
             override fun bytes(): Long = log.length()
-            override fun installId(): String = "install-2"
             override fun isVerbose(): Boolean = flag
             override fun setVerbose(enabled: Boolean) { flag = enabled }
             override fun lastErrorSummary(): String? = "Player: codec init failed"
@@ -183,12 +183,17 @@ class FeedbackClientTest {
         assertEquals("同一作品在搜索结果里出现两次", vm.uiState.value.body)
         assertNotNull(vm.uiState.value.errorMessage)
         assertFalse(vm.uiState.value.isSubmitting)
+        assertEquals(listOf<String?>(null), attachments)
+        assertTrue(log.isFile)
+        vm.setIncludeLog(true)
 
         vm.submit()
         advanceUntilIdle()
         assertEquals("RV-20261127-DEF456", vm.uiState.value.acceptedId)
         assertEquals("", vm.uiState.value.title)
         assertEquals("Pixel", captured?.deviceModel)
-        assertEquals("install-2", captured?.installId)
+        assertEquals(listOf(null, "log line"), attachments)
+        assertFalse(log.exists())
+        assertFalse(vm.uiState.value.includeLog)
     }
 }

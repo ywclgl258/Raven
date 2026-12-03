@@ -462,15 +462,61 @@ class HitomiSitePluginTest {
         assertEquals(expected.take(HitomiSitePlugin.PAGE_SIZE), first.items.map { it.id })
         assertEquals(2, first.nextPage)
         assertEquals(2, first.totalPages)
+        assertEquals(expected.size, first.totalCount)
         val second = search.search(request.copy(page = 2))
         assertEquals(expected.drop(HitomiSitePlugin.PAGE_SIZE), second.items.map { it.id })
         assertFalse(second.hasMore)
+        assertEquals(expected.size, second.totalCount)
+        val pastEnd = search.search(request.copy(page = 3))
+        assertTrue(pastEnd.items.isEmpty())
+        assertFalse(pastEnd.hasMore)
+        assertEquals(expected.size, pastEnd.totalCount)
+        assertEquals(2, pastEnd.totalPages)
 
         val popular = search.search(request.copy(sort = FeedSort.POPULAR))
         assertEquals(listOf("696", "708"), popular.items.map { it.id })
         val oldest = search.search(FeedRequest(SiteId.HITOMI, query = "-female:sole_female", sort = FeedSort.OLDEST))
         assertEquals(expected.asReversed().take(HitomiSitePlugin.PAGE_SIZE), oldest.items.map { it.id })
         assertFalse(http.recordedRequests.any { it.url.endsWith("/710.js") || it.url.endsWith("/700.js") })
+    }
+
+    @Test
+    fun exclusionOnlyPagesFilterAndDeduplicateLanguageIndexesInTheRequestedOrder() = runTest {
+        val http = FakeHttpClientAdapter()
+        val cdn = HitomiSitePlugin.CDN_BASE
+        val chinese = listOf(45, 50, 42, 43, 41, 49, 48, 47, 46, 44, 40, 39, 38, 37)
+        val japanese = listOf(55, 52, 44, 35, 40, 37, 34, 33, 31, 30, 55)
+        val excluded = listOf(49, 40, 34)
+        val ranking = listOf(35, 90, 40, 37, 31, 50, 44, 41, 33, 43, 46, 49, 47, 48, 92, 39, 55, 38, 30)
+        http.onUrlText("$cdn/gg.js", sampleGgJs)
+        http.onBinaryWithRange("$cdn/index-chinese.nozomi", packBigEndianInts(chinese))
+        http.onBinaryWithRange("$cdn/index-japanese.nozomi", packBigEndianInts(japanese))
+        http.onBinaryWithRange("$cdn/tag/hidden-all.nozomi", packBigEndianInts(excluded))
+        http.onBinaryWithRange("$cdn/popular/year-all.nozomi", packBigEndianInts(ranking))
+        http.onMatch({ req -> req.url.startsWith("$cdn/galleries/") }) { req ->
+            val id = req.url.substringAfterLast('/').removeSuffix(".js").toInt()
+            FakeHttpClientAdapter.htmlResponse(req.url, galleryJs(id))
+        }
+
+        val search = HitomiSitePlugin(http).searchSource
+        val request = FeedRequest(SiteId.HITOMI, query = "-tag:hidden", language = ComicLanguage.CHINESE_AND_JAPANESE)
+        val candidates = (chinese + japanese).toSet() - excluded.toSet()
+        val expectedBySort = mapOf(
+            FeedSort.NEWEST to candidates.sortedDescending(),
+            FeedSort.OLDEST to candidates.sorted(),
+            FeedSort.POPULAR to ranking.filter { it in candidates },
+        )
+        for ((sort, expected) in expectedBySort) {
+            val first = search.search(request.copy(sort = sort))
+            val second = search.search(request.copy(sort = sort, page = 2))
+            assertEquals(expected.take(HitomiSitePlugin.PAGE_SIZE), first.items.map { it.id.toInt() })
+            assertEquals(expected.drop(HitomiSitePlugin.PAGE_SIZE), second.items.map { it.id.toInt() })
+            assertEquals(expected.size, first.totalCount)
+            assertEquals(expected.size, second.totalCount)
+            assertEquals(2, first.totalPages)
+            assertTrue(first.hasMore)
+            assertFalse(second.hasMore)
+        }
     }
 
     @Test

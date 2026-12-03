@@ -2,6 +2,7 @@
 
 package com.raven.app.core.media
 
+import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.cast.LanCastManager
 import com.raven.app.core.media.download.ActiveReaderSessions
@@ -48,6 +49,7 @@ val coreMediaModule: Module = module {
         StorageRootManager(
             context = androidContext(),
             settingsDataStore = get(),
+            privateLibrary = get(),
             dispatchers = get(),
         )
     }
@@ -251,6 +253,7 @@ val coreMediaModule: Module = module {
                 }
             },
             readingProgressDao = get(),
+            retentionDao = get<LibraryQueryDao>(),
         )
     }
 

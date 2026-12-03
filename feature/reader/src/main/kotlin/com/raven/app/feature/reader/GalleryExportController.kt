@@ -62,7 +62,8 @@ internal class GalleryExportController(
                 } else {
                     false
                 }
-                val offlineOnly = snapshot.isLocal || snapshot.isOfflineComplete
+                val offlineOnly = snapshot.isLocal || snapshot.isOfflineComplete ||
+                    snapshot.offlineOnly
                 val prepared = gateway.prepare(
                     title = detail.item.title,
                     pages = pages,

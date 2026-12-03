@@ -52,7 +52,7 @@ private fun LanQrImportForm(
     RavenBottomSheet(
         onDismissRequest = { if (!isDecodingQrImage) onDismiss() },
         title = "二维码配对连接",
-        subtitle = "从相册选择对端二维码图片，或粘贴扫码得到的 raven-lan://v1 链接",
+        subtitle = "从相册选择对端刚生成的二维码，或粘贴配对链接",
         modifier = Modifier.testTag("lan_sync_qr_import_sheet"),
     ) {
         Column(
@@ -75,7 +75,7 @@ private fun LanQrImportForm(
                 value = qrUriInput,
                 onValueChange = onQrInput,
                 label = "或粘贴配对链接",
-                placeholder = "raven-lan://v1?host=192.168.1.20&port=45874&pin=123456&fp=...",
+                placeholder = "raven-lan://v2?…",
                 enabled = !isDecodingQrImage && !uiState.isBusy,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Uri,
@@ -86,7 +86,7 @@ private fun LanQrImportForm(
             RavenGroupedSection {
                 RavenGroupedSwitchRow(
                     title = "记住此设备",
-                    subtitle = "配对成功后自动记住指纹，下次免码同步",
+                    subtitle = "配对成功后，下次可免码同步",
                     checked = qrRememberChecked,
                     onCheckedChange = onRememberQr,
                 )
@@ -113,7 +113,7 @@ internal fun LanQrImportSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var qrUriInput by rememberSaveable { mutableStateOf("") }
+    var qrUriInput by remember { mutableStateOf("") }
     var qrRememberChecked by rememberSaveable { mutableStateOf(true) }
     var isDecodingQrImage by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

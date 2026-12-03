@@ -296,7 +296,7 @@ class SiteHttpClient(
         // Re-check authEpoch in case session changed while waiting in HostPacer.
         verifyAuthEpoch(request.authEpoch, effectiveSiteId)
 
-        val okHttpRequest = buildOkHttpRequest(request, httpUrl.toString(), effectiveSiteId)
+        val okHttpRequest = buildOkHttpRequest(request, httpUrl.toString())
         val client = okHttpPool.clientFor(request)
 
         val maxBytes = maxResponseBytesFor(request.kind)
@@ -388,11 +388,10 @@ class SiteHttpClient(
     private fun buildOkHttpRequest(
         request: SiteHttpRequest,
         url: String,
-        effectiveSiteId: SiteId?,
     ): Request {
         val builder = Request.Builder()
             .url(url)
-            .tag(SiteRequestTag::class.java, SiteRequestTag(siteId = effectiveSiteId, siteRequest = request))
+            .tag(SiteRequestTag::class.java, SiteRequestTag(siteId = request.siteId, siteRequest = request))
 
         for ((name, value) in request.headers) {
             builder.header(name, value)
@@ -404,13 +403,10 @@ class SiteHttpClient(
         // OkHttp response cache: that cache is keyed by URL only, so a personalized PAGE/API body
         // fetched for account A would otherwise be replayed to account B or after a logout.
         // Plugin-level `allowCache = false` is honoured as well.
-        val hasSiteSession = effectiveSiteId != null &&
-            request.allowCookies &&
-            request.sessionScope == RequestSessionScope.SITE &&
-            sessionStore.hasSession(effectiveSiteId)
-        val hasChallengeSession = effectiveSiteId != null &&
-            request.sessionScope == RequestSessionScope.SITE &&
-            sessionStore.getChallengeSession(effectiveSiteId) != null
+        val siteId = request.siteId
+        val scopedSiteId = siteId?.takeIf { request.sessionScope == RequestSessionScope.SITE }
+        val hasSiteSession = scopedSiteId != null && request.allowCookies && sessionStore.hasSession(scopedSiteId)
+        val hasChallengeSession = scopedSiteId != null && sessionStore.getChallengeSession(scopedSiteId) != null
         if (!request.allowCache || request.authEpoch != null || hasSiteSession || hasChallengeSession) {
             builder.cacheControl(CacheControl.Builder().noCache().noStore().build())
         }
@@ -482,11 +478,10 @@ class SiteHttpClient(
     }
 
     private fun readBoundedBytes(
-        body: ResponseBody?,
+        body: ResponseBody,
         maxBytes: Long,
         continuation: CancellableContinuation<*>,
     ): ByteArray {
-        if (body == null) return ByteArray(0)
         val contentLength = body.contentLength()
         if (contentLength > maxBytes) {
             throw IOException("响应体过大 ($contentLength bytes)，超过上限 $maxBytes bytes")

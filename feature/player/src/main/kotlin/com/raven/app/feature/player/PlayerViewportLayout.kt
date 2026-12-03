@@ -26,14 +26,14 @@ internal fun PlayerViewportLayout(
     scope: CoroutineScope,
     navigation: PlayerNavigationActions,
     movableMediaSurface: @Composable () -> Unit,
-    viewportModifier: Modifier,
+    modifier: Modifier,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val resetZoomAction = { resetPlayerZoom(zoom, motionReduced, scope) }
     val seekPreviewFrame by viewModel.seekPreviewFrame.collectAsStateWithLifecycle()
     Box(
-        modifier = viewportModifier
+        modifier = modifier
             .clipToBounds()
             .background(colors.canvas)
             .playerZoomGestures(uiState, zoom, resetZoomAction),

@@ -34,8 +34,8 @@ internal class StripScrollTouch {
     var resumeAtMs by mutableStateOf<Long?>(0L)
         private set
 
-    fun observe(modifier: Modifier, shouldResumeAfterTouch: () -> Boolean, stop: () -> Unit): Modifier =
-        modifier.pointerInput(this) {
+    fun Modifier.observeTouches(shouldResumeAfterTouch: () -> Boolean, stop: () -> Unit): Modifier =
+        pointerInput(this@StripScrollTouch) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 // Sample the policy on down, and keep that decision through the last pointer up.

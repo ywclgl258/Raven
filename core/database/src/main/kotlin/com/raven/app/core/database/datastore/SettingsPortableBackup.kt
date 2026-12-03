@@ -139,6 +139,7 @@ internal object SettingsPortableBackup {
             backgroundSubscriptionSync = prefs[SettingsDataStore.Keys.BACKGROUND_SUBSCRIPTION_SYNC] ?: true,
             privacyScreenSecure = prefs[SettingsDataStore.Keys.PRIVACY_SCREEN_SECURE] ?: false,
             appLockEnabled = prefs[SettingsDataStore.Keys.APP_LOCK_ENABLED] ?: false,
+            appLockExplicitlyDisabled = prefs[SettingsDataStore.Keys.APP_LOCK_ENABLED] == false,
             appLockTimeoutSeconds = (prefs[SettingsDataStore.Keys.APP_LOCK_TIMEOUT_SECONDS] ?: 0).coerceIn(0, 3600),
             hiddenSiteIds = prefs[SettingsDataStore.Keys.HIDDEN_SITE_IDS].orEmpty().mapTo(linkedSetOf(), SiteId::of),
             incognitoMode = incognito,

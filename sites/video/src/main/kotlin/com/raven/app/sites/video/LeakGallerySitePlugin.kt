@@ -23,7 +23,6 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.numberedFeedPage
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
 class LeakGallerySitePlugin(private val http: HttpClientAdapter) :
@@ -80,16 +79,11 @@ class LeakGallerySitePlugin(private val http: HttpClientAdapter) :
         return ResolvedLink.Feed(FeedRequest(id, query = query, scope = scope))
     }
 
-    private suspend fun fetchPage(url: String, allowCache: Boolean = true): Pair<Document, Boolean> {
-        val (response, html) = VideoSiteSupport.fetchHtml(
-            http, id, url, allowCache = allowCache, recognizesPage = LeakGalleryParser::recognizesPage,
+    private suspend fun fetchPage(url: String, allowCache: Boolean = true): Pair<Document, Boolean> =
+        http.fetchVideoDocument(
+            descriptor, url, allowCache, LeakGalleryParser::recognizesPage,
+            acceptsUrl = { LeakGalleryParser.siteUri(it) != null },
         )
-        val finalUrl = response.finalUrl.ifBlank { url }
-        if (LeakGalleryParser.siteUri(finalUrl) == null) {
-            throw SiteException.ParseError("LeakGallery 页面跳转到了站外", id)
-        }
-        return Jsoup.parse(html, finalUrl) to response.fromCache
-    }
 
     private fun feedUrl(request: FeedRequest): String? {
         val query = request.query?.trim().orEmpty()

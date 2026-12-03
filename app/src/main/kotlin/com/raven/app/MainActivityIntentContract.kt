@@ -60,6 +60,19 @@ object MainActivityIntentContract {
         )
     }
 
+    internal fun navigationRecoveryProof(intent: Intent): ByteArray? {
+        val route = intent.getStringExtra(EXTRA_NAVIGATE_ROUTE) ?: return null
+        val token = intent.getStringExtra(EXTRA_INTERNAL_TOKEN) ?: return null
+        if (token.length != internalToken.length || token.any { it !in '0'..'9' && it !in 'a'..'f' }) return null
+        return mainLaunchProof("navigation:$token", route)
+    }
+
+    internal fun recoverAuthorizedRoute(intent: Intent, expected: ByteArray): RavenRoute? {
+        val candidate = navigationRecoveryProof(intent) ?: return null
+        if (!MessageDigest.isEqual(expected, candidate)) return null
+        return decodeRoute(intent.getStringExtra(EXTRA_NAVIGATE_ROUTE))
+    }
+
     internal fun parseAuthorizedNavigateRoute(
         rawRoute: String?,
         suppliedToken: String?,
@@ -156,3 +169,9 @@ object MainActivityIntentContract {
         )
     }
 }
+
+internal fun mainLaunchProof(kind: String, content: String = ""): ByteArray =
+    MessageDigest.getInstance("SHA-256").apply {
+        update(kind.toByteArray(Charsets.UTF_8))
+        update(0.toByte())
+    }.digest(content.toByteArray(Charsets.UTF_8))

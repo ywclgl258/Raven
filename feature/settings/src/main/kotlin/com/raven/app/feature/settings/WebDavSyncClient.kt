@@ -84,7 +84,7 @@ sealed interface WebDavSyncOutcome {
 
 /**
  * End-to-end encrypted WebDAV sync client (`PROPFIND` / `PUT` / `GET`) backed by
- * [BackupCodec] (`RVNBK01\0` AES-256-GCM) and [BackupDataRepository].
+ * [BackupCodec] and [BackupDataRepository].
  *
  * Security invariants:
  * - Strictly requires HTTPS endpoints validated via [WebDavCredentialStore.validateAndNormalize].
@@ -149,6 +149,7 @@ class WebDavSyncClient(
 
         try {
             val config = store.load()?.takeIf { it.autoSyncEnabled }?.let(::assertNormalized)
+                ?.takeIf { it.backupPassphrase.length >= BackupCodec.MIN_PASSWORD_LENGTH }
                 ?: return
             val targetKey = syncTargetKey(config)
             if (state.targetKey != targetKey) state = WebDavAutoSyncState(targetKey = targetKey)
@@ -226,6 +227,9 @@ class WebDavSyncClient(
     ): WebDavSyncOutcome {
         return try {
             val config = assertNormalized(rawConfig)
+            require(config.backupPassphrase.length >= BackupCodec.MIN_PASSWORD_LENGTH) {
+                "上传需要至少 ${BackupCodec.MIN_PASSWORD_LENGTH} 个字符的加密口令。可先用旧口令恢复已有备份。"
+            }
             val targetKey = syncTargetKey(config)
             val state = preferencesRepository.currentSettings().webDavAutoSync
                 .takeIf { it.targetKey == targetKey } ?: WebDavAutoSyncState(targetKey = targetKey)

@@ -90,10 +90,10 @@ flowchart LR
 | `PreferencesRepository` | `SettingsDataStore`, `playback_preferences`, `reader_preferences` | 偏好统一门面：解析 2 级播放偏好与 3 级阅读偏好合并生效值，并代理无痕/保留策略设置 |
 | `BackupDataRepository` | 便携数据表 + `backup_restore_journal` + `SettingsDataStore` | 同一互斥锁串行化导出与恢复；恢复全程包在 `privateLibrary.duringRestore` 屏障与 `transactionRunner.runWithoutFtsTriggers` 单一 Room 事务内（先卸载 FTS 触发器 → 合并写库 + 写恢复日志 → 批量重建 FTS 索引 → 重装触发器）；**严禁在 Room 事务提交前修改 `SettingsDataStore`**，事务失败时全量回滚且 DataStore 保持原封不动 |
 
-### 1.3 `SettingsDataStore` 57 个固定 Key + 2 类动态站点 Key
+### 1.3 `SettingsDataStore` 固定偏好与动态站点键
 
 - **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/datastore/SettingsDataStore.kt`、`SettingsPortableBackup.kt`
-- **持久化文件**：`raven_settings.preferences_pb`（真正的文件损坏由 `ReplaceFileCorruptionHandler` 替换为空偏好；界面与策略读取采用有上限退避重试；存储根切换与备份快照使用严格读取，普通 `IOException` 直接向上传递，绝不把瞬时故障伪装成默认设置）。
+- **持久化文件**：`raven_settings.preferences_pb` 损坏时由 `ReplaceFileCorruptionHandler` 重置偏好。若主 PIN 仍存在且没有保存明确的停用设置，应用保持锁定，只接受主 PIN 或已启用的生物识别。暂时的 `IOException` 仍按读取场景报告或重试。
 - **便携备份集合**：`PORTABLE_BACKUP_KEYS` 共 **38** 项（排除设备本地存储根、引导已读状态、WebDAV 本地同步元数据、主/访客 PIN 与全部站点凭证）。
 - **WebDAV 边界**：DataStore 仅保存 `webdav_last_sync_at` 和 `webdav_auto_sync_state`；服务器地址、账号、密码、备份口令、远端文件名与自动同步开关由 `WebDavCredentialStore` 使用 AndroidKeyStore AES-256-GCM 加密保存。
 
@@ -569,14 +569,14 @@ stateDiagram-v2
   - 随包附带 `app/src/main/res/raw/isrg_root_x1.pem`（Let's Encrypt ISRG Root X1 根证书），确保 Android 7.0–7.1.1（API 24–25）旧设备无需降级 TLS 即可正常校验现代 Let's Encrypt 证书。
 - **阻断系统自动备份与换机抓取**：
   - `app/src/main/AndroidManifest.xml` 设置 `android:allowBackup="false"`。
-  - `backup_rules.xml` 与 `data_extraction_rules.xml` 均显式配置 `<exclude domain="root" path="." />`，防止云备份与设备传输导出本地数据库与加密金库文件。
+  - `backup_rules.xml` 和 `data_extraction_rules.xml` 排除私有文件、数据库、偏好和应用的外部文件目录，也覆盖设备加密存储对应的数据域。
   - 唯一合法的用户数据迁移通道是下方密码保护的 `BackupCodec` 加密备份。
 
 ### 6.4 加密备份报文格式、校验与事务合并
 
 - **实现路径**：`core/security/src/main/kotlin/com/raven/app/core/security/BackupCodec.kt`、`BackupValidator.kt`、`LegacyR34vBackupAdapter.kt`；合并执行位于 `core/database/.../domain/BackupMerger.kt` 与 `BackupDataRepository.kt`。
 
-#### 二进制线格式（原生 `RVNBK01\0` 与兼容 `R34VBK01`）
+#### 二进制线格式
 
 ```text
 +-----------------------+-------------------+--------------+----------------------------------------+--------------------+
@@ -587,10 +587,9 @@ stateDiagram-v2
 
 | 参数 | 精确规范 |
 | :--- | :--- |
-| 原生导出魔数 (`RAVEN_V1`) | `"RVNBK01\u0000"`（Hex：`52 56 4E 42 4B 30 31 00`） |
-| 兼容导入魔数 (`LEGACY_R34V_V1`) | `"R34VBK01"`（Hex：`52 33 34 56 42 4B 30 31`） |
-| 密钥派生（KDF） | `PBKDF2WithHmacSHA1(password, salt, iterations = 600_000, keyBits = 256)` |
-| 密码最低长度 | `MIN_PASSWORD_LENGTH = 8`（派生完成后立即 `clearPassword()` + `derived.fill(0)`） |
+| 新导出 | `RVNBK02\0`，使用 Argon2id v1.3（32 MiB、3 次迭代、并行度 1）派生 256 位密钥 |
+| 旧版恢复 | `RVNBK01\0` 和 `R34VBK01` 使用 PBKDF2-HMAC-SHA1（600,000 次）派生 256 位密钥 |
+| 口令 | 新导出和 WebDAV 上传至少 12 个字符。恢复历史备份时使用原口令。 |
 | 对称加密与认证 | `AES/GCM/NoPadding`，256-bit Key，128-bit Tag；整块 36 字节头作为 GCM AAD（防篡改魔数/盐值/IV） |
 | 明文上限 | `RavenBackupPayload.MAX_PLAINTEXT_BYTES = 16 MiB`（超出直接拒收/拒导出） |
 
@@ -609,9 +608,9 @@ stateDiagram-v2
      - 片单条目：取最早正值 `addedAt`，`completed` 状态按父片单最新 `modifiedAt`（平局按 `addedAt` 再按逻辑 OR）合并；清理悬空 `coverCompositeKey`。
      - 更新收件箱：同一条目合并时强制保留已读态（`isRead = prev.isRead || entry.isRead`）。
      - 收藏、书签、单图收藏、订阅、保存搜索和旧版屏蔽词按复合主键确定性合并。旧版屏蔽词恢复后保留为备份数据。
-4. **WebDAV 冲突差异卡与 LAN 零凭据一次性二维码配对**：
+4. **WebDAV 冲突与局域网配对**
    - **WebDAV 冲突差异卡**：`BackupRestoreScreen` 的 `WebDavConflictDiffCard` 在检测到远端与本地版本分叉时并排呈现逐项数量差异，支持通过 `BackupRestoreViewModel.smartMergeWebDavConflict()` 执行确定性智能合并，或显式选择以本地/远端为准，避免盲目覆盖。
-   - **LAN 同步二维码配对（`LanSyncQrCodec` + `LanSyncCrypto`）**：基于纯离线开源 `zxing-core:3.5.3`（零 GMS/零追踪）编解码 `raven-lan://v1?host=<私有IPv4>&port=<1024..65535>&pin=<6位一次性配对码>&fp=<设备指纹>`，严格校验仅放行局域网私有 IPv4，**绝不在二维码中承载任何站点 Cookie、Bearer Token、主 PIN 或备份口令**；配对后通信由 `LanSyncCrypto`（P-256 ECDH + HKDF-SHA256 + AES-256-GCM）端到端加密并在结束后擦除会话密钥。
+   - **局域网同步 v2**：二维码包含私有 IPv4 地址、端口、一次性六位配对码和完整设备标识。手动与二维码配对使用 J-PAKE 完成双向密钥确认。配对码 5 分钟过期，成功后立即失效。两端都需支持 v2。已受信任的设备以保存的密钥认证，并用临时 ECDH 密钥派生新会话。同步数据通过 AES-256-GCM 加密。
 
 ### 6.5 应用内更新与签名链路核验（`RavenUpdater` & `AndroidApkSignatureVerifier`）
 
@@ -620,7 +619,7 @@ stateDiagram-v2
 - **端到端校验与安装流水线**：
   1. **防误触与节流**：Debug 构建直接返回 `UpdateCheckOutcome.DebugBuildSkipped`；自动检查执行 **12 小时节流**（`AUTO_CHECK_INTERVAL_MS`），状态通过临时文件原子重命名持久到 `cacheDir/updates/updater-state.json`。
   2. **版本与 ABI 选包**：`isRemoteVersionNewer()` 按语义化版本比较（同版本号正式版 > 预发布版）；`selectReleaseAsset()` 剔除 `debug` 与非 `.apk` 资产，按设备 `Build.SUPPORTED_ABIS` 优先级与旧签名 `-compat` 兼容标识（`needsCompatibilityPackage()`）选择最匹配资产。
-  3. **字节与 SHA-256 校验**：流式下载到 `cacheDir/updates/apk/<releaseId>-<assetId>/download-*.apk`，边读边校验累计字节数（超过 Release 声明的 `sizeBytes` 立即抛出 `UpdateVerificationException` 中止），完成后核对精确长度与 GitHub Asset `digest`（`sha256:...`）。
+  3. **字节与 SHA-256 校验**：下载前检查可用空间，并独立限制 APK 体积为 512 MiB。流式写入临时文件时按清单大小限制读取，下载完成后核对精确长度和公告摘要。
   4. **安装包签名谱系核验（`AndroidApkSignatureVerifier.verify`）**：
      - 校验候选 APK `packageName == appInfo.packageName`。
      - 校验 `candidateVersionCode > appInfo.versionCode`，并要求包内版本名与发布标签（去掉开头的 `v`）一致。缓存命中也执行这两项检查。

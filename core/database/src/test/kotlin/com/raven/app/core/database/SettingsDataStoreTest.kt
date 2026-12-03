@@ -3,6 +3,7 @@ package com.raven.app.core.database
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.preferencesOf
 import app.cash.turbine.test
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.model.AppSettings
@@ -262,6 +263,18 @@ class SettingsDataStoreTest {
         assertTrue(error is IOException)
         assertEquals("simulated transient read failure", error?.message)
         assertTrue(runCatching { settingsStore.exportPortableSettings() }.exceptionOrNull() is IOException)
+    }
+
+    @Test
+    fun `missing app lock preference differs from a persisted false and is device local`() = runTest {
+        val backingStore = InMemoryPreferencesDataStore(preferencesOf(SettingsDataStore.Keys.APP_LOCK_ENABLED to false))
+        val settingsStore = SettingsDataStore(backingStore)
+        assertTrue(settingsStore.currentSettings().appLockExplicitlyDisabled)
+        assertFalse(SettingsDataStore.KEY_APP_LOCK_ENABLED in settingsStore.exportPortableSettings())
+
+        backingStore.updateData { emptyPreferences() }
+        settingsStore.applyBackupSettings(mapOf(SettingsDataStore.KEY_APP_LOCK_ENABLED to "false"), emptyMap())
+        assertFalse(settingsStore.currentSettings().appLockExplicitlyDisabled)
     }
 
     @Test

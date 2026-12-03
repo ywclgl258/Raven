@@ -115,14 +115,16 @@ class DownloadStateRepository(
         return true
     }
 
-    suspend fun upsert(item: DownloadItem) {
+    suspend fun upsert(item: DownloadItem, replaceGroup: Boolean = false): DownloadItem {
         require(item.id.isNotBlank()) { "DownloadItem.id must not be blank" }
         val now = clock()
         val stamped = item.copy(
             createdAt = item.createdAt.takeIf { it > 0L } ?: now,
             updatedAt = item.updatedAt.takeIf { it > 0L } ?: now,
         )
-        downloadItemDao.upsertProjection(stamped.toEntity())
+        val projected = downloadItemDao.upsertProjection(stamped.toEntity(), replaceGroup)
+        return if (projected.groupName == stamped.groupName && projected.pinnedKeep == stamped.pinnedKeep) stamped
+        else stamped.copy(groupName = projected.groupName, pinnedKeep = projected.pinnedKeep)
     }
 
     suspend fun upsertAll(items: List<DownloadItem>) {

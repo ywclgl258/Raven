@@ -14,6 +14,8 @@ import com.raven.app.feature.settings.lansync.LanDiscoverySource
 import com.raven.app.feature.settings.lansync.LanSyncClient
 import com.raven.app.feature.settings.lansync.LanSyncDiscoveryBridge
 import com.raven.app.feature.settings.lansync.LanSyncMode
+import com.raven.app.feature.settings.lansync.LanSyncQrCodec
+import com.raven.app.feature.settings.lansync.LanSyncQrPayload
 import com.raven.app.feature.settings.lansync.LanSyncServer
 import com.raven.app.feature.settings.lansync.LanSyncViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -75,7 +77,7 @@ class LanSyncViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     @Test
-    fun `viewmodel manages discovery lifecycle pairs via pin pulls preview and removes trust`() = runTest {
+    fun `viewmodel pairs through QR with verified identity and refreshes trust in discovery`() = runTest {
         val registry = createTestSiteRegistry()
         val validator = BackupValidator(registry)
 
@@ -107,7 +109,6 @@ class LanSyncViewModelTest {
             appVersion = "0.9.5",
             dispatchers = ioDispatchers,
             defaultDeviceName = "客厅平板",
-            pbkdf2Iterations = 500,
             allowLoopbackForTest = true,
         )
         val remoteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -122,7 +123,6 @@ class LanSyncViewModelTest {
             appVersion = "0.9.5",
             dispatchers = ioDispatchers,
             defaultDeviceName = "主力手机",
-            pbkdf2Iterations = 500,
             allowLoopbackForTest = true,
         )
         val localClient = LanSyncClient(
@@ -132,7 +132,6 @@ class LanSyncViewModelTest {
             appVersion = "0.9.5",
             dispatchers = ioDispatchers,
             defaultDeviceName = "主力手机",
-            pbkdf2Iterations = 500,
             allowLoopbackForTest = true,
         )
         val bridge = FakeLanSyncDiscoveryBridge()
@@ -170,24 +169,26 @@ class LanSyncViewModelTest {
                 source = LanDiscoverySource.UDP_BROADCAST,
                 lastSeenAtMs = 1_000L,
             )
-            bridge.emitPeers(listOf(discovered))
-            advanceUntilIdle()
-
-            assertEquals(1, vm.uiState.value.discoveredPeers.size)
-            assertFalse(vm.uiState.value.discoveredPeers.first().isTrusted)
 
             // Reject invalid manual IP cleanly
             vm.syncWithManualEndpoint("8.8.8.8:45874", pin = remotePin)
             assertNotNull(vm.uiState.value.errorMessage)
             vm.clearFeedback()
 
-            // Pull preview first: remembers trusted device without writing Room yet
             vm.selectSyncMode(LanSyncMode.PULL)
-            vm.syncWithPeer(discovered, pin = remotePin, rememberDevice = true)
-            // Poll briefly until Dispatchers.IO TCP handshake finishes
+            assertFalse(vm.syncWithQrPairingUri("raven-lan://v1?"))
+            val qr = LanSyncQrPayload("127.0.0.1", remotePort, remotePin, remoteIdentity.localDeviceId)
+            fun qrUri(payload: LanSyncQrPayload) = LanSyncQrCodec.encode(payload, allowLoopback = true)
+            assertTrue(vm.syncWithQrPairingUri(qrUri(qr.copy(deviceId = "another-device"))))
+            waitUntil(vm) { !vm.uiState.value.isBusy && vm.uiState.value.errorMessage != null }
+            assertTrue(vm.uiState.value.errorMessage.orEmpty().contains("身份"))
+
+            assertTrue(vm.syncWithQrPairingUri(qrUri(qr)))
             waitUntil(vm) { !vm.uiState.value.isBusy && vm.uiState.value.pullPreview != null }
 
             assertNotNull(vm.uiState.value.pullPreview)
+            bridge.emitPeers(listOf(discovered))
+            advanceUntilIdle()
             assertTrue(vm.uiState.value.discoveredPeers.first().isTrusted)
             assertEquals(0, localDb.favoriteDao.getAll().size)
 

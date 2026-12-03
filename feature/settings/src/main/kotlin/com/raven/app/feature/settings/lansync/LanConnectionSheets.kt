@@ -2,7 +2,6 @@
 
 package com.raven.app.feature.settings.lansync
 
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +34,7 @@ internal fun LanPeerPinSheet(
     onDismiss: () -> Unit,
     pinTargetPeer: DiscoveredLanPeer,
 ) {
-    var pinInput by rememberSaveable { mutableStateOf("") }
+    var pinInput by remember(pinTargetPeer.deviceId) { mutableStateOf("") }
     var rememberPeerChecked by rememberSaveable { mutableStateOf(true) }
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -49,7 +48,7 @@ internal fun LanPeerPinSheet(
             SettingsTextField(
                 value = pinInput,
                 onValueChange = { raw ->
-                    pinInput = raw.filter { it.isDigit() }.take(LanSyncCrypto.PIN_LENGTH)
+                    pinInput = raw.filter { it in '0'..'9' }.take(LanSyncCrypto.PIN_LENGTH)
                 },
                 label = "对端设备 6 位配对码",
                 placeholder = "例如 482910",
@@ -59,7 +58,7 @@ internal fun LanPeerPinSheet(
                 ),
                 keyboardActions = KeyboardActions(
                     onDone = {
-                        if (pinInput.length == LanSyncCrypto.PIN_LENGTH) {
+                        if (LanSyncCrypto.isPairingPin(pinInput) && !uiState.isBusy) {
                             val target = pinTargetPeer
                             val code = pinInput
                             val remember = rememberPeerChecked
@@ -107,7 +106,7 @@ internal fun LanManualConnectSheet(
     endpoint: MutableState<String>,
 ) {
     var manualEndpointInput by endpoint
-    var manualPinInput by rememberSaveable { mutableStateOf("") }
+    var manualPinInput by remember { mutableStateOf("") }
     var manualRememberChecked by rememberSaveable { mutableStateOf(true) }
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -132,7 +131,7 @@ internal fun LanManualConnectSheet(
             SettingsTextField(
                 value = manualPinInput,
                 onValueChange = { raw ->
-                    manualPinInput = raw.filter { it.isDigit() }.take(LanSyncCrypto.PIN_LENGTH)
+                    manualPinInput = raw.filter { it in '0'..'9' }.take(LanSyncCrypto.PIN_LENGTH)
                 },
                 label = "6 位配对码",
                 placeholder = "输入对端显示的 6 位数字",

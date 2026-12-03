@@ -79,8 +79,10 @@ class ReaderStripAutoScrollTest {
                         if (enabled.value) StripAutoScrollEffect(list, 80, touch)
                         LazyColumn(
                             state = list,
-                            modifier = touch.observe(Modifier.height(200.dp), { resumeAfterTouch.value }) {
-                                enabled.value = false
+                            modifier = with(touch) {
+                                Modifier.height(200.dp).observeTouches({ resumeAfterTouch.value }) {
+                                    enabled.value = false
+                                }
                             }.testTag("strip"),
                         ) {
                             item { Box(Modifier.fillMaxWidth().height(2000.dp)) }

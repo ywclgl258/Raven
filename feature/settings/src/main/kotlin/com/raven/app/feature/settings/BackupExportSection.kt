@@ -41,7 +41,7 @@ internal fun ExportPasswordFields(
         ) {
             "密码长度至少需要 ${BackupCodec.MIN_PASSWORD_LENGTH} 个字符"
         } else {
-            "输出格式：Raven 原生加密包 (RVNBK01)"
+            "输出格式：Raven 原生加密包 (RVNBK02)"
         },
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Password,
@@ -132,7 +132,7 @@ internal fun LazyListScope.exportBackup(
     if (exported != null) {
         item(key = "export_completed_card") {
             SettingsNoticeBanner(
-                title = "加密备份已导出（RVNBK01）",
+                title = "加密备份已导出（RVNBK02）",
                 message = "体积：${RavenFormatters.formatByteSize(exported.encryptedBytes.toLong())}\n${exported.summary.toDisplayText()}",
                 tone = RavenStatusTone.SUCCESS,
                 modifier = Modifier.testTag("backup_export_success_banner"),

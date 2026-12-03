@@ -53,7 +53,7 @@ class WebDavSyncClientTest {
         endpointUrl = "https://dav.example.com/vault",
         username = "raven-user",
         password = "app-password",
-        backupPassphrase = "StrongPassphrase#9",
+        backupPassphrase = "test-cloud-backup-passphrase",
         remoteFileName = "backup.rvnbk",
     )
 
@@ -99,7 +99,7 @@ class WebDavSyncClientTest {
     }
 
     @Test
-    fun `full encrypted RVNBK01 round trip previews before merging and never sends site cookies`() = runTest {
+    fun `encrypted RVNBK02 round trip previews before merging and never sends site cookies`() = runTest {
         val db = FakeDatabaseBundle()
         val registry = createTestSiteRegistry()
         val validator = BackupValidator(registry)

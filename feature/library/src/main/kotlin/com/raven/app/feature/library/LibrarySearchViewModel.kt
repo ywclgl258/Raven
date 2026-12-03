@@ -4,11 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.PrivateLibraryAccess
-import com.raven.app.core.database.dao.LibraryFtsDao
-import com.raven.app.core.database.dao.LibrarySearchHit
+import com.raven.app.core.database.domain.LibrarySearchHit
+import com.raven.app.core.database.domain.LibrarySearchSource
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.LibrarySearchRepository
-import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
@@ -23,7 +22,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 internal data class LibrarySearchState(
@@ -34,14 +32,12 @@ internal data class LibrarySearchState(
 )
 
 internal class LibrarySearchViewModel(
-    private val searchDao: LibraryFtsDao,
+    private val searchRepository: LibrarySearchRepository,
     private val localLibrary: LocalLibraryImporter,
     private val downloads: DownloadStateRepository,
     private val dispatchers: AppDispatchers,
     private val privateLibrary: PrivateLibraryAccess,
     private val siteRegistry: SiteRegistry,
-    private val shelfRepository: ShelfRepository? = null,
-    private val searchRepository: LibrarySearchRepository? = null,
 ) : ViewModel() {
     private val searchQuery = MutableStateFlow("")
 
@@ -74,23 +70,12 @@ internal class LibrarySearchViewModel(
                     .toList()
             }
             val result = try {
-                val rawHits = if (searchRepository != null) {
-                    searchRepository.search(query = query, limit = 50, includeUnlocked = true)
-                } else {
-                    val visibleSmartIds = shelfRepository?.observeSmartShelves()?.first()
-                        ?.mapTo(hashSetOf()) { it.id }
-                    searchDao.search(
-                        query = query,
-                        hiddenSites = policy.hiddenSiteIds.map { it.value },
-                        revealPrivate = policy.revealPrivate,
-                    ).filter { hit ->
-                        hit.source != "smart_shelves" || visibleSmartIds == null || hit.targetId in visibleSmartIds
-                    }
-                }
+                val rawHits = searchRepository.search(query)
                 val hits = rawHits.map { hit ->
-                    if (hit.source == "watch_progress" && hit.kind != MediaKind.AUDIO.name) {
-                        hit.copy(kind = siteRegistry.resolveWatchMediaKind(SiteId.of(hit.siteId)).name)
-                    } else if (hit.title.isBlank() && hit.source == "local_media_metadata") {
+                    val siteId = hit.siteId
+                    if (hit.source == LibrarySearchSource.WATCH_PROGRESS && hit.kind != MediaKind.AUDIO.name && siteId != null) {
+                        hit.copy(kind = siteRegistry.resolveWatchMediaKind(siteId).name)
+                    } else if (hit.title.isBlank() && hit.source == LibrarySearchSource.LOCAL_METADATA) {
                         val fallback = bookTitleById[hit.mediaId] ?: hit.subtitle.ifBlank { "本地作品" }
                         hit.copy(title = fallback)
                     } else {
@@ -114,11 +99,11 @@ internal class LibrarySearchViewModel(
 
     suspend fun openResult(navigator: LibraryNavigator, hit: LibrarySearchHit) {
         val policy = privateLibrary.current()
-        if (hit.source == "shelves" && !policy.allowsShelf(hit.targetId)) return
-        val siteId = hit.siteId.takeIf(String::isNotBlank)?.let(SiteId::of)
+        if (hit.source == LibrarySearchSource.SHELF && !policy.allowsShelf(hit.targetId)) return
+        val siteId = hit.siteId
         if (siteId != null && !policy.allowsMedia(siteId, hit.mediaId)) return
         when {
-            hit.source == "download_items" -> {
+            hit.source == LibrarySearchSource.DOWNLOAD -> {
                 val item = downloads.getById(hit.targetId)
                 if (item?.status == DownloadStatus.COMPLETED) {
                     navigator.openMedia(
@@ -133,14 +118,14 @@ internal class LibrarySearchViewModel(
                         offlineOnly = true,
                     )
                 } else {
-                    navigator.openDownloads(hit.siteId.takeIf(String::isNotBlank)?.let(SiteId::of))
+                    navigator.openDownloads(siteId)
                 }
             }
-            hit.siteId == SiteId.LOCAL.value -> {
+            siteId == SiteId.LOCAL -> {
                 val local = localLibrary.books.value.firstOrNull { it.id == hit.mediaId }
                 val item = local?.let { withContext(dispatchers.io) { localLibrary.toMediaItem(it) } }
                 if (item == null) navigator.openLocalLibrary()
-                else if (item.kind.isVideo && hit.source == "time_bookmarks") {
+                else if (item.kind.isVideo && hit.source == LibrarySearchSource.TIME_BOOKMARK) {
                     navigator.openVideo(
                         item.siteId, item.id, item.url, item.title, item.coverUrl, offlineOnly = true,
                         startPositionMs = hit.positionMs.takeIf { it >= 0 },

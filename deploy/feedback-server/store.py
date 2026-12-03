@@ -9,8 +9,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import sqlite3
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -25,6 +27,32 @@ SOURCES = ("app", "website")
 MAX_VERSION_CODE = 2_100_000_000
 MAX_SDK_INT = 999
 MAX_SAFE_INT = 2**63 - 1
+MAX_STORED_LOG_BYTES = 1_500_000
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.environ.get(name, default)))
+    except (TypeError, ValueError):
+        return default
+
+
+MAX_TICKETS = _env_int("RAVEN_FEEDBACK_MAX_TICKETS", 500)
+RETENTION_DAYS = _env_int("RAVEN_FEEDBACK_RETENTION_DAYS", 180)
+MAX_TICKETS_PER_WINDOW = _env_int("RAVEN_FEEDBACK_MAX_TICKETS_PER_WINDOW", 60)
+TICKET_WINDOW_SECONDS = _env_int("RAVEN_FEEDBACK_TICKET_WINDOW_SECONDS", 3600)
+MAX_TOTAL_LOG_BYTES = _env_int("RAVEN_FEEDBACK_MAX_TOTAL_LOG_BYTES", 256 * 1024 * 1024)
+_LOG_NAME = re.compile(r"RV-\d{8}-[0-9A-F]{6}(?:\.[a-zA-Z0-9_-]+)?\.log(?:\.part)?")
+
+
+class IntakeLimit(Exception):
+    pass
+
+
+class StorageQuota(Exception):
+    pass
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
@@ -134,48 +162,55 @@ class FeedbackStore:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
+        self._conn.execute("PRAGMA secure_delete=ON")
         self._conn.executescript(_SCHEMA)
         self._conn.execute(
             "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema', ?)",
             (str(SCHEMA_VERSION),),
         )
+        self._conn.commit()
         if admin_password:
             self.set_admin_password(admin_password, only_if_missing=True)
-        self._conn.commit()
 
     def close(self) -> None:
         with self._lock:
             self._conn.close()
 
-    def set_admin_password(self, password: str, only_if_missing: bool = False) -> bool:
-        if len(password) < 12:
-            raise ValueError("admin password must be at least 12 characters")
+    def has_admin_password(self) -> bool:
         with self._lock:
-            existing = self._meta("admin_password_hash")
-            if existing and only_if_missing:
+            return bool(self._meta("admin_password_hash"))
+
+    def set_admin_password(self, password: str, only_if_missing: bool = False) -> bool:
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            if only_if_missing and self._meta("admin_password_hash"):
                 return False
+            if not 12 <= len(password) <= 1024:
+                raise ValueError("admin password must contain 12–1024 characters")
             self._conn.execute(
                 "INSERT INTO meta(key, value) VALUES ('admin_password_hash', ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (hash_password(password),),
             )
-            self._conn.commit()
+            self._conn.execute("DELETE FROM sessions")
             return True
 
-    def check_admin_password(self, password: str) -> bool:
-        stored = self._meta("admin_password_hash")
-        return bool(stored) and verify_password(password, stored)
-
-    def create_session(self, ttl_seconds: int = 12 * 60 * 60) -> str:
+    def authenticate_admin(self, password: str, ttl_seconds: int = 12 * 60 * 60) -> str | None:
+        with self._lock:
+            stored = self._meta("admin_password_hash")
+        if not stored or not 0 < len(password) <= 1024 or not verify_password(password, stored):
+            return None
         token = secrets.token_urlsafe(32)
         created = now_ms()
-        with self._lock:
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            if self._meta("admin_password_hash") != stored:
+                return None
             self._conn.execute(
                 "INSERT INTO sessions(token_hash, created_at, expires_at) VALUES (?, ?, ?)",
                 (hash_token(token), created, created + ttl_seconds * 1000),
             )
             self._purge_sessions_locked(created)
-            self._conn.commit()
         return token
 
     def session_valid(self, token: str | None) -> bool:
@@ -198,7 +233,13 @@ class FeedbackStore:
             self._conn.execute("DELETE FROM sessions WHERE token_hash = ?", (hash_token(token),))
             self._conn.commit()
 
-    def insert_ticket(self, fields: dict[str, Any], *, log_dir: Path | None = None, log: bytes = b"") -> dict[str, Any]:
+    def insert_ticket(
+        self,
+        fields: dict[str, Any],
+        *,
+        log_dir: Path | None = None,
+        log: bytes = b"",
+    ) -> dict[str, Any]:
         if log and log_dir is None:
             raise ValueError("log directory is required")
         created = now_ms()
@@ -221,7 +262,6 @@ class FeedbackStore:
             "android_release": _clip(fields.get("androidRelease") or fields.get("android_release"), 40),
             "sdk_int": _int(fields.get("sdkInt") or fields.get("sdk_int"), MAX_SDK_INT, "sdkInt"),
             "locale": _clip(fields.get("locale"), 40),
-            "install_id": _clip(fields.get("installId") or fields.get("install_id"), 64),
             "client_ip": _clip(fields.get("client_ip"), 64),
             "user_agent": _clip(fields.get("user_agent"), 240),
             "log_name": f"{ticket_id}.log" if log else "",
@@ -234,31 +274,43 @@ class FeedbackStore:
             raise ValueError("title and body are required")
         columns = ", ".join(row)
         placeholders = ", ".join("?" for _ in row)
-        installed = None
-        try:
-            with self._lock, self._conn:
-                self._conn.execute(
-                    f"INSERT INTO tickets({columns}) VALUES ({placeholders})",
-                    tuple(row.values()),
-                )
-                self._add_event_locked(ticket_id, "public", "created", row["source"])
-                if log:
-                    target = log_dir / row["log_name"]
-                    temporary = target.with_suffix(".log.part")
-                    try:
-                        with temporary.open("wb") as stream:
-                            stream.write(log)
-                            stream.flush()
-                            os.fsync(stream.fileno())
-                        os.chmod(temporary, 0o640)
-                        os.replace(temporary, target)
-                        installed = target
-                    finally:
-                        temporary.unlink(missing_ok=True)
-        except Exception:
-            if installed is not None:
-                installed.unlink(missing_ok=True)
-            raise
+        log_installed: Path | None = None
+        with self._lock:
+            try:
+                with self._conn:
+                    self._conn.execute("BEGIN IMMEDIATE")
+                    self._enforce_ticket_quota_locked(created, log_dir, len(log))
+                    while self._conn.execute("SELECT 1 FROM tickets WHERE id = ?", (ticket_id,)).fetchone() or (
+                        log and (log_dir / f"{ticket_id}.log").exists()
+                    ):
+                        ticket_id = new_ticket_id(created)
+                    row["id"] = ticket_id
+                    if log:
+                        row["log_name"] = f"{ticket_id}.log"
+                    self._conn.execute(
+                        f"INSERT INTO tickets({columns}) VALUES ({placeholders})",
+                        tuple(row.values()),
+                    )
+                    self._add_event_locked(ticket_id, "public", "created", row["source"])
+                    if log:
+                        target = log_dir / row["log_name"]
+                        with tempfile.NamedTemporaryFile(
+                            dir=log_dir, prefix=f"{ticket_id}.", suffix=".log.part", delete=False,
+                        ) as stream:
+                            temporary = Path(stream.name)
+                            try:
+                                stream.write(log)
+                                stream.flush()
+                                os.fsync(stream.fileno())
+                                stream.close()
+                                os.replace(temporary, target)
+                                log_installed = target
+                            finally:
+                                temporary.unlink(missing_ok=True)
+            except BaseException:
+                if log_installed is not None:
+                    log_installed.unlink(missing_ok=True)
+                raise
         return _public_ticket(row)
 
     def get_ticket(self, ticket_id: str) -> dict[str, Any] | None:
@@ -368,6 +420,56 @@ class FeedbackStore:
             ).fetchone()["n"]
         return {"open": int(open_count), "withLogs": int(with_logs), "counts": listing["counts"], "total": listing["total"]}
 
+    def _enforce_ticket_quota_locked(self, now: int, log_dir: Path | None, log_bytes: int) -> None:
+        counts = self._conn.execute(
+            "SELECT COUNT(*) AS total, COUNT(CASE WHEN created_at >= ? THEN 1 END) AS recent FROM tickets",
+            (now - TICKET_WINDOW_SECONDS * 1000,),
+        ).fetchone()
+        if counts["recent"] >= MAX_TICKETS_PER_WINDOW:
+            raise IntakeLimit("反馈过于频繁，请稍后再试")
+        if counts["total"] >= MAX_TICKETS:
+            raise StorageQuota("反馈存储已满，请稍后再试")
+        if log_bytes:
+            remaining = MAX_TOTAL_LOG_BYTES - log_bytes
+            with os.scandir(log_dir) as entries:
+                for entry in entries:
+                    if _LOG_NAME.fullmatch(entry.name):
+                        remaining -= entry.stat(follow_symlinks=False).st_size
+                    if remaining < 0:
+                        break
+            if remaining < 0:
+                raise StorageQuota("诊断日志存储已满，请关闭日志附件后重试")
+
+    def maintain(self, log_dir: Path) -> None:
+        now = now_ms()
+        cutoff = now - RETENTION_DAYS * 86_400_000
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            self._conn.execute(
+                "DELETE FROM events WHERE ticket_id IN (SELECT id FROM tickets WHERE created_at <= ?)", (cutoff,),
+            )
+            self._conn.execute("DELETE FROM tickets WHERE created_at <= ?", (cutoff,))
+            self._purge_sessions_locked(now)
+
+        # Commit ticket expiry before removing files. A retry can safely remove any orphans.
+        # The write lock excludes a submission whose attachment is installed but uncommitted.
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            expected = {f"{row['id']}.log": row["id"] for row in self._conn.execute(
+                "SELECT id FROM tickets WHERE log_bytes > 0",
+            )}
+            for path in log_dir.iterdir():
+                if not _LOG_NAME.fullmatch(path.name):
+                    continue
+                if path.name in expected and not path.is_symlink() and path.is_file():
+                    del expected[path.name]
+                else:
+                    path.unlink(missing_ok=True)
+            self._conn.executemany(
+                "UPDATE tickets SET log_name = '', log_bytes = 0, log_sha256 = '' WHERE id = ?",
+                ((ticket_id,) for ticket_id in expected.values()),
+            )
+
     def _meta(self, key: str) -> str | None:
         row = self._conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         return None if row is None else str(row["value"])
@@ -412,6 +514,7 @@ def mark_exported(db_path: Path, ticket_ids: list[str], timeout_seconds: float =
 
 def _public_ticket(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     item = dict(row)
+    item.pop("install_id", None)
     item["hasLog"] = int(item.get("log_bytes") or 0) > 0
     return item
 
@@ -437,9 +540,33 @@ def _one_of(value: Any, allowed: tuple[str, ...], default: str) -> str:
     return text if text in allowed else default
 
 
-def dumps(payload: dict[str, Any]) -> str:
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-
-
 def env_flag(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+if __name__ == "__main__":
+    import argparse
+    import sys
+
+    data = Path(os.environ.get("RAVEN_FEEDBACK_DATA", "/var/lib/raven-feedback"))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--database", type=Path, default=data / "feedback.sqlite3")
+    parser.add_argument("command", choices=("bootstrap", "rotate", "maintain"))
+    parser.add_argument("--legacy-environment", action="store_true")
+    args = parser.parse_args()
+    store = FeedbackStore(args.database)
+    try:
+        if args.command == "maintain":
+            store.maintain(args.database.parent / "logs")
+        elif args.command == "rotate" or not store.has_admin_password():
+            if args.legacy_environment:
+                password = os.environ.pop("RAVEN_FEEDBACK_ADMIN_PASSWORD", "")
+            else:
+                password = sys.stdin.buffer.read(4097).decode("utf-8")
+            if not password:
+                raise SystemExit("Set RAVEN_FEEDBACK_ADMIN_PASSWORD for the first install.")
+            store.set_admin_password(password, only_if_missing=args.command == "bootstrap")
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    finally:
+        store.close()

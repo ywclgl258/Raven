@@ -128,6 +128,7 @@ class GalleryDownloadEngine(
 
             retryTimerJobs.remove(id)?.cancel()
             val now = clockMs()
+            val requestedGroup = groupName.trim()
             val next = DownloadItem(
                 id = id,
                 siteId = item.siteId,
@@ -137,7 +138,7 @@ class GalleryDownloadEngine(
                 coverUrl = item.coverUrl,
                 kind = kind,
                 status = DownloadStatus.QUEUED,
-                groupName = groupName.trim().ifBlank { previous?.groupName.orEmpty() },
+                groupName = requestedGroup,
                 progressFraction = previous?.progressFraction ?: 0f,
                 completedUnits = previous?.completedUnits ?: 0,
                 totalUnits = previous?.totalUnits ?: (item.pageCount ?: 0),
@@ -153,9 +154,9 @@ class GalleryDownloadEngine(
                 createdAt = previous?.createdAt ?: now,
                 updatedAt = now,
             )
-            downloadStateRepository.upsert(next)
+            val queued = downloadStateRepository.upsert(next, replaceGroup = requestedGroup.isNotEmpty())
             _changes.update { it + 1 }
-            next
+            queued
         }
 
         if (queuedItem.status != DownloadStatus.COMPLETED && canRun) {
@@ -350,9 +351,9 @@ class GalleryDownloadEngine(
             localPath = layout.root.absolutePath,
             updatedAt = clockMs(),
         )
-        downloadStateRepository.upsert(repaired)
+        val projected = downloadStateRepository.upsert(repaired)
         _changes.update { it + 1 }
-        return repaired
+        return projected
     }
 
     suspend fun waitForNetwork() = withContext(dispatchers.io) {

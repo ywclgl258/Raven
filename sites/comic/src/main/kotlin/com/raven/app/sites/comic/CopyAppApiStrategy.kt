@@ -125,17 +125,8 @@ internal class CopyAppApiStrategy(
     override suspend fun logout() {
         val token = sessionStore?.getBearerToken(SiteId.MANGACOPY)
         if (!token.isNullOrBlank()) {
-            for (host in CopyHotApiSupport.COPY_API_HOSTS) {
-                val sent = runCatching {
-                    httpClient.postForm(
-                        url = "https://$host/api/v3/logout",
-                        fields = emptyMap(),
-                        siteId = SiteId.MANGACOPY,
-                        headers = buildCopyHeaders(token),
-                        followRedirects = false,
-                    )
-                }.onFailure { if (it is CancellationException) throw it }.isSuccess
-                if (sent) break
+            httpClient.logoutCopyAccount(SiteId.MANGACOPY, CopyHotApiSupport.COPY_API_HOSTS) {
+                buildCopyHeaders(token)
             }
         }
         sessionStore?.clearSite(SiteId.MANGACOPY)

@@ -39,8 +39,8 @@ public enum class SubscriptionsUpdatesPane(val label: String) {
 @Composable
 fun SubscriptionsUpdatesScreen(
     navigator: LibraryNavigator,
-    initialPane: SubscriptionsUpdatesPane = SubscriptionsUpdatesPane.INBOX,
     modifier: Modifier = Modifier,
+    initialPane: SubscriptionsUpdatesPane = SubscriptionsUpdatesPane.INBOX,
     initialSiteId: SiteId? = null,
     sharedViewModel: SubscriptionsViewModel = koinViewModel(
         key = "subscriptions_updates_${initialSiteId?.value ?: "all"}",

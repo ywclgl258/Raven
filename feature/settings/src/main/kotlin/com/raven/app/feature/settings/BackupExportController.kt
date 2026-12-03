@@ -6,6 +6,8 @@ import com.raven.app.core.security.BackupCodec
 import com.raven.app.core.security.BackupValidator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -37,8 +39,8 @@ internal class BackupExportController(
             return
         }
 
-        val passwordChars = current.exportPassword.toCharArray()
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val passwordChars = current.exportPassword.toCharArray()
             state.update { it.copy(isExporting = true, exportError = null, exportCompleted = null) }
             try {
                 val (summary, wireSize) = withContext(dispatchers.io) {
@@ -46,6 +48,7 @@ internal class BackupExportController(
                     val summary = backupValidator.validate(payload)
                     val encrypted = backupCodec.encode(payload, passwordChars)
                     try {
+                        ensureActive()
                         safBridge.writeBytes(documentUri, encrypted)
                         summary to encrypted.size
                     } finally {

@@ -100,7 +100,7 @@ class SiteImageTransportUnwrapTest {
             pool.imageClient.newCall(encReq).execute().use { resp ->
                 assertEquals(200, resp.code)
                 assertEquals("image/webp", resp.header("Content-Type"))
-                assertArrayEquals(plainWebp, resp.body!!.bytes())
+                assertArrayEquals(plainWebp, resp.body.bytes())
             }
 
             val plainReq = Request.Builder()
@@ -109,7 +109,7 @@ class SiteImageTransportUnwrapTest {
             pool.imageClient.newCall(plainReq).execute().use { resp ->
                 assertEquals(200, resp.code)
                 assertEquals("image/jpeg", resp.header("Content-Type"))
-                assertArrayEquals(plainJpeg, resp.body!!.bytes())
+                assertArrayEquals(plainJpeg, resp.body.bytes())
             }
         } finally {
             server.shutdown()

@@ -94,7 +94,7 @@ internal fun SettingsAppLockRows(
         title = "应用启动 PIN 锁",
         subtitle = if (uiState.hasAppPin) "已配置 4–8 位数字解锁码（关闭前需校验主 PIN 或生物识别）" else "需先点击下方设置解锁 PIN",
         icon = RavenIcons.Outlined.Lock,
-        checked = uiState.settings.appLockEnabled,
+        checked = uiState.hasAppPin && (uiState.settings.appLockEnabled || !uiState.settings.appLockExplicitlyDisabled),
         onCheckedChange = { enabled ->
             if (!enabled && uiState.hasAppPin) {
                 onOpenSheet(SettingsSheetKind.VERIFY_DISABLE_LOCK)
@@ -183,7 +183,7 @@ internal fun LazyListScope.privacyGroup(
             )
             RavenGroupedDivider(insetWithIcon = true)
             SettingsAppLockRows(uiState, actions, onOpenSheet)
-            SettingsLockTimeout(uiState, actions)
+            if (!uiState.isDecoySession) SettingsLockTimeout(uiState, actions)
             actions.privacyExtras()
         }
     }

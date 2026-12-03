@@ -396,6 +396,7 @@ class RavenUpdater(
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val releasesApiBaseUrlOverride: String? = null,
+    private val usableSpaceBytes: (File) -> Long = { it.usableSpace },
 ) {
     private val operationMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
@@ -531,7 +532,8 @@ class RavenUpdater(
     /**
      * Downloads [release]'s selected APK asset via [downloadClient] (read stall timeout, zero
      * whole-file timeout), verifies exact byte length + SHA-256 + [ApkSignatureVerifier], and
-     * atomically publishes the verified file for installer handoff.
+     * atomically publishes the verified file for installer handoff. Streams at most
+     * [MAX_APK_BYTES] and refuses to start when the cache volume has less than the declared size.
      */
     suspend fun downloadAndVerify(
         release: RavenReleaseInfo,
@@ -543,6 +545,9 @@ class RavenUpdater(
         return try {
             withContext(dispatchers.io) {
                 val asset = release.asset
+                if (asset.sizeBytes > MAX_APK_BYTES) {
+                    throw UpdateVerificationException("安装包超过下载大小上限")
+                }
                 findVerifiedCachedApk(asset, release.tagName)?.let { cached ->
                     onProgress(UpdateDownloadProgress(asset.sizeBytes, asset.sizeBytes))
                     return@withContext cached
@@ -562,10 +567,17 @@ class RavenUpdater(
                 check(targetDir.isDirectory || targetDir.mkdirs() || targetDir.isDirectory) {
                     "无法创建更新缓存目录"
                 }
+                if (usableSpaceBytes(targetDir) < asset.sizeBytes) {
+                    throw IOException("更新缓存空间不足，下载需要 ${asset.sizeBytes} 字节可用空间")
+                }
 
                 val verifiedFile = downloadClient.newCall(request).awaitResponse().use { response ->
                     check(response.isSuccessful) { "更新下载失败：HTTP ${response.code}" }
                     val body = response.body ?: throw IOException("更新响应内容为空")
+                    val contentLength = body.contentLength()
+                    if (contentLength >= 0 && contentLength != asset.sizeBytes) {
+                        throw UpdateVerificationException("安装包响应长度与发布声明不一致，已中止下载")
+                    }
                     val tempFile = File.createTempFile("download-", ".apk", targetDir)
                     try {
                         val digest = MessageDigest.getInstance("SHA-256")
@@ -578,10 +590,10 @@ class RavenUpdater(
                                     coroutineCtx.ensureActive()
                                     val read = input.read(buffer)
                                     if (read < 0) break
-                                    received += read
-                                    if (received > asset.sizeBytes) {
+                                    if (read > asset.sizeBytes - received) {
                                         throw UpdateVerificationException("安装包大小超出发布声明，已中止下载")
                                     }
+                                    received += read
                                     output.write(buffer, 0, read)
                                     digest.update(buffer, 0, read)
                                     onProgress(UpdateDownloadProgress(received, asset.sizeBytes))
@@ -653,7 +665,7 @@ class RavenUpdater(
                 if (!actual.equals(hashName, ignoreCase = true)) return@firstOrNull false
                 signatureVerifier.verify(file, releaseTag)
                 true
-            }.getOrDefault(false)
+            }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
         }
     }
 
@@ -684,6 +696,7 @@ class RavenUpdater(
         private const val TAG: String = "RavenUpdater"
         const val AUTO_CHECK_INTERVAL_MS: Long = 12L * 60L * 60L * 1_000L
         internal const val MAX_METADATA_BYTES = 1024L * 1024L
+        internal const val MAX_APK_BYTES = 512L * 1024L * 1024L
         private const val MAX_RELEASE_NOTES_CHARS: Int = 2_000
         internal val SHA256_REGEX = Regex("^[0-9a-f]{64}$")
         private val KNOWN_ABIS = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
@@ -715,7 +728,7 @@ class RavenUpdater(
 
         /**
          * Selects the best matching release APK asset from [assets]:
-         * - Excludes non-`.apk`, empty (`size <= 0`), and `debug` APKs.
+         * - Excludes debug APKs, non-APK assets, and files outside the supported download size.
          * - Prefers a compatible legacy variant when [compatibilityMode] is true (and excludes
          *   `-compat` packages when false).
          * - Prefers device ABI match in [supportedAbis] priority order, then `universal` or generic
@@ -729,7 +742,7 @@ class RavenUpdater(
             val apkCandidates = assets.filter { asset ->
                 val lower = asset.name.lowercase(Locale.ROOT)
                 asset.id > 0L &&
-                    asset.size > 0L &&
+                    asset.size in 1L..MAX_APK_BYTES &&
                     lower.endsWith(".apk") &&
                     !lower.contains("debug")
             }

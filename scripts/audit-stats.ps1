@@ -125,7 +125,7 @@ if ($Verify) {
             $failures.Add("$Label：缺少 $Doc")
             return
         }
-        $docText = Get-Content -Raw -LiteralPath $docPath
+        $docText = Get-Content -Raw -Encoding UTF8 -LiteralPath $docPath
         if (-not [regex]::IsMatch($docText, $Pattern)) {
             $failures.Add("$Label：$Doc 未匹配 /$Pattern/")
         }

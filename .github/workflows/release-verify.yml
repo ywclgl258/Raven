@@ -3,36 +3,62 @@ name: Raven Release Verification
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: raven-release-verify-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  authorize-ref:
+    name: Require the protected default branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check dispatch ref
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || -z "$DEFAULT_BRANCH" ||
+                "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" || "${GITHUB_REF_PROTECTED:-}" != true ]]; then
+            echo '::error::Release verification requires dispatch on the protected default branch.'
+            exit 1
+          fi
+
   verify-release:
     name: Signed APK, Certificate & Package Metadata
+    needs: authorize-ref
+    environment: release-signing
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with:
+          cache-disabled: true
 
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
 
-      - name: Prepare external release signing
+      - name: Validate external signing and build Release APK
+        shell: bash
         env:
           RAVEN_KEYSTORE_BASE64: ${{ secrets.RAVEN_KEYSTORE_BASE64 }}
           RAVEN_KEYSTORE_PASSWORD: ${{ secrets.RAVEN_KEYSTORE_PASSWORD }}
@@ -40,33 +66,46 @@ jobs:
           RAVEN_KEY_PASSWORD: ${{ secrets.RAVEN_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          SIGNING_DIR="${RUNNER_TEMP}/raven-signing"
-          mkdir -p "${SIGNING_DIR}"
-          chmod 700 "${SIGNING_DIR}"
-          printf '%s' "${RAVEN_KEYSTORE_BASE64}" | base64 --decode > "${SIGNING_DIR}/raven-release.jks"
+          : "${RAVEN_KEYSTORE_BASE64:?Missing release signing keystore}"
+          : "${RAVEN_KEYSTORE_PASSWORD:?Missing keystore password}"
+          : "${RAVEN_KEY_ALIAS:?Missing signing key alias}"
+          : "${RAVEN_KEY_PASSWORD:?Missing signing key password}"
           umask 077
-          cat > "${SIGNING_DIR}/signing.properties" <<EOF
-          KEYSTORE_PATH=raven-release.jks
-          KEYSTORE_PASSWORD=${RAVEN_KEYSTORE_PASSWORD}
-          KEY_ALIAS=${RAVEN_KEY_ALIAS}
-          KEY_PASSWORD=${RAVEN_KEY_PASSWORD}
-          EOF
-          chmod 600 "${SIGNING_DIR}/raven-release.jks" "${SIGNING_DIR}/signing.properties"
-          echo "RAVEN_SIGNING_HOME=${SIGNING_DIR}" >> "${GITHUB_ENV}"
+          export RAVEN_SIGNING_HOME
+          RAVEN_SIGNING_HOME=$(mktemp -d "$RUNNER_TEMP/raven-signing.XXXXXX")
+          trap 'rm -rf -- "$RAVEN_SIGNING_HOME"' EXIT
+          printf '%s' "$RAVEN_KEYSTORE_BASE64" | base64 --decode > "$RAVEN_SIGNING_HOME/raven-release.jks"
+          cat > "$RAVEN_SIGNING_HOME/WriteSigningProperties.java" <<'JAVA'
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.Properties;
 
-      - name: Validate signing & build Release APK
-        run: ./gradlew :app:validateReleaseSigning :app:assembleRelease --no-daemon
+          class WriteSigningProperties {
+              public static void main(String[] args) throws Exception {
+                  var properties = new Properties();
+                  properties.setProperty("KEYSTORE_PATH", "raven-release.jks");
+                  for (var key : new String[] { "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD" }) {
+                      properties.setProperty(key, System.getenv("RAVEN_" + key));
+                  }
+                  try (var output = Files.newOutputStream(Path.of(args[0]))) {
+                      properties.store(output, null);
+                  }
+              }
+          }
+          JAVA
+          java "$RAVEN_SIGNING_HOME/WriteSigningProperties.java" "$RAVEN_SIGNING_HOME/signing.properties"
+          unset RAVEN_KEYSTORE_BASE64 RAVEN_KEYSTORE_PASSWORD RAVEN_KEY_ALIAS RAVEN_KEY_PASSWORD
+          ./gradlew :app:validateReleaseSigning :app:assembleRelease \
+            --no-daemon --no-build-cache --no-configuration-cache --no-scan
 
       - name: Verify APK signature and package metadata
+        shell: bash
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/release/app-release.apk"
-          BUILD_TOOLS="${ANDROID_HOME}/build-tools/36.0.0"
-          if [ ! -d "${BUILD_TOOLS}" ]; then
-            BUILD_TOOLS="$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -1)"
-          fi
-          APKSIGNER="${BUILD_TOOLS}/apksigner"
-          AAPT2="${BUILD_TOOLS}/aapt2"
+          BUILD_TOOLS="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK not set}}/build-tools/36.0.0"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          AAPT2="$BUILD_TOOLS/aapt2"
 
           verification="$("${APKSIGNER}" verify --verbose --print-certs "${APK}")"
           printf '%s\n' "${verification}"
@@ -88,12 +127,7 @@ jobs:
 
           expected_name="$(grep '^versionName=' release.properties | cut -d= -f2 | tr -d '\r')"
           expected_code="$(grep '^versionCode=' release.properties | cut -d= -f2 | tr -d '\r')"
-          package_line="$("${AAPT2}" dump badging "${APK}" | grep -m1 '^package:')"
-          printf '%s\n' "${package_line}"
-          printf '%s' "${package_line}" | grep -F "name='com.raven.app'"
-          printf '%s' "${package_line}" | grep -F "versionCode='${expected_code}'"
-          printf '%s' "${package_line}" | grep -F "versionName='${expected_name}'"
-
-      - name: Clean up temporary signing files
-        if: always()
-        run: rm -rf "${RUNNER_TEMP}/raven-signing"
+          badging=$("$AAPT2" dump badging "$APK")
+          package_line=${badging%%$'\n'*}
+          printf '%s\n' "$package_line"
+          [[ "$package_line" == "package: name='com.raven.app' versionCode='$expected_code' versionName='$expected_name'"* ]]

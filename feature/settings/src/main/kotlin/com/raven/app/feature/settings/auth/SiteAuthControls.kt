@@ -2,7 +2,6 @@
 
 package com.raven.app.feature.settings.auth
 
-import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +26,7 @@ import com.raven.app.core.designsystem.theme.RavenExtendedColors
 internal fun AuthActions(
     verificationMode: VerificationMode,
     phase: SiteAuthPhase,
+    browserAvailable: Boolean,
     onPrimaryAction: () -> Unit,
     onRestart: () -> Unit,
     onOpenExternalBrowser: () -> Unit,
@@ -42,7 +42,7 @@ internal fun AuthActions(
                 else -> "验证登录"
             },
             icon = RavenIcons.Outlined.Check,
-            enabled = phase.canVerify &&
+            enabled = browserAvailable && phase.canVerify &&
                 (verificationMode != VerificationMode.CHALLENGE || phase != SiteAuthPhase.TARGET_FAILED),
             loading = phase == SiteAuthPhase.VERIFYING || phase == SiteAuthPhase.COPYING_IDENTITY,
             onClick = onPrimaryAction,
@@ -72,6 +72,7 @@ internal fun AuthStatus(
     phase: SiteAuthPhase,
     statusMessage: String,
     statusIsError: Boolean,
+    browserAvailable: Boolean,
     onPrimaryAction: () -> Unit,
     onRestart: () -> Unit,
     onOpenExternalBrowser: () -> Unit,
@@ -101,6 +102,6 @@ internal fun AuthStatus(
                 .testTag("site_auth_status_text"),
         )
 
-        AuthActions(verificationMode, phase, onPrimaryAction, onRestart, onOpenExternalBrowser)
+        AuthActions(verificationMode, phase, browserAvailable, onPrimaryAction, onRestart, onOpenExternalBrowser)
     }
 }

@@ -49,7 +49,7 @@ data class SubscriptionSyncSummary(
         when {
             totalSources == 0 -> return "暂无可检查的订阅或追更作品"
             checkedSources == 0 && skippedSourceCount > 0 ->
-                return "所有 $skippedSourceCount 个来源均未到预测更新窗口，已智能跳过"
+                return "所有 $skippedSourceCount 个来源均已跳过"
             failedSourceCount == checkedSources && checkedSources > 0 ->
                 return "检查失败，$failedSourceCount 个来源均未更新，请稍后重试"
             newlyDiscoveredCount > 0 -> append("发现 $newlyDiscoveredCount 条新内容")
@@ -60,7 +60,7 @@ data class SubscriptionSyncSummary(
             append("，另有 $baselinedSourceCount 个来源建立基线")
         }
         if (skippedSourceCount > 0) {
-            append("（智能跳过 $skippedSourceCount 个未到窗口期来源）")
+            append("（已跳过 $skippedSourceCount 个来源）")
         }
         if (failedSourceCount > 0) {
             append("（$failedSourceCount 个来源刷新失败）")
@@ -386,16 +386,18 @@ open class SubscriptionSyncRunner(
         return try {
             val queryTerms = parseSearchTagExclusions(saved.query)
             val singlePlugin = saved.siteIds.singleOrNull()?.let(siteRegistry::get)
-            val nativeSearch = singlePlugin?.searchSource?.takeIf {
-                (saved.filters.excludeTags.isNotEmpty() || queryTerms.excludeTags.isNotEmpty()) &&
-                    it.supportsExcludeTags(saved.scope)
-            }
+            val hasExclusions = saved.filters.excludeTags.isNotEmpty() || queryTerms.excludeTags.isNotEmpty()
+            val nativeSearch = singlePlugin?.searchSource?.takeIf { hasExclusions && it.supportsExcludeTags(saved.scope) }
             val filters = when {
                 nativeSearch == null && saved.filters.excludeTags.isNotEmpty() ->
                     saved.filters.copy(excludeTags = emptyList())
                 nativeSearch != null && queryTerms.excludeTags.isNotEmpty() ->
                     saved.filters.copy(excludeTags = (saved.filters.excludeTags + queryTerms.excludeTags).distinct())
                 else -> saved.filters
+            }
+            val query = queryTerms.query.takeIf(String::isNotBlank)
+            if (nativeSearch == null && query == null && filters.isEmpty && (hasExclusions || saved.query.isNotBlank())) {
+                return SourceCheckOutcome(sourceId = sourceId, skipped = true)
             }
             val collected = linkedMapOf<String, MediaItem>()
             val succeeded = mutableSetOf<SiteId>()
@@ -404,7 +406,7 @@ open class SubscriptionSyncRunner(
                 try {
                     val request = FeedRequest(
                         siteId = siteId,
-                        query = queryTerms.query.takeIf { it.isNotBlank() },
+                        query = query,
                         scope = saved.scope,
                         mediaKind = saved.mediaKind,
                         sort = saved.sort,
@@ -414,7 +416,8 @@ open class SubscriptionSyncRunner(
                         advancedFilters = filters,
                         page = 1,
                     )
-                    val items = nativeSearch?.search(request)?.items ?: executePluginQuery(plugin, request)
+                    val search = nativeSearch ?: plugin.searchSource?.takeIf { !filters.isEmpty }
+                    val items = search?.search(request)?.items ?: executePluginQuery(plugin, request)
                     succeeded += siteId
                     for (media in items) {
                         collected.putIfAbsent(media.compositeKey, media)

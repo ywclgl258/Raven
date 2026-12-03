@@ -44,8 +44,7 @@ class LanCastOfflineRelayTest {
         val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)) as Inet4Address
         val proxy = LanCastHttpProxy(
             io = Dispatchers.IO,
-            bindForRenderer = { LanCastBinding(loopback, 32) },
-            peerAllowed = { _, peer -> peer == loopback },
+            bindForRenderer = { loopback },
         )
         proxy.start(opener, null, loopback).use { session ->
             val uri = URI(session.url)

@@ -1,54 +1,32 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
+import okhttp3.CookieJar
 import okhttp3.Interceptor
+import okhttp3.Request
 import okhttp3.Response
 
-/**
- * Carries the auth epoch a call *left* under from dispatch to the response cookie write.
- *
- * Why this exists: [SiteCookieJar.saveFromResponse] must reject a `Set-Cookie` whose request
- * started before a logout/login bumped the epoch — otherwise a late response silently restores a
- * cleared session (NET-09). OkHttp gives the cookie jar only an [okhttp3.HttpUrl], and it invokes
- * `loadForRequest` / `saveFromResponse` from inside the application interceptor chain (OkHttp's
- * built-in `BridgeInterceptor` runs there), so the only place that sees both boundaries of one call
- * is the thread executing it.
- *
- * Why a `ThreadLocal` and not a URL-keyed map: one OkHttp dispatcher thread executes exactly one
- * call at a time, so a thread-scoped value pairs epoch and response **per call** even when two
- * identical URLs are in flight concurrently (they run on different threads and complete in either
- * order). A shared map keyed by host/account cannot distinguish them and would mis-pair.
- *
- * Registration happens in [SiteCookieEpochInterceptor] for every hop of a call (redirects included:
- * they execute inside the same `chain.proceed`), and removed again in a `finally`.
- */
+/** Pairs each synchronous OkHttp cookie callback with its call's account and dispatch epoch. */
 internal object SiteCookieEpochScope {
+    data class Account(val id: SiteId, val epoch: Long)
 
-    private data class CallScope(
-        val accountId: SiteId,
-        val epoch: Long,
-        /** Host the call was dispatched against; redirect hops keep the same scope. */
-        val dispatchHost: String,
-    )
+    private val current = ThreadLocal<Account>()
 
-    private val threadScope = ThreadLocal<CallScope?>()
-
-    fun <T> runScoped(accountId: SiteId, epoch: Long, dispatchHost: String, block: () -> T): T {
-        val previous = threadScope.get()
-        threadScope.set(CallScope(accountId, epoch, dispatchHost.lowercase()))
+    fun <T> runScoped(account: Account?, block: () -> T): T {
+        val previous = current.get()
+        if (account == null) current.remove() else current.set(account)
         try {
             return block()
         } finally {
-            if (previous == null) threadScope.remove() else threadScope.set(previous)
+            if (previous == null) current.remove() else current.set(previous)
         }
     }
 
-    /** Epoch this call departed under, or null when the call was not scoped. */
-    fun epochFor(accountId: SiteId): Long? = threadScope.get()
-        ?.takeIf { it.accountId == accountId }
-        ?.epoch
+    fun epochFor(accountId: SiteId): Long? = current.get()?.takeIf { it.id == accountId }?.epoch
 }
 
 /**
@@ -66,18 +44,29 @@ internal class SiteCookieEpochInterceptor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val host = request.url.host
-        val tag = request.tag(SiteRequestTag::class.java)
-        val registry = siteRegistryProvider()
-        val plugin = tag?.siteId?.let { registry.get(it) } ?: registry.findForMediaHost(host)
-        val accountId = plugin?.id?.accountId
-            ?: return chain.proceed(request)
-
-        // Credential reads/bumps go through the account identity (E-Hentai/ExHentai share one).
-        val epoch = runCatching { sessionStoreProvider().authEpoch(accountId) }.getOrNull()
-            ?: return chain.proceed(request)
-        return SiteCookieEpochScope.runScoped(accountId, epoch, host) {
-            chain.proceed(request)
+        val scope = if (chain.cookieJar is SiteCookieJar) accountFor(request) else null
+        val scopedChain = if (scope == null && chain.cookieJar is SiteCookieJar) {
+            chain.withCookieJar(CookieJar.NO_COOKIES)
+        } else {
+            chain
         }
+        return SiteCookieEpochScope.runScoped(scope) { scopedChain.proceed(request) }
+    }
+
+    private fun accountFor(request: Request): SiteCookieEpochScope.Account? {
+        val tag = request.tag(SiteRequestTag::class.java) ?: return null
+        val siteRequest = tag.siteRequest
+        if (siteRequest?.sessionScope == RequestSessionScope.ISOLATED ||
+            siteRequest?.allowCookies == false || siteRequest?.kind == SiteRequestKind.PROBE
+        ) return null
+
+        val siteId = tag.siteId ?: return null
+        val plugin = siteRegistryProvider().get(siteId) ?: return null
+        if (!plugin.descriptor.matchesRequestHost(request.url.host)) return null
+        val accountId = siteId.accountId
+        val epoch = siteRequest?.authEpoch
+            ?: runCatching { sessionStoreProvider().authEpoch(accountId) }.getOrNull()
+            ?: return null
+        return SiteCookieEpochScope.Account(accountId, epoch)
     }
 }

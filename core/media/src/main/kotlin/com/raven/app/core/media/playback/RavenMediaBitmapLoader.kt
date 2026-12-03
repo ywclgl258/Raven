@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Size
+import androidx.core.graphics.scale
 import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.session.CommandButton
@@ -542,7 +543,7 @@ private fun scaleDownIfNeeded(bitmap: Bitmap, maxDimensionPx: Int): Bitmap {
     }
     val (dstWidth, dstHeight) = computeScaledArtworkDimensions(bitmap.width, bitmap.height, maxDimensionPx)
     if (dstWidth == bitmap.width && dstHeight == bitmap.height) return bitmap
-    val scaled = Bitmap.createScaledBitmap(bitmap, dstWidth, dstHeight, true)
+    val scaled = bitmap.scale(dstWidth, dstHeight)
     if (scaled !== bitmap) {
         bitmap.recycle()
     }

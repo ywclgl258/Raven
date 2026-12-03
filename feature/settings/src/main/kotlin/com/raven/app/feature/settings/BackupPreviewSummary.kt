@@ -80,6 +80,7 @@ internal fun BackupPreviewWarnings(warnings: List<String>) {
 }
 
 internal fun formatBadgeLabel(format: BackupFormat): String = when (format) {
-    BackupFormat.RAVEN_V1 -> "RVNBK01 原生"
+    BackupFormat.RAVEN_V2 -> "RVNBK02 原生"
+    BackupFormat.RAVEN_V1 -> "RVNBK01 旧版"
     BackupFormat.LEGACY_R34V_V1 -> "R34VBK01 旧版"
 }

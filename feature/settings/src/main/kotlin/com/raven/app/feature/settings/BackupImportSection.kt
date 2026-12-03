@@ -91,7 +91,7 @@ internal fun LazyListScope.importFilePicker(
     item(key = "import_pick_section") {
         RavenGroupedSection(
             title = "第一步：选择备份文件",
-            footer = "自动识别渡鸦原生 RVNBK01 与旧版 R34V 的 R34VBK01 加密备份文件。",
+            footer = "支持 RVNBK02、RVNBK01 和旧版 R34V 的 R34VBK01 加密备份。",
         ) {
             RavenGroupedRow(
                 title = if (uiState.hasSelectedImportFile) "重新选择备份文件" else "从设备存储选择备份文件",
