@@ -1,10 +1,7 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -12,37 +9,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 
 @Composable
-private fun DownloadPosterActions(
-    item: DownloadItem,
-    onPrimaryClick: () -> Unit,
-    onMenuClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        RavenIconButton(onClick = onPrimaryClick, contentDescription = item.primaryActionLabel()) {
-            DownloadPrimaryGlyph(item.status)
-        }
-        DownloadOverflowAction(onMenuClick)
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
 internal fun DownloadPosterDetails(
     item: DownloadItem,
     siteLabel: String,
-    onPrimaryClick: () -> Unit,
-    onMenuClick: () -> Unit,
-    selectionMode: Boolean,
     detailLine: String,
 ) {
     val colors = LocalRavenColors.current
@@ -90,6 +65,5 @@ internal fun DownloadPosterDetails(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (!selectionMode) DownloadPosterActions(item, onPrimaryClick, onMenuClick)
     }
 }
