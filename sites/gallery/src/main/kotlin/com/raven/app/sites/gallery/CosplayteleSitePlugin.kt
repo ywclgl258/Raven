@@ -24,7 +24,6 @@ import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.MediaTransportHook
-import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
@@ -65,45 +64,7 @@ class CosplayteleSitePlugin(
             resolveEmbeddedVideo(url)
     }
 
-    override val linkResolver: LinkResolver = object : LinkResolver {
-        override fun canHandle(url: String): Boolean =
-            engine.canHandle(url) || parseDirectCossoraEmbed(url) != null
-
-        override fun canonicalize(url: String): String? {
-            parseDirectCossoraEmbed(url)?.let { return it.embedUrl }
-            val rawUri = GalleryUrlUtils.parseUri(url) ?: return null
-            val fragment = rawUri.rawFragment?.trim().orEmpty()
-            if (VIDEO_FRAGMENT_REGEX.matches(fragment)) {
-                val canonicalArticle = engine.canonicalizePostUrl(url) ?: return null
-                return "$canonicalArticle#${fragment.lowercase()}"
-            }
-            return engine.canonicalize(url)
-        }
-
-        override fun resolve(url: String): ResolvedLink? {
-            parseDirectCossoraEmbed(url)?.let { embed ->
-                return ResolvedLink.Video(
-                    siteId = SiteId.COSPLAYTELE,
-                    id = embed.id,
-                    canonicalUrl = embed.embedUrl,
-                )
-            }
-            if (!engine.canHandle(url)) return null
-            val normalized = UrlSanitizer.normalizeHttpsUrl(url, preserveFragment = true) ?: return null
-            val uri = GalleryUrlUtils.parseUri(normalized) ?: return null
-            val fragment = uri.rawFragment?.trim().orEmpty()
-            if (VIDEO_FRAGMENT_REGEX.matches(fragment)) {
-                val canonicalArticle = engine.canonicalizePostUrl(normalized) ?: return null
-                val videoId = fragment.lowercase()
-                return ResolvedLink.Video(
-                    siteId = SiteId.COSPLAYTELE,
-                    id = videoId,
-                    canonicalUrl = "$canonicalArticle#$videoId",
-                )
-            }
-            return engine.resolve(url)
-        }
-    }
+    override val linkResolver: LinkResolver = CosplayteleLinkResolver(engine)
 
     override val mediaTransportHook: MediaTransportHook = object : MediaTransportHook {
         override fun extraMediaHeaders(url: String): Map<String, String> {
@@ -118,7 +79,7 @@ class CosplayteleSitePlugin(
 
     private suspend fun resolveEmbeddedVideo(rawUrl: String): VideoDetail {
         // Direct Cossora embed URL support (`https://cossora.stream/embed/<uuid>`)
-        val directEmbed = parseDirectCossoraEmbed(rawUrl)
+        val directEmbed = CosplayteleLinkResolver.parseDirectCossoraEmbed(rawUrl)
         if (directEmbed != null) {
             val embedHtml = fetchEmbedHtml(directEmbed.embedUrl, referer = DESCRIPTOR.networkProfile.referer)
             val media = CossoraAesProtocol.parseEmbedHtml(embedHtml, SiteId.COSPLAYTELE)
@@ -160,7 +121,7 @@ class CosplayteleSitePlugin(
         val requestedFragment = GalleryUrlUtils.parseUri(normalized)?.rawFragment?.trim().orEmpty()
         val selectedIndex: Int
         val selectedEmbed: CossoraEmbed
-        if (VIDEO_FRAGMENT_REGEX.matches(requestedFragment)) {
+        if (CosplayteleLinkResolver.isVideoFragment(requestedFragment)) {
             val idx = embeds.indexOfFirst { it.id.equals(requestedFragment, ignoreCase = true) }
             if (idx < 0) {
                 RavenLog.w(LOG_TAG, "embedded video fragment=$requestedFragment not found url=${LogRedactor.redactUrl(canonicalArticle)}")
@@ -276,14 +237,6 @@ class CosplayteleSitePlugin(
         private const val LOG_TAG = "Cosplaytele"
         private val POST_PATH_REGEX = Regex("^/([^/]+?)(?:/(\\d+))?/?$")
         private val TITLE_SUFFIX_REGEX = Regex("\\s*[-|–—]\\s*Cosplaytele(?:\\.com)?\\s*$", RegexOption.IGNORE_CASE)
-        private val VIDEO_FRAGMENT_REGEX = Regex(
-            "^video-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$",
-            RegexOption.IGNORE_CASE,
-        )
-        private val COSSORA_EMBED_PATH_REGEX = Regex(
-            "^/embed/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/?$",
-            RegexOption.IGNORE_CASE,
-        )
         private val BLOCKQUOTE_KV_REGEX = Regex(
             "^(Cosplayer|Character|Appear\\s*In|Series|File\\s*Size)\\s*[:：]\\s*(.+)$",
             RegexOption.IGNORE_CASE,
@@ -402,21 +355,6 @@ class CosplayteleSitePlugin(
             embeddedVideoExtractor = ::extractEmbeddedVideoItems,
         )
 
-        internal fun parseDirectCossoraEmbed(rawUrl: String): CossoraEmbed? {
-            val uri = GalleryUrlUtils.parseUri(rawUrl) ?: return null
-            if (!uri.scheme.equals("https", ignoreCase = true)) return null
-            if (!uri.rawUserInfo.isNullOrEmpty()) return null
-            val host = uri.host?.lowercase() ?: return null
-            if (host != "cossora.stream" && host != "www.cossora.stream") return null
-            val uuid = COSSORA_EMBED_PATH_REGEX.matchEntire(uri.rawPath.orEmpty())
-                ?.groupValues?.get(1)?.lowercase()
-                ?: return null
-            return CossoraEmbed(
-                id = "video-$uuid",
-                embedUrl = "https://cossora.stream/embed/$uuid",
-            )
-        }
-
         internal fun extractAllCossoraEmbeds(doc: Document): List<CossoraEmbed> {
             val embeds = LinkedHashMap<String, CossoraEmbed>()
             for (embed in CossoraAesProtocol.extractEmbeds(doc.outerHtml())) {
@@ -430,7 +368,7 @@ class CosplayteleSitePlugin(
                 )
                 for (raw in candidateUrls) {
                     val normalized = GalleryUrlUtils.resolveAbsoluteUrl(raw, DESCRIPTOR.baseUrl) ?: raw
-                    val embed = parseDirectCossoraEmbed(normalized) ?: continue
+                    val embed = CosplayteleLinkResolver.parseDirectCossoraEmbed(normalized) ?: continue
                     embeds.putIfAbsent(embed.id, embed)
                 }
             }
