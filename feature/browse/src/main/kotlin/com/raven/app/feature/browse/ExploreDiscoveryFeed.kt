@@ -184,12 +184,14 @@ internal class ExploreFilterLabels(
     val advancedFilterCount: Int,
     val hasDateFilter: Boolean,
     val dateChipLabel: String,
-)
+) {
+    val advancedChipLabel: String get() = if (advancedFilterCount > 0) "高级 · $advancedFilterCount" else "高级"
+}
 
 internal fun ExploreUiState.exploreFilterLabels(): ExploreFilterLabels {
     val advanced = filter.advancedFilters
     return ExploreFilterLabels(
-        advancedFilterCount = advanced.activeFilterCount(if (supportsLanguageFilter) ComicLanguage.ALL else filter.language),
+        advancedFilterCount = advanced.activeFilterCount(if (supportsLanguageFilter) filter.language else ComicLanguage.ALL),
         hasDateFilter = advanced.hasDateFilter,
         dateChipLabel = advanced.dateChipLabel,
     )

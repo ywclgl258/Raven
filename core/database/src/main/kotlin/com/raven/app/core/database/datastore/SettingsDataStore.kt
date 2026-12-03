@@ -51,6 +51,12 @@ import kotlinx.serialization.builtins.serializer
 class SettingsDataStore(
     private val dataStore: DataStore<Preferences>,
 ) {
+    val discovery = DiscoverySettings(dataStore)
+
+    suspend fun selectDiscoveryScope(scope: DiscoveryScope) = discovery.selectScope(scope) { prefs ->
+        incrementSiteOpenIfAllowed(prefs, scope.siteId)
+    }
+
     private data class IncognitoPolicy(val global: Boolean, val siteIds: Set<String>) {
         fun appliesTo(siteId: String?): Boolean = global || (siteId != null && siteId in siteIds)
     }
@@ -186,7 +192,7 @@ class SettingsDataStore(
             ?.takeIf { it.isNotEmpty() && !it.equals("chapters", ignoreCase = true) }
         val key = Keys.siteExploreFilter(siteId)
         dataStore.edit { prefs ->
-            if (prefs.incognitoPolicy().appliesTo(siteId.value)) return@edit
+            if (prefs.incognitoPolicy().appliesTo(siteId.value) || siteId.value in prefs[Keys.HIDDEN_SITE_IDS].orEmpty()) return@edit
             if (filter == null || filter.isEmpty) {
                 prefs.remove(key)
             } else {

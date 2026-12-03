@@ -66,7 +66,7 @@ private fun LazyListScope.advancedFilterChips(
     if (uiState.supportsAdvancedFilters) {
         item(key = "filter_advanced") {
             RavenFilterChip(
-                label = if (filterLabels.advancedFilterCount > 0) "高级 · $filterLabels.advancedFilterCount" else "高级",
+                label = filterLabels.advancedChipLabel,
                 selected = filterLabels.advancedFilterCount > 0,
                 leadingIcon = RavenIcons.Outlined.Tune,
                 onClick = { overlays.activeSheet = ExploreSheetKind.ADVANCED },

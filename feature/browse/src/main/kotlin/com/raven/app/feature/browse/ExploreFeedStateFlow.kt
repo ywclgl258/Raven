@@ -73,12 +73,17 @@ internal class ExploreFeedStateFlow(
         }
         val plugin = registry.get(key.siteId)
         val descriptor = plugin?.descriptor
-        val declared = plugin?.feedSections().orEmpty()
+        val declared = plugin?.let { site ->
+            site.feedSections().filter { it.supportsDiscoveryKind(site.descriptor.primaryKind, key.kind) }
+        }.orEmpty()
         val sections = settings.sortSectionsByUsage(key.siteId, declared) { it.id }
-        val directories = settings.sortSectionsByUsage(key.siteId, plugin?.directorySections().orEmpty()) { it.id }
+        val directoryEntries = plugin?.let { site ->
+            site.directorySections().filter { it.supportsDiscoveryKind(site.descriptor.primaryKind, key.kind) }
+        }.orEmpty()
+        val directories = settings.sortSectionsByUsage(key.siteId, directoryEntries) { it.id }
         val requestedSection = declared.firstOrNull { !key.filter.section.isNullOrBlank() && it.id == key.filter.section }
             ?: declared.firstOrNull()
-        val sorts = requests.supportedSorts(plugin, key.siteId, key.filter)
+        val sorts = requests.supportedSorts(plugin, key.siteId, key.filter, key.kind)
         val declaredFilters = descriptor?.supportedFilters.orEmpty()
         val supportedFilters = if (AdvancedFilterField.EXCLUDE_TAGS in declaredFilters) {
             declaredFilters - AdvancedFilterField.EXCLUDE_TAGS
@@ -86,18 +91,24 @@ internal class ExploreFeedStateFlow(
             declaredFilters
         }
         val selectedSpec = requests.section(plugin, key.filter)
-        val aligned = network.loadedKey == key && key.authEpoch == sessionStore.browseEpoch(plugin)
+        val aligned = key.isBrowsing && network.loadedKey == key && key.authEpoch == sessionStore.browseEpoch(plugin)
         val localAligned = local.siteId == key.siteId
         val advanced = key.filter.advancedFilters
         val items = if (aligned) {
-            val visible = if (advanced.hasDateFilter) network.rawItems.filter { advanced.matchesPublishedDate(it) } else network.rawItems
+            val visible = network.rawItems.filter {
+                (key.kind == null || it.kind == key.kind) && policy?.allowsMedia(it.siteId, it.id) != false &&
+                    (!advanced.hasDateFilter || advanced.matchesPublishedDate(it))
+            }
             visible.withLocalizedTags(tagDictionary, settings.translateTags)
         } else {
             emptyList()
         }
+        val discoverable = sites.visible(policy).filter {
+            registry.get(it.id)?.let { site -> site.feedSource != null || site.directorySource != null } == true
+        }
         return ExploreUiState(
             activeSite = descriptor,
-            allSites = settings.sortSitesByUsage(sites.visible(policy)) { it.id },
+            allSites = settings.sortSitesByUsage(discoverable) { it.id },
             pinnedSiteIds = settings.pinnedSiteIds,
             dynamicSiteSorting = settings.dynamicSiteSorting,
             siteOpenCounts = settings.siteOpenCounts,
@@ -108,15 +119,18 @@ internal class ExploreFeedStateFlow(
             availableSorts = sorts,
             supportedFilters = supportedFilters,
             directorySections = directories,
+            mediaKinds = MediaKind.entries.filter { kind -> discoverable.any { kind in it.supportedKinds } },
+            canBrowseFeed = plugin?.feedSource != null,
+            isBrowsing = key.isBrowsing,
             supportsLanguageFilter = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true,
             supportsAdvancedFilters = supportedFilters.isNotEmpty() ||
                 (declaredFilters.isEmpty() && descriptor?.hasCapability(SiteCapability.ADVANCED_SEARCH) == true),
-            effectiveMediaKind = selectedSpec?.mediaKind ?: descriptor?.primaryKind ?: MediaKind.VIDEO,
+            effectiveMediaKind = key.kind ?: selectedSpec?.mediaKind ?: descriptor?.primaryKind ?: MediaKind.VIDEO,
             items = items,
             watchProgressMap = if (localAligned) local.watchProgressMap else emptyMap(),
             readingProgressMap = if (localAligned) local.readingProgressMap else emptyMap(),
             watchLaterKeys = local.watchLaterKeys,
-            isLoading = !aligned || network.isLoading,
+            isLoading = key.isBrowsing && (!aligned || network.isLoading),
             isRefreshing = aligned && network.isRefreshing,
             isLoadingMore = aligned && network.isLoadingMore,
             authGateRequired = aligned && network.authGateRequired,

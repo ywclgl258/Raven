@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +29,6 @@ import com.raven.app.core.designsystem.component.RavenListDetailLayout
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
 import com.raven.app.core.designsystem.state.enumStateSaver
-import com.raven.app.core.model.SiteDescriptor
 import kotlinx.coroutines.awaitCancellation
 
 /** 发现页顶部双分栏：站点发现（筛选浏览）与猜你喜欢（端侧口味画像推荐）。 */
@@ -54,38 +54,26 @@ internal fun ExploreDestination(
     onDismissActionMessage: (Long) -> Unit,
     safeCoverMode: Boolean,
     onToggleSafeCoverMode: (() -> Unit)?,
+    discovery: ExploreDiscoveryActions,
 ) {
     val overlays = rememberExploreOverlays(uiState.activeSite?.id)
     var explorePane by rememberSaveable(saver = ExplorePaneSaver) { mutableStateOf(ExplorePane.DISCOVERY) }
-
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val onVisibilityChanged by rememberUpdatedState(forYou.onRecommendationPaneVisibility)
-    LaunchedEffect(lifecycle, explorePane) {
-        if (explorePane != ExplorePane.FOR_YOU) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            onVisibilityChanged(true)
-            try {
-                awaitCancellation()
-            } finally {
-                onVisibilityChanged(false)
-            }
-        }
-    }
-
-    val filterLabels = uiState.exploreFilterLabels()
     val activeSite = uiState.activeSite
+    val showResults = explorePane == ExplorePane.DISCOVERY && uiState.isBrowsing
+    BackHandler(enabled = showResults, onBack = discovery.onCloseResults)
+    ObserveForYouPane(explorePane == ExplorePane.FOR_YOU, forYou.onRecommendationPaneVisibility)
 
-    val feedContent: @Composable () -> Unit = {
+    val results: @Composable () -> Unit = {
         ExploreDiscoveryFeed(
             filters, feed, uiState, navigator, actionMessage, onDismissActionMessage,
-            safeCoverMode, onToggleSafeCoverMode, overlays, activeSite, filterLabels,
+            safeCoverMode, onToggleSafeCoverMode, overlays, activeSite, uiState.exploreFilterLabels(),
         )
     }
 
     RavenListDetailLayout(
         modifier = modifier,
         listPane = {
-            ExploreSiteList(sites, uiState, activeSite)
+            ExploreSiteList(sites, uiState)
         },
     ) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
@@ -100,7 +88,9 @@ internal fun ExploreDestination(
             )
             Box(modifier = Modifier.weight(1f)) {
                 when (explorePane) {
-                    ExplorePane.DISCOVERY -> feedContent()
+                    ExplorePane.DISCOVERY -> ExploreDiscoveryPane(
+                        uiState, discovery, filters, overlays, navigator, safeCoverMode, onToggleSafeCoverMode, results,
+                    )
                     ExplorePane.FOR_YOU -> ExploreRecommendationSection(
                         uiState = recommendations,
                         onOpenMedia = forYou.onOpenRecommendation,
@@ -123,15 +113,33 @@ internal fun ExploreDestination(
 }
 
 @Composable
+private fun ObserveForYouPane(visible: Boolean, onVisibilityChanged: (Boolean) -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val reportVisibility by rememberUpdatedState(onVisibilityChanged)
+    LaunchedEffect(lifecycle, visible) {
+        if (!visible) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            reportVisibility(true)
+            try {
+                awaitCancellation()
+            } finally {
+                reportVisibility(false)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ExploreSiteList(
     sites: BrowseSiteActions,
     uiState: ExploreUiState,
-    activeSite: SiteDescriptor?,
 ) {
-    val orderedSites = remember(uiState.allSites, uiState.pinnedSiteIds) {
-        val sitesById = uiState.allSites.associateBy { it.id }
+    val kind = uiState.effectiveMediaKind
+    val orderedSites = remember(uiState.allSites, uiState.pinnedSiteIds, kind) {
+        val available = uiState.allSites.filter { kind in it.supportedKinds }
+        val sitesById = available.associateBy { it.id }
         val pinnedSites = uiState.pinnedSiteIds.mapNotNull(sitesById::get)
-        (pinnedSites + uiState.allSites).distinctBy { it.id }
+        (pinnedSites + available).distinctBy { it.id }
     }
     LazyColumn(
         modifier = Modifier
@@ -145,7 +153,7 @@ internal fun ExploreSiteList(
         items(orderedSites, key = { it.id.value }) { site ->
             RavenListDetailItem(
                 label = site.displayName,
-                selected = site.id == activeSite?.id,
+                selected = site.id == uiState.activeSite?.id,
                 onClick = { sites.onSelectSite(site.id) },
             )
         }

@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.PrivateLibraryVisibility
+import com.raven.app.core.database.datastore.DiscoveryInterest
+import com.raven.app.core.database.datastore.DiscoveryScope
 import com.raven.app.core.database.model.ExploreFilterState
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.repository.DownloadStateRepository
@@ -23,6 +26,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,8 +35,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** Reactive UI state for [ExploreScreen]. */
 data class ExploreUiState(
@@ -48,6 +54,10 @@ data class ExploreUiState(
     val availableSorts: List<FeedSort> = listOf(FeedSort.NEWEST),
     val supportedFilters: Set<AdvancedFilterField> = emptySet(),
     val directorySections: List<SiteSectionSpec> = emptyList(),
+    val mediaKinds: List<MediaKind> = emptyList(),
+    val canBrowseFeed: Boolean = false,
+    val isBrowsing: Boolean = false,
+    val interests: ExploreInterestState = ExploreInterestState(),
     val supportsLanguageFilter: Boolean = false,
     val supportsAdvancedFilters: Boolean = false,
     val effectiveMediaKind: MediaKind = MediaKind.VIDEO,
@@ -67,11 +77,8 @@ data class ExploreUiState(
     val filteredOutCount: Int = 0,
 ) {
     val selectedSectionSpec: SiteSectionSpec?
-        get() = availableSections.firstOrNull { spec ->
-            val matchSection = !filter.section.isNullOrBlank() && spec.id == filter.section
-            val matchCategory = !filter.category.isNullOrBlank() && spec.category == filter.category
-            matchSection || matchCategory
-        }
+        get() = availableSections.firstOrNull { it.id == filter.section }
+            ?: availableSections.firstOrNull { !filter.category.isNullOrBlank() && it.category == filter.category }
 
     val hasActiveFilter: Boolean get() = !filter.isEmpty
 
@@ -91,7 +98,7 @@ data class ExploreUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class ExploreViewModel(
     siteRegistry: SiteRegistry,
-    preferencesRepository: PreferencesRepository,
+    private val preferencesRepository: PreferencesRepository,
     historyRepository: HistoryRepository,
     shelfRepository: ShelfRepository,
     dispatchers: AppDispatchers,
@@ -100,20 +107,22 @@ class ExploreViewModel(
     favoriteRepository: FavoriteRepository? = null,
     downloadStateRepository: DownloadStateRepository? = null,
     downloadEnqueuer: BrowseDownloadEnqueuer? = null,
-    privateLibrary: PrivateLibraryAccess? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
     private val sessionStore: SiteSessionStore? = null,
+    discoveryHome: DiscoveryHomeFeed? = null,
 ) : ViewModel() {
     private val sites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
+    private val selection = ExploreSiteSelection(sites, siteRegistry, preferencesRepository, viewModelScope)
     private val requests = ExploreFeedRequests()
     private val loader = ExploreFeedLoader(
-        viewModelScope, dispatchers, siteRegistry, sites, requests, preferencesRepository, sessionStore,
+        viewModelScope, dispatchers, siteRegistry, sites, requests, sessionStore,
     )
     private val filters = ExploreFilterEditor(viewModelScope, preferencesRepository, siteRegistry, requests)
+    private val interests = ExploreInterests(siteRegistry)
+    private val publicVisibility = privateLibrary?.observe(includeUnlocked = false) ?: flowOf<PrivateLibraryVisibility?>(null)
     private val cards = BrowseCardController(
         viewModelScope, dispatchers.io, shelfRepository, favoriteRepository, downloadStateRepository, downloadEnqueuer,
-        downloadSiteIds = combine(preferencesRepository.settings, sites.visibility) { settings, policy ->
-            sites.resolve(settings.activeSiteId, policy)
-        }.distinctUntilChanged(),
+        downloadSiteIds = selection.selection.map { it?.siteId ?: SiteId.GLOBAL }.distinctUntilChanged(),
     )
 
     val shelfPickerShelves: StateFlow<List<ShelfWithSummary>> get() = cards.shelves.shelves
@@ -122,38 +131,99 @@ class ExploreViewModel(
     val downloadStates = cards.downloadStates
     val actionMessage = cards.actionMessage
 
-    private val loadKeyFlow = combine(preferencesRepository.settings, sites.visibility) { settings, policy ->
-        val siteId = sites.resolve(settings.activeSiteId, policy)
-        val filter = requests.normalize(siteRegistry.get(siteId), settings.exploreFilterFor(siteId), settings.languageFor(siteId))
-        siteId to filter
-    }.distinctUntilChanged()
-        .flatMapLatest { (siteId, filter) ->
-            sessionStore.browseEpochFlow(siteRegistry.get(siteId)).map { ExploreLoadKey(siteId, filter, it) }
-        }
+    private val loadKeyFlow = combine(preferencesRepository.settings, selection.selection, filters.result, sites.visibility) {
+            settings, selected, result, policy ->
+        val current = selected?.takeIf { policy?.allowsSite(it.siteId) != false }
+        val siteId = current?.siteId ?: SiteId.GLOBAL
+        val plugin = siteRegistry.get(siteId)
+        val private = settings.isDiscoveryPrivate(siteId)
+        val opened = result?.takeIf { it.scope == current && it.isPrivate == private }
+        val stored = settings.exploreFilterFor(siteId).takeIf { !private && current?.kind == plugin?.descriptor?.primaryKind }
+        val filter = requests.normalize(plugin, opened?.filter ?: stored ?: ExploreFilterState(), current?.kind)
+        ExploreLoadKey(siteId, current?.kind, filter, 0L, opened != null && plugin?.feedSource != null)
+    }.distinctUntilChanged().flatMapLatest { key ->
+        sessionStore.browseEpochFlow(siteRegistry.get(key.siteId)).map { key.copy(authEpoch = it) }
+    }
 
-    val uiState = ExploreFeedStateFlow(siteRegistry, sites, requests, tagDictionary, sessionStore)
+    private val feedState = ExploreFeedStateFlow(siteRegistry, sites, requests, tagDictionary, sessionStore)
         .observe(
             preferencesRepository.settings, loadKeyFlow, loader.state, historyRepository, shelfRepository, tagDictionaryRepository,
         ).observeFeedRequests(loadKeyFlow, loader::loadIfNeeded, loader::stop)
+
+    val uiState = combine(
+        feedState, preferencesRepository.settings, publicVisibility,
+        preferencesRepository.discovery.preferences, discoveryHome?.candidates ?: flowOf(emptyList()),
+    ) { state, settings, visibility, discovery, home ->
+        state.copy(interests = interests.state(state, settings, visibility, discovery.interest, home))
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0), ExploreUiState())
 
-    fun selectSite(siteId: SiteId) = filters.selectSite(siteId)
+    fun selectSite(siteId: SiteId) {
+        val site = uiState.value.allSites.firstOrNull { it.id == siteId } ?: return
+        val kind = uiState.value.effectiveMediaKind.takeIf { it in site.supportedKinds } ?: site.primaryKind
+        selectScope(site, kind)
+    }
+
+    fun selectKind(kind: MediaKind) {
+        val state = uiState.value
+        val site = state.activeSite?.takeIf { kind in it.supportedKinds }
+            ?: state.allSites.firstOrNull { kind in it.supportedKinds } ?: return
+        selectScope(site, kind)
+    }
+
+    private fun selectScope(site: SiteDescriptor, kind: MediaKind) {
+        if (currentScope(site.id) != DiscoveryScope(site.id, kind) || uiState.value.activeSite?.id != site.id) filters.close()
+        selection.select(site, kind)
+    }
+
+    private fun currentScope(siteId: SiteId? = uiState.value.activeSite?.id): DiscoveryScope? = siteId?.let {
+        val state = uiState.value
+        val site = state.allSites.firstOrNull { site -> site.id == it } ?: return null
+        DiscoveryScope(it, if (state.activeSite?.id == it) state.effectiveMediaKind else site.primaryKind)
+    }
+
+    fun openResults() = filters.open(currentScope())
+    fun closeResults() = filters.close()
+
+    fun saveInterest(section: SiteSectionSpec?, tag: TagRef?) {
+        val state = uiState.value
+        val scope = currentScope() ?: return
+        if (!state.interests.canChoose || section?.requiresAuth == true) return
+        if (section != null && section !in state.availableSections) return
+        if (tag != null && tag !in state.interests.tags) return
+        viewModelScope.launch {
+            val settings = preferencesRepository.currentSettings()
+            val policy = privateLibrary?.current(includeUnlocked = false)
+            if (interests.isPublic(scope, settings, policy)) {
+                preferencesRepository.discovery.setInterest(DiscoveryInterest(scope, section?.id, tag?.copy(url = "", count = null)))
+            }
+        }
+    }
+
+    fun setInterestEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.discovery.setInterestEnabled(enabled) }
+    }
+
+    fun clearInterest() {
+        viewModelScope.launch { preferencesRepository.discovery.clearInterest() }
+    }
+
     fun togglePinnedSite(siteId: SiteId) = sites.togglePinnedSite(siteId)
     fun reorderPinnedSites(siteIds: List<SiteId>) = sites.reorderPinnedSites(siteIds)
     fun setDynamicSiteSorting(enabled: Boolean) = sites.setDynamicSiteSorting(enabled)
     fun setStartupDefaultSiteId(siteId: SiteId?) = sites.setStartupDefaultSiteId(siteId)
-    fun selectSection(section: SiteSectionSpec?, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectSection(siteId, section)
-    fun selectSort(sort: FeedSort, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectSort(siteId, sort)
-    fun selectLanguage(language: ComicLanguage, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectLanguage(siteId, language)
+    fun selectSection(section: SiteSectionSpec?, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectSection(currentScope(siteId), section)
+    fun selectSort(sort: FeedSort, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectSort(currentScope(siteId), sort)
+    fun selectLanguage(language: ComicLanguage, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectLanguage(currentScope(siteId), language)
     fun applyAdvancedFilters(
         filters: AdvancedSearchFilters,
         language: ComicLanguage = ComicLanguage.ALL,
         siteId: SiteId? = uiState.value.activeSite?.id,
-    ) = this.filters.applyAdvancedFilters(siteId, filters, language)
-    fun resetAdvancedFilters(siteId: SiteId? = uiState.value.activeSite?.id) = filters.resetAdvancedFilters(siteId)
+    ) = this.filters.applyAdvancedFilters(currentScope(siteId), filters, language)
+    fun resetAdvancedFilters(siteId: SiteId? = uiState.value.activeSite?.id) = filters.resetAdvancedFilters(currentScope(siteId))
     fun setDateRange(publishedFrom: String?, publishedTo: String?, siteId: SiteId? = uiState.value.activeSite?.id) =
-        filters.setDateRange(siteId, publishedFrom, publishedTo)
-    fun clearFilters(siteId: SiteId? = uiState.value.activeSite?.id) = filters.clearFilters(siteId)
+        filters.setDateRange(currentScope(siteId), publishedFrom, publishedTo)
+    fun clearFilters(siteId: SiteId? = uiState.value.activeSite?.id) = filters.clearFilters(currentScope(siteId))
     fun refresh() = loader.refresh()
     fun loadNextPage() = loader.loadNextPage()
 

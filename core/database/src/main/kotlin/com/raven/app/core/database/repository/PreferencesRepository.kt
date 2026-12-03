@@ -3,6 +3,7 @@ package com.raven.app.core.database.repository
 import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.datastore.DiscoveryScope
 import com.raven.app.core.database.entity.PlaybackPreferencesEntity
 import com.raven.app.core.database.entity.ReaderPreferencesEntity
 import com.raven.app.core.database.mapper.toDomain
@@ -34,6 +35,10 @@ class PreferencesRepository(
     val settings: Flow<AppSettings> = settingsDataStore.settings
 
     suspend fun currentSettings(): AppSettings = settingsDataStore.currentSettings()
+
+    val discovery get() = settingsDataStore.discovery
+
+    suspend fun selectDiscoveryScope(scope: DiscoveryScope) = settingsDataStore.selectDiscoveryScope(scope)
 
     suspend fun setActiveSiteId(siteId: SiteId) = settingsDataStore.setActiveSiteId(siteId)
 

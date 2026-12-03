@@ -1,15 +1,16 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.database.datastore.DiscoveryScope
 import com.raven.app.core.database.model.ExploreFilterState
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
-import com.raven.app.core.model.SiteCapability
-import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -21,24 +22,37 @@ internal class ExploreFilterEditor(
     private val requests: ExploreFeedRequests,
 ) {
     private val mutex = Mutex()
+    private var navigationEpoch = 0L
+    private val sessionFilters = mutableMapOf<DiscoveryScope, ExploreFilterState>()
+    val result = MutableStateFlow<ExploreResult?>(null)
 
-    fun selectSite(siteId: SiteId) {
-        if (registry.get(siteId) == null) return
+    init {
         scope.launch {
-            mutex.withLock { preferences.selectActiveSiteAndRecordOpen(siteId) }
+            combine(preferences.settings, result) { settings, opened ->
+                opened?.takeIf { settings.isDiscoveryPrivate(it.scope.siteId) != it.isPrivate }
+            }.collect { stale ->
+                if (stale != null && result.value == stale) close()
+            }
         }
     }
 
-    fun selectSection(siteId: SiteId?, section: SiteSectionSpec?) {
-        val targetSite = siteId ?: return
-        val plugin = registry.get(targetSite)
-        mutate(targetSite, recordedSectionId = section?.id) { current ->
+    fun close() {
+        navigationEpoch++
+        result.value = null
+    }
+
+    fun open(target: DiscoveryScope?) = mutate(target, startFresh = true) { it }
+
+    fun selectSection(target: DiscoveryScope?, section: SiteSectionSpec?) {
+        val siteId = target?.siteId ?: return
+        val plugin = registry.get(siteId)
+        mutate(target, startFresh = result.value?.scope != target, recordedSectionId = section?.id) { current ->
             val candidate = current.copy(
                 section = section?.id,
                 category = section?.category?.takeIf { it.isNotBlank() },
                 sort = FeedSort.DEFAULT,
             )
-            val supportedSorts = requests.supportedSorts(plugin, targetSite, candidate)
+            val supportedSorts = requests.supportedSorts(plugin, siteId, candidate, target.kind)
             val resolvedSort = when {
                 section == null -> FeedSort.DEFAULT
                 current.sort != FeedSort.DEFAULT && current.sort in supportedSorts -> current.sort
@@ -48,52 +62,66 @@ internal class ExploreFilterEditor(
         }
     }
 
-    fun selectSort(siteId: SiteId?, sort: FeedSort) = mutate(siteId) { it.copy(sort = sort) }
+    fun selectSort(target: DiscoveryScope?, sort: FeedSort) = mutate(target) { it.copy(sort = sort) }
 
-    fun selectLanguage(siteId: SiteId?, language: ComicLanguage) =
-        mutate(siteId, alsoSetLanguage = language) { it.copy(language = language) }
+    fun selectLanguage(target: DiscoveryScope?, language: ComicLanguage) =
+        mutate(target) { it.copy(language = language) }
 
-    fun applyAdvancedFilters(siteId: SiteId?, filters: AdvancedSearchFilters, language: ComicLanguage) =
-        mutate(siteId, alsoSetLanguage = language) { it.copy(advancedFilters = filters.withoutTagExclusions(), language = language) }
+    fun applyAdvancedFilters(target: DiscoveryScope?, filters: AdvancedSearchFilters, language: ComicLanguage) =
+        mutate(target, startFresh = result.value?.scope != target) {
+            it.copy(advancedFilters = filters.withoutTagExclusions(), language = language)
+        }
 
-    fun resetAdvancedFilters(siteId: SiteId?) = mutate(siteId) { it.copy(advancedFilters = AdvancedSearchFilters()) }
+    fun resetAdvancedFilters(target: DiscoveryScope?) = mutate(target, open = false) {
+        it.copy(advancedFilters = AdvancedSearchFilters())
+    }
 
-    fun setDateRange(siteId: SiteId?, publishedFrom: String?, publishedTo: String?) {
+    fun setDateRange(target: DiscoveryScope?, publishedFrom: String?, publishedTo: String?) {
         val cleanFrom = publishedFrom?.trim()?.takeIf { it.isNotEmpty() }
         val cleanTo = publishedTo?.trim()?.takeIf { it.isNotEmpty() }
-        mutate(siteId) { current ->
+        mutate(target, startFresh = result.value?.scope != target) { current ->
             current.copy(advancedFilters = current.advancedFilters.copy(publishedFrom = cleanFrom, publishedTo = cleanTo))
         }
     }
 
-    fun clearFilters(siteId: SiteId?) {
-        val targetSite = siteId ?: return
-        scope.launch {
-            mutex.withLock {
-                val settings = preferences.currentSettings()
-                val supportsLanguage = registry.get(targetSite)?.descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
-                if (supportsLanguage && settings.languageFor(targetSite) != ComicLanguage.ALL) {
-                    preferences.setSiteLanguage(targetSite, ComicLanguage.ALL)
-                }
-                preferences.setSiteExploreFilter(targetSite, null)
-            }
-        }
+    fun clearFilters(target: DiscoveryScope?) {
+        close()
+        mutate(target, open = false) { ExploreFilterState() }
     }
 
     private fun mutate(
-        siteId: SiteId?,
-        alsoSetLanguage: ComicLanguage? = null,
+        target: DiscoveryScope?,
+        open: Boolean = true,
+        startFresh: Boolean = false,
         recordedSectionId: String? = null,
         transform: (ExploreFilterState) -> ExploreFilterState,
     ) {
-        val targetSite = siteId ?: return
+        val siteId = target?.siteId ?: return
+        val epoch = navigationEpoch
         scope.launch {
             mutex.withLock {
                 val settings = preferences.currentSettings()
-                val next = transform(settings.exploreFilterFor(targetSite).withoutTagExclusions())
-                if (alsoSetLanguage != null) preferences.setSiteLanguage(targetSite, alsoSetLanguage)
-                preferences.setSiteExploreFilterAndRecordSection(targetSite, next.takeUnless { it.isEmpty }, recordedSectionId)
+                val private = settings.isDiscoveryPrivate(siteId)
+                val primary = registry.get(siteId)?.descriptor?.primaryKind == target.kind
+                val stored = settings.exploreFilterFor(siteId).takeIf { primary && !private } ?: ExploreFilterState()
+                val current = when {
+                    private -> result.value?.takeIf { it.scope == target && it.isPrivate }?.filter ?: stored
+                    !primary -> sessionFilters[target] ?: stored
+                    else -> stored
+                }
+                val next = transform(if (startFresh) ExploreFilterState() else current.withoutTagExclusions())
+                if (!private && !primary) {
+                    sessionFilters[target] = next
+                    if (recordedSectionId != null) preferences.recordSectionOpen(siteId, recordedSectionId)
+                } else if (!private && (next != stored || recordedSectionId != null)) {
+                    preferences.setSiteExploreFilterAndRecordSection(siteId, next.takeUnless { it.isEmpty }, recordedSectionId)
+                }
+                if (epoch == navigationEpoch && (open || result.value?.scope == target)) {
+                    result.value = ExploreResult(target, next, private)
+                }
             }
         }
     }
 }
+
+internal data class ExploreResult(val scope: DiscoveryScope, val filter: ExploreFilterState, val isPrivate: Boolean)
