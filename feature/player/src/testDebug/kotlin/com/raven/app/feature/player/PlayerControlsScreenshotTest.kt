@@ -3,10 +3,12 @@ package com.raven.app.feature.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.VideoStream
 import com.raven.app.testing.screenshot.RavenScreenshotTest
@@ -34,37 +36,39 @@ class PlayerControlsScreenshotTest : RavenScreenshotTest() {
         capture("player-controls", viewport, PlayerTestTags.PLAYER_SCRUBBER, {
             compose.onNodeWithTag(PlayerTestTags.PLAYER_TIME_LABEL, useUnmergedTree = true).assertIsDisplayed()
         }) {
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(RavenTheme.colors.surface3, RavenTheme.colors.canvas)),
-                ),
-            ) {
-                PlayerControlsOverlay(
-                    uiState = state,
-                    controlsVisible = true,
-                    unlockPillVisible = false,
-                    scrubbingPreviewFrame = null,
-                    onBackClick = {},
-                    onTogglePlayPause = {},
-                    onScrubStart = {},
-                    onScrubPositionChange = {},
-                    onScrubCommit = {},
-                    onOpenSpeedSheet = {},
-                    onOpenQualitySheet = {},
-                    onToggleFullscreen = {},
-                    onToggleLock = {},
-                    onRequestPip = {},
-                    onOpenSleepTimerSheet = {},
-                    onOpenSettingsSheet = {},
-                    onRetry = {},
-                    onOpenSiteAccount = {},
-                    onOpenExternalPlayers = {},
-                    onConfirmQueueNext = {},
-                    onEndQueue = {},
-                    onOpenQueue = {},
-                    onCancelAutoContinue = {},
-                    onDismissNotice = {},
-                )
+            CompositionLocalProvider(LocalReduceTransparency provides false) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(listOf(RavenTheme.colors.surface3, RavenTheme.colors.canvas)),
+                    ),
+                ) {
+                    PlayerControlsOverlay(
+                        uiState = state,
+                        controlsVisible = true,
+                        unlockPillVisible = false,
+                        scrubbingPreviewFrame = null,
+                        onBackClick = {},
+                        onTogglePlayPause = {},
+                        onScrubStart = {},
+                        onScrubPositionChange = {},
+                        onScrubCommit = {},
+                        onOpenSpeedSheet = {},
+                        onOpenQualitySheet = {},
+                        onToggleFullscreen = {},
+                        onToggleLock = {},
+                        onRequestPip = {},
+                        onOpenSleepTimerSheet = {},
+                        onOpenSettingsSheet = {},
+                        onRetry = {},
+                        onOpenSiteAccount = {},
+                        onOpenExternalPlayers = {},
+                        onConfirmQueueNext = {},
+                        onEndQueue = {},
+                        onOpenQueue = {},
+                        onCancelAutoContinue = {},
+                        onDismissNotice = {},
+                    )
+                }
             }
         }
     }

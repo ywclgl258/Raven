@@ -10,8 +10,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.media.playback.VideoLoopRange
@@ -30,6 +32,7 @@ internal fun PlayerScrubberTrack(
     bufferedFraction: Float,
 ) {
     val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
     val scrubScaleState = animateFloatAsState(
         targetValue = if (isScrubbing) 1f else 0f,
         animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
@@ -41,7 +44,7 @@ internal fun PlayerScrubberTrack(
             .height(22.dp),
     ) {
         val expandT = scrubScaleState.value.coerceIn(0f, 1.3f)
-        val trackHeight = (3.5.dp + 2.dp * expandT).toPx()
+        val trackHeight = (3.dp + 2.dp * expandT).toPx()
         val thumbRadius = (6.dp + 2.5.dp * expandT).toPx()
         val centerY = size.height / 2f
         val topY = centerY - trackHeight / 2f
@@ -58,7 +61,7 @@ internal fun PlayerScrubberTrack(
         // Buffered track
         if (bufferedFraction > 0f) {
             drawRoundRect(
-                color = colors.inkSecondary.copy(alpha = 0.40f),
+                color = colors.inkSecondary.copy(alpha = 0.52f),
                 topLeft = Offset(0f, topY),
                 size = Size(size.width * bufferedFraction, trackHeight),
                 cornerRadius = corner,
@@ -84,17 +87,33 @@ internal fun PlayerScrubberTrack(
         // TimeBookmark visual markers (4dp soft white / Raven Crimson dots)
         drawBookmarks(durationMs, timeBookmarks, colors, centerY)
 
-        // Scrubber thumb
         val thumbX = (size.width * playedFraction).coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius))
-        drawCircle(
-            color = colors.inkPrimary,
+        drawScrubberThumb(
+            center = Offset(thumbX, centerY),
             radius = thumbRadius,
-            center = Offset(thumbX, centerY),
-        )
-        drawCircle(
-            color = colors.crimson,
-            radius = (thumbRadius * 0.42f).coerceAtLeast(2.5.dp.toPx()),
-            center = Offset(thumbX, centerY),
+            glowStrength = if (reduceTransparency) 0f else expandT.coerceAtMost(1f),
+            colors = colors,
         )
     }
+}
+
+private fun DrawScope.drawScrubberThumb(
+    center: Offset,
+    radius: Float,
+    glowStrength: Float,
+    colors: RavenExtendedColors,
+) {
+    if (glowStrength > 0f) {
+        drawCircle(
+            color = colors.accentGlow.copy(alpha = colors.accentGlow.alpha * glowStrength),
+            radius = radius + 1.5.dp.toPx(),
+            center = center,
+        )
+    }
+    drawCircle(color = colors.inkPrimary, radius = radius, center = center)
+    drawCircle(
+        color = colors.crimson,
+        radius = (radius * 0.42f).coerceAtLeast(2.5.dp.toPx()),
+        center = center,
+    )
 }

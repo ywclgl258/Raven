@@ -76,7 +76,7 @@ internal fun SearchModeHeader(
                 tint = colors.inkPrimary,
             )
         }
-        SearchModeTogglePill(
+        SearchModeTabs(
             mode = uiState.mode,
             onSelectMode = queryActions.onSetMode,
             modifier = Modifier.fillMaxWidth(),

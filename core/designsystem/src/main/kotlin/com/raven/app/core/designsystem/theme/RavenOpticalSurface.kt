@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -39,7 +40,7 @@ data class RavenMaterialSpec(
 /** Applies optical frost under content while keeping the foreground crisp. */
 @Composable
 fun Modifier.ravenFrostedSurface(
-    reduceTransparency: Boolean = false,
+    reduceTransparency: Boolean = LocalReduceTransparency.current,
     shape: Shape = RavenShapes.CardShape,
     borderColor: Color = LocalRavenColors.current.hairline,
     borderWidth: Dp = 1.dp,
@@ -57,7 +58,7 @@ fun Modifier.ravenFrostedSurface(
 /** Draws the standalone background of a frosted surface. */
 @Composable
 fun Modifier.ravenFrostedBackdropLayer(
-    reduceTransparency: Boolean = false,
+    reduceTransparency: Boolean = LocalReduceTransparency.current,
     shape: Shape = RavenShapes.CardShape,
     @Suppress("UNUSED_PARAMETER") blurRadius: Dp = RavenMotion.DefaultFrostBlurRadius,
     tier: RavenMaterialTier = RavenMaterialTier.REGULAR,
@@ -145,24 +146,34 @@ private fun Modifier.opticalBorder(
 }
 
 /** Low-saturation ambient artwork glow with a capped opacity. */
+@Composable
 fun Modifier.ambientHeroGlow(
-    tint: Color = RavenColors.Crimson,
+    tint: Color = LocalRavenColors.current.crimson,
     alpha: Float = 0.14f,
 ): Modifier {
-    val clampedAlpha = RavenMotion.clampAmbientGlowAlpha(alpha)
-    if (clampedAlpha <= 0f) return this
+    val reduceTransparency = LocalReduceTransparency.current
     return drawWithCache {
-        val radius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.85f
-        val center = Offset(x = size.width * 0.68f, y = size.height * 0.18f)
-        val glowBrush = Brush.radialGradient(
-            colors = listOf(
-                tint.copy(alpha = clampedAlpha),
-                tint.copy(alpha = clampedAlpha * 0.35f),
-                Color.Transparent,
-            ),
-            center = center,
-            radius = radius,
-        )
-        onDrawBehind { drawRect(brush = glowBrush) }
+        val glowBrush = ambientHeroGlowBrush(size, tint, alpha, reduceTransparency)
+        onDrawBehind { glowBrush?.let { drawRect(brush = it) } }
     }
+}
+
+internal fun ambientHeroGlowBrush(
+    size: Size,
+    tint: Color?,
+    alpha: Float,
+    reduceTransparency: Boolean,
+): Brush? {
+    val clampedAlpha = RavenMotion.clampAmbientGlowAlpha(alpha)
+    if (reduceTransparency || tint == null || clampedAlpha <= 0f) return null
+
+    return Brush.radialGradient(
+        colors = listOf(
+            tint.copy(alpha = clampedAlpha),
+            tint.copy(alpha = clampedAlpha * 0.35f),
+            Color.Transparent,
+        ),
+        center = Offset(x = size.width * 0.68f, y = size.height * 0.18f),
+        radius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.85f,
+    )
 }

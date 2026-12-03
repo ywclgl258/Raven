@@ -18,13 +18,13 @@
 
 ### 1.2 自适应启动图标矢量规范
 
-Raven 的启动图标采用 **01 高马尾头像** 设计体系（源稿与 Play 商店图标位于 `docs/icon-concepts/01-raven-portrait-android/`），自适应图标入口配置在 `app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml`（及 `ic_launcher_round.xml`），同时附带 `mdpi`–`xxxhdpi`（48×48px–192×192px）传统圆角方形（`ic_launcher.png`）及圆形（`ic_launcher_round.png`）PNG 兼容 API 24–25：
+Raven 的启动图标采用 **B 探头**纯白底设计，自适应图标入口配置在 `app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml`（及 `ic_launcher_round.xml`），同时附带 `mdpi`–`xxxhdpi`（48×48px–192×192px）传统圆角方形（`ic_launcher.png`）及圆形（`ic_launcher_round.png`）PNG 兼容 API 24–25：
 
 | 图层 | 文件路径 | 画布与安全区参数 | 视觉定义 |
 |---|---|---|---|
-| **背景层** | `app/src/main/res/drawable/ic_launcher_background.xml` | `108dp × 108dp`（`viewport 108×108`） | 纯黑曜石 `#09090B` 背景铺满画布 |
-| **前景层** | `app/src/main/res/drawable/ic_launcher_foreground.xml`（包裹 `app/src/main/res/drawable-xxxhdpi/raven_portrait_foreground.png`） | `108dp × 108dp` 位图包装（源图 `432×432px` 透明 PNG，主体占 `66dp × 66dp` 安全区） | 保留原画黑发、豆豆眼与 **Raven Crimson `#FF4D58`** 绯红羽饰的高马尾头像，通过 `<bitmap android:gravity="fill" android:filter="true" />` 居中对齐安全区 |
-| **单色层** | `app/src/main/res/drawable/ic_launcher_monochrome.xml` | `108dp × 108dp`（`viewport 108×108`） | 纯白 `#FFFFFF` `evenOdd` 镂空轮廓剪影（保留羽饰、豆豆眼与笑脸），适配 Android 13+ 系统主题图标着色 |
+| **背景层** | `app/src/main/res/drawable/ic_launcher_background.xml` | `108dp × 108dp`（`viewport 108×108`） | 纯白 `#FFFFFF` 背景铺满画布 |
+| **前景层** | `app/src/main/res/drawable/ic_launcher_foreground.xml`（包裹 `app/src/main/res/drawable-xxxhdpi/raven_portrait_foreground.png`） | `108dp × 108dp` 位图包装（源图 `432×432px` 透明 PNG，主体宽约 `62dp`） | 保留高马尾、豆豆眼与绯红羽饰，头像上移以收紧顶部留白 |
+| **单色层** | `app/src/main/res/drawable/ic_launcher_monochrome.xml`（包裹 `app/src/main/res/drawable-xxxhdpi/raven_portrait_monochrome.png`） | `108dp × 108dp` 白色剪影，保留眼睛与笑脸镂空 | 适配 Android 13+ 系统主题图标着色 |
 
 ### 1.3 三大视觉原则：**Dark Obsidian × Apple HIG Precision × Netflix Cinema**
 
@@ -168,7 +168,9 @@ RavenTheme(
 | `RavenAnimatedCounter`（`RavenStates.kt`） | 逐位滚动里程表计数器（按右对齐位槽驱动，仅变动位沿增减方向弹簧滚动） | `LocalMotionReduced` 时直显终态；无障碍仅读最新完整值 |
 | `RavenAppLockOverlay`（`RavenAppLockOverlay.kt`） | PIN 输错采用**高刚度低阻尼物理弹簧衰减抖动**（带初速度冲量回弹归零，`resolvePinErrorShakeSpec`），配合圆点填入/清除微弹与键帽按压微交互 | `LocalMotionReduced` 时瞬时归位；仅在弹簧运行与按压期间投票高刷 |
 | `Modifier.ravenFrostedSurface` / `RavenFrostedBox` | 五档光学毛玻璃（`ULTRA_THIN` -> `ULTRA_THICK`）+ 顶部高光折射边，不模糊前景文字与图标 | `API < 31` 或 `reduceTransparency = true` 时降级为 `FrostedFallbackScrim`（`#121216 @ 92%`）+ `Hairline` |
-| `Modifier.ambientHeroGlow(tint = Crimson, alpha = 0.14f)` | 在 Hero/详情顶栏绘制偏右上角 `(0.68w, 0.18h)` 径向微光 | 经 `RavenMotion.clampAmbientGlowAlpha(alpha)` **强制钳制在 `0f..0.18f`**，绝不污染全局主题色 |
+| `Modifier.ambientHeroGlow(tint = Crimson, alpha = 0.14f)` | Hero 与详情顶栏共享径向微光，中心为 `(0.68w, 0.18h)` | 光晕透明度上限为 `0.18f`，降低透明度时关闭 |
+| `rememberRavenCoverTint(coverUrl, siteId)` | 首页、音频详情与图集详情共用分站装饰器和封面取色 | 降低透明度、Boss Key 或封面为空时跳过取色 |
+| `RavenMotion.mediaChromeEnter/Exit` | 播放器与阅读器的悬浮控件共用 160 ms 淡入和 120 ms 淡出 | 减弱动效时直接切换 |
 | `extractAmbientCoverColor(bitmap, fallback = Crimson)`（`RavenAmbientColor.kt`） | 零第三方依赖纯 Kotlin 16×16 网格采样封面主色，结合 **HCT 感知亮度（Tone `46..60`）与 WCAG 对比度约束**（`harmonizeAmbientTintForObsidian` / `ensureMinimumContrastOnObsidian`） | 空图/回收/纯灰图自动回退 `fallback`；仅驱动 Hero/详情 `ambientHeroGlow`，绝不改写 `MaterialTheme.colorScheme.primary` |
 
 ### 2.6 纯 Kotlin 格式化工具（`RavenFormatters.kt`）
@@ -266,6 +268,7 @@ RavenTheme(
 | Composable | 所在文件 | 核心参数与典型用法 | 内置 `testTag` |
 |---|---|---|---|
 | `RavenSearchField` | `RavenSearchField.kt` | `(query, onQueryChange, modifier, placeholder = "搜索作品、标签、作者…", onSearch = null, onClear = null, enabled = true, readOnly = false, trailingContent = null)` — 全应用**唯一**搜索胶囊（`Surface2`、`heightIn(min = 48.dp)`、聚焦绯红描边与光标、一键清空） | `raven_search_field`, `raven_search_clear` |
+| `RavenSegmentedTabs` | `RavenSegmentedTabs.kt` | 搜索模式、发现和片库共用等宽标签、滑动选中底板与键盘焦点提示。窄屏或大字体时可横向滚动 | 调用方通过 `itemModifier` 提供 |
 | `RavenFilterChip` / `RavenFilterChipRow` | `RavenFilterChipRow.kt` | 胶囊筛选条（选中态纯白高对比 `PrimaryCtaContainer/Ink`，未选 `Surface1 + Hairline`，保证 `>= 48dp` 触控区与 `ravenSpringPress`） | — |
 | `RavenLanguageBar` | `RavenLanguageBar.kt` | `(selected: ComicLanguage, onSelected, modifier, visible = true, languages = ComicLanguage.entries, showBottomHairline = true)` — 带 `AnimatedVisibility` 垂直折叠的单行语言条（`全部 / 中文 / 日文 / 中＋日`），用于声明 `SiteCapability.LANGUAGE_FILTER` 的漫画站 | `raven_language_bar`, `lang_pill_${language.name.lowercase()}` |
 | `RavenGroupedSection` | `RavenGroupedList.kt` | `(modifier, title = null, footer = null, content: ColumnScope.() -> Unit)` — 圆角内嵌分组卡（`Surface1`、`RavenShapes.CardRadius = 16dp`、`0.5dp Hairline`） | — |

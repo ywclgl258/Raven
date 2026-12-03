@@ -96,8 +96,8 @@ internal fun BoxScope.ReaderBottomChrome(uiState: ReaderUiState, viewModel: Read
     val activeQueueSession = uiState.queueSession
     AnimatedVisibility(
         visible = uiState.chromeVisible && uiState.detail != null && uiState.pageNumbers.isNotEmpty(),
-        enter = readerChromeEnter(motionReduced),
-        exit = readerChromeExit(motionReduced),
+        enter = RavenMotion.mediaChromeEnter(motionReduced),
+        exit = RavenMotion.mediaChromeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()

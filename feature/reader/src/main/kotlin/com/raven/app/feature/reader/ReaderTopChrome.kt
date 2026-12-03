@@ -1,11 +1,6 @@
 package com.raven.app.feature.reader
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -28,12 +23,6 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
-
-internal fun readerChromeEnter(motionReduced: Boolean): EnterTransition =
-    if (motionReduced) EnterTransition.None else fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing))
-
-internal fun readerChromeExit(motionReduced: Boolean): ExitTransition =
-    if (motionReduced) ExitTransition.None else fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing))
 
 @Composable
 internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewModel, openWorkDetail: () -> Unit) {
@@ -108,8 +97,8 @@ internal fun BoxScope.ReaderTopChrome(
     val colors = LocalRavenColors.current
     AnimatedVisibility(
         visible = uiState.chromeVisible,
-        enter = readerChromeEnter(motionReduced),
-        exit = readerChromeExit(motionReduced),
+        enter = RavenMotion.mediaChromeEnter(motionReduced),
+        exit = RavenMotion.mediaChromeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.TopCenter)
             .fillMaxWidth()

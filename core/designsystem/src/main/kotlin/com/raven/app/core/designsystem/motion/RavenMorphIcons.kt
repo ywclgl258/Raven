@@ -6,159 +6,16 @@ package com.raven.app.core.designsystem.motion
  */
 object RavenMorphIcons {
 
-    // -------------------------------------------------------------------------
-    // Top Navigation (Outline <-> Active)
-    // -------------------------------------------------------------------------
-
-    val HomeOutline: RavenMorphGlyph = RavenMorphGlyph(
-        id = "home_outline",
-        strokes = listOf(
-            MorphStroke.build(closed = true, fill = false) {
-                moveTo(4f, 10.5f)
-                lineTo(11.3f, 4.1f)
-                quadTo(12f, 3.5f, 12.7f, 4.1f)
-                lineTo(20f, 10.5f)
-                lineTo(20f, 19f)
-                quadTo(20f, 20f, 19f, 20f)
-                lineTo(5f, 20f)
-                quadTo(4f, 20f, 4f, 19f)
-                close()
-            },
-            MorphStroke.build(closed = false, fill = false) {
-                moveTo(9.5f, 20f)
-                lineTo(9.5f, 14.5f)
-                quadTo(9.5f, 13.5f, 10.5f, 13.5f)
-                lineTo(13.5f, 13.5f)
-                quadTo(14.5f, 13.5f, 14.5f, 14.5f)
-                lineTo(14.5f, 20f)
-            },
-        ),
-    )
-
-    val HomeActive: RavenMorphGlyph = RavenMorphGlyph(
-        id = "home_active",
-        strokes = listOf(
-            MorphStroke.build(closed = true, fill = true) {
-                moveTo(3.5f, 10.2f)
-                lineTo(11.3f, 3.4f)
-                quadTo(12f, 2.8f, 12.7f, 3.4f)
-                lineTo(20.5f, 10.2f)
-                lineTo(20.5f, 19.3f)
-                quadTo(20.5f, 20.5f, 19.3f, 20.5f)
-                lineTo(14.5f, 20.5f)
-                lineTo(14.5f, 14.5f)
-                quadTo(14.5f, 13.5f, 13.5f, 13.5f)
-                lineTo(10.5f, 13.5f)
-                quadTo(9.5f, 13.5f, 9.5f, 14.5f)
-                lineTo(9.5f, 20.5f)
-                lineTo(4.7f, 20.5f)
-                quadTo(3.5f, 20.5f, 3.5f, 19.3f)
-                close()
-            },
-        ),
-    )
-
-    val ExploreOutline: RavenMorphGlyph = RavenMorphGlyph(
-        id = "explore_outline",
-        strokes = listOf(
-            MorphStroke.circle(12f, 12f, 8.75f, fill = false),
-            MorphStroke.build(closed = true, fill = false) {
-                moveTo(15.6f, 8.4f)
-                lineTo(13.6f, 13.6f)
-                lineTo(8.4f, 15.6f)
-                lineTo(10.4f, 10.4f)
-                close()
-            },
-        ),
-    )
-
-    val ExploreActive: RavenMorphGlyph = RavenMorphGlyph(
-        id = "explore_active",
-        strokes = listOf(
-            MorphStroke.circle(12f, 12f, 8.75f, fill = false),
-            MorphStroke.build(closed = true, fill = true) {
-                moveTo(16.2f, 7.8f)
-                lineTo(13.9f, 13.9f)
-                lineTo(7.8f, 16.2f)
-                lineTo(10.1f, 10.1f)
-                close()
-            },
-        ),
-    )
-
-    val SearchOutline: RavenMorphGlyph = RavenMorphGlyph(
-        id = "search_outline",
-        strokes = listOf(
-            MorphStroke.circle(10.75f, 10.75f, 6.25f, fill = false),
-            MorphStroke.line(15.4f, 15.4f, 19.75f, 19.75f),
-        ),
-    )
-
-    val SearchActive: RavenMorphGlyph = RavenMorphGlyph(
-        id = "search_active",
-        strokes = listOf(
-            MorphStroke.circle(10.75f, 10.75f, 6.75f, fill = true),
-            MorphStroke.line(15.4f, 15.4f, 20f, 20f),
-        ),
-    )
-
-    val LibraryOutline: RavenMorphGlyph = RavenMorphGlyph(
-        id = "library_outline",
-        strokes = listOf(
-            MorphStroke.roundRect(7.5f, 4f, 20f, 16.5f, rx = 2.2f, fill = false),
-            MorphStroke.build(closed = false, fill = false) {
-                moveTo(4f, 8.5f)
-                lineTo(4f, 18.2f)
-                quadTo(4f, 20f, 5.8f, 20f)
-                lineTo(15.5f, 20f)
-            },
-        ),
-    )
-
-    val LibraryActive: RavenMorphGlyph = RavenMorphGlyph(
-        id = "library_active",
-        strokes = listOf(
-            MorphStroke.roundRect(7f, 3.5f, 20.5f, 17f, rx = 2.4f, fill = true),
-            MorphStroke.build(closed = false, fill = false) {
-                moveTo(4f, 8.5f)
-                lineTo(4f, 18.2f)
-                quadTo(4f, 20f, 5.8f, 20f)
-                lineTo(15.5f, 20f)
-            },
-        ),
-    )
-
-    val ProfileOutline: RavenMorphGlyph = RavenMorphGlyph(
-        id = "profile_outline",
-        strokes = listOf(
-            MorphStroke.circle(12f, 8f, 3.5f, fill = false),
-            MorphStroke.build(closed = true, fill = false) {
-                moveTo(5.2f, 19f)
-                cubicTo(5.2f, 15.8f, 8.2f, 14f, 12f, 14f)
-                cubicTo(15.8f, 14f, 18.8f, 15.8f, 18.8f, 19f)
-                quadTo(18.8f, 19.8f, 18f, 19.8f)
-                lineTo(6f, 19.8f)
-                quadTo(5.2f, 19.8f, 5.2f, 19f)
-                close()
-            },
-        ),
-    )
-
-    val ProfileActive: RavenMorphGlyph = RavenMorphGlyph(
-        id = "profile_active",
-        strokes = listOf(
-            MorphStroke.circle(12f, 7.8f, 4f, fill = true),
-            MorphStroke.build(closed = true, fill = true) {
-                moveTo(4.7f, 19.1f)
-                cubicTo(4.7f, 15.4f, 7.9f, 13.5f, 12f, 13.5f)
-                cubicTo(16.1f, 13.5f, 19.3f, 15.4f, 19.3f, 19.1f)
-                quadTo(19.3f, 20.2f, 18.2f, 20.2f)
-                lineTo(5.8f, 20.2f)
-                quadTo(4.7f, 20.2f, 4.7f, 19.1f)
-                close()
-            },
-        ),
-    )
+    val HomeOutline: RavenMorphGlyph = RavenTopNavigationGlyphs.HomeOutline
+    val HomeActive: RavenMorphGlyph = RavenTopNavigationGlyphs.HomeActive
+    val ExploreOutline: RavenMorphGlyph = RavenTopNavigationGlyphs.ExploreOutline
+    val ExploreActive: RavenMorphGlyph = RavenTopNavigationGlyphs.ExploreActive
+    val SearchOutline: RavenMorphGlyph = RavenTopNavigationGlyphs.SearchOutline
+    val SearchActive: RavenMorphGlyph = RavenTopNavigationGlyphs.SearchActive
+    val LibraryOutline: RavenMorphGlyph = RavenTopNavigationGlyphs.LibraryOutline
+    val LibraryActive: RavenMorphGlyph = RavenTopNavigationGlyphs.LibraryActive
+    val ProfileOutline: RavenMorphGlyph = RavenTopNavigationGlyphs.ProfileOutline
+    val ProfileActive: RavenMorphGlyph = RavenTopNavigationGlyphs.ProfileActive
 
     // -------------------------------------------------------------------------
     // Media / Player Controls

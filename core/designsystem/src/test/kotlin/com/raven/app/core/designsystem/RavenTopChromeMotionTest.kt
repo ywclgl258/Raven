@@ -1,5 +1,6 @@
 package com.raven.app.core.designsystem
 
+import androidx.compose.ui.geometry.Size
 import com.raven.app.core.designsystem.component.computeCollapsedTopBarTitleAlpha
 import com.raven.app.core.designsystem.component.computeExpandingSearchWidthPx
 import com.raven.app.core.designsystem.component.computeLargeTitleCollapseFraction
@@ -8,13 +9,27 @@ import com.raven.app.core.designsystem.component.computeScrollChromeFraction
 import com.raven.app.core.designsystem.component.resolveTopBarAmbientAlpha
 import com.raven.app.core.designsystem.component.resolveTopBarFrostedFraction
 import com.raven.app.core.designsystem.component.shouldCollapsedTopBarOwnTitleSemantics
+import com.raven.app.core.designsystem.theme.RavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.ambientHeroGlowBrush
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RavenTopChromeMotionTest {
+
+    @Test
+    fun `cover glow is suppressed when transparency is reduced`() {
+        val size = Size(320f, 56f)
+        val tint = RavenColors.Crimson
+        assertNotNull(ambientHeroGlowBrush(size, tint, 0.14f, reduceTransparency = false))
+        assertNull(ambientHeroGlowBrush(size, tint, 0.14f, reduceTransparency = true))
+        assertNull(ambientHeroGlowBrush(size, null, 0.14f, reduceTransparency = false))
+        assertNull(ambientHeroGlowBrush(size, tint, Float.NaN, reduceTransparency = false))
+    }
 
     @Test
     fun `resolveTopBarFrostedFraction preserves legacy boolean when frostedFraction is null`() {

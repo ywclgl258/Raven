@@ -1,9 +1,14 @@
 package com.raven.app.core.designsystem.theme
 
 import android.os.Build
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
@@ -44,6 +49,13 @@ object RavenMotion {
     /** HarmonyOS Design standard optical easing curve `(0.2, 0.0, 0.0, 1.0)` for micro-emphasis fades and highlights. */
     val HarmonyStandardEasing: CubicBezierEasing = CubicBezierEasing(0.20f, 0f, 0f, 1f)
 
+
+    /** Toolbars and transient controls over video and reading surfaces. */
+    fun mediaChromeEnter(motionReduced: Boolean): EnterTransition =
+        if (motionReduced) EnterTransition.None else fadeIn(tween(160, easing = HarmonyDecelerationEasing))
+
+    fun mediaChromeExit(motionReduced: Boolean): ExitTransition =
+        if (motionReduced) ExitTransition.None else fadeOut(tween(120, easing = HarmonyDecelerationEasing))
 
     /** Finger-tracking / instant press-down gravity spring (`damping = 0.92`, `stiffness = 620`). */
     fun <T> responsiveSpringSpec(): SpringSpec<T> = spring(

@@ -9,32 +9,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import coil3.compose.LocalPlatformContext
-import coil3.imageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.toBitmap
-import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
 import com.raven.app.core.designsystem.component.RavenHeroBanner
+import com.raven.app.core.designsystem.component.rememberRavenCoverTint
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.designsystem.theme.extractAmbientCoverColor
 import com.raven.app.core.model.SiteDescriptor
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun cinemaHeroAmbientTint(
@@ -45,35 +31,12 @@ internal fun cinemaHeroAmbientTint(
 ): Color {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
-    val platformContext = LocalPlatformContext.current
-    val imageDecorator = LocalRavenImageRequestDecorator.current
     val activeHero = uiState.heroItems.getOrNull(activeHeroIndex.intValue) ?: uiState.heroItems.firstOrNull()
-    var sampledAmbientColor by remember(activeSite.id) { mutableStateOf(colors.crimson) }
-    LaunchedEffect(activeHero?.coverUrl, activeSite.id, motionReduced, safeCoverMode) {
-        val coverUrl = activeHero?.coverUrl.orEmpty()
-        if (coverUrl.isBlank() || motionReduced || safeCoverMode) {
-            sampledAmbientColor = colors.crimson
-            return@LaunchedEffect
-        }
-        val extracted = withContext(Dispatchers.Default) {
-            runCatching {
-                val request = imageDecorator(
-                    ImageRequest.Builder(platformContext)
-                        .data(coverUrl)
-                        .size(64, 64)
-                        .allowHardware(false),
-                    activeSite.id,
-                ).build()
-                val result = platformContext.imageLoader.execute(request) as? SuccessResult
-                val bitmap = result?.image?.toBitmap()
-                extractAmbientCoverColor(bitmap, fallback = colors.crimson)
-            }.getOrElse { failure ->
-                if (failure is CancellationException) throw failure
-                colors.crimson
-            }
-        }
-        sampledAmbientColor = extracted
-    }
+    val sampledAmbientColor = rememberRavenCoverTint(
+        coverUrl = activeHero?.coverUrl.orEmpty(),
+        siteId = activeSite.id,
+        enabled = !motionReduced && !safeCoverMode,
+    ) ?: colors.crimson
     val heroAmbientTint by animateColorAsState(
         targetValue = sampledAmbientColor,
         animationSpec = if (motionReduced) {

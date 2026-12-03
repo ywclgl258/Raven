@@ -113,11 +113,11 @@ private fun ravenNavigationItemColors(
     colors: RavenExtendedColors,
     reduceTransparency: Boolean,
 ): NavigationSuiteItemColors {
-    val activeIndicator = if (reduceTransparency) colors.surface3 else colors.crimson.copy(alpha = 0.14f)
+    val activeIndicator = if (reduceTransparency) colors.surface3 else colors.crimson.copy(alpha = 0.18f)
     return NavigationSuiteDefaults.itemColors(
         navigationBarItemColors = NavigationBarItemDefaults.colors(
-            selectedIconColor = colors.crimson,
-            selectedTextColor = colors.crimson,
+            selectedIconColor = colors.inkPrimary,
+            selectedTextColor = colors.inkPrimary,
             indicatorColor = activeIndicator,
             unselectedIconColor = colors.inkSecondary,
             unselectedTextColor = colors.inkSecondary,
@@ -125,8 +125,8 @@ private fun ravenNavigationItemColors(
             disabledTextColor = colors.inkTertiary,
         ),
         navigationRailItemColors = NavigationRailItemDefaults.colors(
-            selectedIconColor = colors.crimson,
-            selectedTextColor = colors.crimson,
+            selectedIconColor = colors.inkPrimary,
+            selectedTextColor = colors.inkPrimary,
             indicatorColor = activeIndicator,
             unselectedIconColor = colors.inkSecondary,
             unselectedTextColor = colors.inkSecondary,
@@ -136,9 +136,9 @@ private fun ravenNavigationItemColors(
         navigationDrawerItemColors = NavigationDrawerItemDefaults.colors(
             selectedContainerColor = activeIndicator,
             unselectedContainerColor = Color.Transparent,
-            selectedIconColor = colors.crimson,
+            selectedIconColor = colors.inkPrimary,
             unselectedIconColor = colors.inkSecondary,
-            selectedTextColor = colors.crimson,
+            selectedTextColor = colors.inkPrimary,
             unselectedTextColor = colors.inkSecondary,
         ),
     )
@@ -161,18 +161,20 @@ private fun RavenNavDestinationIcon(
     destination: RavenTopDestination,
     selected: Boolean,
 ) {
-    val glyph = when (destination) {
-        RavenTopDestination.HOME -> if (selected) RavenMorphIcons.HomeActive else RavenMorphIcons.HomeOutline
-        RavenTopDestination.EXPLORE -> if (selected) RavenMorphIcons.ExploreActive else RavenMorphIcons.ExploreOutline
-        RavenTopDestination.SEARCH -> if (selected) RavenMorphIcons.SearchActive else RavenMorphIcons.SearchOutline
-        RavenTopDestination.LIBRARY -> if (selected) RavenMorphIcons.LibraryActive else RavenMorphIcons.LibraryOutline
-        RavenTopDestination.PROFILE -> if (selected) RavenMorphIcons.ProfileActive else RavenMorphIcons.ProfileOutline
-    }
+    val (outline, active) = navigationGlyphs.getValue(destination)
     RavenMorphIcon(
-        glyph = glyph,
+        glyph = if (selected) active else outline,
         size = 24.dp,
         strokeWidth = 2.dp,
         springPreset = MorphSpringPreset.SNAPPY,
         contentDescription = null,
     )
 }
+
+private val navigationGlyphs = mapOf(
+    RavenTopDestination.HOME to (RavenMorphIcons.HomeOutline to RavenMorphIcons.HomeActive),
+    RavenTopDestination.EXPLORE to (RavenMorphIcons.ExploreOutline to RavenMorphIcons.ExploreActive),
+    RavenTopDestination.SEARCH to (RavenMorphIcons.SearchOutline to RavenMorphIcons.SearchActive),
+    RavenTopDestination.LIBRARY to (RavenMorphIcons.LibraryOutline to RavenMorphIcons.LibraryActive),
+    RavenTopDestination.PROFILE to (RavenMorphIcons.ProfileOutline to RavenMorphIcons.ProfileActive),
+)

@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -18,6 +17,7 @@ import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.ambientHeroGlowBrush
 
 @Composable
 internal fun RavenAnimatedTopBarSurface(
@@ -79,20 +79,7 @@ private fun Modifier.drawTopBarBackdrop(
         )
     }
     val featherBrush = if (showStatusFeather) topBarStatusFeather(colors.canvas) else null
-    val clampedAmbientMax = RavenMotion.clampAmbientGlowAlpha(ambientGlowAlpha)
-    val ambientBrush = if (ambientTint != null && clampedAmbientMax > 0.001f) {
-        Brush.radialGradient(
-            colors = listOf(
-                ambientTint.copy(alpha = clampedAmbientMax),
-                ambientTint.copy(alpha = clampedAmbientMax * 0.35f),
-                Color.Transparent,
-            ),
-            center = Offset(x = size.width * 0.68f, y = size.height * 0.18f),
-            radius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.85f,
-        )
-    } else {
-        null
-    }
+    val ambientBrush = ambientHeroGlowBrush(size, ambientTint, ambientGlowAlpha, reduceTransparency)
     onDrawBehind {
         // Read the scroll fraction in the draw phase so scrolling does not recompose the bar.
         val resolvedFraction = readFraction()

@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.RavenMotion
 import kotlinx.coroutines.flow.StateFlow
 
 @Composable
@@ -31,8 +32,8 @@ internal fun BoxScope.PlayerTimelineOverlay(
     val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = showChrome,
-        enter = playerChromeEnter(motionReduced),
-        exit = playerChromeExit(motionReduced),
+        enter = RavenMotion.mediaChromeEnter(motionReduced),
+        exit = RavenMotion.mediaChromeExit(motionReduced),
         modifier = Modifier.align(Alignment.BottomCenter),
     ) {
         val liveProgress = if (progressStateFlow != null) {

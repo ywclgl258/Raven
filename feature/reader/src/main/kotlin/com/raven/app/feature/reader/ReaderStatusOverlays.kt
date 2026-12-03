@@ -91,8 +91,8 @@ internal fun BoxScope.ReaderAutoWebtoonNotice(uiState: ReaderUiState, viewModel:
     val reduceTransparency = LocalReduceTransparency.current
     AnimatedVisibility(
         visible = uiState.autoWebtoonUndoFromMode != null,
-        enter = readerChromeEnter(motionReduced),
-        exit = readerChromeExit(motionReduced),
+        enter = RavenMotion.mediaChromeEnter(motionReduced),
+        exit = RavenMotion.mediaChromeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.TopCenter)
             .padding(top = if (uiState.chromeVisible) 92.dp else 44.dp, start = 16.dp, end = 16.dp),
