@@ -54,8 +54,8 @@ class RavenSmokeAndroidTest {
         }
     }
 
-    private fun siteSwitcherPill() = composeRule.onNodeWithTag("raven_site_switcher_pill").also { pill ->
-        composeRule.waitUntil(timeoutMillis = 15_000L) { pill.isDisplayed() }
+    private fun waitForDisplayedTag(tag: String) = composeRule.onNodeWithTag(tag).also { node ->
+        composeRule.waitUntil(timeoutMillis = 15_000L) { node.isDisplayed() }
     }
 
     @Test
@@ -63,7 +63,7 @@ class RavenSmokeAndroidTest {
         waitForTag("raven_adaptive_scaffold")
         waitForTag("browse_home_screen")
         composeRule.onNodeWithTag("browse_home_screen").assertIsDisplayed()
-        siteSwitcherPill().assertIsDisplayed()
+        waitForDisplayedTag("raven_site_switcher_pill")
 
         // Switch through Explore -> Search -> Library -> Profile -> Home
         composeRule.onNodeWithTag("nav_explore").performClick()
@@ -90,7 +90,7 @@ class RavenSmokeAndroidTest {
     @Test
     fun siteSwitcherDisplaysGroupedSitesAndSwitchesCleanly() {
         waitForTag("browse_home_screen")
-        siteSwitcherPill().performClick()
+        waitForDisplayedTag("raven_site_switcher_pill").performClick()
 
         waitForTag("site_switcher_sheet")
         composeRule.onNodeWithTag("site_switcher_content").assertIsDisplayed()
@@ -133,7 +133,7 @@ class RavenSmokeAndroidTest {
         composeRule.onNodeWithTag("browse_home_screen").assertIsDisplayed()
 
         // Switch back to default video site (r34v) to keep state clean
-        siteSwitcherPill().performClick()
+        waitForDisplayedTag("raven_site_switcher_pill").performClick()
         waitForTag("site_switcher_sheet")
         selectCategory("视频")
         composeRule.onNodeWithTag("site_tile_r34v").performClick()
@@ -188,18 +188,18 @@ class RavenSmokeAndroidTest {
 
         composeRule.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("离线下载")).performClick()
         waitForTag("downloads_screen")
-        composeRule.onNodeWithTag("downloads_sync_disk_button").assertIsDisplayed()
+        waitForDisplayedTag("downloads_sync_disk_button")
 
         composeRule.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("收藏与片单")).performClick()
         composeRule.onNode(hasAnyAncestor(hasTestTag("library_shelves_pane_tabs")) and hasText("全部收藏")).performClick()
         waitForTag("favorites_screen")
-        composeRule.onNodeWithTag("favorites_multiselect_button").assertIsDisplayed()
+        waitForDisplayedTag("favorites_multiselect_button")
 
         composeRule.onNode(hasAnyAncestor(hasTestTag("library_shelves_pane_tabs")) and hasText("片单")).performClick()
         waitForTag("hub_watch_later_shelf")
         composeRule.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("本地导入")).performClick()
         waitForTag("local_library_screen")
-        composeRule.onNodeWithTag("local_import_cbz_button").assertIsDisplayed()
+        waitForDisplayedTag("local_import_cbz_button")
     }
 
     @Test
