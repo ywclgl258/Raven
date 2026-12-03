@@ -3,7 +3,6 @@ package com.raven.app.feature.settings
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
-import com.raven.app.core.media.download.OfflineAutoCleanup
 import com.raven.app.core.media.storage.DuplicateSource
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.deleteLocalBookCompletely
@@ -31,6 +30,7 @@ import org.koin.dsl.module
  * and Settings ViewModels for preferences, site accounts, backup, storage and duplicate scanning.
  */
 val settingsFeatureModule: Module = module {
+    includes(storageSettingsModule)
     single { LauncherAppearance(androidContext()) }
     single { PrivateSpaceCoordinator(get(named(PrivacyLockStore.PRIVATE_SPACE_PREFS_NAME)), get(), get()) }
 
@@ -215,40 +215,6 @@ val settingsFeatureModule: Module = module {
             webDavSyncClient = getOrNull(),
             preferencesRepository = getOrNull(),
             appLockCoordinator = get(),
-        )
-    }
-
-    viewModel {
-        StorageMigrationViewModel(
-            storageRootManager = get(),
-            migrationExecutor = get(),
-            dispatchers = get(),
-            preferencesRepository = getOrNull(),
-        )
-    }
-
-    viewModel { params ->
-        val cleanup = get<OfflineAutoCleanup>()
-        StorageHealthViewModel(
-            repository = StorageHealthRepository(
-                storage = get(),
-                downloads = get(),
-                downloadState = get(),
-                localLibrary = get(),
-                history = get(),
-                shelves = get(),
-                reader = get(),
-                playback = get(),
-                imageLoader = get(),
-                siteRegistry = get(),
-                diagnostics = get(),
-                clearDiagnosticLogs = params.get<() -> Unit>(),
-                dispatchers = get(),
-                deleteDownloadForCleanup = { id -> cleanup.deleteManually(id, includePinned = false) },
-                privateLibrary = getOrNull(),
-                favorites = getOrNull(),
-                bookmarks = getOrNull(),
-            ),
         )
     }
 

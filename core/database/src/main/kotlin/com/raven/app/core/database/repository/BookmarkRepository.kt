@@ -173,11 +173,7 @@ class BookmarkRepository(
         require(favorite.pageIndex >= 0) { "ImageFavorite.pageIndex must be >= 0" }
         val normalizedPage = favorite.pageIndex.coerceAtLeast(1)
         return transactionRunner {
-            val existing = imageFavoriteDao.getByMediaAndPage(
-                favorite.siteId.value,
-                favorite.mediaId,
-                normalizedPage,
-            )
+            val existing = findImageFavorite(favorite, normalizedPage)
             upsertImageFavorite(favorite, normalizedPage, existing?.id)
         }
     }
@@ -192,11 +188,7 @@ class BookmarkRepository(
         require(favorite.pageIndex >= 0) { "ImageFavorite.pageIndex must be >= 0" }
         val normalizedPage = favorite.pageIndex.coerceAtLeast(1)
         return transactionRunner {
-            val existing = imageFavoriteDao.getByMediaAndPage(
-                favorite.siteId.value,
-                favorite.mediaId,
-                normalizedPage,
-            )
+            val existing = findImageFavorite(favorite, normalizedPage)
             if (existing != null) {
                 imageFavoriteDao.deleteById(existing.id)
                 false
@@ -206,6 +198,9 @@ class BookmarkRepository(
             }
         }
     }
+
+    private suspend fun findImageFavorite(favorite: ImageFavorite, pageIndex: Int) =
+        imageFavoriteDao.getByMediaAndPage(favorite.siteId.value, favorite.mediaId, pageIndex)
 
     private suspend fun upsertImageFavorite(
         favorite: ImageFavorite,
