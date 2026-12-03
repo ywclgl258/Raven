@@ -90,15 +90,6 @@ interface LibraryNavigator {
 
     fun openGlobalInbox()
 
-    fun openInboxItem(entry: UpdateInboxItem) {
-        val item = entry.item
-        if (entry.sourceKind == InboxSourceKind.SERIES_FOLLOW && item.kind.isGallery) {
-            openReader(siteId = item.siteId, mediaId = item.id, url = item.url)
-        } else {
-            openMedia(item)
-        }
-    }
-
     fun openLocalLibrary()
 
     fun openSettings()
@@ -139,5 +130,14 @@ interface LibraryNavigator {
     suspend fun deliverQueueLaunch(item: MediaItem, offlineOnly: Boolean, queueToken: String): Boolean {
         openMedia(item = item, offlineOnly = offlineOnly, queueToken = queueToken)
         return true
+    }
+}
+
+internal fun LibraryNavigator.openInboxItem(entry: UpdateInboxItem) {
+    val item = entry.item
+    if (entry.sourceKind == InboxSourceKind.SERIES_FOLLOW && item.kind.isGallery) {
+        openReader(siteId = item.siteId, mediaId = item.id, url = item.url)
+    } else {
+        openMedia(item)
     }
 }

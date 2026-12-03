@@ -364,7 +364,7 @@ class GalleryDownloadEngine(
     suspend fun resumePending(): Boolean = withContext(dispatchers.io) {
         val tasks = allTasks()
         tasks.filter { it.status == DownloadStatus.RETRY_WAIT }.forEach(::scheduleRetryTimer)
-        if (canRun && tasks.any { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING }) {
+        if (canRun && tasks.any { it.isRunnable }) {
             runCatching { startForegroundWorker(keepQueuedOnFailure = true) }.getOrDefault(false)
         } else {
             true
@@ -378,11 +378,11 @@ class GalleryDownloadEngine(
     }
 
     suspend fun hasPendingRunnable(): Boolean = stateMutationLock.withLock {
-        allTasks().any { it.id !in removingIds && isRunnable(it) }
+        allTasks().any { it.id !in removingIds && it.isRunnable }
     }
 
-    private fun isRunnable(task: DownloadItem): Boolean =
-        task.status == DownloadStatus.QUEUED || task.status == DownloadStatus.DOWNLOADING
+    private val DownloadItem.isRunnable: Boolean
+        get() = status == DownloadStatus.QUEUED || status == DownloadStatus.DOWNLOADING
 
     /**
      * Drains all active gallery writers while storage migration runs, restoring interrupted tasks
@@ -408,7 +408,7 @@ class GalleryDownloadEngine(
         val job = stateMutationLock.withLock {
             if (!canRun || activeJobs.isNotEmpty()) return@withLock null
             val candidate = allTasks()
-                .filter { it.id !in removingIds && isRunnable(it) }
+                .filter { it.id !in removingIds && it.isRunnable }
                 .sortedWith(compareByDescending<DownloadItem> { it.priority }.thenBy { it.createdAt })
                 .firstOrNull() ?: return@withLock null
             val layout = galleryPageRepository.downloadLayout()
