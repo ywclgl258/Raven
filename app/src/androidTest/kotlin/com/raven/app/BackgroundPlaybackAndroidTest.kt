@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.raven.app
 
 import android.Manifest
@@ -6,6 +8,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
@@ -32,8 +35,12 @@ import org.koin.core.context.GlobalContext
  *
  * ```
  * adb shell am instrument -w -e class 'com.raven.app.BackgroundPlaybackAndroidTest#lockedScreenSoakKeepsPlaybackAlive' \
- *   -e ravenSoak true -e ravenSoakMinutes 30 com.raven.app.debug.test/androidx.test.runner.AndroidJUnitRunner
+ *   -e ravenSoak true com.raven.app.debug.test/androidx.test.runner.AndroidJUnitRunner
  * ```
+ *
+ * `adb logcat -d -s RavenPlaybackSoak:I` retrieves the clock and audio underrun samples.
+ * Repeat with `-e ravenSoakNativeRate true` to compare the device output rate with the original 16 kHz WAV.
+ * Both configurations require the same 30 minutes of locked playback and the same position assertion.
  */
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = Build.VERSION_CODES.TIRAMISU)
@@ -74,35 +81,46 @@ class BackgroundPlaybackAndroidTest {
     fun lockedScreenSoakKeepsPlaybackAlive() {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue("Pass -e ravenSoak true to run the locked-screen soak", arguments.getString("ravenSoak") == "true")
-        val minutes = arguments.getString("ravenSoakMinutes")?.toLongOrNull() ?: 30L
-        require(minutes in 1..120)
-        val durationMs = minutes * 60_000L
-        withPlayback(fixtureMs = durationMs + 60_000L) {
+        val durationMs = 30 * 60_000L
+        val nativeRate = context.getSystemService(AudioManager::class.java)
+            ?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()
+        val sampleRate = if (arguments.getString("ravenSoakNativeRate") == "true") {
+            checkNotNull(nativeRate) { "Android did not report an output sample rate" }
+        } else 16_000
+        withPlayback(fixtureMs = durationMs + 60_000L, sampleRate = sampleRate) {
             assertPrivateNotification()
-            lockScreen()
-            await("Android must show its keyguard", 8_000L) { keyguard.isKeyguardLocked }
-            val initialPosition = positionMs()
-            val start = SystemClock.elapsedRealtime()
-            var elapsed = 0L
-            while (elapsed < durationMs) {
-                Thread.sleep(minOf(15_000L, durationMs - elapsed))
-                elapsed = SystemClock.elapsedRealtime() - start
-                assertFalse("Screen became interactive during the soak", power.isInteractive)
-                assertTrue("Keyguard disengaged during the soak", keyguard.isKeyguardLocked)
-                assertTrue("Playback stopped after ${elapsed}ms", onMain { controller.currentPlayer()?.isPlaying == true })
-                assertTrue("Playback fell behind after ${elapsed}ms", positionMs() >= initialPosition + elapsed - 3_000L)
-                assertPrivateNotification()
+            val player = onMain { checkNotNull(controller.currentPlayer()) }
+            val trace = LockedPlaybackTrace(player, sampleRate, nativeRate)
+            try {
+                lockScreen()
+                await("Android must show its keyguard", 8_000L) { keyguard.isKeyguardLocked }
+                val start = trace.sample()
+                var elapsed = 0L
+                while (elapsed < durationMs) {
+                    SystemClock.sleep(minOf(15_000L, durationMs - elapsed))
+                    val sample = trace.sample()
+                    elapsed = sample.elapsedMs - start.elapsedMs
+                    val diagnostic = trace.describe(start, sample)
+                    assertFalse("Screen became interactive. $diagnostic", power.isInteractive)
+                    assertTrue("Keyguard disengaged. $diagnostic", keyguard.isKeyguardLocked)
+                    assertTrue("Playback stopped. $diagnostic", sample.isPlaying)
+                    assertEquals("Playback speed changed. $diagnostic", 1f, sample.speed, 0f)
+                    assertTrue("Playback fell behind. $diagnostic", sample.positionMs >= start.positionMs + elapsed - 3_000L)
+                    assertPrivateNotification()
+                }
+            } finally {
+                trace.close()
             }
         }
     }
 
-    private fun withPlayback(fixtureMs: Long, assertions: () -> Unit) {
+    private fun withPlayback(fixtureMs: Long, sampleRate: Int = 16_000, assertions: () -> Unit) {
         val original = runBlocking { preferences.currentSettings() }
         val initiallyInteractive = power.isInteractive
         val initiallyLocked = keyguard.isKeyguardLocked
         val fixture = File.createTempFile("raven-playback-", ".wav", context.cacheDir)
         try {
-            writeSilentWav(fixture, fixtureMs)
+            writeSilentWav(fixture, fixtureMs, sampleRate)
             runBlocking {
                 preferences.setBackgroundAudioPlayback(true)
                 preferences.setAppLockEnabled(true)

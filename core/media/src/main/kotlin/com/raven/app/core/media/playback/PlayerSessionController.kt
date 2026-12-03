@@ -110,10 +110,13 @@ class PlayerSessionController(
         sessionActivity: PendingIntent,
         title: String,
         artworkUrl: String,
+        checkpointProgress: (force: Boolean) -> Unit = {},
     ): Boolean {
         val exo = player ?: return false
         val playback = _state.value
-        return backgroundPlayback.start(exo, playback.siteId, playback.isOffline, sessionActivity, title, artworkUrl)
+        return backgroundPlayback.start(
+            exo, playback.siteId, playback.isOffline, sessionActivity, title, artworkUrl, checkpointProgress,
+        )
     }
 
     fun setPlaybackHostVisible(visible: Boolean) {

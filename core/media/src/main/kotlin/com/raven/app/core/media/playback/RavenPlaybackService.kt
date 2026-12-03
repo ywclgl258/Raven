@@ -13,6 +13,8 @@ import com.raven.app.core.media.download.DownloadNotifications
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 
@@ -22,10 +24,17 @@ class RavenPlaybackService : MediaSessionService() {
     private val settingsDataStore: SettingsDataStore by inject()
     private val scope = MainScope()
     private var settingsJob: Job? = null
+    private var progressJob: Job? = null
     private var request: PlayerBackgroundPlayback.Request? = null
     private var session: MediaSession? = null
 
     private val playbackListener = object : Player.Listener {
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) request?.checkpointProgress?.invoke(true)
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) = updateProgressCheckpointing()
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) stopPlayback()
         }
@@ -89,6 +98,7 @@ class RavenPlaybackService : MediaSessionService() {
         this.session = session
         pending.engine.addListener(playbackListener)
         addSession(session)
+        updateProgressCheckpointing()
         settingsJob = scope.launch {
             settingsDataStore.settings.collect { settings ->
                 if (controller.backgroundPlayback.request !== pending) return@collect
@@ -118,8 +128,13 @@ class RavenPlaybackService : MediaSessionService() {
     private fun detach() {
         settingsJob?.cancel()
         settingsJob = null
-        request?.onRevoked = null
-        request?.engine?.removeListener(playbackListener)
+        progressJob?.cancel()
+        progressJob = null
+        request?.let { current ->
+            current.onRevoked = null
+            current.engine.removeListener(playbackListener)
+            current.checkpointProgress(true)
+        }
         request = null
         val current = session
         session = null
@@ -129,7 +144,19 @@ class RavenPlaybackService : MediaSessionService() {
         }
     }
 
+    private fun updateProgressCheckpointing() {
+        progressJob?.cancel()
+        val current = request
+        progressJob = if (current?.engine?.isPlaying == true) scope.launch {
+            while (isActive) {
+                delay(PROGRESS_CHECKPOINT_INTERVAL_MS)
+                if (current.engine.isPlaying) current.checkpointProgress(false)
+            }
+        } else null
+    }
+
     companion object {
+        private const val PROGRESS_CHECKPOINT_INTERVAL_MS = 5_000L
         private const val NOTIFICATION_ID = 43
         internal const val ACTION_START_PLAYBACK = "com.raven.app.action.START_BACKGROUND_PLAYBACK"
     }

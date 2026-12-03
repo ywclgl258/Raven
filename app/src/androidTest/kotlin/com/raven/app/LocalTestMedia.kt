@@ -8,8 +8,7 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-internal fun writeSilentWav(file: File, durationMs: Long) {
-    val sampleRate = 16_000
+internal fun writeSilentWav(file: File, durationMs: Long, sampleRate: Int = 16_000) {
     val bytesPerSample = 2
     val dataBytes = Math.toIntExact(durationMs * sampleRate * bytesPerSample / 1_000L)
     val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
@@ -40,6 +39,6 @@ internal fun await(message: String, timeoutMs: Long, condition: () -> Boolean) {
     val deadline = SystemClock.elapsedRealtime() + timeoutMs
     while (!condition()) {
         if (SystemClock.elapsedRealtime() >= deadline) throw AssertionError(message)
-        Thread.sleep(100L)
+        SystemClock.sleep(100L)
     }
 }
