@@ -204,7 +204,7 @@ def create_app(
             source=request.args.get("source"),
             query=request.args.get("q"),
             limit=_bounded(request.args.get("limit"), 80, 200),
-            offset=_bounded(request.args.get("offset"), 0, 10_000),
+            offset=_bounded(request.args.get("offset"), 0, 2**63 - 1),
         ))
 
     @app.get("/api/admin/tickets/<ticket_id>")

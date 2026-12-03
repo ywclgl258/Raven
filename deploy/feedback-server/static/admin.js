@@ -2,8 +2,11 @@
 // `script-src 'self'` policy (see nginx-raven-feedback.conf) instead of a brittle inline hash.
 // Every ticket field is user supplied: it only ever reaches the DOM through textContent.
 const $ = (id) => document.getElementById(id);
+const PAGE_SIZE = 80;
 let selected = null;
 let detailRequest = 0;
+let listRequest = 0;
+let offset = 0;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -19,15 +22,22 @@ function table(rows) {
   return wrap;
 }
 
-async function api(path, options = {}) {
+async function api(path, options = {}, isCurrent = () => true) {
   const response = await fetch(path, { credentials: "same-origin", headers: { "Content-Type": "application/json" }, ...options });
-  if (response.status === 401) { showLogin(); throw new Error("unauthorized"); }
+  if (response.status === 401) {
+    if (isCurrent()) showLogin();
+    throw new Error("unauthorized");
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "请求失败");
   return data;
 }
 
-function showLogin() { $("login").classList.remove("hidden"); $("app").classList.add("hidden"); }
+function showLogin() {
+  ++listRequest;
+  $("login").classList.remove("hidden");
+  $("app").classList.add("hidden");
+}
 function showApp() { $("login").classList.add("hidden"); $("app").classList.remove("hidden"); }
 
 async function boot() {
@@ -42,18 +52,49 @@ $("login").addEventListener("submit", async (event) => {
     await api("/api/admin/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) });
     $("password").value = "";
     showApp();
-    await refresh();
+    await refresh(0);
   } catch (error) { $("loginError").textContent = error.message === "unauthorized" ? "口令不正确" : error.message; }
 });
 
 $("logout").addEventListener("click", async () => { await api("/api/admin/logout", { method: "POST", body: "{}" }); showLogin(); });
 $("exportHint").addEventListener("click", () => navigator.clipboard.writeText(".\\deploy\\pull-feedback.ps1"));
-for (const id of ["status", "source", "query"]) $(id).addEventListener("input", refresh);
+for (const id of ["status", "source", "query"]) $(id).addEventListener("input", () => refresh(0));
+$("previousPage").addEventListener("click", () => refresh(offset - PAGE_SIZE));
+$("nextPage").addEventListener("click", () => refresh(offset + PAGE_SIZE));
 
-async function refresh() {
-  const params = new URLSearchParams({ status: $("status").value, source: $("source").value, q: $("query").value });
-  const data = await api("/api/admin/tickets?" + params);
+async function refresh(nextOffset = offset) {
+  const request = ++listRequest;
+  const isCurrent = () => request === listRequest;
+  offset = Math.max(0, nextOffset);
+  const params = new URLSearchParams({
+    status: $("status").value, source: $("source").value, q: $("query").value,
+    limit: PAGE_SIZE, offset,
+  });
+  $("previousPage").disabled = true;
+  $("nextPage").disabled = true;
+  $("listError").textContent = "";
+  try {
+    const data = await api("/api/admin/tickets?" + params, {}, isCurrent);
+    if (!isCurrent()) return;
+    if (offset > 0 && offset >= data.total) {
+      return refresh(Math.floor(Math.max(0, data.total - 1) / PAGE_SIZE) * PAGE_SIZE);
+    }
+    renderList(data);
+    $("previousPage").disabled = offset === 0;
+    $("nextPage").disabled = offset + PAGE_SIZE >= data.total;
+    $("pageSummary").textContent = data.items.length
+      ? `第 ${offset + 1}–${offset + data.items.length} 条，共 ${data.total} 条`
+      : "共 0 条";
+  } catch (error) {
+    if (isCurrent()) {
+      $("list").replaceChildren();
+      $("pageSummary").textContent = "";
+      $("listError").textContent = error.message;
+    }
+  }
+}
 
+function renderList(data) {
   const stats = $("stats");
   stats.replaceChildren();
   for (const [name, count] of Object.entries(data.counts || {})) stats.append(el("span", `${name} ${count}`));
