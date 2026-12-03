@@ -4,6 +4,7 @@ package com.raven.app.core.media.playback
 
 import android.content.Intent
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.PlayerMessage
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -25,12 +26,15 @@ class RavenPlaybackService : MediaSessionService() {
     private val scope = MainScope()
     private var settingsJob: Job? = null
     private var progressJob: Job? = null
+    private var pauseCheckpoint: PlayerMessage? = null
     private var request: PlayerBackgroundPlayback.Request? = null
     private var session: MediaSession? = null
 
     private val playbackListener = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (!playWhenReady) request?.checkpointProgress?.invoke(true)
+            pauseCheckpoint?.cancel()
+            pauseCheckpoint = null
+            if (!playWhenReady) request?.let(::checkpointAfterPause)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) = updateProgressCheckpointing()
@@ -130,6 +134,8 @@ class RavenPlaybackService : MediaSessionService() {
         settingsJob = null
         progressJob?.cancel()
         progressJob = null
+        pauseCheckpoint?.cancel()
+        pauseCheckpoint = null
         request?.let { current ->
             current.onRevoked = null
             current.engine.removeListener(playbackListener)
@@ -142,6 +148,16 @@ class RavenPlaybackService : MediaSessionService() {
             removeSession(current)
             onUpdateNotificationAsync(current, /* startInForeground = */ false)
         }
+    }
+
+    private fun checkpointAfterPause(paused: PlayerBackgroundPlayback.Request) {
+        val engine = paused.engine
+        // Media3 can publish playWhenReady=false before its playback thread stops the renderers
+        // and updates the position. Return to the application looper after that command has run.
+        pauseCheckpoint = engine.createMessage { _, _ ->
+            pauseCheckpoint = null
+            if (request === paused && !engine.playWhenReady) paused.checkpointProgress(true)
+        }.setLooper(engine.applicationLooper).send()
     }
 
     private fun updateProgressCheckpointing() {
