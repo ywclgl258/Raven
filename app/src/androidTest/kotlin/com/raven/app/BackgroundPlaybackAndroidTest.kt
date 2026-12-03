@@ -39,7 +39,7 @@ import org.koin.core.context.GlobalContext
  * ```
  *
  * `adb logcat -d -s RavenPlaybackSoak:I` retrieves the clock and audio underrun samples.
- * Repeat with `-e ravenSoakNativeRate true` to compare the device output rate with the original 16 kHz WAV.
+ * Repeat with `-e ravenSoakNativeRate true` to compare the device output rate with the default 16 kHz WAV.
  * Both configurations require the same 30 minutes of locked playback and the same position assertion.
  */
 @RunWith(AndroidJUnit4::class)
@@ -87,7 +87,7 @@ class BackgroundPlaybackAndroidTest {
         val sampleRate = if (arguments.getString("ravenSoakNativeRate") == "true") {
             checkNotNull(nativeRate) { "Android did not report an output sample rate" }
         } else 16_000
-        withPlayback(fixtureMs = durationMs + 60_000L, sampleRate = sampleRate) {
+        withPlayback(fixtureMs = durationMs + 60_000L, sampleRate = sampleRate, quietTone = true) {
             assertPrivateNotification()
             val player = onMain { checkNotNull(controller.currentPlayer()) }
             val trace = LockedPlaybackTrace(player, sampleRate, nativeRate)
@@ -114,13 +114,18 @@ class BackgroundPlaybackAndroidTest {
         }
     }
 
-    private fun withPlayback(fixtureMs: Long, sampleRate: Int = 16_000, assertions: () -> Unit) {
+    private fun withPlayback(
+        fixtureMs: Long,
+        sampleRate: Int = 16_000,
+        quietTone: Boolean = false,
+        assertions: () -> Unit,
+    ) {
         val original = runBlocking { preferences.currentSettings() }
         val initiallyInteractive = power.isInteractive
         val initiallyLocked = keyguard.isKeyguardLocked
         val fixture = File.createTempFile("raven-playback-", ".wav", context.cacheDir)
         try {
-            writeSilentWav(fixture, fixtureMs, sampleRate)
+            writePlaybackWav(fixture, fixtureMs, sampleRate, quietTone)
             runBlocking {
                 preferences.setBackgroundAudioPlayback(true)
                 preferences.setAppLockEnabled(true)
