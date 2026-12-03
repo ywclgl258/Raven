@@ -8,6 +8,7 @@ import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.PageBookmark
+import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.workId
 import com.raven.app.core.model.SiteCapability
@@ -167,7 +168,7 @@ data class GalleryDetailUiState(
         }
 
     val resumeStartPage: Int
-        get() = resumeTarget?.startPage ?: 1
+        get() = resumeTarget?.startPage ?: RavenRoute.Reader.UNSPECIFIED_START_PAGE
 
     val primaryCtaLabel: String
         get() {

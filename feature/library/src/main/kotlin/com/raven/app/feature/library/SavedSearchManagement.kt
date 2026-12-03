@@ -55,11 +55,7 @@ internal fun SavedSearchRow(
             .ravenSpringPress(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
                 feedback.perform(RavenFeedbackEffect.TAP)
-                navigator.openSearch(
-                    initialQuery = saved.query.takeIf(String::isNotBlank),
-                    crossSite = saved.siteIds.size > 1,
-                    sourceSiteId = saved.siteIds.firstOrNull(),
-                )
+                navigator.openSavedSearch(saved.id)
             }
             .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
             .testTag("saved_search_row_${saved.id}"),

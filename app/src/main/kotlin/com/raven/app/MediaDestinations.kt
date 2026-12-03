@@ -5,7 +5,6 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.model.RavenRoute
-import com.raven.app.core.model.SiteId
 import com.raven.app.feature.browse.BrowseNavigator
 import com.raven.app.feature.library.LibraryNavigator
 import com.raven.app.feature.player.AudioWorkScreen
@@ -23,7 +22,7 @@ internal fun NavGraphBuilder.mediaDestinations(
     navController: NavHostController,
     visibilityState: State<PrivateLibraryVisibility?>,
     hostActions: MainActivityHostActions,
-    openSearchRoute: (String?, Boolean, SiteId?) -> Unit,
+    openSearchRoute: (RavenRoute.Search) -> Unit,
     browseNavigator: BrowseNavigator,
     libraryNavigator: LibraryNavigator,
     readerNavigator: ReaderNavigator,
@@ -63,7 +62,7 @@ internal fun NavGraphBuilder.mediaDestinations(
             viewModel = viewModel,
             onOpenQueueItem = { item, token -> libraryNavigator.openMedia(item, queueToken = token) },
             onBack = { navController.popBackStack() },
-            onOpenSearch = { query -> openSearchRoute(query, false, SiteId.of(route.siteId)) },
+            onOpenSearch = { query -> openSearchRoute(RavenRoute.Search(initialQuery = query, sourceSiteId = route.siteId)) },
             onOpenMedia = { media -> browseNavigator.openMedia(media) },
             showDownloadOptions = route.showDownloadOptions,
         )

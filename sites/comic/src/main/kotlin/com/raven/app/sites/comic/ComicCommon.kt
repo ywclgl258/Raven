@@ -221,22 +221,25 @@ internal class ComicUrl private constructor(
                 0
             }
             val sb = StringBuilder(raw.length + 16)
-            for (i in raw.indices) {
-                val ch = raw[i]
-                val code = ch.code
-                val pastAuthority = i >= authorityEnd
+            var index = 0
+            while (index < raw.length) {
+                val code = raw.codePointAt(index)
+                val end = index + Character.charCount(code)
+                val ch = raw[index]
+                val pastAuthority = index >= authorityEnd
                 val needsEncode = code <= 0x20 || code >= 0x7F ||
                     ch == '"' || ch == '<' || ch == '>' || ch == '\\' ||
                     ch == '^' || ch == '`' || ch == '{' || ch == '|' || ch == '}' ||
                     (pastAuthority && (ch == '[' || ch == ']'))
                 if (needsEncode) {
-                    for (b in ch.toString().toByteArray(Charsets.UTF_8)) {
+                    for (b in raw.substring(index, end).toByteArray(Charsets.UTF_8)) {
                         val v = b.toInt() and 0xFF
                         sb.append('%').append(HEX[(v ushr 4) and 0x0F]).append(HEX[v and 0x0F])
                     }
                 } else {
                     sb.append(ch)
                 }
+                index = end
             }
             return sb.toString()
         }

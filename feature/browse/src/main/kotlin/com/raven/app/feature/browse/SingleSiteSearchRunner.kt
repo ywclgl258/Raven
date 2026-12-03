@@ -168,8 +168,8 @@ internal class SingleSiteSearchRunner(
             _state.value = initial.copy(isLoading = true)
 
             try {
-                val baseRequest = buildSingleSiteRequest(plugin, searchSource, terms, inputSnapshot, siteLanguage)
-                if (baseRequest.query == null && baseRequest.advancedFilters.isEmpty) {
+                val baseRequest = buildSearchRequest(plugin, searchSource, terms, inputSnapshot, siteLanguage)
+                if (!baseRequest.hasSearchCriteria(inputSnapshot)) {
                     _state.value = initial.copy(hasSearched = false)
                     return@launch
                 }

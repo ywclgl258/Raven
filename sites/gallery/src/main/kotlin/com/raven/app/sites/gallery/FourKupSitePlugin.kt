@@ -45,7 +45,7 @@ class FourKupSitePlugin(
     override val linkResolver: LinkResolver = engine
 
     companion object {
-        private val POST_PATH_REGEX = Regex("^/([^/]+?)(?:/\\d+)?/?$")
+        private val POST_PATH_REGEX = Regex("^/([^/]+?)(?:/(\\d+))?/?$")
         private val TITLE_SUFFIX_REGEX = Regex("\\s*[-|–—]\\s*4kUp(?:\\.net)?\\s*$", RegexOption.IGNORE_CASE)
         private val RESERVED_SEGMENTS: Set<String> = PostUrlRule.DEFAULT_RESERVED_SEGMENTS + setOf(
             "hot-of-week",
@@ -144,6 +144,7 @@ class FourKupSitePlugin(
 
         private val postRule = PostUrlRule(
             pathRegex = POST_PATH_REGEX,
+            contentPageGroup = 2,
             canonicalBuilder = { baseUrl, match -> "$baseUrl/${match.groupValues[1]}/" },
             postIdExtractor = { match -> match.groupValues[1] },
             contentPageUrlBuilder = { canonical, page ->

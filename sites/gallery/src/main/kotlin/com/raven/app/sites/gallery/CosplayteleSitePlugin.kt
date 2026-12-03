@@ -147,7 +147,7 @@ class CosplayteleSitePlugin(
             throw SiteException.ParseError("无法识别 Cosplaytele 文章地址", SiteId.COSPLAYTELE)
         }
 
-        val (articleDoc, _) = engine.fetchDocument(canonicalArticle)
+        val articleDoc = engine.fetchPostDocument(canonicalArticle, contentPage = 1)
         val embeds = extractAllCossoraEmbeds(articleDoc)
         if (embeds.isEmpty()) {
             RavenLog.w(LOG_TAG, "article has no embedded videos url=${LogRedactor.redactUrl(canonicalArticle)}")
@@ -274,7 +274,7 @@ class CosplayteleSitePlugin(
 
     companion object {
         private const val LOG_TAG = "Cosplaytele"
-        private val POST_PATH_REGEX = Regex("^/([^/]+?)(?:/\\d+)?/?$")
+        private val POST_PATH_REGEX = Regex("^/([^/]+?)(?:/(\\d+))?/?$")
         private val TITLE_SUFFIX_REGEX = Regex("\\s*[-|–—]\\s*Cosplaytele(?:\\.com)?\\s*$", RegexOption.IGNORE_CASE)
         private val VIDEO_FRAGMENT_REGEX = Regex(
             "^video-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$",
@@ -366,6 +366,7 @@ class CosplayteleSitePlugin(
 
         private val postRule = PostUrlRule(
             pathRegex = POST_PATH_REGEX,
+            contentPageGroup = 2,
             canonicalBuilder = { baseUrl, match -> "$baseUrl/${match.groupValues[1]}/" },
             postIdExtractor = { match -> match.groupValues[1] },
             contentPageUrlBuilder = { canonical, page ->
