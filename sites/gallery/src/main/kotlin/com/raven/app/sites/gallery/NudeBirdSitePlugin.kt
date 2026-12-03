@@ -152,7 +152,10 @@ class NudeBirdSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
                     listOf("img", ".ads, .adsbygoogle, .advertisement"),
                 allowedUrlSubstrings = setOf("$BASE_URL$UPLOADS_PATH"),
             ),
-            metadataSpec = DetailMetadataSpec(preferH1Title = true),
+            metadataSpec = DetailMetadataSpec(
+                preferH1Title = true,
+                descriptionBuilder = { _, total, _ -> "可浏览 $total 张" },
+            ),
         )
     }
 }
