@@ -7,8 +7,11 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
-internal fun writeSilentWav(file: File, durationMs: Long, sampleRate: Int = 16_000) {
+internal fun writePlaybackWav(file: File, durationMs: Long, sampleRate: Int, quietTone: Boolean) {
     val bytesPerSample = 2
     val dataBytes = Math.toIntExact(durationMs * sampleRate * bytesPerSample / 1_000L)
     val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
@@ -21,6 +24,22 @@ internal fun writeSilentWav(file: File, durationMs: Long, sampleRate: Int = 16_0
     RandomAccessFile(file, "rw").use { output ->
         output.write(header.array())
         output.setLength(44L + dataBytes)
+        if (quietTone) {
+            // Xiaomi's AudioTrack pauses and restarts the route after 60 seconds of zero PCM.
+            // Repeat a phase-continuous 220 Hz signal at around −48 dBFS peak.
+            val tone = ByteBuffer.allocate(sampleRate * bytesPerSample).order(ByteOrder.LITTLE_ENDIAN)
+            repeat(sampleRate) { sample ->
+                val phase = 2 * PI * 220 * sample / sampleRate
+                tone.putShort((128 * sin(phase)).roundToInt().toShort())
+            }
+            val pattern = tone.array()
+            var remaining = dataBytes
+            while (remaining > 0) {
+                val count = minOf(remaining, pattern.size)
+                output.write(pattern, 0, count)
+                remaining -= count
+            }
+        }
     }
 }
 
