@@ -68,7 +68,7 @@ class OfflineAutoCleanup(
                 (!completedOnly || item.status == DownloadStatus.COMPLETED) &&
                 !isActive(item.siteId.value, item.mediaId)
 
-        if (deleteAction == null) return@withLock downloads.deleteIfEligible(id, ::eligible)
+        if (deleteAction == null) return@withLock downloads.downloadRemoval.deleteIfEligible(id, ::eligible)
         val current = dao.getById(id) ?: return@withLock false
         if (!eligible(current.toDomain())) return@withLock false
         deleteAction.invoke(id, current.localPath.orEmpty())
