@@ -102,7 +102,7 @@ internal class PlayerEngineListener(
                 "state=${state.value.siteId?.value}/${state.value.mediaId}",
             error,
         )
-        if (PlayerSessionController.isDecoderErrorCode(error.errorCode) && fallback("当前清晰度解码失败")) return
+        if (isVideoDecoderError(error.errorCode) && fallback("当前清晰度解码失败")) return
         fail(errorMessage(error), error.errorCode)
     }
 
@@ -118,6 +118,13 @@ internal class PlayerEngineListener(
 
     private fun errorMessage(error: PlaybackException): String = formatPlaybackErrorMessage(error)
 }
+
+internal fun isVideoDecoderError(errorCode: Int): Boolean =
+    errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+        errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
+        errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+        errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+        errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
 
 internal fun formatPlaybackHttpStatusMessage(responseCode: Int): String = when (responseCode) {
     429 -> "视频请求触发站点限流 (HTTP 429)，建议切换代理路线/节点或稍后重试"
