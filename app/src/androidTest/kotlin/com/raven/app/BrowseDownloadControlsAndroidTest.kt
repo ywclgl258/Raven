@@ -2,6 +2,7 @@ package com.raven.app
 
 import android.Manifest
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -74,6 +76,33 @@ class BrowseDownloadControlsAndroidTest {
     private fun awaitModeSelected(tag: String) {
         compose.waitUntil(15_000) {
             compose.onAllNodes(hasTestTag(tag) and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun libraryReselectScrollsOnlyTheVisibleDownloadsLayoutToTop() {
+        val repository = GlobalContext.get().get<DownloadStateRepository>()
+        val marker = UUID.randomUUID().toString()
+        val downloads = (1..24).map { fixtureDownload(marker, it) }
+        try {
+            runBlocking { repository.upsertAll(downloads) }
+            awaitTag("nav_library").performClick()
+            awaitTag("library_hub_tabs")
+            compose.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("离线下载")).performClick()
+            awaitTag("downloads_screen")
+            for (layout in listOf("downloads_list", "downloads_waterfall_grid")) {
+                if (!compose.onNodeWithTag(layout).isDisplayed()) {
+                    awaitTag("library_collection_layout_toggle").performClick()
+                }
+                val collection = awaitTag(layout)
+                collection.performScrollToIndex(15)
+                fun scrollPosition() = collection.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+                assertTrue(scrollPosition() > 0f)
+                awaitTag("nav_library").performClick()
+                compose.waitUntil(10_000) { scrollPosition() == 0f }
+            }
+        } finally {
+            runBlocking { downloads.forEach { repository.delete(it.id) } }
         }
     }
 

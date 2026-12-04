@@ -1,11 +1,14 @@
 package com.raven.app
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import com.raven.app.core.database.PrivateLibraryVisibility
+import com.raven.app.core.designsystem.component.LocalTopDestinationReselectEvents
+import com.raven.app.core.designsystem.component.RavenTopDestination
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.feature.browse.BrowseNavigator
@@ -17,9 +20,15 @@ import com.raven.app.feature.browse.SiteFeedScreen
 import com.raven.app.feature.browse.SiteFunctionsScreen
 import com.raven.app.feature.library.LibraryHubScreen
 import com.raven.app.feature.library.LibraryNavigator
-import com.raven.app.feature.library.LocalLibraryReselectEvents
 import com.raven.app.feature.library.ProfileScreen
-import kotlinx.coroutines.flow.SharedFlow
+
+@Composable
+private fun TopDestinationReselectBus.ProvideReselectEvents(
+    destination: RavenTopDestination?,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(LocalTopDestinationReselectEvents provides destination?.let(::eventsFor), content = content)
+}
 
 internal fun NavGraphBuilder.browseDestinations(
     navController: NavHostController,
@@ -28,36 +37,45 @@ internal fun NavGraphBuilder.browseDestinations(
     onToggleSafeCoverMode: State<(() -> Unit)?>,
     browseNavigator: BrowseNavigator,
     libraryNavigator: LibraryNavigator,
-    libraryReselectEvents: SharedFlow<Unit>? = null,
+    reselectBus: TopDestinationReselectBus,
 ) {
     composable<RavenRoute.Home> {
-        HomeScreen(
-            navigator = browseNavigator,
-            modifier = rememberBrowseViewport(navController),
-            safeCoverMode = safeCoverMode.value,
-            onToggleSafeCoverMode = onToggleSafeCoverMode.value,
-        )
+        reselectBus.ProvideReselectEvents(RavenTopDestination.HOME) {
+            HomeScreen(
+                navigator = browseNavigator,
+                modifier = rememberBrowseViewport(navController),
+                safeCoverMode = safeCoverMode.value,
+                onToggleSafeCoverMode = onToggleSafeCoverMode.value,
+            )
+        }
     }
     composable<RavenRoute.Explore> {
-        ExploreScreen(
-            navigator = browseNavigator,
-            modifier = rememberBrowseViewport(navController),
-            safeCoverMode = safeCoverMode.value,
-            onToggleSafeCoverMode = onToggleSafeCoverMode.value,
-        )
+        reselectBus.ProvideReselectEvents(RavenTopDestination.EXPLORE) {
+            ExploreScreen(
+                navigator = browseNavigator,
+                modifier = rememberBrowseViewport(navController),
+                safeCoverMode = safeCoverMode.value,
+                onToggleSafeCoverMode = onToggleSafeCoverMode.value,
+            )
+        }
     }
     privateDestination<RavenRoute.Search>(navController, visibilityState) { route ->
-        SearchScreen(
-            navigator = browseNavigator,
-            modifier = rememberBrowseViewport(navController),
-            route = route,
-            safeCoverMode = safeCoverMode.value,
-            onToggleSafeCoverMode = onToggleSafeCoverMode.value,
-        )
+        val destination = resolveTopLevelDestination(route)
+        reselectBus.ProvideReselectEvents(destination) {
+            SearchScreen(
+                navigator = browseNavigator,
+                modifier = rememberBrowseViewport(navController),
+                route = route,
+                onNavigateBack = if (destination == null) browseNavigator::navigateBack else null,
+                safeCoverMode = safeCoverMode.value,
+                onToggleSafeCoverMode = onToggleSafeCoverMode.value,
+            )
+        }
     }
     privateDestination<RavenRoute.Library>(navController, visibilityState) { route ->
-        val isTopLevel = isPureTopLevelLibrary(route)
-        CompositionLocalProvider(LocalLibraryReselectEvents provides libraryReselectEvents.takeIf { isTopLevel }) {
+        val destination = resolveTopLevelDestination(route)
+        val isTopLevel = destination != null
+        reselectBus.ProvideReselectEvents(destination) {
             LibraryHubScreen(
                 navigator = libraryNavigator,
                 modifier = rememberBrowseViewport(navController),
@@ -70,7 +88,9 @@ internal fun NavGraphBuilder.browseDestinations(
         }
     }
     composable<RavenRoute.Profile> {
-        ProfileScreen(navigator = libraryNavigator)
+        reselectBus.ProvideReselectEvents(RavenTopDestination.PROFILE) {
+            ProfileScreen(navigator = libraryNavigator)
+        }
     }
 
     // ---- Browse Sub-Routes ----

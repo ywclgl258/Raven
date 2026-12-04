@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SavedSearch
@@ -57,6 +58,7 @@ internal fun SearchDiscoveryPanel(
     }
 
     val discoveryListState = rememberLazyListState()
+    RavenReselectScrollEffect(discoveryListState)
     ReportSearchListTop(discoveryListState, onAtTopChange)
     LazyColumn(
         state = discoveryListState,

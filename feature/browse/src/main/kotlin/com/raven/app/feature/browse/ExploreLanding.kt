@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -26,6 +27,7 @@ import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.model.SiteSectionSpec
 
@@ -69,7 +71,10 @@ private fun ExploreLanding(
     val site = state.activeSite
     Column(Modifier.fillMaxSize().testTag("browse_explore_screen")) {
         if (site != null) key(site.id, state.effectiveMediaKind) {
+            val scrollState = rememberLazyListState()
+            RavenReselectScrollEffect(scrollState)
             LazyColumn(
+                state = scrollState,
                 contentPadding = PaddingValues(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

@@ -4,65 +4,19 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.staticCompositionLocalOf
-import com.raven.app.core.designsystem.theme.LocalMotionReduced
-import kotlinx.coroutines.flow.SharedFlow
+import com.raven.app.core.designsystem.component.LocalTopDestinationReselectEvents
+import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 
-/** Emits whenever the user re-taps the already-selected top-level Library destination. */
-val LocalLibraryReselectEvents = staticCompositionLocalOf<SharedFlow<Unit>?> { null }
+val LocalLibraryReselectEvents = LocalTopDestinationReselectEvents
 
 @Composable
-internal fun LibraryReselectScrollEffect(
-    listState: LazyListState,
-    enabled: Boolean = true,
-) {
-    val events = LocalLibraryReselectEvents.current
-    val motionReduced = LocalMotionReduced.current
-    LaunchedEffect(events, listState, enabled, motionReduced) {
-        if (!enabled || events == null) return@LaunchedEffect
-        events.collect {
-            if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-                if (motionReduced) listState.scrollToItem(0) else listState.animateScrollToItem(0)
-            }
-        }
-    }
-}
+internal fun LibraryReselectScrollEffect(listState: LazyListState, enabled: Boolean = true) =
+    RavenReselectScrollEffect(listState, enabled)
 
 @Composable
-internal fun LibraryReselectScrollEffect(
-    staggeredGridState: LazyStaggeredGridState,
-    enabled: Boolean = true,
-) {
-    val events = LocalLibraryReselectEvents.current
-    val motionReduced = LocalMotionReduced.current
-    LaunchedEffect(events, staggeredGridState, enabled, motionReduced) {
-        if (!enabled || events == null) return@LaunchedEffect
-        events.collect {
-            if (staggeredGridState.firstVisibleItemIndex > 0 || staggeredGridState.firstVisibleItemScrollOffset > 0) {
-                if (motionReduced) {
-                    staggeredGridState.scrollToItem(0)
-                } else {
-                    staggeredGridState.animateScrollToItem(0)
-                }
-            }
-        }
-    }
-}
+internal fun LibraryReselectScrollEffect(staggeredGridState: LazyStaggeredGridState, enabled: Boolean = true) =
+    RavenReselectScrollEffect(staggeredGridState, enabled)
 
 @Composable
-internal fun LibraryReselectScrollEffect(
-    gridState: LazyGridState,
-    enabled: Boolean = true,
-) {
-    val events = LocalLibraryReselectEvents.current
-    val motionReduced = LocalMotionReduced.current
-    LaunchedEffect(events, gridState, enabled, motionReduced) {
-        if (!enabled || events == null) return@LaunchedEffect
-        events.collect {
-            if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
-                if (motionReduced) gridState.scrollToItem(0) else gridState.animateScrollToItem(0)
-            }
-        }
-    }
-}
+internal fun LibraryReselectScrollEffect(gridState: LazyGridState, enabled: Boolean = true) =
+    RavenReselectScrollEffect(gridState, enabled)

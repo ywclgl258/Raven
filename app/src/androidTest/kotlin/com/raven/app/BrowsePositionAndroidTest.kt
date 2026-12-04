@@ -23,21 +23,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.rule.GrantPermissionRule
-import com.raven.app.core.database.model.BrowsePosition
-import com.raven.app.core.database.repository.BrowsePositionRepository
-import com.raven.app.core.database.repository.PreferencesRepository
-import com.raven.app.core.database.repository.SearchHistoryRepository
-import com.raven.app.core.model.ComicLanguage
-import com.raven.app.core.model.FeatureTutorialIds
-import com.raven.app.core.sitespi.SiteRegistry
-import com.raven.app.feature.browse.HomeViewModel
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
-import org.koin.core.context.GlobalContext
-import org.koin.dsl.module
 
 class BrowsePositionAndroidTest {
     private val compose = createEmptyComposeRule()
@@ -53,6 +42,53 @@ class BrowsePositionAndroidTest {
         assertPageTwoRoundTrips(grid, "Home", scenario)
         await(compose.onNodeWithContentDescription("回到顶部")).performClick()
         await(compose.onNodeWithText("Home 1:1"))
+        scrollToLastItemOnSecondPage(grid, "Home")
+        val anchor = compose.onNodeWithText("Home 2:19")
+        val beforeSwitch = anchor.topPx()
+        await(compose.onNodeWithTag("nav_library")).performClick()
+        await(compose.onNodeWithTag("library_hub_screen"))
+        await(compose.onNodeWithTag("nav_library")).performClick()
+        await(compose.onNodeWithTag("nav_home")).performClick()
+        assertEquals(beforeSwitch, await(anchor).topPx(), 1f)
+        await(compose.onNodeWithTag("nav_home")).performClick()
+        await(compose.onNodeWithText("Home 1:1"))
+    }
+
+    @Test
+    fun siteSearchReturnsToItsCallerWhileTopLevelSearchHasNoBackButton() = withBrowseFixture { scenario ->
+        val grid = await(compose.onNodeWithTag("gallery_masonry_grid"))
+        scrollToLastItemOnSecondPage(grid, "Home")
+        val anchor = await(compose.onNodeWithText("Home 2:19"))
+        val initialTop = anchor.topPx()
+        val homeTab = compose.onNodeWithTag("nav_home")
+        val searchTab = compose.onNodeWithTag("nav_search")
+        val sideNavigation = homeTab.topPx() != searchTab.topPx()
+        Log.i("BrowsePositionTest", "Search launch anchor $initialTop px, sideNavigation=$sideNavigation")
+        for (systemBack in listOf(false, true)) {
+            await(compose.onNodeWithTag("home_search_button")).performClick()
+            await(compose.onNodeWithTag("browse_search_screen"))
+            val back = await(compose.onNodeWithContentDescription("返回"))
+            if (sideNavigation) homeTab.assertIsDisplayed() else searchTab.assertDoesNotExist()
+            if (systemBack) scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            else back.performClick()
+            assertEquals(initialTop, await(anchor).topPx(), 1f)
+        }
+        if (sideNavigation) {
+            await(compose.onNodeWithTag("home_search_button")).performClick()
+            await(compose.onNodeWithTag("browse_search_screen"))
+            homeTab.performClick()
+            assertEquals(initialTop, await(anchor).topPx(), 1f)
+        }
+        anchor.performClick()
+        await(compose.onNodeWithTag("gallery_action_find_same_work")).performClick()
+        await(compose.onNodeWithTag("browse_search_screen"))
+        await(compose.onNodeWithContentDescription("返回")).performClick()
+        await(compose.onNodeWithTag("gallery_detail_screen"))
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(initialTop, await(anchor).topPx(), 1f)
+        await(compose.onNodeWithTag("nav_search")).performClick()
+        await(compose.onNodeWithTag("browse_search_screen"))
+        compose.onNodeWithContentDescription("返回").assertDoesNotExist()
     }
 
     @Test
@@ -61,7 +97,7 @@ class BrowsePositionAndroidTest {
         submitQuery("First", scenario)
         val grid = await(compose.onNodeWithTag("browse_gallery_grid"))
         assertPageTwoRoundTrips(grid, "First", scenario)
-        await(compose.onNodeWithContentDescription("回到顶部")).performClick()
+        await(compose.onNodeWithTag("nav_search")).performClick()
         await(compose.onNodeWithText("First 1:1"))
         submitQuery("Second", scenario)
     }
@@ -72,6 +108,8 @@ class BrowsePositionAndroidTest {
         await(compose.onNodeWithText("国漫")).performClick()
         val grid = await(compose.onNodeWithTag("browse_gallery_grid"))
         assertFailedFooterRoundTrips("Discovery", grid, scenario)
+        await(compose.onNodeWithTag("nav_explore")).performClick()
+        await(compose.onNodeWithText("Home 1:1"))
     }
 
     @Test
@@ -169,41 +207,4 @@ class BrowsePositionAndroidTest {
         compose.waitUntil(15_000) { node.isDisplayed() }
         return node
     }
-
-    private fun withBrowseFixture(
-        failLaterHomePage: Boolean = false,
-        test: (ActivityScenario<MainActivity>) -> Unit,
-    ) {
-        val koin = GlobalContext.get()
-        val original = koin.get<SiteRegistry>()
-        val preferences = koin.get<PreferencesRepository>()
-        val positions = koin.get<BrowsePositionRepository>()
-        val searchHistory = koin.get<SearchHistoryRepository>()
-        val originalSettings = runBlocking { preferences.currentSettings() }
-        val fixture = BrowseFixture(failLaterHomePage)
-        val fixtureRegistry = SiteRegistry(listOf(fixture))
-        koin.loadModules(listOf(module { single { fixtureRegistry } }))
-        try {
-            runBlocking {
-                preferences.setActiveSiteId(fixture.id)
-                preferences.markTutorialsSeen(FeatureTutorialIds.ALL)
-                preferences.consumeSiteSwitchTutorial()
-                // Keep the independent resume banner present throughout the home round trips.
-                val key = HomeViewModel.homePositionKey(fixture.id, ComicLanguage.ALL)
-                positions.save(BrowsePosition(key, fixture.id, "Home-2-19", 2, "", 0L))
-            }
-            ActivityScenario.launch(MainActivity::class.java).use(test)
-        } finally {
-            koin.loadModules(listOf(module { single { original } }))
-            runBlocking {
-                positions.clearBySite(fixture.id)
-                searchHistory.clearSite(fixture.id)
-                preferences.setActiveSiteId(originalSettings.activeSiteId)
-                preferences.resetAllTutorials()
-                preferences.markTutorialsSeen(originalSettings.seenTutorials)
-                if (originalSettings.siteSwitchTutorialSeen) preferences.consumeSiteSwitchTutorial()
-            }
-        }
-    }
-
 }

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenGalleryCardSkeleton
+import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.component.RavenVideoCardSkeleton
@@ -57,6 +58,7 @@ internal fun ExploreVideoGrid(
     gridState: LazyGridState = rememberLazyGridState(),
     topContentPadding: Dp = 12.dp,
 ) {
+    RavenReselectScrollEffect(gridState)
     BrowseGridEffects(
         gridState, scrollResetKey, items, currentPage, hasMore, isLoadingMore, paginationError,
         onLoadNextPage, onAtTopChange, onSaveBrowsePosition,
@@ -120,6 +122,7 @@ internal fun ExploreGalleryGrid(
     topContentPadding: Dp = 12.dp,
 ) {
     val aspectRatioCache = remember(siteId) { mutableStateMapOf<String, Float>() }
+    RavenReselectScrollEffect(gridState)
     BrowseGridEffects(
         gridState, scrollResetKey, items, currentPage, hasMore, isLoadingMore, paginationError,
         onLoadNextPage, onAtTopChange, onSaveBrowsePosition,

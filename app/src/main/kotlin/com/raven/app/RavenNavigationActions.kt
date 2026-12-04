@@ -16,7 +16,6 @@ import com.raven.app.core.designsystem.component.RavenTopDestination
 import com.raven.app.core.model.RavenRoute
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 
 internal fun isPureTopLevelSearch(route: RavenRoute.Search): Boolean =
     route.initialQuery.isNullOrBlank() &&
@@ -82,7 +81,7 @@ internal class TopDestinationReselectBus {
     }
 
     fun eventsFor(destination: RavenTopDestination): SharedFlow<Unit> =
-        channels.getValue(destination).asSharedFlow()
+        channels.getValue(destination)
 
     fun emit(destination: RavenTopDestination) {
         channels.getValue(destination).tryEmit(Unit)

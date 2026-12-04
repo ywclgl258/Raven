@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.layout.ColumnScope
+import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -81,6 +82,7 @@ internal fun ColumnScope.CrossSiteMediaGrid(
             .fillMaxWidth(),
     ) {
         val columns = computeGalleryGridColumns(maxWidth.value.toInt())
+        RavenReselectScrollEffect(gridState)
         LazyVerticalStaggeredGrid(
             state = gridState,
             columns = StaggeredGridCells.Fixed(columns),

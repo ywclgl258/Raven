@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenCollapsingLargeTitleTopBar
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenLargeTitleHeader
+import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.rememberRavenLargeTitleCollapseFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -49,6 +50,7 @@ fun ProfileScreenContent(
 ) {
     val colors = LocalRavenColors.current
     val listState = rememberLazyListState()
+    RavenReselectScrollEffect(listState)
     val collapseFractionState = rememberRavenLargeTitleCollapseFraction(listState)
     val readCollapseFraction: () -> Float = remember(collapseFractionState) { { collapseFractionState.value } }
     val profileSubtitle = if (uiState.isIncognito) "无痕模式 · 个人消费动态" else "续看、历史、订阅与统计"

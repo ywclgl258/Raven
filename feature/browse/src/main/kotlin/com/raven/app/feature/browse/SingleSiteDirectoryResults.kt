@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBloubPresence
+import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenShimmerText
 import com.raven.app.core.designsystem.motion.BloubMood
@@ -43,6 +44,7 @@ internal fun SingleSiteDirectoryResults(
     onAtTopChange: ((Boolean) -> Unit)?,
 ) {
     val dirListState = rememberLazyListState()
+    RavenReselectScrollEffect(dirListState)
     ReportSearchListTop(dirListState, onAtTopChange)
     LaunchedEffect(
         dirListState,

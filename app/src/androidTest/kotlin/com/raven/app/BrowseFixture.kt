@@ -1,6 +1,12 @@
 package com.raven.app
 
+import androidx.test.core.app.ActivityScenario
+import com.raven.app.core.database.model.BrowsePosition
+import com.raven.app.core.database.repository.BrowsePositionRepository
+import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeatureTutorialIds
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
@@ -16,6 +22,11 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.feature.browse.HomeViewModel
+import kotlinx.coroutines.runBlocking
+import org.koin.core.context.GlobalContext
+import org.koin.dsl.module
 
 internal class BrowseFixture(private val failLaterHomePage: Boolean) : SitePlugin, FeedSource, SearchSource, GallerySource {
     override val descriptor = SiteDescriptor(
@@ -67,5 +78,41 @@ internal class BrowseFixture(private val failLaterHomePage: Boolean) : SitePlugi
 
     companion object {
         val SITE_ID = SiteId.of("browse-position-test")
+    }
+}
+
+internal fun withBrowseFixture(
+    failLaterHomePage: Boolean = false,
+    test: (ActivityScenario<MainActivity>) -> Unit,
+) {
+    val koin = GlobalContext.get()
+    val original = koin.get<SiteRegistry>()
+    val preferences = koin.get<PreferencesRepository>()
+    val positions = koin.get<BrowsePositionRepository>()
+    val searchHistory = koin.get<SearchHistoryRepository>()
+    val originalSettings = runBlocking { preferences.currentSettings() }
+    val fixture = BrowseFixture(failLaterHomePage)
+    val fixtureRegistry = SiteRegistry(listOf(fixture))
+    koin.loadModules(listOf(module { single { fixtureRegistry } }))
+    try {
+        runBlocking {
+            preferences.setActiveSiteId(fixture.id)
+            preferences.markTutorialsSeen(FeatureTutorialIds.ALL)
+            preferences.consumeSiteSwitchTutorial()
+            // Keep the independent resume banner present throughout the home round trips.
+            val key = HomeViewModel.homePositionKey(fixture.id, ComicLanguage.ALL)
+            positions.save(BrowsePosition(key, fixture.id, "Home-2-19", 2, "", 0L))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use(test)
+    } finally {
+        koin.loadModules(listOf(module { single { original } }))
+        runBlocking {
+            positions.clearBySite(fixture.id)
+            searchHistory.clearSite(fixture.id)
+            preferences.setActiveSiteId(originalSettings.activeSiteId)
+            preferences.resetAllTutorials()
+            preferences.markTutorialsSeen(originalSettings.seenTutorials)
+            if (originalSettings.siteSwitchTutorialSeen) preferences.consumeSiteSwitchTutorial()
+        }
     }
 }

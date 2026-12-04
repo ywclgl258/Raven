@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
@@ -53,6 +54,7 @@ internal fun CinemaVideoHome(
 ) {
 
     val listState = key(activeSite.id) { rememberLazyListState() }
+    RavenReselectScrollEffect(listState)
     val showQuickPrefsSheet = rememberSaveable { mutableStateOf(false) }
     val restoring = remember(activeSite.id) { mutableStateOf(false) }
     val isAudioSite = activeSite.primaryKind == MediaKind.AUDIO

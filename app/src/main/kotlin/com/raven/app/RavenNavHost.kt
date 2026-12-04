@@ -89,7 +89,7 @@ fun RavenAppShell(
         RavenRouteHost(navController, routeKey) {
             browseDestinations(
                 navController, visibilityState, latestSafeCoverMode, latestToggleSafeCoverMode,
-                browseNavigator, libraryNavigator, reselectBus.eventsFor(RavenTopDestination.LIBRARY),
+                browseNavigator, libraryNavigator, reselectBus,
             )
             mediaDestinations(navController, visibilityState, hostActions, openSearchRoute, browseNavigator, libraryNavigator, readerNavigator)
             libraryDestinations(navController, visibilityState, libraryNavigator)

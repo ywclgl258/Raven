@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenLanguageBar
+import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
@@ -54,6 +55,7 @@ internal fun GalleryMasonryHome(
 ) {
     val colors = LocalRavenColors.current
     val gridState = key(activeSite.id, uiState.comicLanguage) { rememberLazyStaggeredGridState() }
+    RavenReselectScrollEffect(gridState)
     val showQuickPrefsSheet = rememberSaveable { mutableStateOf(false) }
     val restoring = remember(activeSite.id, uiState.comicLanguage) { mutableStateOf(false) }
     val aspectRatioCache = remember(activeSite.id) { mutableStateMapOf<String, Float>() }

@@ -8,12 +8,14 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenGalleryCardSkeleton
+import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.LibraryTagPreference
@@ -34,7 +36,10 @@ internal fun ExploreRecommendationSection(
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val columns = computeGalleryGridColumns(maxWidth.value.toInt())
+        val scrollState = rememberLazyStaggeredGridState()
+        RavenReselectScrollEffect(scrollState)
         LazyVerticalStaggeredGrid(
+            state = scrollState,
             columns = StaggeredGridCells.Fixed(columns),
             modifier = Modifier.fillMaxSize().testTag("explore_recommendation_section"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
