@@ -1,11 +1,6 @@
 package com.raven.app.feature.player
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,13 +28,13 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 
 @Composable
 internal fun BoxScope.PlayerSkipOverlay(
@@ -59,8 +54,8 @@ internal fun BoxScope.PlayerSkipOverlay(
     val skipPrompt = uiState.activeSkipPrompt
     AnimatedVisibility(
         visible = skipPrompt != null && activeError == null && !uiState.showQueueNextOverlay,
-        enter = if (motionReduced) EnterTransition.None else fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing)),
-        exit = if (motionReduced) ExitTransition.None else fadeOut(tween(140, easing = RavenMotion.HarmonyDecelerationEasing)),
+        enter = RavenMotion.overlayFadeEnter(motionReduced),
+        exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.BottomEnd)
             .then(if (uiState.isFullscreen && !showChrome) Modifier.displayCutoutPadding().navigationBarsPadding() else Modifier)

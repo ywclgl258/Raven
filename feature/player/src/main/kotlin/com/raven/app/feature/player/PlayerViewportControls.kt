@@ -3,41 +3,18 @@ package com.raven.app.feature.player
 import android.graphics.Bitmap
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenCompactActionPill
 import com.raven.app.core.designsystem.icon.RavenIcons
-import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalRavenFeedback
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.ravenSpringPress
-import com.raven.app.core.designsystem.theme.LocalReduceTransparency
-import com.raven.app.core.designsystem.theme.RavenFrostedBox
-import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import com.raven.app.core.designsystem.theme.RavenMotion
 import java.util.Locale
 
 @Composable
@@ -98,7 +75,6 @@ internal fun PlayerViewportControls(
         onRequestPip = {
             navigator.requestPip(viewModel.pipAspectRatioPair())
         },
-        onOpenSleepTimerSheet = { overlay.activeSheet = PlayerSheet.SleepTimer },
         onOpenSettingsSheet = { overlay.activeSheet = PlayerSheet.Settings },
         onRetry = { viewModel.retryLoad() },
         onOpenSiteAccount = {
@@ -127,51 +103,21 @@ internal fun BoxScope.PlayerViewportIndicators(
     seekPreviewFrame: Bitmap?,
     resetZoomAction: () -> Unit,
 ) {
-    val feedback = LocalRavenFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val colors = LocalRavenColors.current
-    val reduceTransparency = LocalReduceTransparency.current
+
     AnimatedVisibility(
         visible = zoom.zoomScale > 1.01f && !uiState.isLocked,
-        enter = if (motionReduced) EnterTransition.None else fadeIn(tween(150)),
-        exit = if (motionReduced) ExitTransition.None else fadeOut(tween(120)),
+        enter = RavenMotion.overlayFadeEnter(motionReduced),
+        exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.TopEnd)
             .then(if (effectiveFullscreen) Modifier.displayCutoutPadding().statusBarsPadding() else Modifier)
             .padding(top = if (overlay.controlsVisible) 60.dp else 14.dp, end = 14.dp),
     ) {
-        RavenFrostedBox(
-            shape = RavenShapes.PillShape,
-            reduceTransparency = reduceTransparency,
-            borderColor = colors.crimson.copy(alpha = 0.55f),
-            modifier = Modifier
-                .ravenSpringPress(interactionSource = interactionSource)
-            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
-                feedback.perform(RavenFeedbackEffect.TAP)
-                resetZoomAction()
-            }
-                .testTag(PlayerTestTags.PLAYER_ZOOM_RESET_PILL),
-        ) {
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 36.dp)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.ZoomOutMap,
-                    contentDescription = null,
-                    tint = colors.crimson,
-                    modifier = Modifier.size(15.dp),
-                )
-                Text(
-                    text = String.format(Locale.US, "%.1f× 重置", zoom.zoomScale),
-                    style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.inkPrimary,
-                )
-            }
-        }
+        RavenCompactActionPill(
+            text = String.format(Locale.US, "%.1f× 重置", zoom.zoomScale),
+            onClick = resetZoomAction, leadingIcon = RavenIcons.Outlined.ZoomOutMap,
+            modifier = Modifier.testTag(PlayerTestTags.PLAYER_ZOOM_RESET_PILL),
+        )
     }
 
     PlayerGestureHudOverlay(

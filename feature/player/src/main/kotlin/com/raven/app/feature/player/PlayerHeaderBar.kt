@@ -31,36 +31,11 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 internal fun RowScope.PlayerHeaderActions(
     uiState: PlayerUiState,
     supportsPip: Boolean,
-    onOpenQueue: () -> Unit,
-    onOpenSleepTimerSheet: () -> Unit,
     onToggleLock: () -> Unit,
     onRequestPip: () -> Unit,
     onOpenSettingsSheet: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    // P1-V6: Surface direct Queue/Episodes entry in top bar whenever a playback queue is active.
-    uiState.queue?.let { queue ->
-        PlayerMiniControlPill(
-            text = "队列 ${queue.currentIndex + 1}/${queue.totalCount}",
-            highlighted = true,
-            leadingIcon = RavenIcons.AutoMirrored.QueueMusic,
-            onClick = onOpenQueue,
-            actionLabel = "打开播放队列",
-            modifier = Modifier.testTag(PlayerTestTags.PLAYER_QUEUE_PILL),
-        )
-    }
-
-    if (uiState.sleepTimer.isActive) {
-        PlayerMiniControlPill(
-            text = uiState.sleepTimer.formattedRemaining,
-            highlighted = true,
-            leadingIcon = RavenIcons.Filled.Bedtime,
-            onClick = onOpenSleepTimerSheet,
-            actionLabel = "设置睡眠定时",
-            modifier = Modifier.testTag(PlayerTestTags.PLAYER_SLEEP_INDICATOR),
-        )
-    }
-
     RavenIconButton(
         onClick = onToggleLock,
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_LOCK_BUTTON),
@@ -70,7 +45,7 @@ internal fun RowScope.PlayerHeaderActions(
             glyph = if (uiState.isLocked) RavenMorphIcons.LockClosed else RavenMorphIcons.LockOpen,
             contentDescription = null,
             tint = colors.inkPrimary,
-            size = 20.dp,
+            size = 22.dp,
             springPreset = MorphSpringPreset.SNAPPY,
         )
     }
@@ -85,7 +60,7 @@ internal fun RowScope.PlayerHeaderActions(
                 imageVector = RavenIcons.Outlined.PictureInPictureAlt,
                 contentDescription = null,
                 tint = colors.inkPrimary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(22.dp),
             )
         }
     }
@@ -99,7 +74,7 @@ internal fun RowScope.PlayerHeaderActions(
             imageVector = RavenIcons.Outlined.Tune,
             contentDescription = null,
             tint = colors.inkPrimary,
-            modifier = Modifier.size(21.dp),
+            modifier = Modifier.size(22.dp),
         )
     }
 }
@@ -109,8 +84,6 @@ internal fun PlayerTopBar(
     uiState: PlayerUiState,
     supportsPip: Boolean,
     onBackClick: () -> Unit,
-    onOpenQueue: () -> Unit,
-    onOpenSleepTimerSheet: () -> Unit,
     onToggleLock: () -> Unit,
     onRequestPip: () -> Unit,
     onOpenSettingsSheet: () -> Unit,
@@ -165,7 +138,7 @@ internal fun PlayerTopBar(
         )
 
         PlayerHeaderActions(
-            uiState, supportsPip, onOpenQueue, onOpenSleepTimerSheet, onToggleLock,
+            uiState, supportsPip, onToggleLock,
             onRequestPip, onOpenSettingsSheet,
         )
     }

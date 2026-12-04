@@ -8,10 +8,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenMorphIcon
@@ -21,7 +17,6 @@ import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
-import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenMotion
 
@@ -31,9 +26,7 @@ internal fun BoxScope.PlayerHeaderOverlay(
     onBackClick: () -> Unit,
     onToggleLock: () -> Unit,
     onRequestPip: () -> Unit,
-    onOpenSleepTimerSheet: () -> Unit,
     onOpenSettingsSheet: () -> Unit,
-    onOpenQueue: () -> Unit,
     showChrome: Boolean,
     supportsPip: Boolean,
 ) {
@@ -48,8 +41,6 @@ internal fun BoxScope.PlayerHeaderOverlay(
             uiState = uiState,
             supportsPip = supportsPip,
             onBackClick = onBackClick,
-            onOpenQueue = onOpenQueue,
-            onOpenSleepTimerSheet = onOpenSleepTimerSheet,
             onToggleLock = onToggleLock,
             onRequestPip = onRequestPip,
             onOpenSettingsSheet = onOpenSettingsSheet,
@@ -96,28 +87,6 @@ internal fun BoxScope.PlayerPlayButtonOverlay(
                 strokeWidth = 2.2.dp,
                 springPreset = MorphSpringPreset.SNAPPY,
             )
-        }
-    }
-}
-
-private fun Modifier.playerPlayButtonRim(
-    reduceTransparency: Boolean,
-    colors: RavenExtendedColors,
-): Modifier {
-    if (reduceTransparency) return this
-    return drawWithCache {
-        val rimWidth = 1.dp.toPx()
-        val rim = Brush.linearGradient(
-            0f to colors.hairline,
-            0.57f to colors.accentGlow,
-            0.82f to colors.crimson.copy(alpha = 0.72f),
-            1f to colors.accentGlow,
-            start = Offset(size.width, 0f),
-            end = Offset(0f, size.height),
-        )
-        onDrawWithContent {
-            drawContent()
-            drawCircle(rim, radius = size.minDimension / 2f - rimWidth, style = Stroke(rimWidth))
         }
     }
 }

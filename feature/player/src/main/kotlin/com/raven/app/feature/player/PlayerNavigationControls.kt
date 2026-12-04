@@ -19,6 +19,7 @@ internal fun playerNavigationActions(
     isInPipMode: Boolean,
     effectiveFullscreen: Boolean,
     scope: CoroutineScope,
+    overlay: PlayerOverlayState,
 ): PlayerNavigationActions {
     val enterFullscreenAction = {
         val landscape = if (uiState.videoWidth > 0 && uiState.videoHeight > 0) {
@@ -40,10 +41,7 @@ internal fun playerNavigationActions(
     }
     val backAction: () -> Unit = {
         when {
-            uiState.isLocked -> {
-                // 锁屏态拦截返回，保持锁定，仅通过“解锁画面”胶囊主动解锁，防止全面屏手势误触解锁
-                Unit
-            }
+            uiState.isLocked -> overlay.unlockPillTick++
             effectiveFullscreen -> exitFullscreenAction()
             else -> {
                 scope.launch {
@@ -55,7 +53,6 @@ internal fun playerNavigationActions(
         }
     }
 
-    // Back-key unlocks screen in Lock Mode, exits fullscreen when fullscreen, or closes player cleanly
     BackHandler(enabled = !isInPipMode) {
         backAction()
     }

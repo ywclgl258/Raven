@@ -2,11 +2,6 @@ package com.raven.app.feature.player
 
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,8 +37,8 @@ internal fun PlayerSeekPreview(
     val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = isScrubbing,
-        enter = if (motionReduced) EnterTransition.None else fadeIn(tween(120, easing = RavenMotion.HarmonyDecelerationEasing)),
-        exit = if (motionReduced) ExitTransition.None else fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing)),
+        enter = RavenMotion.overlayFadeEnter(motionReduced),
+        exit = RavenMotion.overlayFadeExit(motionReduced),
     ) {
         Box(
             modifier = Modifier

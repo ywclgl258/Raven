@@ -1,16 +1,10 @@
 package com.raven.app.feature.reader
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -25,8 +19,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenIconButton
-import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
+import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
@@ -39,8 +33,8 @@ internal fun BoxScope.GalleryExportStatus(uiState: GalleryDetailUiState, snackba
         val exportText = uiState.exportStatusText
         AnimatedVisibility(
             visible = uiState.isExporting && !exportText.isNullOrBlank(),
-            enter = if (motionReduced) EnterTransition.None else fadeIn(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)),
-            exit = if (motionReduced) ExitTransition.None else fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing)),
+            enter = RavenMotion.overlayFadeEnter(motionReduced),
+            exit = RavenMotion.overlayFadeExit(motionReduced),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -53,9 +47,7 @@ internal fun BoxScope.GalleryExportStatus(uiState: GalleryDetailUiState, snackba
 
     RavenSnackbarHost(
         hostState = snackbarHostState,
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .navigationBarsPadding(),
+        modifier = Modifier.align(Alignment.BottomCenter),
     )
 }
 

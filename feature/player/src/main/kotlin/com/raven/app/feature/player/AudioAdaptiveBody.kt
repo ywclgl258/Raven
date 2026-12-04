@@ -83,6 +83,7 @@ internal fun AudioWorkBody(
     effectiveAmbientTint: Color?,
     isWide: Boolean,
     activeSheetState: MutableState<AudioWorkSheet?>,
+    canDownloadAudio: Boolean,
 ) {
     val colors = LocalRavenColors.current
     var activeSheet by activeSheetState
@@ -124,9 +125,8 @@ internal fun AudioWorkBody(
             )
             AudioWorkSecondaryActions(
                 onOpenShelfPicker = { activeSheet = AudioWorkSheet.ShelfPicker },
-                onStopPlayback = viewModel::stopPlayback,
-                onOpenDownloads = { activeSheet = AudioWorkSheet.Downloads },
-                onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
+                onStopPlayback = if (ui.isLoadedWorkActive) viewModel::stopPlayback else null,
+                onOpenDownloads = if (canDownloadAudio) ({ activeSheet = AudioWorkSheet.Downloads }) else null,
             )
         }
     }

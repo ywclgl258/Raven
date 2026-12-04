@@ -27,8 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedRow
-import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenLinearProgress
+import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.network.RavenOkHttpPool
 import org.koin.compose.koinInject
@@ -103,7 +103,7 @@ private fun AudioDownloadStatusContent(
             style = MaterialTheme.typography.bodyMedium,
         )
         is AudioDownloadStatus.Saving -> {
-            Text(stringResource(R.string.audio_download_saving), color = colors.inkPrimary)
+            Text(stringResource(R.string.audio_download_saving), color = colors.inkPrimary, style = MaterialTheme.typography.bodyMedium)
             val modifier = Modifier.fillMaxWidth()
             val percent = current.percent
             if (percent == null) {
@@ -114,7 +114,7 @@ private fun AudioDownloadStatusContent(
             RavenTextButton(text = stringResource(R.string.audio_download_cancel), onClick = onCancel)
         }
         AudioDownloadStatus.Idle -> if (!hasTracks) {
-            Text(stringResource(R.string.audio_download_no_tracks), color = colors.inkPrimary)
+            Text(stringResource(R.string.audio_download_no_tracks), color = colors.inkPrimary, style = MaterialTheme.typography.bodyMedium)
         } else -> Unit
     }
 }

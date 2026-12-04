@@ -6,13 +6,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenFilterChip
+import com.raven.app.core.designsystem.component.RavenCompactTagPill
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.ambientHeroGlow
@@ -37,11 +36,9 @@ internal fun GalleryHeroHeader(
     onExportCbz: () -> Unit,
     onFindSameWork: () -> Unit = {},
 
-
     topContentInset: Dp = 0.dp,
     onAmbientTintResolved: ((Color) -> Unit)? = null,
 ) {
-
     val item = detail.item
     val primaryAuthor = detail.authors.firstOrNull() ?: item.author
     val coverAspect = RavenFormatters.clampAspectRatio(item.coverAspectRatio, defaultRatio = 0.72f)
@@ -83,8 +80,7 @@ internal fun GalleryHeroHeader(
             onToggleSeriesFollow, onOpenShelfPicker, onFindSameWork, onOpenDownloadSheet,
             onExportCbz, item,
         )
-
-}
+    }
 }
 
 /** 次要作者列表：主作者之外的其余作者以筛选胶囊横排展示。 */
@@ -101,7 +97,7 @@ private fun GallerySecondaryAuthorsRow(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         authors.drop(1).forEach { author ->
-            RavenFilterChip(
+            RavenCompactTagPill(
                 label = author.name,
                 selected = false,
                 leadingIcon = RavenIcons.Outlined.Person,

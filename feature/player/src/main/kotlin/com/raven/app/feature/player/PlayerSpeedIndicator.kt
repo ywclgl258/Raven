@@ -2,10 +2,7 @@ package com.raven.app.feature.player
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
@@ -31,13 +28,13 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 
 @Composable
 internal fun BoxScope.PlayerTemporarySpeedOverlay(
@@ -55,14 +52,10 @@ internal fun BoxScope.PlayerTemporarySpeedOverlay(
         enter = if (motionReduced) {
             EnterTransition.None
         } else {
-            fadeIn(tween(120, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                scaleIn(initialScale = 0.92f, animationSpec = tween(150))
+            RavenMotion.overlayFadeEnter(motionReduced) +
+                scaleIn(initialScale = 0.92f, animationSpec = tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing))
         },
-        exit = if (motionReduced) {
-            ExitTransition.None
-        } else {
-            fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing))
-        },
+        exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.TopCenter)
             .then(if (uiState.isFullscreen) Modifier.statusBarsPadding() else Modifier)

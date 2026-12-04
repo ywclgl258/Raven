@@ -2,30 +2,14 @@
 
 package com.raven.app.feature.reader
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenCompactTagPill
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
-import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadItem
@@ -39,39 +23,13 @@ internal fun GalleryAuthorLink(
     onLongPressAuthor: (AuthorRef) -> Unit,
     primaryAuthor: AuthorRef?,
 ) {
-    val colors = LocalRavenColors.current
     if (primaryAuthor != null && primaryAuthor.name.isNotBlank()) {
-        Row(
-            modifier = Modifier
-                // 48 dp 最小触控热区：外层承接点击，视觉胶囊保持紧凑
-                .heightIn(min = 48.dp)
-                .clip(RavenShapes.PillShape)
-                .background(colors.surface2)
-                .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
-                .combinedClickable(
-                    role = Role.Button,
-                    onClick = { onOpenAuthor(primaryAuthor) },
-                    onLongClick = { onLongPressAuthor(primaryAuthor) },
-                )
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-
-            Icon(
-                imageVector = RavenIcons.Outlined.Person,
-                contentDescription = null,
-                tint = colors.inkSecondary,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = primaryAuthor.name,
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.inkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        RavenCompactTagPill(
+            label = primaryAuthor.name,
+            leadingIcon = RavenIcons.Outlined.Person,
+            onClick = { onOpenAuthor(primaryAuthor) },
+            onLongClick = { onLongPressAuthor(primaryAuthor) },
+        )
     }
 }
 

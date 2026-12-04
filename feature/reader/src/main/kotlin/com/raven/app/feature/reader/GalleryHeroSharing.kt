@@ -1,18 +1,23 @@
 package com.raven.app.feature.reader
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -20,6 +25,7 @@ import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.Shelf
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun GalleryShareActions(
@@ -28,9 +34,7 @@ internal fun GalleryShareActions(
     onOpenDownloadSheet: () -> Unit,
     onExportCbz: () -> Unit,
     hasCrossSiteCandidate: Boolean,
-
-    ) {
-    val context = LocalContext.current
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -70,20 +74,45 @@ internal fun GalleryShareActions(
                 onClick = onFindSameWork,
                 modifier = Modifier
                     .weight(1f)
-                    .testTag(ReaderTestTags.GALLERY_ACTION_FIND_SAME_WORK)
-        )
+                    .testTag(ReaderTestTags.GALLERY_ACTION_FIND_SAME_WORK),
+            )
         }
+    }
+}
+
+@Composable
+private fun GalleryExternalActions(item: MediaItem, local: Boolean) {
+    val context = LocalContext.current
+    val webUrl = item.url.takeIf { !local && UrlSanitizer.isSafeHttpUrl(it, allowHttp = true) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    fun launch(intent: Intent) {
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            scope.launch { snackbar.showSnackbar("没有可用的应用") }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FrostedHeroActionButton(
-            icon = RavenIcons.Outlined.OpenInBrowser,
-            label = "浏览器打开",
-            active = false,
-            onClick = { openWorkUrlInBrowser(context, uiState.detail?.item?.url) },
-            modifier = Modifier.weight(1f),
+            icon = RavenIcons.Outlined.Share, label = "分享", active = false, modifier = Modifier.weight(1f),
+            onClick = {
+                val share = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, listOfNotNull(item.title, webUrl).joinToString("\n"))
+                launch(Intent.createChooser(share, null))
+            },
         )
+        if (webUrl != null) {
+            FrostedHeroActionButton(
+                icon = RavenIcons.Outlined.OpenInBrowser, label = "浏览器打开", active = false,
+                onClick = { launch(Intent(Intent.ACTION_VIEW, webUrl.toUri())) }, modifier = Modifier.weight(1f),
+            )
+        }
     }
-
+    if (snackbar.currentSnackbarData != null) {
+        RavenSnackbarHost(snackbar, applySafeDrawingInsets = false)
     }
-
+}
 
 @Composable
 internal fun GalleryLibraryActions(
@@ -98,7 +127,6 @@ internal fun GalleryLibraryActions(
     onOpenDownloadSheet: () -> Unit,
     onExportCbz: () -> Unit,
     item: MediaItem,
-
 ) {
     val inCustomShelf = uiState.containingShelfIds.any { it != Shelf.WATCH_LATER_ID }
     val hasCrossSiteCandidate = item.title.isNotBlank() ||
@@ -122,13 +150,6 @@ internal fun GalleryLibraryActions(
         }
 
         GalleryShareActions(uiState, onFindSameWork, onOpenDownloadSheet, onExportCbz, hasCrossSiteCandidate)
-    }
-}
-
-internal fun openWorkUrlInBrowser(context: android.content.Context, url: String?) {
-    if (url.isNullOrBlank()) return
-    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply { data = android.net.Uri.parse(url) }
-    if (intent.resolveActivity(context.packageManager) != null) {
-        context.startActivity(intent)
+        GalleryExternalActions(item, uiState.isLocal)
     }
 }

@@ -1,8 +1,8 @@
 package com.raven.app.feature.player
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +70,6 @@ internal fun PlayerQueueHeading(queue: PlayerQueueUiState, onEndQueue: () -> Uni
         }
         RavenIconButton(
             onClick = onEndQueue,
-            modifier = Modifier.size(32.dp),
             contentDescription = "结束队列",
         ) {
             Icon(

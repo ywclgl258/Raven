@@ -1,25 +1,28 @@
 package com.raven.app.feature.player
 
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 
 @Composable
 private fun PlayerTimelineModeActions(
@@ -35,7 +38,7 @@ private fun PlayerTimelineModeActions(
         highlighted = uiState.sessionUserSpeed != null || uiState.effectivePlaybackSpeed != 1.0f || uiState.isTemporarySpeedLocked,
         onClick = onOpenSpeedSheet,
         actionLabel = "更改播放速度",
-        modifier = Modifier.testTag(PlayerTestTags.PLAYER_SPEED_PILL),
+        modifier = Modifier.widthIn(max = 84.dp).testTag(PlayerTestTags.PLAYER_SPEED_PILL),
     )
 
     PlayerMiniControlPill(
@@ -44,7 +47,7 @@ private fun PlayerTimelineModeActions(
         enabled = uiState.canChooseQuality,
         onClick = onOpenQualitySheet,
         actionLabel = "更改画质",
-        modifier = Modifier.testTag(PlayerTestTags.PLAYER_BOTTOM_QUALITY_PILL),
+        modifier = Modifier.widthIn(max = 96.dp).testTag(PlayerTestTags.PLAYER_BOTTOM_QUALITY_PILL),
     )
 
     RavenIconButton(
@@ -83,7 +86,7 @@ internal fun PlayerTimelineActions(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         RavenIconButton(
             onClick = onTogglePlayPause,
@@ -107,18 +110,7 @@ internal fun PlayerTimelineActions(
             )
         }
 
-        val timeText = "${RavenFormatters.formatDurationMs(displayedPositionMs)} / " +
-            if (durationMs > 0L) RavenFormatters.formatDurationMs(durationMs) else "--:--"
-        Text(
-            text = timeText,
-            style = RavenTabularTextStyle.copy(
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-            ),
-            color = colors.inkPrimary,
-            maxLines = 1,
-            modifier = Modifier.testTag(PlayerTestTags.PLAYER_TIME_LABEL),
-        )
+        PlayerTimelineTime(displayedPositionMs, durationMs, Modifier.weight(1f))
 
         if (uiState.loopRange.hasStart) {
             PlayerMiniControlPill(
@@ -130,7 +122,26 @@ internal fun PlayerTimelineActions(
             )
         }
 
-        Spacer(modifier = Modifier.weight(1f))
         PlayerTimelineModeActions(uiState, onOpenSpeedSheet, onOpenQualitySheet, onToggleFullscreen)
+    }
+}
+
+@Composable
+private fun PlayerTimelineTime(positionMs: Long, durationMs: Long, modifier: Modifier = Modifier) {
+    val elapsed = RavenFormatters.formatDurationMs(positionMs)
+    val duration = if (durationMs > 0L) RavenFormatters.formatDurationMs(durationMs) else "--:--"
+    val fullTime = "$elapsed / $duration"
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier.testTag(PlayerTestTags.PLAYER_TIME_LABEL)) {
+        val textWidth = measurer.measure(fullTime, style = RavenTabularMediumTextStyle, maxLines = 1).size.width
+        val fits = textWidth <= constraints.maxWidth
+        Text(
+            text = if (fits) fullTime else elapsed,
+            style = RavenTabularMediumTextStyle,
+            color = LocalRavenColors.current.inkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clearAndSetSemantics { contentDescription = fullTime },
+        )
     }
 }

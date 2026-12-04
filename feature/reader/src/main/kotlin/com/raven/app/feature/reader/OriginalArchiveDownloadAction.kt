@@ -1,18 +1,21 @@
 package com.raven.app.feature.reader
 
 import android.content.ActivityNotFoundException
-import android.widget.Toast
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.GalleryDetail
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun OriginalArchiveDownloadAction(detail: GalleryDetail?) {
@@ -21,7 +24,8 @@ internal fun OriginalArchiveDownloadAction(detail: GalleryDetail?) {
     val galleryHost = UrlSanitizer.extractHost(detail.item.url) ?: return
     if (UrlSanitizer.extractHost(url) != galleryHost) return
     val uriHandler = LocalUriHandler.current
-    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     val failure = stringResource(R.string.reader_archive_browser_unavailable)
     RavenGroupedSection {
         RavenGroupedRow(
@@ -33,12 +37,15 @@ internal fun OriginalArchiveDownloadAction(detail: GalleryDetail?) {
                 try {
                     uriHandler.openUri(url)
                 } catch (_: ActivityNotFoundException) {
-                    Toast.makeText(context, failure, Toast.LENGTH_SHORT).show()
+                    scope.launch { snackbar.showSnackbar(failure) }
                 } catch (_: IllegalArgumentException) {
-                    Toast.makeText(context, failure, Toast.LENGTH_SHORT).show()
+                    scope.launch { snackbar.showSnackbar(failure) }
                 }
             },
             modifier = Modifier.testTag("gallery_original_archive"),
         )
+    }
+    if (snackbar.currentSnackbarData != null) {
+        RavenSnackbarHost(snackbar, applySafeDrawingInsets = false)
     }
 }

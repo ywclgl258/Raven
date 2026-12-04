@@ -1,17 +1,11 @@
 package com.raven.app.feature.reader
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -25,9 +19,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCircularProgress
+import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
-import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -40,8 +34,8 @@ internal fun BoxScope.ReaderStatusOverlays(uiState: ReaderUiState, motionReduced
     val colors = LocalRavenColors.current
     AnimatedVisibility(
         visible = uiState.isChapterTransitionLoading,
-        enter = if (motionReduced) EnterTransition.None else fadeIn(tween(120, easing = RavenMotion.HarmonyDecelerationEasing)),
-        exit = if (motionReduced) ExitTransition.None else fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing)),
+        enter = RavenMotion.overlayFadeEnter(motionReduced),
+        exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier.align(Alignment.Center),
     ) {
         Row(
@@ -69,8 +63,8 @@ internal fun BoxScope.ReaderStatusOverlays(uiState: ReaderUiState, motionReduced
     // Corner Status Bar (visible when chrome hidden & configured enabled)
     AnimatedVisibility(
         visible = !uiState.chromeVisible && uiState.showStatusBar && uiState.detail != null,
-        enter = if (motionReduced) EnterTransition.None else fadeIn(tween(140, easing = RavenMotion.HarmonyDecelerationEasing)),
-        exit = if (motionReduced) ExitTransition.None else fadeOut(tween(100, easing = RavenMotion.HarmonyDecelerationEasing)),
+        enter = RavenMotion.overlayFadeEnter(motionReduced),
+        exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier.align(Alignment.BottomEnd),
     ) {
         ReaderStatusBar(
@@ -131,8 +125,8 @@ internal fun BoxScope.ReaderExportProgress(uiState: ReaderUiState, motionReduced
     val exportText = uiState.exportStatusText
     AnimatedVisibility(
         visible = uiState.isExporting && !exportText.isNullOrBlank(),
-        enter = if (motionReduced) EnterTransition.None else fadeIn(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)),
-        exit = if (motionReduced) ExitTransition.None else fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing)),
+        enter = RavenMotion.overlayFadeEnter(motionReduced),
+        exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier.align(Alignment.Center),
     ) {
         if (!exportText.isNullOrBlank()) {
@@ -170,11 +164,9 @@ internal fun BoxScope.ReaderSnackbar(uiState: ReaderUiState, snackbarHostState: 
         uiState.isSerialComic -> 208.dp
         else -> 136.dp
     }
-        RavenSnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding(),
-            bottomClearance = snackbarBottomPadding,
-        )
+    RavenSnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier.align(Alignment.BottomCenter),
+        bottomClearance = snackbarBottomPadding,
+    )
 }

@@ -1,7 +1,5 @@
 package com.raven.app.feature.player
 
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -150,7 +150,7 @@ internal fun PlayerDetailPane(
     PlayerDetailList(modifier, listState) {
         playerDetailQueue(uiState, onConfirmQueueNext, onEndQueue, onOpenQueue)
 
-        playerDetailMetadata(uiState, onAuthorClick, onCrossSiteWorkSearch, colors)
+        playerDetailMetadata(uiState, onAuthorClick, colors)
 
         playerDetailActions(
             uiState, onToggleWatchLater, onToggleFavorite, onOpenDownloadSheet,

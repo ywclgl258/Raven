@@ -65,7 +65,6 @@ internal fun ReaderQueueHeading(session: PlaybackQueueSession, onDismiss: () -> 
         }
         RavenIconButton(
             onClick = onDismiss,
-            modifier = Modifier.size(32.dp),
             contentDescription = "稍后",
         ) {
             Icon(

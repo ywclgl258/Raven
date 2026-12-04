@@ -1,16 +1,10 @@
 package com.raven.app.feature.player
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,8 +26,8 @@ internal fun BoxScope.PlayerWaitingOverlay(waitingLabel: String?) {
     // 5. Buffering or loading spinner
     AnimatedVisibility(
         visible = waitingLabel != null,
-        enter = if (motionReduced) EnterTransition.None else fadeIn(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)),
-        exit = if (motionReduced) ExitTransition.None else fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing)),
+        enter = RavenMotion.overlayFadeEnter(motionReduced),
+        exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier.align(Alignment.Center),
     ) {
         Column(
@@ -64,8 +58,8 @@ internal fun BoxScope.PlayerErrorOverlay(
     // 6. Error overlay inside video viewport
     AnimatedVisibility(
         visible = activeError != null,
-        enter = if (motionReduced) EnterTransition.None else fadeIn(tween(180, easing = RavenMotion.HarmonyDecelerationEasing)),
-        exit = if (motionReduced) ExitTransition.None else fadeOut(tween(140, easing = RavenMotion.HarmonyDecelerationEasing)),
+        enter = RavenMotion.overlayFadeEnter(motionReduced),
+        exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier.align(Alignment.Center),
     ) {
         if (activeError != null) {
@@ -94,8 +88,8 @@ internal fun BoxScope.PlayerQueueOverlay(
     val queue = uiState.queue
     AnimatedVisibility(
         visible = uiState.showQueueNextOverlay && queue?.nextItem != null,
-        enter = if (motionReduced) EnterTransition.None else fadeIn(tween(180, easing = RavenMotion.HarmonyDecelerationEasing)) + scaleIn(initialScale = 0.95f),
-        exit = if (motionReduced) ExitTransition.None else fadeOut(tween(140, easing = RavenMotion.HarmonyDecelerationEasing)),
+        enter = RavenMotion.overlayFadeEnter(motionReduced) + scaleIn(initialScale = 0.95f),
+        exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier.align(Alignment.Center),
     ) {
         if (queue?.nextItem != null) {

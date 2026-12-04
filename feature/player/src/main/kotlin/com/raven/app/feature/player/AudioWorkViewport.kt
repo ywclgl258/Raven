@@ -70,13 +70,12 @@ internal fun AudioWorkViewport(
 
         AudioWorkBody(
             viewModel, onOpenSearch, onOpenMedia, ui, compactListState, wideLeftScrollState,
-            topBarClearance, effectiveAmbientTint, isWide, activeSheetState,
+            topBarClearance, effectiveAmbientTint, isWide, activeSheetState, canDownloadAudio,
         )
 
         AudioWorkTopBar(
             viewModel, onBack, onOpenQueueItem, ui, queue, effectiveAmbientTint,
-            topBarFrostedFraction, density, activeSheetState, measuredTopBarHeightDpState,
-            canDownloadAudio = canDownloadAudio,
+            topBarFrostedFraction, density, measuredTopBarHeightDpState,
         )
 
         AudioSnackbar(snackbarHostState)

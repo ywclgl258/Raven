@@ -2,11 +2,8 @@ package com.raven.app.feature.player
 
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -16,31 +13,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.RavenSnackbarHost
+import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.ravenLikeBurst
 import com.raven.app.core.designsystem.component.rememberRavenLikeBurst
-import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.model.MediaItem
-import com.raven.app.core.designsystem.component.RavenSnackbarHost
 
 @Composable
 internal fun BoxScope.AudioSnackbar(snackbarHostState: SnackbarHostState) {
     RavenSnackbarHost(
         hostState = snackbarHostState,
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .navigationBarsPadding(),
+        modifier = Modifier.align(Alignment.BottomCenter),
         bottomClearance = 12.dp,
     )
 }
@@ -55,13 +48,10 @@ internal fun BoxScope.AudioWorkTopBar(
     effectiveAmbientTint: Color?,
     topBarFrostedFraction: Float,
     density: Density,
-    activeSheetState: MutableState<AudioWorkSheet?>,
     measuredTopBarHeightDpState: MutableState<Dp>,
-    canDownloadAudio: Boolean,
 ) {
     val colors = LocalRavenColors.current
     var measuredTopBarHeightDp by measuredTopBarHeightDpState
-    var activeSheet by activeSheetState
     RavenTopBar(
         title = ui.detail?.item?.title ?: ui.route.title.ifBlank { "音声" },
         frostedFraction = topBarFrostedFraction,
@@ -77,7 +67,11 @@ internal fun BoxScope.AudioWorkTopBar(
             }
         },
         actions = {
-            // 顶栏仅保留最高频的「收藏」1 个操作，其余下沉到底部次要操作条，避免 7 图标挤爆标题
+            if (queue?.hasNext == true) {
+                RavenIconButton(onClick = { viewModel.advanceQueue(onOpenQueueItem) }, contentDescription = "播放队列下一项") {
+                    Icon(RavenIcons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
+            }
             AudioWorkTopBarActions(
                 ui = ui,
                 onToggleFavorite = viewModel::toggleFavorite,
@@ -111,7 +105,7 @@ private fun AudioWorkTopBarActions(
             glyph = if (ui.isFavorite) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,
             contentDescription = null,
             tint = if (ui.isFavorite) colors.crimson else colors.inkPrimary,
-            size = 20.dp,
+            size = 22.dp,
             springPreset = MorphSpringPreset.BOUNCY,
             modifier = Modifier.ravenLikeBurst(favoriteBurst, colors.crimson),
         )

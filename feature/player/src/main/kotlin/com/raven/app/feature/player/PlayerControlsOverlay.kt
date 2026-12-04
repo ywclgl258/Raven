@@ -34,7 +34,6 @@ internal fun PlayerControlsOverlay(
     onToggleFullscreen: () -> Unit,
     onToggleLock: () -> Unit,
     onRequestPip: () -> Unit,
-    onOpenSleepTimerSheet: () -> Unit,
     onOpenSettingsSheet: () -> Unit,
     onRetry: () -> Unit,
     onOpenSiteAccount: () -> Unit,
@@ -67,8 +66,8 @@ internal fun PlayerControlsOverlay(
         val timelineHeight = with(LocalDensity.current) { timelineHeightPx.toDp() }
 
         PlayerHeaderOverlay(
-            uiState, onBackClick, onToggleLock, onRequestPip, onOpenSleepTimerSheet,
-            onOpenSettingsSheet, onOpenQueue, showChrome, supportsPip,
+            uiState, onBackClick, onToggleLock, onRequestPip,
+            onOpenSettingsSheet, showChrome, supportsPip,
         )
         PlayerPlayButtonOverlay(uiState, onTogglePlayPause, activeError, waitingLabel, showChrome)
         PlayerTimelineOverlay(

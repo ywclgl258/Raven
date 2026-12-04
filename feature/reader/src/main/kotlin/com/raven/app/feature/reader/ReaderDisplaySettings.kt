@@ -1,13 +1,6 @@
 package com.raven.app.feature.reader
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -52,8 +45,8 @@ internal fun ReaderScopeSettings(
         val motionReduced = LocalMotionReduced.current
         AnimatedVisibility(
             visible = uiState.isPerBookOverride,
-            enter = if (motionReduced) EnterTransition.None else expandVertically(tween(180, easing = RavenMotion.HarmonyDecelerationEasing)) + fadeIn(tween(140)),
-            exit = if (motionReduced) ExitTransition.None else shrinkVertically(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)) + fadeOut(tween(110)),
+            enter = RavenMotion.sectionExpandEnter(motionReduced),
+            exit = RavenMotion.sectionExpandExit(motionReduced),
         ) {
             Column {
                 RavenGroupedDivider(insetWithIcon = true)
@@ -124,8 +117,8 @@ internal fun ReaderDeviceSettings(
         )
         AnimatedVisibility(
             visible = !followSystemBrightness,
-            enter = if (motionReduced) EnterTransition.None else expandVertically(tween(180, easing = RavenMotion.HarmonyDecelerationEasing)) + fadeIn(tween(140)),
-            exit = if (motionReduced) ExitTransition.None else shrinkVertically(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)) + fadeOut(tween(110)),
+            enter = RavenMotion.sectionExpandEnter(motionReduced),
+            exit = RavenMotion.sectionExpandExit(motionReduced),
         ) {
             Column {
                 RavenGroupedDivider(insetWithIcon = true)
@@ -155,8 +148,8 @@ internal fun ReaderDeviceSettings(
         )
         AnimatedVisibility(
             visible = prefs.volumeKeyPaging,
-            enter = if (motionReduced) EnterTransition.None else expandVertically(tween(180, easing = RavenMotion.HarmonyDecelerationEasing)) + fadeIn(tween(140)),
-            exit = if (motionReduced) ExitTransition.None else shrinkVertically(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)) + fadeOut(tween(110)),
+            enter = RavenMotion.sectionExpandEnter(motionReduced),
+            exit = RavenMotion.sectionExpandExit(motionReduced),
         ) {
             Column {
                 RavenGroupedDivider(insetWithIcon = true)

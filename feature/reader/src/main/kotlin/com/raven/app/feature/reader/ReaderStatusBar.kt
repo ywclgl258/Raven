@@ -28,9 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -38,7 +36,8 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import com.raven.app.core.designsystem.theme.RavenTabularSmallStrongTextStyle
+import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,7 +63,7 @@ internal fun ReaderScrollStatus(
             )
             Text(
                 text = "${autoScrollSpeedDp}dp/s",
-                style = RavenTabularTextStyle.copy(fontSize = 11.sp),
+                style = RavenTabularSmallTextStyle,
                 color = colors.crimson,
             )
         }
@@ -81,7 +80,7 @@ internal fun ReaderScrollStatus(
             )
             Text(
                 text = "${autoPageIntervalSeconds}s",
-                style = RavenTabularTextStyle.copy(fontSize = 11.sp),
+                style = RavenTabularSmallTextStyle,
                 color = colors.crimson,
             )
         }
@@ -121,24 +120,24 @@ internal fun ReaderStatusContent(
         }
         Text(
             text = RavenFormatters.formatPageProgress(currentPage, totalPages) + halfLabel,
-            style = RavenTabularTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+            style = RavenTabularSmallStrongTextStyle,
             color = colors.inkPrimary,
         )
         Text(
             text = "$progressPercent%",
-            style = RavenTabularTextStyle.copy(fontSize = 11.sp),
+            style = RavenTabularSmallTextStyle,
             color = colors.inkSecondary,
         )
         ReaderScrollStatus(autoPageIntervalSeconds, smoothStripScroll, autoScrollSpeedDp)
         Text(
             text = clockText,
-            style = RavenTabularTextStyle.copy(fontSize = 11.sp),
+            style = RavenTabularSmallTextStyle,
             color = colors.inkSecondary,
         )
         if (batteryPercent >= 0) {
             Text(
                 text = "$batteryPercent%",
-                style = RavenTabularTextStyle.copy(fontSize = 11.sp),
+                style = RavenTabularSmallTextStyle,
                 color = if (batteryPercent <= 15) colors.warning else colors.inkSecondary,
             )
         }

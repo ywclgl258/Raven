@@ -1,31 +1,19 @@
 package com.raven.app.feature.player
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenMorphIcon
-import com.raven.app.core.designsystem.component.ravenSquashPress
-import com.raven.app.core.designsystem.motion.MorphSpringPreset
-import com.raven.app.core.designsystem.motion.RavenMorphIcons
+import com.raven.app.core.designsystem.component.RavenCompactActionPill
+import com.raven.app.core.designsystem.component.RavenCompactPillTone
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
@@ -45,43 +33,18 @@ internal fun BoxScope.PlayerLockedControls(
     val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = unlockPillVisible,
-        enter = if (motionReduced) EnterTransition.None else fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing)),
-        exit = if (motionReduced) ExitTransition.None else fadeOut(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)),
+        enter = RavenMotion.overlayFadeEnter(motionReduced),
+        exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.CenterStart)
             .then(if (uiState.isFullscreen) Modifier.displayCutoutPadding() else Modifier)
             .padding(start = 16.dp),
     ) {
-        RavenFrostedBox(
-            shape = RavenShapes.PillShape,
-            reduceTransparency = reduceTransparency,
-            borderColor = colors.rimHighlight,
-            modifier = Modifier
-                .ravenSquashPress()
-                .clickable(role = Role.Button, onClick = onToggleLock)
-                .testTag(PlayerTestTags.PLAYER_UNLOCK_PILL),
-        ) {
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                RavenMorphIcon(
-                    glyph = if (uiState.isLocked) RavenMorphIcons.LockClosed else RavenMorphIcons.LockOpen,
-                    contentDescription = "解锁画面",
-                    tint = colors.crimson,
-                    size = 18.dp,
-                    springPreset = MorphSpringPreset.SNAPPY,
-                )
-                Text(
-                    text = "解锁画面",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.inkPrimary,
-                )
-            }
-        }
+        RavenCompactActionPill(
+            text = "解锁画面", onClick = onToggleLock, leadingIcon = RavenIcons.Outlined.LockOpen,
+            modifier = Modifier.testTag(PlayerTestTags.PLAYER_UNLOCK_PILL),
+            tone = RavenCompactPillTone.Overlay,
+        )
     }
     // 锁屏时失败只表现为静止画面，给一个能解锁查看的最简提示。
     if (activeError != null) {

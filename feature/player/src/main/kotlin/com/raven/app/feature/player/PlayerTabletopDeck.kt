@@ -1,18 +1,13 @@
 package com.raven.app.feature.player
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,18 +18,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenCompactActionPill
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.TimeBookmark
 import kotlinx.coroutines.flow.StateFlow
 
@@ -153,34 +145,5 @@ internal fun TabletopActionChip(
     onClick: () -> Unit,
     highlighted: Boolean = false,
 ) {
-    val colors = LocalRavenColors.current
-    Row(
-        modifier = Modifier
-            .heightIn(min = 40.dp)
-            .clip(RavenShapes.PillShape)
-            .background(if (highlighted) colors.crimson.copy(alpha = 0.16f) else colors.surface1)
-            .border(
-                width = 0.5.dp,
-                color = if (highlighted) colors.crimson.copy(alpha = 0.45f) else colors.hairline,
-                shape = RavenShapes.PillShape,
-            )
-            .ravenSpringPress()
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (highlighted) colors.crimson else colors.inkPrimary,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (highlighted) colors.crimson else colors.inkPrimary,
-            maxLines = 1,
-        )
-    }
+    RavenCompactActionPill(text = label, leadingIcon = icon, onClick = onClick, emphasized = highlighted)
 }

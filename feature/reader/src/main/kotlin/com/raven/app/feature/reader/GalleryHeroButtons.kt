@@ -4,16 +4,10 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,13 +19,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenCompactTagPill
 import com.raven.app.core.designsystem.component.ravenLikeBurst
 import com.raven.app.core.designsystem.component.rememberRavenLikeBurst
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -156,43 +150,8 @@ internal fun GalleryTagChip(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val borderColor = if (isSubscribed) colors.crimson.copy(alpha = 0.45f) else colors.hairline
-    val containerColor = if (isSubscribed) colors.crimson.copy(alpha = 0.14f) else colors.surface1
-
-    Row(
-        modifier = Modifier
-            // 外层 48 dp 触控热区，视觉胶囊保持紧凑
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .ravenSpringPress(interactionSource = interactionSource)
-            .clip(RavenShapes.PillShape)
-            .background(containerColor)
-            .border(0.5.dp, borderColor, RavenShapes.PillShape)
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        if (namespace.isNotBlank()) {
-            Text(
-                text = namespace,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.inkTertiary,
-                maxLines = 1,
-            )
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isSubscribed) colors.crimson else colors.inkPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    RavenCompactTagPill(
+        label = listOf(namespace, label).filter(String::isNotBlank).joinToString(" "),
+        selected = isSubscribed, onClick = onClick, onLongClick = onLongClick,
+    )
 }

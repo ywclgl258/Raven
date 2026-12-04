@@ -5,21 +5,22 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,13 +29,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.ravenLikeBurst
 import com.raven.app.core.designsystem.component.rememberRavenLikeBurst
@@ -77,8 +79,11 @@ internal fun PlayerActionStrip(
 
     // P1-V6: Horizontally scrollable pill strip (>= 64dp per item) so narrow screens never crush
     // touch targets or truncate labels, while surfacing Shelf Picker & Cross-Site Work Search directly.
+    val scrollState = rememberLazyListState()
+    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     Box(modifier = modifier.fillMaxWidth()) {
         LazyRow(
+            state = scrollState,
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RavenShapes.CardShape)
@@ -101,15 +106,15 @@ internal fun PlayerActionStrip(
                 itemModifier,
             )
         }
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .size(24.dp)
-                .fillMaxHeight()
-                .background(Brush.horizontalGradient(
-                    colors = listOf(colors.surface1, Color.Transparent),
-                )),
-        )
+        if (scrollState.canScrollForward) {
+            Box(Modifier.matchParentSize()) {
+                val fade = listOf(Color.Transparent, colors.surface1)
+                Box(
+                    Modifier.align(Alignment.CenterEnd).width(24.dp).fillMaxHeight()
+                        .background(Brush.horizontalGradient(if (isLtr) fade else fade.asReversed())),
+                )
+            }
+        }
     }
 }
 
@@ -175,7 +180,7 @@ internal fun DetailActionButton(
             active -> colors.crimson
             else -> colors.inkPrimary
         },
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS),
+        animationSpec = RavenMotion.chipColorTween(motionReduced),
         label = "playerActionIconTint",
     )
 

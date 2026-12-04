@@ -7,12 +7,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.VideoStream
 import com.raven.app.testing.screenshot.RavenScreenshotTest
 import com.raven.app.testing.screenshot.ScreenshotViewport
+import org.junit.Assert.assertTrue
 
 class PlayerControlsScreenshotTest : RavenScreenshotTest() {
     override fun render(viewport: ScreenshotViewport) {
@@ -34,6 +37,10 @@ class PlayerControlsScreenshotTest : RavenScreenshotTest() {
         )
 
         capture("player-controls", viewport, PlayerTestTags.PLAYER_SCRUBBER, {
+            val fullscreen = compose.onNodeWithTag(PlayerTestTags.PLAYER_FULLSCREEN_BUTTON).getUnclippedBoundsInRoot()
+            val track = compose.onNodeWithTag(PlayerTestTags.PLAYER_SCRUBBER).getUnclippedBoundsInRoot()
+            assertTrue("Fullscreen touch bounds: $fullscreen", (fullscreen.right - fullscreen.left) >= 48.dp && (fullscreen.bottom - fullscreen.top) >= 48.dp)
+            assertTrue("Fullscreen misses the row end: $fullscreen, $track", fullscreen.right == track.right + 6.dp)
             compose.onNodeWithTag(PlayerTestTags.PLAYER_TIME_LABEL, useUnmergedTree = true).assertIsDisplayed()
         }) {
             CompositionLocalProvider(LocalReduceTransparency provides false) {
@@ -57,7 +64,6 @@ class PlayerControlsScreenshotTest : RavenScreenshotTest() {
                         onToggleFullscreen = {},
                         onToggleLock = {},
                         onRequestPip = {},
-                        onOpenSleepTimerSheet = {},
                         onOpenSettingsSheet = {},
                         onRetry = {},
                         onOpenSiteAccount = {},

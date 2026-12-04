@@ -1,34 +1,27 @@
 package com.raven.app.feature.reader
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
-import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import com.raven.app.core.designsystem.theme.RavenTabularLargeTextStyle
+import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -156,7 +149,6 @@ internal fun ReaderScrubPreviewCard(
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
-    val safeCoverMode = LocalSafeCoverMode.current
     val bitmap = preview?.takeIf { it.pageNumber == displayPage }?.bitmap
     RavenFrostedBox(
         shape = RavenShapes.CardShape,
@@ -172,28 +164,23 @@ internal fun ReaderScrubPreviewCard(
             Box(
                 modifier = Modifier
                     .size(width = 52.dp, height = 68.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RavenShapes.ControlShape)
                     .background(colors.surface3),
                 contentAlignment = Alignment.Center,
             ) {
-                if (bitmap != null && !safeCoverMode) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                if (bitmap != null) {
+                    ReaderPreviewBitmap(bitmap, contentDescription = null)
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "第 $displayPage 页",
-                    style = RavenTabularTextStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                    style = RavenTabularLargeTextStyle,
                     color = colors.inkPrimary,
                 )
                 Text(
                     text = "$displayPercent% · 共 $totalPages 页",
-                    style = RavenTabularTextStyle.copy(fontSize = 11.sp),
+                    style = RavenTabularSmallTextStyle,
                     color = colors.inkSecondary,
                 )
             }

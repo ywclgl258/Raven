@@ -4,15 +4,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -47,14 +45,14 @@ internal fun BoxScope.ReaderFloatingQueueConfirmation(
         enter = if (motionReduced) {
             EnterTransition.None
         } else {
-            fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                slideInVertically(tween(200, easing = RavenMotion.HarmonyDecelerationEasing)) { it }
+            RavenMotion.mediaChromeEnter(motionReduced) +
+                slideInVertically(tween(RavenMotion.NAV_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)) { it }
         },
         exit = if (motionReduced) {
             ExitTransition.None
         } else {
-            fadeOut(tween(140, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                slideOutVertically(tween(160, easing = RavenMotion.HarmonyDecelerationEasing)) { it }
+            RavenMotion.mediaChromeExit(motionReduced) +
+                slideOutVertically(tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)) { it }
         },
         modifier = Modifier
             .align(Alignment.BottomCenter)

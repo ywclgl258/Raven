@@ -23,14 +23,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenTabularSmallStrongTextStyle
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
@@ -44,12 +43,12 @@ internal fun BoxScope.PreviewPageBadges(pageNumber: Int, isCurrentPage: Boolean,
             .align(Alignment.BottomEnd)
             .padding(5.dp)
             .clip(RavenShapes.BadgeShape)
-            .background(if (isCurrentPage) colors.crimson else colors.badgeBackdrop)
+            .background(if (isCurrentPage) colors.crimsonFill else colors.badgeBackdrop)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
         Text(
             text = pageNumber.toString(),
-            style = RavenTabularTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+            style = RavenTabularSmallStrongTextStyle,
             color = colors.inkPrimary,
         )
     }
@@ -103,7 +102,7 @@ internal fun PreviewPageTile(
             .background(colors.surface1)
             .border(
                 width = if (isCurrentPage) 2.dp else 0.5.dp,
-                color = if (isCurrentPage) colors.crimson else colors.hairline,
+                color = if (isCurrentPage) colors.crimsonFill else colors.hairline,
                 shape = RavenShapes.ControlShape,
             )
             .ravenSpringPress()

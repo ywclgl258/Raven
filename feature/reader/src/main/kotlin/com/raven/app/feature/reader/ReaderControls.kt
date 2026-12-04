@@ -1,17 +1,11 @@
 package com.raven.app.feature.reader
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +22,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.RavenMotion
 import kotlin.math.roundToInt
 
 @Composable
@@ -83,8 +78,8 @@ internal fun ReaderBottomControlBar(
         // Floating target page pill shown while dragging scrubber
         AnimatedVisibility(
             visible = isScrubbing,
-            enter = if (motionReduced) EnterTransition.None else fadeIn(tween(100)),
-            exit = if (motionReduced) ExitTransition.None else fadeOut(tween(120)),
+            enter = RavenMotion.overlayFadeEnter(motionReduced),
+            exit = RavenMotion.overlayFadeExit(motionReduced),
         ) {
             ReaderScrubPreviewCard(
                 preview = scrubPreview,

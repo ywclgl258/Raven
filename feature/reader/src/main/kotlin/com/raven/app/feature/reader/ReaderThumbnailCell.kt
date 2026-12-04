@@ -30,15 +30,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenSafeCoverBox
+import com.raven.app.core.designsystem.component.RavenSafeCoverVisualMode
+import com.raven.app.core.designsystem.component.resolveSafeCoverVisualMode
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenTabularSmallStrongTextStyle
+import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteId
@@ -51,12 +53,12 @@ internal fun BoxScope.ReaderThumbBadges(pageNumber: Int, isCurrent: Boolean, isB
             .align(Alignment.BottomEnd)
             .padding(5.dp)
             .clip(RavenShapes.BadgeShape)
-            .background(if (isCurrent) colors.crimson else colors.badgeBackdrop)
+            .background(if (isCurrent) colors.crimsonFill else colors.badgeBackdrop)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
         Text(
             text = pageNumber.toString(),
-            style = RavenTabularTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+            style = RavenTabularSmallStrongTextStyle,
             color = colors.inkPrimary,
         )
     }
@@ -120,23 +122,22 @@ internal fun ReaderThumbnailCell(
     onClick: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val remoteThumbUrl = pageMeta?.thumbUrl?.takeIf(String::isNotBlank)
-        ?: pageMeta?.imageUrl?.takeIf { it.isNotBlank() && (!offlineOnly || siteId.isLocal) }
-        ?: ""
+    val remoteThumbUrl = if (offlineOnly) "" else {
+        pageMeta?.thumbUrl?.takeIf(String::isNotBlank) ?: pageMeta?.imageUrl.orEmpty()
+    }
 
-    var localThumb by remember(pageNumber, loadedBitmap, remoteThumbUrl) {
+    var localThumb by remember(siteId, pageNumber, loadedBitmap, remoteThumbUrl, offlineOnly) {
         mutableStateOf<Bitmap?>(loadedBitmap)
     }
 
-    LaunchedEffect(pageNumber, remoteThumbUrl, loadedBitmap) {
+    LaunchedEffect(siteId, pageNumber, remoteThumbUrl, loadedBitmap, offlineOnly) {
         if (loadedBitmap != null) {
             localThumb = loadedBitmap
-        } else if (remoteThumbUrl.isBlank() || offlineOnly) {
+        } else if (remoteThumbUrl.isBlank()) {
             localThumb = onLoadThumbnailBitmap(pageNumber, 320)
         }
     }
 
-    val safeCoverMode = LocalSafeCoverMode.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -153,14 +154,8 @@ internal fun ReaderThumbnailCell(
     ) {
         val activeBitmap = localThumb
         when {
-            activeBitmap != null && !safeCoverMode -> {
-                val imageBitmap = remember(activeBitmap) { activeBitmap.asImageBitmap() }
-                Image(
-                    bitmap = imageBitmap,
-                    contentDescription = "第 $pageNumber 页",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            activeBitmap != null -> {
+                ReaderPreviewBitmap(activeBitmap, contentDescription = "第 $pageNumber 页")
             }
             remoteThumbUrl.isNotBlank() -> {
                 RavenImage(
@@ -174,6 +169,23 @@ internal fun ReaderThumbnailCell(
             else -> {
                 ReaderThumbnailPlaceholder(pageNumber)
             }
+        }
+        ReaderThumbBadges(pageNumber, isCurrent, isBookmarked)
+    }
+}
+
+/** Both the overview and the scrubber use the same local source and Boss Key treatment. */
+@Composable
+internal fun ReaderPreviewBitmap(bitmap: Bitmap, contentDescription: String?) {
+    val mode = resolveSafeCoverVisualMode(LocalSafeCoverMode.current, allowPrivacyBlur = true)
+    RavenSafeCoverBox(Modifier.fillMaxSize()) {
+        if (mode != RavenSafeCoverVisualMode.OBSIDIAN_MASK) {
+            Image(
+                bitmap = remember(bitmap) { bitmap.asImageBitmap() },
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }
