@@ -158,4 +158,60 @@ class RavenShellIntegrationTest {
         assertFalse(missingSettings.runWebDavSync)
         assertTrue(missingSettings.runLocalCleanup)
     }
+
+    @Test
+    fun immersiveReaderHidesIncognitoStripAndAudioMiniBarWithoutAffectingRegularRoutes() {
+        assertFalse(shouldShowIncognitoStrip(isIncognito = true, immersive = true))
+        assertTrue(shouldShowIncognitoStrip(isIncognito = true, immersive = false))
+        assertFalse(shouldShowIncognitoStrip(isIncognito = false, immersive = false))
+
+        assertFalse(shouldShowAudioMiniBar(immersive = true, isAudioWork = false))
+        assertFalse(shouldShowAudioMiniBar(immersive = false, isAudioWork = true))
+        assertTrue(shouldShowAudioMiniBar(immersive = false, isAudioWork = false))
+    }
+
+    @Test
+    fun topDestinationSelectionPlansReselectPopToRootAndTabSwitchAccurately() {
+        assertEquals(
+            TopDestinationAction.RESELECT_ROOT,
+            planTopDestinationSelection(
+                target = RavenTopDestination.LIBRARY,
+                activeTopDestination = RavenTopDestination.LIBRARY,
+                owningTopDestination = RavenTopDestination.LIBRARY,
+            ),
+        )
+        assertEquals(
+            TopDestinationAction.POP_TO_ROOT,
+            planTopDestinationSelection(
+                target = RavenTopDestination.EXPLORE,
+                activeTopDestination = null,
+                owningTopDestination = RavenTopDestination.EXPLORE,
+            ),
+        )
+        assertEquals(
+            TopDestinationAction.SWITCH_TAB,
+            planTopDestinationSelection(
+                target = RavenTopDestination.HOME,
+                activeTopDestination = null,
+                owningTopDestination = RavenTopDestination.EXPLORE,
+            ),
+        )
+        assertEquals(
+            TopDestinationAction.SWITCH_TAB,
+            planTopDestinationSelection(
+                target = RavenTopDestination.SEARCH,
+                activeTopDestination = RavenTopDestination.HOME,
+                owningTopDestination = RavenTopDestination.HOME,
+            ),
+        )
+    }
+
+    @Test
+    fun librarySubpageTitlesMatchNonTopLevelDestinations() {
+        assertEquals("离线下载", librarySubpageTitleForInitialTab("downloads"))
+        assertEquals("全部收藏", librarySubpageTitleForInitialTab("favorites"))
+        assertEquals("本地导入", librarySubpageTitleForInitialTab("local"))
+        assertEquals("单图收藏", librarySubpageTitleForInitialTab("images"))
+        assertEquals("收藏与片单", librarySubpageTitleForInitialTab(null))
+    }
 }

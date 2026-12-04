@@ -1,5 +1,6 @@
 package com.raven.app
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -16,7 +17,9 @@ import com.raven.app.feature.browse.SiteFeedScreen
 import com.raven.app.feature.browse.SiteFunctionsScreen
 import com.raven.app.feature.library.LibraryHubScreen
 import com.raven.app.feature.library.LibraryNavigator
+import com.raven.app.feature.library.LocalLibraryReselectEvents
 import com.raven.app.feature.library.ProfileScreen
+import kotlinx.coroutines.flow.SharedFlow
 
 internal fun NavGraphBuilder.browseDestinations(
     navController: NavHostController,
@@ -25,6 +28,7 @@ internal fun NavGraphBuilder.browseDestinations(
     onToggleSafeCoverMode: State<(() -> Unit)?>,
     browseNavigator: BrowseNavigator,
     libraryNavigator: LibraryNavigator,
+    libraryReselectEvents: SharedFlow<Unit>? = null,
 ) {
     composable<RavenRoute.Home> {
         HomeScreen(
@@ -51,11 +55,18 @@ internal fun NavGraphBuilder.browseDestinations(
         )
     }
     privateDestination<RavenRoute.Library>(navController, visibilityState) { route ->
-        LibraryHubScreen(
-            navigator = libraryNavigator,
-            initialTab = route.initialTab,
-            siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
-        )
+        val isTopLevel = isPureTopLevelLibrary(route)
+        CompositionLocalProvider(LocalLibraryReselectEvents provides libraryReselectEvents.takeIf { isTopLevel }) {
+            LibraryHubScreen(
+                navigator = libraryNavigator,
+                modifier = rememberBrowseViewport(navController),
+                initialTab = route.initialTab,
+                siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
+                showBackButton = !isTopLevel,
+                onBack = if (isTopLevel) null else libraryNavigator::navigateBack,
+                title = if (isTopLevel) null else librarySubpageTitleForInitialTab(route.initialTab),
+            )
+        }
     }
     composable<RavenRoute.Profile> {
         ProfileScreen(navigator = libraryNavigator)

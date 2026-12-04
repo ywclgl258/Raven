@@ -4,14 +4,18 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.designsystem.component.RavenAdaptiveScaffold
+import com.raven.app.core.designsystem.component.RavenTopDestination
+import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.sitespi.SiteRegistry
 
@@ -40,7 +44,15 @@ fun RavenAppShell(
     val visibilityState = remember(privateLibrary) { privateLibrary.observe() }
         .collectAsState(initial = privateLibrary.snapshot())
     val visibility by visibilityState
-    val selectTopDestination = rememberSelectTopDestination(navController)
+    val lastTopDestinationState = rememberSaveable(saver = enumStateSaver(RavenTopDestination.entries)) {
+        mutableStateOf(RavenTopDestination.HOME)
+    }
+    val reselectBus = remember { TopDestinationReselectBus() }
+    val selectTopDestination = rememberSelectTopDestination(
+        navController = navController,
+        owningTopDestination = { lastTopDestinationState.value },
+        reselectBus = reselectBus,
+    )
     val openSearchRoute = rememberOpenSearchRoute(navController, selectTopDestination)
     val navigateReaderRoute = rememberNavigateReaderRoute(navController)
     PendingNavigationEffects(
@@ -71,11 +83,13 @@ fun RavenAppShell(
         isIncognito = isIncognito,
         onExitIncognito = onExitIncognito,
         hostSnackbarState = hostSnackbarState,
+        lastTopDestinationState = lastTopDestinationState,
         modifier = modifier,
     ) { routeKey ->
         RavenRouteHost(navController, routeKey) {
             browseDestinations(
-                navController, visibilityState, latestSafeCoverMode, latestToggleSafeCoverMode, browseNavigator, libraryNavigator,
+                navController, visibilityState, latestSafeCoverMode, latestToggleSafeCoverMode,
+                browseNavigator, libraryNavigator, reselectBus.eventsFor(RavenTopDestination.LIBRARY),
             )
             mediaDestinations(navController, visibilityState, hostActions, openSearchRoute, browseNavigator, libraryNavigator, readerNavigator)
             libraryDestinations(navController, visibilityState, libraryNavigator)
