@@ -55,7 +55,7 @@ class CompletedDownloadPlaybackAndroidTest {
         val marker = UUID.randomUUID().toString()
         val item = DownloadItem(
             id = "iwara:$marker:720p", siteId = SiteId.IWARA, mediaId = marker,
-            url = "https://example.invalid/$marker.mp4", title = "Offline playback fixture",
+            url = "https://www.iwara.tv/video/$marker", title = "Offline playback fixture",
             coverUrl = "android.resource://android/${android.R.drawable.ic_media_play}",
             kind = DownloadKind.VIDEO, status = DownloadStatus.COMPLETED, quality = "720p",
             updatedAt = System.currentTimeMillis(),
@@ -64,11 +64,13 @@ class CompletedDownloadPlaybackAndroidTest {
         val caches = dependencies.get<DownloadCaches>()
         val preferences = dependencies.get<PreferencesRepository>()
         val controller = dependencies.get<PlayerSessionController>()
-        val autoplay = runBlocking { preferences.currentSettings().autoplayVideo }
+        val original = runBlocking { preferences.currentSettings() }
+        val monitor = instrumentation.addMonitor(PlayerActivity::class.java.name, null, false)
         try {
             cacheVideo(item.id, caches)
             runBlocking {
                 rows.upsert(item)
+                preferences.setSiteIncognito(item.siteId, true)
                 preferences.setAutoplayVideo(true)
             }
             awaitTag("nav_library").performClick()
@@ -109,12 +111,22 @@ class CompletedDownloadPlaybackAndroidTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             awaitTag("downloads_screen")
         } finally {
-            runBlocking {
-                preferences.setAutoplayVideo(autoplay)
-                dependencies.get<HistoryRepository>().removeWatchProgress(item.siteId, item.mediaId)
-                rows.delete(item.id)
+            try {
+                // The player checkpoints history on stop and on ViewModel clearance.
+                monitor.lastActivity?.let { player ->
+                    onMain { if (!player.isFinishing && !player.isDestroyed) player.finish() }
+                    await("Player teardown before restoring history policy", 15_000) { onMain { player.isDestroyed } }
+                }
+            } finally {
+                instrumentation.removeMonitor(monitor)
+                runBlocking {
+                    preferences.setSiteIncognito(item.siteId, item.siteId.value in original.incognitoSiteIds)
+                    preferences.setAutoplayVideo(original.autoplayVideo)
+                    dependencies.get<HistoryRepository>().removeWatchProgress(item.siteId, item.mediaId)
+                    rows.delete(item.id)
+                }
+                caches.removeDownload(item.id)
             }
-            caches.removeDownload(item.id)
         }
     }
 
