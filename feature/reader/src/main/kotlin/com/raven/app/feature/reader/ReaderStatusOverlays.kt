@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +27,7 @@ import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
+import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -170,11 +170,11 @@ internal fun BoxScope.ReaderSnackbar(uiState: ReaderUiState, snackbarHostState: 
         uiState.isSerialComic -> 208.dp
         else -> 136.dp
     }
-    SnackbarHost(
-        hostState = snackbarHostState,
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .navigationBarsPadding()
-            .padding(bottom = snackbarBottomPadding),
-    )
+        RavenSnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding(),
+            bottomClearance = snackbarBottomPadding,
+        )
 }

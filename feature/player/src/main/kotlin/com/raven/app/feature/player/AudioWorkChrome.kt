@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -34,25 +32,17 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.designsystem.component.RavenSnackbarHost
 
 @Composable
 internal fun BoxScope.AudioSnackbar(snackbarHostState: SnackbarHostState) {
-    val colors = LocalRavenColors.current
-    SnackbarHost(
+    RavenSnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) { data ->
-        Snackbar(
-            snackbarData = data,
-            shape = RavenShapes.CardShape,
-            containerColor = colors.surface2,
-            contentColor = colors.inkPrimary,
-            actionColor = colors.crimson,
-        )
-    }
+            .navigationBarsPadding(),
+        bottomClearance = 12.dp,
+    )
 }
 
 @Composable

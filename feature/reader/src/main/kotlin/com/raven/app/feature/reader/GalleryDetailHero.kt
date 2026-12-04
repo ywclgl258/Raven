@@ -76,22 +76,7 @@ internal fun GalleryHeroHeader(
             GalleryReadActions(uiState, detail, onOpenReader, onOpenResumeTarget)
         }
 
-        if (detail.authors.size > 1) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                detail.authors.drop(1).forEach { author ->
-                    RavenFilterChip(
-                        label = author.name,
-                        selected = false,
-                        leadingIcon = RavenIcons.Outlined.Person,
-                        onClick = { onOpenAuthor(author) },
-                        onLongClick = { onLongPressAuthor(author) },
-                    )
-                }
-            }
-        }
+        GallerySecondaryAuthorsRow(detail.authors, onOpenAuthor, onLongPressAuthor)
 
         GalleryLibraryActions(
             uiState, detail, onToggleWatchLater, onToggleFavorite, onToggleLike,
@@ -100,4 +85,29 @@ internal fun GalleryHeroHeader(
         )
 
 }
+}
+
+/** 次要作者列表：主作者之外的其余作者以筛选胶囊横排展示。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GallerySecondaryAuthorsRow(
+    authors: List<AuthorRef>,
+    onOpenAuthor: (AuthorRef) -> Unit,
+    onLongPressAuthor: (AuthorRef) -> Unit,
+) {
+    if (authors.size <= 1) return
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        authors.drop(1).forEach { author ->
+            RavenFilterChip(
+                label = author.name,
+                selected = false,
+                leadingIcon = RavenIcons.Outlined.Person,
+                onClick = { onOpenAuthor(author) },
+                onLongClick = { onLongPressAuthor(author) },
+            )
+        }
+    }
 }
