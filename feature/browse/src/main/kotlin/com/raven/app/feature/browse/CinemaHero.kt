@@ -1,26 +1,37 @@
 package com.raven.app.feature.browse
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenHeroBanner
 import com.raven.app.core.designsystem.component.rememberRavenCoverTint
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteId
+
+@Composable
+internal fun cinemaHeroHeight(): Dp {
+    val height = rememberRavenWindowSize().heightDp
+    val minHeight = (240f + (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f) * 90f).dp
+    return if (height in 1..600) (height * 0.65f).dp.coerceIn(minOf(minHeight, 430.dp), 430.dp) else 430.dp
+}
 
 @Composable
 internal fun cinemaHeroAmbientTint(
@@ -32,21 +43,20 @@ internal fun cinemaHeroAmbientTint(
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val activeHero = uiState.heroItems.getOrNull(activeHeroIndex.intValue) ?: uiState.heroItems.firstOrNull()
-    val sampledAmbientColor = rememberRavenCoverTint(
-        coverUrl = activeHero?.coverUrl.orEmpty(),
-        siteId = activeSite.id,
-        enabled = !motionReduced && !safeCoverMode,
-    ) ?: colors.crimson
-    val heroAmbientTint by animateColorAsState(
-        targetValue = sampledAmbientColor,
-        animationSpec = if (motionReduced) {
-            snap()
-        } else {
-            tween(durationMillis = RavenMotion.CONTENT_REVEAL_MS)
-        },
-        label = "heroAmbientTint",
-    )
-    return heroAmbientTint
+    if (motionReduced || safeCoverMode || LocalReduceTransparency.current || activeHero?.coverUrl.isNullOrBlank()) return colors.canvas
+    return rememberCinemaAmbientTint(activeSite.id, rememberRavenCoverTint(activeHero.coverUrl, activeSite.id), colors.canvas)
+}
+
+/** Retain the last sample within this site while the next cover is loading. */
+@Composable
+internal fun rememberCinemaAmbientTint(siteId: SiteId, sample: Color?, fallback: Color): Color {
+    val tint = remember(siteId, fallback) { Animatable(fallback) }
+    LaunchedEffect(tint, sample) {
+        if (sample != null) {
+            tint.animateTo(sample, tween(RavenMotion.CONTENT_REVEAL_MS, easing = RavenMotion.HarmonyStandardEasing))
+        }
+    }
+    return tint.value
 }
 
 internal fun LazyListScope.cinemaHero(

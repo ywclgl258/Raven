@@ -41,6 +41,7 @@ internal fun NavGraphBuilder.browseDestinations(
     composable<RavenRoute.Explore> {
         ExploreScreen(
             navigator = browseNavigator,
+            modifier = rememberBrowseViewport(navController),
             safeCoverMode = safeCoverMode.value,
             onToggleSafeCoverMode = onToggleSafeCoverMode.value,
         )

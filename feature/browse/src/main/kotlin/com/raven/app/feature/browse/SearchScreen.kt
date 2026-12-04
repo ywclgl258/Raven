@@ -32,6 +32,7 @@ fun SearchScreen(
     ),
     safeCoverMode: Boolean = LocalSafeCoverMode.current,
     onToggleSafeCoverMode: (() -> Unit)? = null,
+    onNavigateBack: (() -> Unit)? = null,
 ) {
     val uiState = viewModel.uiState.collectAsStateWithLifecycle().value
     val historySiteId = uiState.mode.historySiteId(uiState.activeSite?.id)
@@ -95,6 +96,7 @@ fun SearchScreen(
         safeCoverMode = safeCoverMode,
         onToggleSafeCoverMode = onToggleSafeCoverMode,
         modifier = modifier,
+        onNavigateBack = onNavigateBack,
     )
 }
 
@@ -151,6 +153,7 @@ fun SearchScreenContent(
     onSkipAllTutorials: () -> Unit = {},
     safeCoverMode: Boolean = LocalSafeCoverMode.current,
     onToggleSafeCoverMode: (() -> Unit)? = null,
+    onNavigateBack: (() -> Unit)? = null,
 ) {
     val queryActions = SearchQueryActions(
         onSetMode, onQueryChange, onClearQuery, onSubmitSearch, onApplySuggestion,
@@ -169,13 +172,12 @@ fun SearchScreenContent(
     val pagination = SearchPaginationActions(onRetryCrossSite, onLoadMoreCrossSite, onLoadMoreSingleSite)
     val media = BrowseCardActions(
         onToggleWatchLater, favoriteKeys, downloadStates, onToggleFavorite, onDownloadMedia,
-        shelves, selectedShelfIds, onInspectShelfTarget, onToggleShelfMembership,
-        onCreateShelfAndAdd,
+        shelves, selectedShelfIds, onInspectShelfTarget, onToggleShelfMembership, onCreateShelfAndAdd,
     )
     SearchDestination(
         queryActions, sites, saved, pagination, media, uiState, pluginResolver, navigator,
         onResolveLinkText, onOpenResolvedLink, modifier, actionMessage, onDismissActionMessage,
-        onCompleteSearchTutorial, onSkipAllTutorials, safeCoverMode, onToggleSafeCoverMode,
+        onCompleteSearchTutorial, onSkipAllTutorials, safeCoverMode, onToggleSafeCoverMode, onNavigateBack,
     )
 }
 

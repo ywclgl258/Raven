@@ -1,15 +1,9 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -61,20 +55,11 @@ internal fun PinnedSiteSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PinnedSiteHeader(sites.size, reorderEnabled, pinnedExpanded, onToggle)
         val motionReduced = LocalMotionReduced.current
+        val (enter, exit) = browseSectionTransitions(motionReduced)
         AnimatedVisibility(
             visible = pinnedExpanded,
-            enter = if (motionReduced) {
-                EnterTransition.None
-            } else {
-                expandVertically(tween(200, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                    fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing))
-            },
-            exit = if (motionReduced) {
-                ExitTransition.None
-            } else {
-                shrinkVertically(tween(170, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                    fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing))
-            },
+            enter = enter,
+            exit = exit,
         ) {
             if (sites.isEmpty()) {
                 Text(

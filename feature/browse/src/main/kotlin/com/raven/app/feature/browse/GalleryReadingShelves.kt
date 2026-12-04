@@ -46,10 +46,7 @@ internal fun LazyStaggeredGridScope.continueReadingShelf(
 ) {
     val additionalReading = if (uiState.resumeReading != null) uiState.continueReading.drop(1) else emptyList()
     if (additionalReading.isNotEmpty()) {
-        item(
-            key = "gallery_continue_reading_shelf",
-            span = StaggeredGridItemSpan.FullLine,
-        ) {
+        galleryShelf(key = "gallery_continue_reading_shelf", contentType = "section") {
             RavenHorizontalShelf(
                 title = "继续阅读",
                 subtitle = "更多未读完的作品",

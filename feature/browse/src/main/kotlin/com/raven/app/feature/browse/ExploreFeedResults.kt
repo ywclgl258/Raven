@@ -64,7 +64,6 @@ internal fun ExploreGalleryResults(
 
 @Composable
 internal fun ExploreFeedStage(
-    filters: ExploreFilterActions,
     feed: ExploreFeedActions,
     uiState: ExploreUiState,
     navigator: BrowseNavigator,
@@ -93,10 +92,10 @@ internal fun ExploreFeedStage(
                 }
             }
             "error" -> {
-                ExploreFeedError(filters, feed, uiState, navigator, activeSite, chrome)
+                ExploreFeedError(feed, uiState, navigator, activeSite, chrome)
             }
             "empty" -> {
-                ExploreEmptyFeed(filters, feed, uiState, chrome)
+                ExploreEmptyFeed(feed, uiState, chrome)
             }
             "video" -> {
                 if (activeSite == null) return@RavenContentCrossfade
@@ -122,7 +121,6 @@ internal fun ExploreUiState.feedStage(): String = when {
 
 @Composable
 internal fun ExploreFeedError(
-    filters: ExploreFilterActions,
     feed: ExploreFeedActions,
     uiState: ExploreUiState,
     navigator: BrowseNavigator,
@@ -136,23 +134,16 @@ internal fun ExploreFeedError(
         RavenErrorState(
             message = uiState.errorMessage ?: "加载失败",
             onRetry = feed.onRefresh,
-            secondaryActionLabel = when {
-                canVerifyChallenge -> "打开安全验证"
-                uiState.hasActiveFilter -> "重置筛选"
-                else -> null
-            },
-            onSecondaryActionClick = when {
-                canVerifyChallenge -> { { navigator.openSiteChallenge(activeSite.id) } }
-                uiState.hasActiveFilter -> filters.onClearFilters
-                else -> null
-            },
+            secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else null,
+            onSecondaryActionClick = if (canVerifyChallenge) {
+                { navigator.openSiteChallenge(activeSite.id) }
+            } else null,
         )
     }
 }
 
 @Composable
 internal fun ExploreEmptyFeed(
-    filters: ExploreFilterActions,
     feed: ExploreFeedActions,
     uiState: ExploreUiState,
     chrome: ExploreFeedChromeState,
@@ -165,21 +156,14 @@ internal fun ExploreEmptyFeed(
                 onLoadNextPage = feed.onLoadNextPage,
             )
         } else {
-            val action = when {
-                uiState.hasMore -> feed.onLoadNextPage
-                uiState.hasActiveFilter -> filters.onClearFilters
-                else -> feed.onRefresh
-            }
-            val actionLabel = when {
-                uiState.hasMore -> if (uiState.isLoadingMore) "加载中…" else "加载下一页"
-                uiState.hasActiveFilter -> "重置筛选"
-                else -> "重新加载"
-            }
+            val actionLabel = if (uiState.hasMore) {
+                if (uiState.isLoadingMore) "加载中…" else "加载下一页"
+            } else if (!uiState.hasActiveFilter) "重新加载" else null
             RavenEmptyState(
                 title = "暂无匹配内容",
                 message = uiState.paginationErrorMessage ?: "可尝试切换分类、排序或清除当前筛选条件。",
                 actionLabel = actionLabel,
-                onActionClick = action,
+                onActionClick = if (uiState.hasMore) feed.onLoadNextPage else feed.onRefresh,
             )
         }
     }

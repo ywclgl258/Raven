@@ -2,7 +2,6 @@ package com.raven.app.feature.browse
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,10 +11,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -63,40 +62,31 @@ internal fun ExploreDestination(
     BackHandler(enabled = showResults, onBack = discovery.onCloseResults)
     ObserveForYouPane(explorePane == ExplorePane.FOR_YOU, forYou.onRecommendationPaneVisibility)
 
-    val results: @Composable () -> Unit = {
-        ExploreDiscoveryFeed(
-            filters, feed, uiState, navigator, actionMessage, onDismissActionMessage,
-            safeCoverMode, onToggleSafeCoverMode, overlays, activeSite, uiState.exploreFilterLabels(),
-        )
-    }
-
-    RavenListDetailLayout(
-        modifier = modifier,
-        listPane = {
-            ExploreSiteList(sites, uiState)
-        },
-    ) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(modifier.fillMaxSize().statusBarsPadding()) {
+        if (!showResults) {
             RavenSegmentedTabs(
-                items = ExplorePane.entries,
-                selectedItem = explorePane,
-                labelProvider = ExplorePane::label,
+                items = ExplorePane.entries, selectedItem = explorePane, labelProvider = ExplorePane::label,
                 onItemSelected = { explorePane = it },
-                modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .testTag("explore_pane_tabs"),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("explore_pane_tabs"),
             )
-            Box(modifier = Modifier.weight(1f)) {
-                when (explorePane) {
-                    ExplorePane.DISCOVERY -> ExploreDiscoveryPane(
-                        uiState, discovery, filters, overlays, navigator, safeCoverMode, onToggleSafeCoverMode, results,
-                    )
-                    ExplorePane.FOR_YOU -> ExploreRecommendationSection(
-                        uiState = recommendations,
-                        onOpenMedia = forYou.onOpenRecommendation,
-                        onRefresh = forYou.onRefreshRecommendations,
-                        onAdjustTag = forYou.onAdjustRecommendationTag,
-                        modifier = Modifier.fillMaxSize(),
+        }
+        if (explorePane == ExplorePane.FOR_YOU) {
+            ExploreRecommendationSection(
+                recommendations, forYou.onOpenRecommendation, forYou.onRefreshRecommendations, forYou.onAdjustRecommendationTag,
+            )
+        } else {
+            RavenListDetailLayout(listPane = {
+                Column {
+                    ExploreKindSelector(uiState, discovery)
+                    ExploreSiteList(sites, uiState)
+                }
+            }) { expanded ->
+                ExploreDiscoveryPane(
+                    uiState, discovery, filters, overlays, navigator, safeCoverMode, onToggleSafeCoverMode, expanded,
+                ) {
+                    ExploreDiscoveryFeed(
+                        filters, feed, uiState, navigator, actionMessage, onDismissActionMessage,
+                        overlays, activeSite, uiState.exploreFilterLabels(),
                     )
                 }
             }
@@ -104,7 +94,7 @@ internal fun ExploreDestination(
     }
 
     ExploreSiteSwitcher(
-        sites, uiState, safeCoverMode, onToggleSafeCoverMode, overlays, activeSite,
+        sites, uiState, safeCoverMode, onToggleSafeCoverMode, overlays, activeSite, discovery,
     )
 
     ExploreFilterSheetHost(filters, uiState, navigator, overlays, activeSite)
@@ -144,12 +134,11 @@ internal fun ExploreSiteList(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
             .testTag("explore_site_list"),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        item(key = "sites_title") { RavenSectionHeader(title = "探索站点") }
+        item(key = "sites_title") { RavenSectionHeader(title = "${kind.displayLabel()}站点") }
         items(orderedSites, key = { it.id.value }) { site ->
             RavenListDetailItem(
                 label = site.displayName,

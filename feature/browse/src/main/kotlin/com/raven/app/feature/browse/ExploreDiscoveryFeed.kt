@@ -9,19 +9,17 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.ExploreFilterState
-import com.raven.app.core.designsystem.component.computeScrollChromeFraction
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.model.ComicLanguage
@@ -37,8 +35,6 @@ internal fun ExploreDiscoveryFeed(
     navigator: BrowseNavigator,
     actionMessage: BrowseActionMessage?,
     onDismissActionMessage: (Long) -> Unit,
-    safeCoverMode: Boolean,
-    onToggleSafeCoverMode: (() -> Unit)?,
     overlays: ExploreOverlays,
     activeSite: SiteDescriptor?,
     filterLabels: ExploreFilterLabels,
@@ -53,38 +49,31 @@ internal fun ExploreDiscoveryFeed(
     val filterListState = key(activeSite?.id) { rememberLazyListState() }
     val summaryListState = key(activeSite?.id) { rememberLazyListState() }
 
-    val topBarScrollFractionState = rememberExploreScrollFraction(exploreStage, videoGridState, galleryGridState)
-    val topBarScrollFractionProvider: () -> Float = remember(topBarScrollFractionState) {
-        { topBarScrollFractionState.value }
-    }
-
     val filterBarVisible = rememberExploreFilterBarVisible(uiState, activeSite, exploreStage, videoGridState, galleryGridState)
 
     val hasActiveSummary = uiState.activeFilterSummary.isNotEmpty()
-    val measuredTopBarHeightPx = remember(density) { mutableIntStateOf(0) }
-    val measuredFilterRowHeightPx = remember(activeSite != null, density) { mutableIntStateOf(0) }
-    val measuredSummaryRowHeightPx = remember(density) { mutableIntStateOf(0) }
+    // The grid must restore with the same insets even when the collapsed filters are not measured.
+    val measuredFilterRowHeightPx = rememberSaveable(density.density, density.fontScale) { mutableIntStateOf(0) }
+    val measuredSummaryRowHeightPx = rememberSaveable(density.density, density.fontScale) { mutableIntStateOf(0) }
     fun measuredHeight(px: Int, fallback: Dp) = if (px > 0) with(density) { px.toDp() } else fallback
-    val topBarHeightDp = measuredHeight(measuredTopBarHeightPx.intValue, 60.dp)
-    val filterRowHeightDp = measuredHeight(measuredFilterRowHeightPx.intValue, 44.dp)
-    val summaryRowHeightDp = measuredHeight(measuredSummaryRowHeightPx.intValue, 40.dp)
+    val filterRowHeightDp = measuredHeight(measuredFilterRowHeightPx.intValue, 52.dp)
+    val summaryRowHeightDp = measuredHeight(measuredSummaryRowHeightPx.intValue, 56.dp)
     val filterBarReservedHeightDp = if (activeSite == null) {
         0.dp
     } else {
         filterRowHeightDp + (if (hasActiveSummary) summaryRowHeightDp else 0.dp) + 1.dp
     }
-    val topChromeReservedHeightDp = topBarHeightDp + filterBarReservedHeightDp
 
     val scroll = ExploreFeedScroll(
         scrollResetKey, videoGridState, galleryGridState, filterListState, summaryListState,
     )
     val chrome = ExploreFeedChromeState(
-        topBarScrollFractionProvider, filterBarVisible, measuredTopBarHeightPx,
-        measuredFilterRowHeightPx, measuredSummaryRowHeightPx, topChromeReservedHeightDp,
+        filterBarVisible,
+        measuredFilterRowHeightPx, measuredSummaryRowHeightPx, filterBarReservedHeightDp,
     )
     ExploreFeedLayout(
         filters, feed, uiState, navigator, actionMessage, onDismissActionMessage,
-        safeCoverMode, onToggleSafeCoverMode, overlays, activeSite, exploreStage,
+        overlays, activeSite, exploreStage,
         motionReduced, reduceTransparency, hasActiveSummary, scroll, chrome, filterLabels,
     )
 }
@@ -97,7 +86,7 @@ internal fun rememberExploreFilterBarVisible(
     videoGridState: LazyGridState,
     galleryGridState: LazyStaggeredGridState,
 ): Boolean {
-    var filterBarVisible by remember(activeSite?.id, uiState.filter) { mutableStateOf(true) }
+    var filterBarVisible by rememberSaveable(activeSite?.id, uiState.filter) { mutableStateOf(true) }
     LaunchedEffect(exploreStage, videoGridState, galleryGridState, activeSite?.id, uiState.filter) {
         if (exploreStage != "video" && exploreStage != "gallery") {
             filterBarVisible = true
@@ -131,38 +120,6 @@ internal fun rememberExploreFilterBarVisible(
     return filterBarVisible
 }
 
-@Composable
-internal fun rememberExploreScrollFraction(
-    exploreStage: String,
-    videoGridState: LazyGridState,
-    galleryGridState: LazyStaggeredGridState,
-): androidx.compose.runtime.State<Float> {
-    val density = LocalDensity.current
-    val scrollThresholdPx = with(density) { 56.dp.toPx() }
-    return remember(
-        videoGridState,
-        galleryGridState,
-        exploreStage,
-        scrollThresholdPx,
-    ) {
-        derivedStateOf {
-            when (exploreStage) {
-                "video" -> computeScrollChromeFraction(
-                    firstVisibleItemIndex = videoGridState.firstVisibleItemIndex,
-                    firstVisibleItemScrollOffset = videoGridState.firstVisibleItemScrollOffset,
-                    thresholdPx = scrollThresholdPx,
-                )
-                "gallery" -> computeScrollChromeFraction(
-                    firstVisibleItemIndex = galleryGridState.firstVisibleItemIndex,
-                    firstVisibleItemScrollOffset = galleryGridState.firstVisibleItemScrollOffset,
-                    thresholdPx = scrollThresholdPx,
-                )
-                else -> 0f
-            }
-        }
-    }
-}
-
 internal class ExploreFeedScroll(
     val scrollResetKey: Pair<SiteId?, ExploreFilterState>,
     val videoGridState: LazyGridState,
@@ -172,9 +129,8 @@ internal class ExploreFeedScroll(
 )
 
 internal class ExploreFeedChromeState(
-    val topBarScrollFraction: () -> Float,
     val filterBarVisible: Boolean,
-    val measuredTopBarHeightPx: MutableIntState,
+    // The grid must restore with the same insets even when the collapsed filters are not measured.
     val measuredFilterRowHeightPx: MutableIntState,
     val measuredSummaryRowHeightPx: MutableIntState,
     val topChromeReservedHeightDp: Dp,

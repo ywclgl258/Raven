@@ -42,7 +42,7 @@ internal class SearchHistoryActions(
         }
         sites.overrideSite(siteId)
         scope.launch {
-            preferences.selectActiveSiteAndRecordOpen(siteId)
+            preferences.recordSiteOpen(siteId)
             session.submit(overrideMode = targetMode, overrideSingleSiteId = siteId)
         }
     }
@@ -121,7 +121,6 @@ internal class SearchHistoryActions(
         scope.launch {
             if (targetMode == SearchMode.SINGLE_SITE && validSites.size == 1) {
                 sites.overrideSite(validSites.first())
-                preferences.setActiveSiteId(validSites.first())
             } else if (targetMode == SearchMode.CROSS_SITE) {
                 sites.restoreCrossSearchSites(validSites)
             }

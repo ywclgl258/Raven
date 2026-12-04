@@ -9,7 +9,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -28,7 +27,6 @@ internal fun SiteFeedTopBar(
     uiState: SiteFeedUiState,
     navigator: BrowseNavigator,
     onToggleSubscribe: () -> Unit,
-    showSortSheet: MutableState<Boolean>,
 ) {
     val colors = LocalRavenColors.current
     RavenTopBar(
@@ -63,20 +61,6 @@ internal fun SiteFeedTopBar(
                         },
                         contentDescription = null,
                         tint = if (uiState.isSubscribed) colors.crimson else colors.inkPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-            if (uiState.availableSorts.size > 1) {
-                RavenIconButton(
-                    onClick = { showSortSheet.value = true },
-                    modifier = Modifier.testTag("site_feed_sort_button"),
-                    contentDescription = "排序",
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.Sort,
-                        contentDescription = null,
-                        tint = if (uiState.selectedSort != FeedSort.DEFAULT) colors.crimson else colors.inkPrimary,
                         modifier = Modifier.size(22.dp),
                     )
                 }

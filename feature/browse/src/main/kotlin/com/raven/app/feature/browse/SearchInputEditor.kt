@@ -45,7 +45,7 @@ internal class SearchInputEditor(
         input.update {
             it.copy(scope = SearchScope.ALL, mediaKind = null, sort = FeedSort.DEFAULT, languageOverride = null, advancedFilters = AdvancedSearchFilters())
         }
-        scope.launch { preferences.selectActiveSiteAndRecordOpen(siteId) }
+        scope.launch { preferences.recordSiteOpen(siteId) }
     }
 
     fun updateQuery(newQuery: String) {

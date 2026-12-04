@@ -35,8 +35,8 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.MediaKind
-import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteDescriptor
 
 /** 影院式视频首页：全出血 Hero 轮播、继续观看、Top 10 与横向片单货架。从 `HomeScreen.kt` 拆出，包名与 `testTag` 契约不变。 */
 
@@ -163,7 +163,6 @@ internal fun HomeTopBarActions(
             onToggle = onToggleSafeCoverMode,
         )
     }
-    AllSiteChannelsButton(site.id, navigator)
     RavenIconButton(
         onClick = onQuickPreferences,
         modifier = Modifier.testTag("home_site_functions_button"),

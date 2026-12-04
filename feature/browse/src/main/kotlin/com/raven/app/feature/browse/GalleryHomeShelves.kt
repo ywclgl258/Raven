@@ -1,12 +1,16 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
-import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.model.FeedSection
@@ -21,7 +25,7 @@ internal fun LazyStaggeredGridScope.gallerySectionShelves(
 ) {
     sections.forEach { section ->
         val route = section.seeAllRequest?.toSiteFeedRoute(title = section.title)
-        item(key = "gallery_section_${section.id}", contentType = "section", span = StaggeredGridItemSpan.FullLine) {
+        galleryShelf(key = "gallery_section_${section.id}", contentType = "section") {
             RavenHorizontalShelf(
                 title = section.title,
                 subtitle = section.subtitle.ifBlank { null },
@@ -44,3 +48,16 @@ internal fun LazyStaggeredGridScope.gallerySectionShelves(
 
 internal fun HomeUiState.galleryProgress(item: MediaItem): Float? =
     if (item.kind.isAudio) watchProgressMap[item.id] else readingProgressMap[item.id]
+
+internal val GalleryGridInset = 12.dp
+
+/** A full-line shelf owns its 16 dp content padding. Let its scroll viewport reach both screen edges. */
+internal fun LazyStaggeredGridScope.galleryShelf(key: String, contentType: String, content: @Composable () -> Unit) {
+    item(key = key, contentType = contentType, span = StaggeredGridItemSpan.FullLine) {
+        Box(Modifier.layout { measurable, constraints ->
+            val inset = GalleryGridInset.roundToPx()
+            val shelf = measurable.measure(constraints.offset(horizontal = 2 * inset))
+            layout(constraints.maxWidth, shelf.height) { shelf.placeRelative(-inset, 0) }
+        }) { content() }
+    }
+}

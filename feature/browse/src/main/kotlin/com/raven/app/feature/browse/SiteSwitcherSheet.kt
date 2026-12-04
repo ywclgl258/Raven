@@ -42,6 +42,8 @@ fun SiteSwitcherSheet(
     unhealthySiteIds: Set<SiteId> = emptySet(),
     safeCoverMode: Boolean = false,
     onToggleSafeCoverMode: (() -> Unit)? = null,
+    scopeDescription: String? = null,
+    scopeSelector: (@Composable () -> Unit)? = null,
 ) {
     var mode by rememberSaveable { mutableStateOf(SiteSwitcherMode.Browse) }
     RavenBottomSheet(
@@ -49,7 +51,7 @@ fun SiteSwitcherSheet(
         modifier = modifier.testTag("site_switcher_sheet"),
         title = stringResource(R.string.site_switcher_title),
         subtitle = when (mode) {
-            SiteSwitcherMode.Browse -> null
+            SiteSwitcherMode.Browse -> scopeDescription
             SiteSwitcherMode.Manage -> stringResource(R.string.site_switcher_edit_hint)
             SiteSwitcherMode.Startup -> stringResource(R.string.site_switcher_startup_hint)
         },
@@ -63,6 +65,7 @@ fun SiteSwitcherSheet(
         },
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
     ) {
+        if (mode == SiteSwitcherMode.Browse) scopeSelector?.invoke()
         SiteSwitcherDrawerContent(
             sites = sites,
             activeSiteId = activeSiteId,

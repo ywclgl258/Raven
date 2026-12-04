@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,6 +27,7 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
+import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
@@ -39,49 +39,57 @@ import com.raven.app.core.model.SiteDescriptor
 
 @Composable
 internal fun SearchModeHeader(
-    queryActions: SearchQueryActions,
-    uiState: SearchUiState,
+    mode: SearchMode,
+    onSelectMode: (SearchMode) -> Unit,
+    activeSite: SiteDescriptor?,
     safeCoverMode: Boolean,
     onToggleSafeCoverMode: (() -> Unit)?,
-    overlays: SearchOverlays,
-    activeSite: SiteDescriptor?,
+    onOpenSites: () -> Unit,
+    onOpenLink: () -> Unit,
+    onNavigateBack: (() -> Unit)?,
+    onEditControls: (() -> Unit)?,
 ) {
     val colors = LocalRavenColors.current
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (uiState.mode == SearchMode.SINGLE_SITE && activeSite != null) {
-                Box(modifier = Modifier.testTag("site_switcher_pill")) {
+    Column(Modifier.fillMaxWidth()) {
+        SearchModeTabs(
+            mode = mode,
+            onSelectMode = onSelectMode,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        RavenTopBar(
+            applyStatusBarsPadding = false,
+            showBottomHairline = false,
+            title = if (mode == SearchMode.CROSS_SITE) "跨站搜索" else "单站搜索",
+            navigationIcon = onNavigateBack?.let { { SearchBackButton(it) } },
+            titleContent = activeSite?.takeIf { mode == SearchMode.SINGLE_SITE }?.let { site ->
+                {
                     RavenSiteSwitcherPill(
-                        site = activeSite,
-                        onClick = { overlays.open(SearchOverlay.Sites) },
+                        site = site, onClick = onOpenSites,
+                        modifier = Modifier.testTag("site_switcher_pill"),
                     )
                 }
-            }
-            Spacer(Modifier.weight(1f))
-            if (onToggleSafeCoverMode != null) {
-                BossKeyTopBarButton(safeCoverMode = safeCoverMode, onToggle = onToggleSafeCoverMode)
-            }
-            RavenIconButton(
-                icon = RavenIcons.Outlined.Link,
-                contentDescription = "从链接打开",
-                onClick = { overlays.open(SearchOverlay.OpenLink) },
-                modifier = Modifier.testTag("search_open_link_button"),
-                tint = colors.inkPrimary,
-            )
-        }
-        SearchModeTabs(
-            mode = uiState.mode,
-            onSelectMode = queryActions.onSetMode,
-            modifier = Modifier.fillMaxWidth(),
+            },
+            actions = {
+                if (onEditControls != null) {
+                    RavenIconButton(
+                        icon = RavenIcons.Outlined.Search, contentDescription = "编辑搜索条件",
+                        onClick = onEditControls,
+                    )
+                }
+                if (onToggleSafeCoverMode != null) BossKeyTopBarButton(safeCoverMode, onToggleSafeCoverMode)
+                RavenIconButton(
+                    icon = RavenIcons.Outlined.Link, contentDescription = "从链接打开",
+                    onClick = onOpenLink,
+                    modifier = Modifier.testTag("search_open_link_button"), tint = colors.inkPrimary,
+                )
+            },
         )
     }
+}
+
+@Composable
+internal fun SearchBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    RavenIconButton(icon = RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回", onClick = onClick, modifier = modifier)
 }
 
 @Composable

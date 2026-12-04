@@ -1,13 +1,6 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,7 +25,6 @@ import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.ravenHorizontalEdgeFade
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.SiteDescriptor
 
 @Composable
@@ -86,38 +78,11 @@ internal fun ExploreFilterBar(
     chrome: ExploreFeedChromeState,
     filterLabels: ExploreFilterLabels,
 ) {
+    val (enter, exit) = browseSectionTransitions(motionReduced)
     AnimatedVisibility(
         visible = chrome.filterBarVisible,
-        enter = if (motionReduced) {
-            EnterTransition.None
-        } else {
-            expandVertically(
-                animationSpec = tween(
-                    durationMillis = RavenMotion.TAB_TRANSITION_DURATION_MS,
-                    easing = RavenMotion.HarmonyDecelerationEasing,
-                ),
-            ) + fadeIn(
-                animationSpec = tween(
-                    durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-                    easing = RavenMotion.HarmonyDecelerationEasing,
-                ),
-            )
-        },
-        exit = if (motionReduced) {
-            ExitTransition.None
-        } else {
-            shrinkVertically(
-                animationSpec = tween(
-                    durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-                    easing = RavenMotion.HarmonyDecelerationEasing,
-                ),
-            ) + fadeOut(
-                animationSpec = tween(
-                    durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS - 30,
-                    easing = RavenMotion.HarmonyDecelerationEasing,
-                ),
-            )
-        },
+        enter = enter,
+        exit = exit,
         modifier = Modifier.fillMaxWidth(),
     ) {
         ExploreFilterRows(
@@ -139,7 +104,7 @@ internal fun ExploreFilterSummary(
         modifier = Modifier
             .fillMaxWidth()
             .onSizeChanged { size ->
-                if (hasActiveSummary && size.height > chrome.measuredSummaryRowHeightPx.intValue) {
+                if (hasActiveSummary && size.height > 0) {
                     chrome.measuredSummaryRowHeightPx.intValue = size.height
                 }
             }
@@ -187,20 +152,11 @@ internal fun ExploreAnimatedFilterSummary(
     scroll: ExploreFeedScroll,
     chrome: ExploreFeedChromeState,
 ) {
+    val (enter, exit) = browseSectionTransitions(motionReduced)
     AnimatedVisibility(
         visible = uiState.activeFilterSummary.isNotEmpty(),
-        enter = if (motionReduced) {
-            EnterTransition.None
-        } else {
-            expandVertically(tween(180, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                fadeIn(tween(140, easing = RavenMotion.HarmonyDecelerationEasing))
-        },
-        exit = if (motionReduced) {
-            ExitTransition.None
-        } else {
-            shrinkVertically(tween(150, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                fadeOut(tween(110, easing = RavenMotion.HarmonyDecelerationEasing))
-        },
+        enter = enter,
+        exit = exit,
     ) {
         ExploreFilterSummary(filters, uiState, hasActiveSummary, scroll, chrome)
     }

@@ -3,10 +3,8 @@ package com.raven.app.feature.browse
 /**
  * Pure keyboard-free logic for the auto-collapsing search controls header.
  *
- * The old behavior revealed the controls on any upward gesture, which made a half-scrolled list
- * flash the header every time the user nudged back. New rule: the controls exist only while the
- * active result/discovery list sits at its absolute top. Scrolling down hides them, and scrolling
- * up anywhere below the top keeps them hidden until the list actually reaches the top again.
+ * Returning to the first item reveals the controls automatically. The persistent header also
+ * lets the user edit the query or filters at the current reading position.
  */
 object SearchControlsVisibility {
 
