@@ -29,6 +29,7 @@ internal fun NavGraphBuilder.browseDestinations(
     composable<RavenRoute.Home> {
         HomeScreen(
             navigator = browseNavigator,
+            modifier = rememberBrowseViewport(navController),
             safeCoverMode = safeCoverMode.value,
             onToggleSafeCoverMode = onToggleSafeCoverMode.value,
         )
@@ -43,6 +44,7 @@ internal fun NavGraphBuilder.browseDestinations(
     privateDestination<RavenRoute.Search>(navController, visibilityState) { route ->
         SearchScreen(
             navigator = browseNavigator,
+            modifier = rememberBrowseViewport(navController),
             route = route,
             safeCoverMode = safeCoverMode.value,
             onToggleSafeCoverMode = onToggleSafeCoverMode.value,

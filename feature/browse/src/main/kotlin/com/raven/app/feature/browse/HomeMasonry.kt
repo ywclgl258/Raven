@@ -119,9 +119,13 @@ internal fun rememberGalleryChrome(
     val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val fallbackTopBarHeightDp = statusBarTopDp + 60.dp
     val fallbackLanguageBarHeightDp = 44.dp
-    val measuredTopBarHeightPx = remember(density) { mutableIntStateOf(0) }
-    val measuredLanguageBarHeightPx = remember(activeSite.id, uiState.supportsLanguageFilter, density) {
-        mutableIntStateOf(0)
+    // Restore the measured padding before the grid's first layout so a shorter fallback
+    // cannot clamp a saved position near the end of the feed.
+    val measuredTopBarHeightPx = key(density, statusBarTopDp) {
+        rememberSaveable { mutableIntStateOf(0) }
+    }
+    val measuredLanguageBarHeightPx = key(activeSite.id, uiState.supportsLanguageFilter, density) {
+        rememberSaveable { mutableIntStateOf(0) }
     }
     val topBarHeightDp = if (measuredTopBarHeightPx.intValue > 0) {
         with(density) { measuredTopBarHeightPx.intValue.toDp() }
