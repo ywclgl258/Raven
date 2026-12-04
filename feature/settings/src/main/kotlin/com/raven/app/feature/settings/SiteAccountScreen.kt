@@ -28,17 +28,18 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.state.nullableEnumStateSaver
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.sitespi.AuthMode
+import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
-import com.raven.app.core.designsystem.theme.RavenExtendedColors
-import com.raven.app.core.model.SiteDescriptor
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun AccountToolbar(
@@ -196,16 +197,8 @@ private fun SiteAccountSignInContent(
             accountStatus(colors, uiState, site, authModeLabel)
             accountFeedback(uiState)
             accountSignInOptions(
-                colors,
-                uiState,
-                navigator,
-                onUsernameChange,
-                onPasswordChange,
-                onLogin,
-                site,
-                passwordVisible,
-                onTogglePassword,
-                onImport,
+                colors, uiState, navigator, onUsernameChange, onPasswordChange,
+                onLogin, site, passwordVisible, onTogglePassword, onImport,
             )
             site.nativeTagSettingsUrl?.let { url ->
                 item(key = "site_native_tag_settings") {
@@ -214,7 +207,7 @@ private fun SiteAccountSignInContent(
             }
             accountSessionControls(uiState, site, onAskLogout)
         }
-        SettingsSnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter))
+        RavenSnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter))
     }
 
     if (dialog == AccountDialog.COOKIES && uiState.supportsCookieImport) {

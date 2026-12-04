@@ -1,0 +1,5 @@
+com.raven.app.RavenMotionNavigationAndroidTest:.
+
+Time: 11.501
+
+OK (1 test)

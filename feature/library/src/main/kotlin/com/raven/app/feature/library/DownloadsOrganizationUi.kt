@@ -28,7 +28,7 @@ import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -56,7 +56,7 @@ internal fun DownloadsTagHeader(
             if (availableTagCount > 0) {
                 Text(
                     text = " · $availableTagCount",
-                    style = MaterialTheme.typography.labelMedium.tabular(),
+                    style = RavenTabularMediumTextStyle,
                     color = colors.inkTertiary,
                 )
             }

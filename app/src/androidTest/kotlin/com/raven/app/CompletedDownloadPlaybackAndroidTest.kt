@@ -1,0 +1,128 @@
+package com.raven.app
+
+import android.Manifest
+import android.view.KeyEvent
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.media3.datasource.cache.ContentMetadataMutations
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import com.raven.app.core.database.repository.DownloadStateRepository
+import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.media.playback.DownloadCaches
+import com.raven.app.core.media.playback.PlayerSessionController
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.DownloadStatus
+import com.raven.app.core.model.SiteId
+import com.raven.app.feature.player.PlayerTestTags
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.koin.core.context.GlobalContext
+
+class CompletedDownloadPlaybackAndroidTest {
+    private val compose = createAndroidComposeRule<MainActivity>()
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val dependencies = GlobalContext.get()
+
+    @get:Rule val rules: RuleChain = RuleChain
+        .outerRule(GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS))
+        .around(compose)
+
+    @Test
+    fun completedPosterMenuAndOfflinePlaybackRemainIndependent() {
+        val marker = UUID.randomUUID().toString()
+        val item = DownloadItem(
+            id = "iwara:$marker:720p", siteId = SiteId.IWARA, mediaId = marker,
+            url = "https://example.invalid/$marker.mp4", title = "Offline playback fixture",
+            kind = DownloadKind.VIDEO, status = DownloadStatus.COMPLETED, quality = "720p",
+            updatedAt = System.currentTimeMillis(),
+        )
+        val rows = dependencies.get<DownloadStateRepository>()
+        val caches = dependencies.get<DownloadCaches>()
+        val preferences = dependencies.get<PreferencesRepository>()
+        val controller = dependencies.get<PlayerSessionController>()
+        val autoplay = runBlocking { preferences.currentSettings().autoplayVideo }
+        try {
+            cacheVideo(item.id, caches)
+            runBlocking {
+                rows.upsert(item)
+                preferences.setAutoplayVideo(true)
+            }
+            awaitTag("nav_library").performClick()
+            awaitTag("library_hub_tabs")
+            compose.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("离线下载")).performClick()
+            awaitTag("downloads_screen")
+            awaitTag("nav_search").performClick()
+            awaitTag("search_mode_cross")
+            awaitTag("nav_library").performClick()
+            awaitTag("downloads_screen")
+            if (!compose.onNodeWithTag("downloads_waterfall_grid").isDisplayed()) {
+                awaitTag("library_collection_layout_toggle").performClick()
+            }
+            val card = awaitTag("download_card_${item.id}")
+            val more = compose.onNode(hasAnyAncestor(hasTestTag("download_card_${item.id}")) and hasContentDescription("更多选项"))
+            more.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performTouchInput { click() }
+            awaitTag("download_item_sheet").assertIsDisplayed()
+            assertFalse(controller.state.value.isPlaying)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(10_000) { !compose.onNodeWithTag("download_item_sheet").isDisplayed() }
+            card.performTouchInput { click() }
+            awaitTag(PlayerTestTags.PLAYER_DETAIL_PANE)
+            compose.waitUntil(20_000) {
+                val state = controller.state.value
+                check(state.errorMessage == null) { "Offline playback failed: ${state.errorMessage}" }
+                state.isPlaying && state.videoHeight > 0 && onMain { controller.currentPositionMs() } >= 500L
+            }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            awaitTag("downloads_screen")
+        } finally {
+            runBlocking {
+                preferences.setAutoplayVideo(autoplay)
+                dependencies.get<HistoryRepository>().removeWatchProgress(item.siteId, item.mediaId)
+                rows.delete(item.id)
+            }
+            caches.removeDownload(item.id)
+        }
+    }
+
+    private fun awaitTag(tag: String) = compose.onNodeWithTag(tag).also { node ->
+        compose.waitUntil(15_000) { node.isDisplayed() }
+    }
+
+    private fun cacheVideo(key: String, caches: DownloadCaches) {
+        val bytes = instrumentation.context.assets.open("player-viewport.mp4").use { it.readBytes() }
+        val length = bytes.size.toLong()
+        val cache = caches.downloadCache()
+        val span = cache.startReadWrite(key, 0, length)
+        try {
+            val file = cache.startFile(key, 0, length)
+            file.writeBytes(bytes)
+            cache.commitFile(file, length)
+            cache.applyContentMetadataMutations(key, ContentMetadataMutations().apply {
+                ContentMetadataMutations.setContentLength(this, length)
+            })
+        } finally {
+            cache.releaseHoleSpan(span)
+        }
+        assertTrue(caches.isCached(key))
+    }
+}

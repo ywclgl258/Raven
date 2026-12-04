@@ -1,8 +1,6 @@
 package com.raven.app.feature.library
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -146,11 +144,7 @@ internal fun CollectionTabButton(
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
-    val colorSpec = if (motionReduced) {
-        snap<androidx.compose.ui.graphics.Color>()
-    } else {
-        tween(durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)
-    }
+    val colorSpec = RavenMotion.chipColorTween(motionReduced)
     val container by animateColorAsState(
         targetValue = if (selected) colors.crimson.copy(alpha = 0.16f) else colors.surface1,
         animationSpec = colorSpec,

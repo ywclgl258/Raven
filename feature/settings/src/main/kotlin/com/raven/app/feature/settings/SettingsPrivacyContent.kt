@@ -2,7 +2,6 @@
 
 package com.raven.app.feature.settings
 
-import com.raven.app.core.designsystem.theme.LocalRavenColors
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +22,8 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
 
 @Composable
 internal fun SettingsLockTimeout(
@@ -32,8 +33,8 @@ internal fun SettingsLockTimeout(
     val pinTimeoutMotionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = uiState.hasAppPin,
-        enter = settingsSectionExpandEnter(pinTimeoutMotionReduced),
-        exit = settingsSectionExpandExit(pinTimeoutMotionReduced),
+        enter = RavenMotion.sectionExpandEnter(pinTimeoutMotionReduced),
+        exit = RavenMotion.sectionExpandExit(pinTimeoutMotionReduced),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             RavenGroupedDivider(insetWithIcon = true)

@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,7 +36,7 @@ import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.RavenTabularLargeTextStyle
 import com.raven.app.core.model.DownloadItem
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,7 +118,7 @@ internal fun DownloadGroupCreateSheet(
             )
             Text(
                 text = "选择下载项 · 已选 ${selectedIds.size}",
-                style = MaterialTheme.typography.labelLarge.tabular(),
+                style = RavenTabularLargeTextStyle,
                 color = colors.inkPrimary,
             )
             DownloadGroupItems(items, siteLabels, selectedIds, { selectedIds = it })

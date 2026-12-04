@@ -32,8 +32,9 @@ import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
+import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
 import com.raven.app.core.designsystem.theme.ravenSpringPress
-import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.ImageFavorite
 import kotlinx.coroutines.flow.first
 
@@ -89,7 +90,7 @@ internal fun ImageFavoritesSectionHeading(
         )
         Text(
             text = if (bySite) "$count 张" else "$siteLabel · $count 张",
-            style = MaterialTheme.typography.labelMedium.tabular(),
+            style = RavenTabularMediumTextStyle,
             color = colors.inkSecondary,
         )
     }
@@ -133,7 +134,7 @@ internal fun ImageFavoriteCard(
                     .clip(RavenShapes.BadgeShape).background(colors.badgeBackdrop)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
-                Text("P$displayPage", style = MaterialTheme.typography.labelSmall.tabular(), color = colors.inkPrimary)
+                Text("P$displayPage", style = RavenTabularSmallTextStyle, color = colors.inkPrimary)
             }
             if (selected) {
                 Icon(

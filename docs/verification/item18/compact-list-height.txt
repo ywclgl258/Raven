@@ -1,0 +1,3 @@
+API 34, 360dp, 320dpi. Same paused video row; 48dp overflow target.
+Before: Compact list card must be below 120 dp, measured 123.5.dp
+After: 12-04 04:34:23.338  7128  7155 I DownloadCardTest: Compact list card height = 115.5.dp

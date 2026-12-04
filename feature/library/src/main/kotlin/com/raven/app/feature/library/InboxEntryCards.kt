@@ -3,6 +3,7 @@ package com.raven.app.feature.library
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,10 +27,9 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.tabular
-import com.raven.app.core.model.UpdateInboxItem
-import androidx.compose.foundation.layout.BoxScope
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
+import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
+import com.raven.app.core.model.UpdateInboxItem
 
 @Composable
 internal fun SubscriptionUpdateListRow(
@@ -171,7 +171,7 @@ internal fun SubscriptionUpdateCard(
         )
         Text(
             text = formatRelativeTime(entry.discoveredAt),
-            style = MaterialTheme.typography.labelSmall.tabular(),
+            style = RavenTabularSmallTextStyle,
             color = colors.inkTertiary,
             maxLines = 1,
         )

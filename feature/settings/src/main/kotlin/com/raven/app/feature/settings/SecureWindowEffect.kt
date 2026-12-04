@@ -8,8 +8,6 @@ import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.DialogWindowProvider
 
 /**
  * Applies [WindowManager.LayoutParams.FLAG_SECURE] if not already set on [window] and returns a
@@ -49,24 +47,6 @@ internal fun SecureWindowEffect(enabled: Boolean = true) {
             onDispose { }
         } else {
             val restore = applySecureFlagSafely(context.findActivity()?.window)
-            onDispose { restore() }
-        }
-    }
-}
-
-/**
- * Temporarily applies [WindowManager.LayoutParams.FLAG_SECURE] to the enclosing Compose Dialog /
- * BottomSheet window (via [DialogWindowProvider]) and restores it safely on exit.
- */
-@Composable
-internal fun SecureDialogWindowEffect(enabled: Boolean = true) {
-    val view = LocalView.current
-    DisposableEffect(view, enabled) {
-        if (!enabled) {
-            onDispose { }
-        } else {
-            val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-            val restore = applySecureFlagSafely(dialogWindow)
             onDispose { restore() }
         }
     }

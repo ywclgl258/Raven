@@ -73,6 +73,7 @@ val libraryFeatureModule: Module = module {
 
     viewModel {
         LibraryHubViewModel(
+            savedStateHandle = get(),
             privateLibrary = get(),
             shelfRepository = get(),
             historyRepository = get(),

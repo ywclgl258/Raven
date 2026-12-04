@@ -1,14 +1,8 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -20,20 +14,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGalleryCard
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalRavenFeedback
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.ravenInteractiveLight
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.MediaItem
@@ -98,49 +85,18 @@ private fun FavoriteCoverMenuButton(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
     var menuExpanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .semantics { contentDescription = "更多操作" }
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    role = Role.Button,
-                    onClickLabel = "更多操作",
-                ) {
-                    feedback.perform(RavenFeedbackEffect.TAP)
-                    menuExpanded = true
-                }
-                .testTag("favorites_waterfall_more_${fav.compositeKey}"),
-            contentAlignment = Alignment.TopEnd,
-        ) {
-            Box(
-                modifier = Modifier
-                    .padding(top = 7.dp, end = 7.dp)
-                    .size(30.dp)
-                    .ravenSpringPress(interactionSource = interactionSource)
-                    .clip(CircleShape)
-                    .ravenInteractiveLight(
-                        interactionSource = interactionSource,
-                        shape = CircleShape,
-                        glowColor = colors.interactiveGlow,
-                    )
-                    .background(colors.badgeBackdrop)
-                    .border(0.5.dp, colors.rimHighlight, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.MoreVert,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
+        RavenIconButton(
+            icon = RavenIcons.Outlined.MoreVert,
+            contentDescription = "更多操作",
+            onClick = { menuExpanded = true },
+            modifier = Modifier.testTag("favorites_waterfall_more_${fav.compositeKey}"),
+            containerColor = colors.badgeBackdrop,
+            tint = colors.inkPrimary,
+            iconSize = 16.dp,
+            visualSize = 30.dp,
+        )
         FavoriteCoverDropdownMenu(
             fav = fav,
             expanded = menuExpanded,

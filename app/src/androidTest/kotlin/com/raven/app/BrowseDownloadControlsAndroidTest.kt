@@ -1,6 +1,7 @@
 package com.raven.app
 
 import android.Manifest
+import android.util.Log
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -131,7 +132,9 @@ class BrowseDownloadControlsAndroidTest {
                     .assertIsDisplayed()
                 more.assertWidthIsAtLeast(48.dp)
                 if (layout == "downloads_list") {
-                    assertTrue(firstCard.getUnclippedBoundsInRoot().height < 120.dp)
+                    val height = firstCard.getUnclippedBoundsInRoot().height
+                    assertTrue("Compact list card must be below 120 dp, measured $height", height < 120.dp)
+                    Log.i("DownloadCardTest", "Compact list card height = $height")
                 } else {
                     assertCoverActions(firstTag, downloads[0].title, more)
                 }

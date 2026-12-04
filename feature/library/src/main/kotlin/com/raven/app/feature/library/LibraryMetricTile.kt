@@ -29,7 +29,7 @@ import com.raven.app.core.designsystem.component.RavenAnimatedCounter
 import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
 
 @Composable
 internal fun LibraryMetricBadge(
@@ -45,7 +45,7 @@ internal fun LibraryMetricBadge(
         ) {
             Text(
                 text = if (highlightBadgeCount > 99) "99+" else highlightBadgeCount.toString(),
-                style = MaterialTheme.typography.labelSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                style = RavenTabularSmallTextStyle.copy(fontWeight = FontWeight.Bold),
                 color = colors.inkPrimary,
             )
         }

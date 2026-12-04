@@ -27,6 +27,7 @@ import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
 
 @Composable
 internal fun DownloadsTagAndGroupFilters(
@@ -104,8 +105,8 @@ internal fun DownloadsExtraFiltersPanel(
     val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = uiState.filtersExpanded,
-        enter = librarySectionExpandEnter(motionReduced),
-        exit = librarySectionExpandExit(motionReduced),
+        enter = RavenMotion.sectionExpandEnter(motionReduced),
+        exit = RavenMotion.sectionExpandExit(motionReduced),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),

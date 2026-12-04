@@ -1,0 +1,5 @@
+com.raven.app.BrowsePositionAndroidTest:.
+
+Time: 10.745
+
+OK (1 test)

@@ -19,11 +19,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +42,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -49,9 +52,6 @@ import com.raven.app.core.media.storage.DuplicateCopy
 import com.raven.app.core.media.storage.DuplicateGroup
 import com.raven.app.core.media.storage.DuplicateSource
 import com.raven.app.core.model.SiteId
-import androidx.compose.foundation.lazy.LazyListScope
-import com.raven.app.core.designsystem.theme.RavenExtendedColors
-import androidx.compose.runtime.State
 
 @Composable
 internal fun DuplicateGroupHeader(
@@ -158,8 +158,8 @@ internal fun DuplicateGroupCard(
 
         AnimatedVisibility(
             visible = expanded,
-            enter = settingsSectionExpandEnter(motionReduced),
-            exit = settingsSectionExpandExit(motionReduced),
+            enter = RavenMotion.sectionExpandEnter(motionReduced),
+            exit = RavenMotion.sectionExpandExit(motionReduced),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 group.copies.forEach { copy ->

@@ -3,9 +3,6 @@ package com.raven.app.feature.library
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,13 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,12 +26,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalRavenFeedback
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.storage.LocalBook
@@ -51,8 +45,6 @@ internal fun BoxScope.LocalSelectionBadge(
     selected: Boolean?,
 ) {
     val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
     if (selected != null) {
         SelectCheckBadge(
             selected = selected,
@@ -61,32 +53,16 @@ internal fun BoxScope.LocalSelectionBadge(
                 .padding(6.dp),
         )
     } else {
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(48.dp)
-                .ravenSpringPress(interactionSource = interactionSource)
-                .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
-                    feedback.perform(RavenFeedbackEffect.TAP)
-                    onRemoveClick()
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(colors.badgeBackdrop),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.MoreVert,
-                    contentDescription = "更多操作",
-                    tint = colors.inkPrimary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
+        RavenIconButton(
+            icon = RavenIcons.Outlined.MoreVert,
+            contentDescription = "更多操作",
+            onClick = onRemoveClick,
+            modifier = Modifier.align(Alignment.TopEnd),
+            containerColor = colors.badgeBackdrop,
+            tint = colors.inkPrimary,
+            iconSize = 16.dp,
+            visualSize = 30.dp,
+        )
     }
 }
 
@@ -134,7 +110,7 @@ internal fun LocalBookCover(
         ) {
             Text(
                 text = if (book.kind == MediaKind.VIDEO) "视频" else "${book.files.size}P",
-                style = MaterialTheme.typography.labelSmall.tabular(),
+                style = RavenTabularSmallTextStyle,
                 color = colors.inkPrimary,
             )
         }

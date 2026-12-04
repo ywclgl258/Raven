@@ -1,0 +1,7 @@
+before 8653
+topResumedActivity=ActivityRecord{bae82df u0 com.raven.app.debug/com.raven.app.MainActivity t96}
+[('返回', '[24,60][120,156]'), ('本地导入', '[136,82][280,134]'), ('本地导入', '[396,204][508,244]'), ('导入本地视频', '[144,720][336,766]'), ('本地库为空', '[270,1347][450,1399]')]
+background: am kill, pidof empty; restored original task via Recents
+restored 8846
+topResumedActivity=ActivityRecord{bae82df u0 com.raven.app.debug/com.raven.app.MainActivity t96}
+[('返回', '[24,60][120,156]'), ('本地导入', '[136,82][280,134]'), ('本地导入', '[396,204][508,244]'), ('导入本地视频', '[144,720][336,766]'), ('本地库为空', '[270,1347][450,1399]')]

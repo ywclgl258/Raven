@@ -27,6 +27,7 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 import com.raven.app.core.designsystem.theme.tabular
 
 internal fun LazyListScope.groupRefreshProgress(uiState: SubscriptionsUiState) {
@@ -144,7 +145,7 @@ internal fun SubscriptionsToolbar(uiState: SubscriptionsUiState, viewModel: Subs
     ) {
         Text(
             text = "${uiState.visibleSubscriptionGroups.size} 个标签订阅",
-            style = MaterialTheme.typography.labelMedium.tabular(),
+            style = RavenTabularMediumTextStyle,
             color = colors.inkSecondary,
             modifier = Modifier.weight(1f),
         )

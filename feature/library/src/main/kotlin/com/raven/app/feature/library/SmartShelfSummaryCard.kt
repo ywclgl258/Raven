@@ -1,5 +1,6 @@
 package com.raven.app.feature.library
 
+import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
 import com.raven.app.core.model.SmartShelf
 
 import androidx.compose.foundation.background
@@ -33,7 +34,6 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
-import com.raven.app.core.designsystem.theme.tabular
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -78,7 +78,7 @@ internal fun RowScope.SmartShelfDescription(
 
         Text(
             text = "实时匹配 ${summary.matchCount} 项作品",
-            style = MaterialTheme.typography.labelSmall.tabular(),
+            style = RavenTabularSmallTextStyle,
             color = colors.inkTertiary,
         )
     }

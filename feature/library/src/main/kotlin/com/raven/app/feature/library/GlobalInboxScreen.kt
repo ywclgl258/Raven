@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,11 +25,11 @@ import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
+import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 import com.raven.app.core.model.UpdateInboxItem
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
-import com.raven.app.core.designsystem.theme.RavenExtendedColors
 
 @Composable
 internal fun InboxToolbar(
@@ -53,7 +52,7 @@ internal fun InboxToolbar(
         )
         Text(
             text = if (uiState.unreadCount > 0) "${uiState.unreadCount} 条未读" else "全部已读",
-            style = MaterialTheme.typography.labelMedium.tabular(),
+            style = RavenTabularMediumTextStyle,
             color = if (uiState.unreadCount > 0) colors.crimson else colors.inkTertiary,
             modifier = Modifier.weight(1f),
         )

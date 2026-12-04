@@ -168,7 +168,7 @@ internal fun DownloadItemCard(
 
     Column(
         modifier = modifier.downloadCardSurface(item, selectionMode, selected, onPrimaryClick, onLongClick)
-            .padding(12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         DownloadRowContent(item, siteLabel, onMenuClick, selectionMode, selected, tone)

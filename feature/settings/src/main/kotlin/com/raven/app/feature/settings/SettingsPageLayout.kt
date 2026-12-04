@@ -36,6 +36,7 @@ import com.raven.app.core.designsystem.component.RavenListDetailItem
 import com.raven.app.core.designsystem.component.RavenListDetailLayout
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenSearchField
+import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.rememberRavenLargeTitleCollapseFraction
 import com.raven.app.core.designsystem.component.resolveListDetailExpanded
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -82,7 +83,7 @@ private fun SettingsDetailList(
                 .align(Alignment.BottomEnd)
                 .padding(end = 18.dp, bottom = 22.dp),
         )
-        SettingsSnackbarHost(
+        RavenSnackbarHost(
             hostState = snackbarHost,
             modifier = Modifier.align(Alignment.BottomCenter),
         )

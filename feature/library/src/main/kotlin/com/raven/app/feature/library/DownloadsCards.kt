@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,8 +23,8 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
 import com.raven.app.core.designsystem.theme.ravenSpringPress
-import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.download.GalleryDownloadQuality
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
@@ -46,7 +45,7 @@ internal fun RetryCountdownText(retryAtEpochMs: Long?) {
     }
     Text(
         text = formatRetryCountdown(retryAtEpochMs, nowMs),
-        style = MaterialTheme.typography.labelSmall.tabular(),
+        style = RavenTabularSmallTextStyle,
         color = colors.warning,
     )
 }
