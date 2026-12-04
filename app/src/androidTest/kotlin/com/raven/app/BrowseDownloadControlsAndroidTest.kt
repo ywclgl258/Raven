@@ -6,7 +6,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -15,6 +14,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -56,17 +56,25 @@ class BrowseDownloadControlsAndroidTest {
         awaitTag("nav_search").performClick()
         val single = awaitTag("search_mode_single")
         val cross = awaitTag("search_mode_cross")
-        single.performClick().assertIsSelected()
+        single.performClick()
+        awaitModeSelected("search_mode_single")
         awaitTag("site_switcher_pill")
         val singleWidth = single.getUnclippedBoundsInRoot().width.value
         val crossWidth = cross.getUnclippedBoundsInRoot().width.value
         assertEquals(singleWidth, crossWidth, 1f)
         single.assertHeightIsAtLeast(48.dp)
 
-        cross.performClick().assertIsSelected()
+        cross.performClick()
+        awaitModeSelected("search_mode_cross")
         compose.onNodeWithTag("site_switcher_pill").assertDoesNotExist()
         assertEquals(singleWidth, single.getUnclippedBoundsInRoot().width.value, 1f)
         assertEquals(crossWidth, cross.getUnclippedBoundsInRoot().width.value, 1f)
+    }
+
+    private fun awaitModeSelected(tag: String) {
+        compose.waitUntil(15_000) {
+            compose.onAllNodes(hasTestTag(tag) and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test

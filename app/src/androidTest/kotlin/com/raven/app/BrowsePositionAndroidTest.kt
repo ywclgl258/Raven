@@ -19,9 +19,9 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
-import androidx.test.espresso.Espresso.closeSoftKeyboard
-import androidx.test.espresso.Espresso.pressBack
 import androidx.test.rule.GrantPermissionRule
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.database.repository.BrowsePositionRepository
@@ -62,22 +62,22 @@ class BrowsePositionAndroidTest {
         .around(compose)
 
     @Test
-    fun homeKeepsItsAppendedPageThroughBothBackActions() = withBrowseFixture {
+    fun homeKeepsItsAppendedPageThroughBothBackActions() = withBrowseFixture { scenario ->
         val grid = await(compose.onNodeWithTag("gallery_masonry_grid"))
-        assertPageTwoRoundTrips(grid, "Home")
+        assertPageTwoRoundTrips(grid, "Home", scenario)
         await(compose.onNodeWithContentDescription("回到顶部")).performClick()
         await(compose.onNodeWithText("Home 1:1"))
     }
 
     @Test
-    fun searchKeepsItsAppendedPageThroughBothBackActionsAndResetsForANewQuery() = withBrowseFixture {
+    fun searchKeepsItsAppendedPageThroughBothBackActionsAndResetsForANewQuery() = withBrowseFixture { scenario ->
         await(compose.onNodeWithTag("nav_search")).performClick()
-        submitQuery("First")
+        submitQuery("First", scenario)
         val grid = await(compose.onNodeWithTag("browse_gallery_grid"))
-        assertPageTwoRoundTrips(grid, "First")
+        assertPageTwoRoundTrips(grid, "First", scenario)
         await(compose.onNodeWithContentDescription("回到顶部")).performClick()
         await(compose.onNodeWithText("First 1:1"))
-        submitQuery("Second")
+        submitQuery("Second", scenario)
         await(compose.onNodeWithText("Second 1:1"))
     }
 
@@ -108,7 +108,11 @@ class BrowsePositionAndroidTest {
         compose.onNodeWithText("$prefix 2:20").assertIsDisplayed()
     }
 
-    private fun assertPageTwoRoundTrips(grid: SemanticsNodeInteraction, prefix: String) {
+    private fun assertPageTwoRoundTrips(
+        grid: SemanticsNodeInteraction,
+        prefix: String,
+        scenario: ActivityScenario<MainActivity>,
+    ) {
         scrollToLastItemOnSecondPage(grid, prefix)
         val anchorId = "$prefix-2-19"
         val anchor = compose.onNodeWithText("$prefix 2:19")
@@ -118,7 +122,11 @@ class BrowsePositionAndroidTest {
             anchor.performClick()
             await(compose.onNodeWithTag("gallery_detail_screen"))
             val toolbarBack = await(compose.onNodeWithContentDescription("返回"))
-            if (back == "system") pressBack() else toolbarBack.performClick()
+            if (back == "system") {
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            } else {
+                toolbarBack.performClick()
+            }
             await(grid)
             val returnedTop = anchor.topPx()
             Log.i("BrowsePositionTest", "${BrowseFixture.SITE_ID}:$anchorId $back back $initialTop -> $returnedTop px")
@@ -134,11 +142,14 @@ class BrowsePositionAndroidTest {
         fetchSemanticsNode().config.getOrNull(SemanticsProperties.IndexForKey)
             ?.invoke("${BrowseFixture.SITE_ID.value}:$mediaId") ?: -1
 
-    private fun submitQuery(query: String) {
+    private fun submitQuery(query: String, scenario: ActivityScenario<MainActivity>) {
         val field = await(compose.onNode(hasSetTextAction()))
         field.performTextReplacement(query)
         field.performImeAction()
-        closeSoftKeyboard()
+        scenario.onActivity { activity ->
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                .hide(WindowInsetsCompat.Type.ime())
+        }
     }
 
     private fun await(node: SemanticsNodeInteraction): SemanticsNodeInteraction {
@@ -146,7 +157,10 @@ class BrowsePositionAndroidTest {
         return node
     }
 
-    private fun withBrowseFixture(failLaterHomePage: Boolean = false, test: () -> Unit) {
+    private fun withBrowseFixture(
+        failLaterHomePage: Boolean = false,
+        test: (ActivityScenario<MainActivity>) -> Unit,
+    ) {
         val koin = GlobalContext.get()
         val original = koin.get<SiteRegistry>()
         val preferences = koin.get<PreferencesRepository>()
@@ -165,7 +179,7 @@ class BrowsePositionAndroidTest {
                 val key = HomeViewModel.homePositionKey(fixture.id, ComicLanguage.ALL)
                 positions.save(BrowsePosition(key, fixture.id, "Home-2-19", 2, "", 0L))
             }
-            ActivityScenario.launch(MainActivity::class.java).use { test() }
+            ActivityScenario.launch(MainActivity::class.java).use(test)
         } finally {
             koin.loadModules(listOf(module { single { original } }))
             runBlocking {
