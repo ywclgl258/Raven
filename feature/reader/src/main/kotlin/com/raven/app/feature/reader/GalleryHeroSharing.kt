@@ -1,5 +1,7 @@
 package com.raven.app.feature.reader
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenMorphIcon
@@ -25,7 +28,9 @@ internal fun GalleryShareActions(
     onOpenDownloadSheet: () -> Unit,
     onExportCbz: () -> Unit,
     hasCrossSiteCandidate: Boolean,
-) {
+
+    ) {
+    val context = LocalContext.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -65,11 +70,20 @@ internal fun GalleryShareActions(
                 onClick = onFindSameWork,
                 modifier = Modifier
                     .weight(1f)
-                    .testTag(ReaderTestTags.GALLERY_ACTION_FIND_SAME_WORK),
-            )
+                    .testTag(ReaderTestTags.GALLERY_ACTION_FIND_SAME_WORK)
+        )
         }
+        FrostedHeroActionButton(
+            icon = RavenIcons.Outlined.OpenInBrowser,
+            label = "浏览器打开",
+            active = false,
+            onClick = { openWorkUrlInBrowser(context, uiState.detail?.item?.url) },
+            modifier = Modifier.weight(1f),
+        )
     }
-}
+
+    }
+
 
 @Composable
 internal fun GalleryLibraryActions(
@@ -84,6 +98,7 @@ internal fun GalleryLibraryActions(
     onOpenDownloadSheet: () -> Unit,
     onExportCbz: () -> Unit,
     item: MediaItem,
+
 ) {
     val inCustomShelf = uiState.containingShelfIds.any { it != Shelf.WATCH_LATER_ID }
     val hasCrossSiteCandidate = item.title.isNotBlank() ||
@@ -107,5 +122,13 @@ internal fun GalleryLibraryActions(
         }
 
         GalleryShareActions(uiState, onFindSameWork, onOpenDownloadSheet, onExportCbz, hasCrossSiteCandidate)
+    }
+}
+
+internal fun openWorkUrlInBrowser(context: android.content.Context, url: String?) {
+    if (url.isNullOrBlank()) return
+    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply { data = android.net.Uri.parse(url) }
+    if (intent.resolveActivity(context.packageManager) != null) {
+        context.startActivity(intent)
     }
 }

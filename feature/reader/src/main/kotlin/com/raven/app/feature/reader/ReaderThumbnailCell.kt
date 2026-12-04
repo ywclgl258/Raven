@@ -36,8 +36,9 @@ import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
+import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteId
@@ -135,6 +136,7 @@ internal fun ReaderThumbnailCell(
         }
     }
 
+    val safeCoverMode = LocalSafeCoverMode.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -151,7 +153,7 @@ internal fun ReaderThumbnailCell(
     ) {
         val activeBitmap = localThumb
         when {
-            activeBitmap != null -> {
+            activeBitmap != null && !safeCoverMode -> {
                 val imageBitmap = remember(activeBitmap) { activeBitmap.asImageBitmap() }
                 Image(
                     bitmap = imageBitmap,
@@ -173,7 +175,5 @@ internal fun ReaderThumbnailCell(
                 ReaderThumbnailPlaceholder(pageNumber)
             }
         }
-
-        ReaderThumbBadges(pageNumber, isCurrent, isBookmarked)
     }
 }

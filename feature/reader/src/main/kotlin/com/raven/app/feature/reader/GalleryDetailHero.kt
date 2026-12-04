@@ -33,9 +33,11 @@ internal fun GalleryHeroHeader(
     onToggleLike: () -> Unit,
     onToggleSeriesFollow: () -> Unit = {},
     onOpenShelfPicker: () -> Unit = {},
-    onFindSameWork: () -> Unit = {},
     onOpenDownloadSheet: () -> Unit,
     onExportCbz: () -> Unit,
+    onFindSameWork: () -> Unit = {},
+
+
     topContentInset: Dp = 0.dp,
     onAmbientTintResolved: ((Color) -> Unit)? = null,
 ) {
@@ -96,5 +98,6 @@ internal fun GalleryHeroHeader(
             onToggleSeriesFollow, onOpenShelfPicker, onFindSameWork, onOpenDownloadSheet,
             onExportCbz, item,
         )
-    }
+
+}
 }

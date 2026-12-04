@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
@@ -155,6 +156,7 @@ internal fun ReaderScrubPreviewCard(
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
+    val safeCoverMode = LocalSafeCoverMode.current
     val bitmap = preview?.takeIf { it.pageNumber == displayPage }?.bitmap
     RavenFrostedBox(
         shape = RavenShapes.CardShape,
@@ -174,7 +176,7 @@ internal fun ReaderScrubPreviewCard(
                     .background(colors.surface3),
                 contentAlignment = Alignment.Center,
             ) {
-                if (bitmap != null) {
+                if (bitmap != null && !safeCoverMode) {
                     Image(
                         bitmap = bitmap.asImageBitmap(),
                         contentDescription = null,
