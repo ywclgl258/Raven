@@ -37,6 +37,7 @@ import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.DownloadItem
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,7 +119,7 @@ internal fun DownloadGroupCreateSheet(
             )
             Text(
                 text = "选择下载项 · 已选 ${selectedIds.size}",
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.tabular(),
                 color = colors.inkPrimary,
             )
             DownloadGroupItems(items, siteLabels, selectedIds, { selectedIds = it })

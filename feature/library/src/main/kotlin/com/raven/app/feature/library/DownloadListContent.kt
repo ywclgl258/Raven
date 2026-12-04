@@ -109,11 +109,13 @@ internal fun DownloadsListContent(
 
         downloadListSections(uiState, viewModel, navigator, onMenuTarget)
         }
-        RavenScrollToTopButton(
-            listState = listState,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 22.dp),
-        )
+        if (!uiState.selectionMode) {
+            RavenScrollToTopButton(
+                listState = listState,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 18.dp, bottom = 22.dp),
+            )
+        }
     }
 }

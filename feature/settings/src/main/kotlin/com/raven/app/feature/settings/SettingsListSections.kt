@@ -12,14 +12,14 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
 
-internal fun LazyListScope.preferenceGroups(
+internal fun LazyListScope.generalGroup(
     uiState: SettingsUiState,
     navigator: SettingsNavigator,
     actions: SettingsPageActions,
     onOpenSheet: (SettingsSheetKind) -> Unit,
-    groupFilter: SettingsGroup?,
+    visibleGroups: Set<SettingsGroup>,
 ) {
-    settingsGroup(SettingsGroup.GENERAL, groupFilter) {
+    settingsGroup(SettingsGroup.GENERAL, visibleGroups) {
         SettingsGeneralGroup(
             title = SettingsGroup.GENERAL.label,
             uiState = uiState,
@@ -38,9 +38,17 @@ internal fun LazyListScope.preferenceGroups(
             onToggleDynamicColor = actions.onToggleDynamicColor,
         )
     }
+}
 
-    // 2. 视频播放
-    settingsGroup(SettingsGroup.PLAYBACK, groupFilter) {
+internal fun LazyListScope.mediaAndStorageGroups(
+    uiState: SettingsUiState,
+    navigator: SettingsNavigator,
+    actions: SettingsPageActions,
+    onOpenSheet: (SettingsSheetKind) -> Unit,
+    visibleGroups: Set<SettingsGroup>,
+) {
+    // 3. 视频播放
+    settingsGroup(SettingsGroup.PLAYBACK, visibleGroups) {
         SettingsVideoPlaybackGroup(
             title = SettingsGroup.PLAYBACK.label,
             uiState = uiState,
@@ -54,8 +62,8 @@ internal fun LazyListScope.preferenceGroups(
         )
     }
 
-    // 3. 漫画与写真阅读
-    settingsGroup(SettingsGroup.READING, groupFilter) {
+    // 4. 漫画与写真阅读
+    settingsGroup(SettingsGroup.READING, visibleGroups) {
         SettingsReadingGroup(
             title = SettingsGroup.READING.label,
             uiState = uiState,
@@ -68,8 +76,8 @@ internal fun LazyListScope.preferenceGroups(
         )
     }
 
-    // 4. 下载、存储与缓存
-    settingsGroup(SettingsGroup.STORAGE, groupFilter) {
+    // 5. 下载、存储与缓存
+    settingsGroup(SettingsGroup.STORAGE, visibleGroups) {
         SettingsStorageCacheGroup(
             title = SettingsGroup.STORAGE.label,
             uiState = uiState,
@@ -92,9 +100,9 @@ internal fun LazyListScope.backgroundSyncGroup(
     uiState: SettingsUiState,
     navigator: SettingsNavigator,
     actions: SettingsPageActions,
-    groupFilter: SettingsGroup?,
+    visibleGroups: Set<SettingsGroup>,
 ) {
-    settingsGroup(SettingsGroup.SYNC, groupFilter) {
+    settingsGroup(SettingsGroup.SYNC, visibleGroups) {
         RavenGroupedSection(
             title = SettingsGroup.SYNC.label,
             footer = "后台同步仅在联网时执行；通知摘要遵循隐私红线，开启应用锁或无痕模式时自动脱敏。",
@@ -146,9 +154,9 @@ internal fun LazyListScope.dataGroup(
     navigator: SettingsNavigator,
     actions: SettingsPageActions,
     onOpenSheet: (SettingsSheetKind) -> Unit,
-    groupFilter: SettingsGroup?,
+    visibleGroups: Set<SettingsGroup>,
 ) {
-    settingsGroup(SettingsGroup.ABOUT, groupFilter) {
+    settingsGroup(SettingsGroup.ABOUT, visibleGroups) {
         RavenGroupedSection(
             title = SettingsGroup.ABOUT.label,
             footer = "备份仅包含收藏、历史、片单、书签、订阅、屏蔽词及可迁移设置，绝不包含账号凭据或媒体文件。",

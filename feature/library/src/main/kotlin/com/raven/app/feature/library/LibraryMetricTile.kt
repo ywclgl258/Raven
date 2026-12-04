@@ -40,7 +40,7 @@ internal fun LibraryMetricBadge(
         Box(
             modifier = Modifier
                 .clip(RavenShapes.PillShape)
-                .background(colors.crimson)
+                .background(colors.crimsonFill)
                 .padding(horizontal = 7.dp, vertical = 2.dp),
         ) {
             Text(

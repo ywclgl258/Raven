@@ -305,4 +305,32 @@ class LibraryHubViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `null initialTab recomposition preserves previously selected sub tab`() = runTest {
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("hub5"))
+        val vm = LibraryHubViewModel(
+            shelfRepository = harness.shelfRepository,
+            historyRepository = harness.historyRepository,
+            favoriteRepository = harness.favoriteRepository,
+            bookmarkRepository = harness.bookmarkRepository,
+            subscriptionRepository = harness.subscriptionRepository,
+            downloadGateway = harness.downloadGateway,
+            localLibraryImporter = harness.localLibraryImporter,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+            clockMs = harness.clock,
+        )
+
+        vm.uiState.test {
+            assertEquals(LibraryHubTab.SHELVES, awaitItem().selectedTab)
+            vm.selectTab(LibraryHubTab.DOWNLOADS)
+            assertEquals(LibraryHubTab.DOWNLOADS, awaitItem().selectedTab)
+
+            // Simulates returning to top-level Library route (initialTab == null): must NOT reset to SHELVES.
+            resolveInitialLibraryHubTab(null)?.let(vm::selectTab)
+            assertEquals(LibraryHubTab.DOWNLOADS, vm.uiState.value.selectedTab)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

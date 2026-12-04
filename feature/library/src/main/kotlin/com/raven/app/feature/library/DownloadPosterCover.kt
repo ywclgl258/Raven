@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -20,6 +21,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -111,6 +114,10 @@ internal fun BoxScope.DownloadPosterProgress(
     }
 }
 
+internal fun hasDownloadPosterProgressBar(item: DownloadItem): Boolean =
+    item.status != DownloadStatus.COMPLETED &&
+        (item.progressFraction > 0f || item.status == DownloadStatus.DOWNLOADING)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun DownloadPosterCover(
@@ -122,6 +129,7 @@ internal fun DownloadPosterCover(
     onMenuClick: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val progressBarClearance = if (hasDownloadPosterProgressBar(item)) 3.dp else 0.dp
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -142,6 +150,17 @@ internal fun DownloadPosterCover(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, colors.canvas.copy(alpha = 0.72f)),
+                        ),
+                    ),
+            )
             RavenStatusPill(
                 text = item.status.displayLabel(),
                 tone = tone,
@@ -156,7 +175,7 @@ internal fun DownloadPosterCover(
                     item = item,
                     onPrimaryClick = onPrimaryClick,
                     onMenuClick = onMenuClick,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 3.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = progressBarClearance),
                 )
             }
         }

@@ -8,10 +8,14 @@ import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -96,23 +100,15 @@ internal fun SiteAuthContent(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas)
-            .safeDrawingPadding()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .imePadding()
             .testTag("site_auth_activity_root"),
     ) {
         AuthToolbar(colors, siteDisplayName, verificationMode, phase, phaseLabel, onClose)
 
         AuthStatus(
-            colors,
-            siteDisplayName,
-            verificationMode,
-            phase,
-            statusMessage,
-            statusIsError,
-            browserAvailable,
-            onPrimaryAction,
-            onRestart,
-            onOpenExternalBrowser,
+            colors, siteDisplayName, verificationMode, phase, statusMessage, statusIsError,
+            browserAvailable, onPrimaryAction, onRestart, onOpenExternalBrowser,
         )
 
         if (pageProgress in 1..99) {

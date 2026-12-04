@@ -1,13 +1,6 @@
 package com.raven.app.feature.library
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +25,7 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 
 @Composable
@@ -107,21 +101,11 @@ internal fun DownloadsExtraFiltersPanel(
     horizontalPadding: Dp = 16.dp,
 ) {
     val colors = LocalRavenColors.current
-    val motionReduced = com.raven.app.core.designsystem.theme.LocalMotionReduced.current
+    val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = uiState.filtersExpanded,
-        enter = if (motionReduced) {
-            EnterTransition.None
-        } else {
-            expandVertically(tween(200, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                fadeIn(tween(160))
-        },
-        exit = if (motionReduced) {
-            ExitTransition.None
-        } else {
-            shrinkVertically(tween(170, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                fadeOut(tween(120))
-        },
+        enter = librarySectionExpandEnter(motionReduced),
+        exit = librarySectionExpandExit(motionReduced),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),

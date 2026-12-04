@@ -51,6 +51,7 @@ internal fun DecoyPinSetupSheet(
         DecoyClearConfirmation(onClearDecoyPin, form)
         return
     }
+    SecureWindowEffect()
     RavenBottomSheet(
         onDismissRequest = handleDismiss,
         presentation = com.raven.app.core.designsystem.component.RavenSheetPresentation.Center,
@@ -58,6 +59,7 @@ internal fun DecoyPinSetupSheet(
         subtitle = "Decoy Vault · 与主 PIN 隔离存储，绝不纳入加密备份",
         modifier = Modifier.testTag("settings_decoy_pin_sheet"),
     ) {
+        SecureDialogWindowEffect()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -57,6 +59,38 @@ internal fun ShelfHubTutorial(
 /** 供嵌入式子页向「鸦巢」顶栏汇报连续滚动磨砂进度（0f..1f），避免跨 Tab 滚动状态错乱。 */
 internal val LocalLibraryHubScrollSink = staticCompositionLocalOf<((Float) -> Unit)?> { null }
 
+internal fun resolveInitialLibraryHubTab(initialTab: String?): LibraryHubTab? = when (initialTab?.lowercase()) {
+    "downloads" -> LibraryHubTab.DOWNLOADS
+    "local" -> LibraryHubTab.LOCAL
+    "images" -> LibraryHubTab.IMAGE_FAVORITES
+    "favorites", "shelves" -> LibraryHubTab.SHELVES
+    else -> null
+}
+
+internal fun resolveLibraryHubTopBarTitle(
+    selectedTab: LibraryHubTab,
+    favoritesSelected: Boolean,
+    showBackButton: Boolean,
+    explicitTitle: String? = null,
+    tabChangedByUser: Boolean = false,
+): String {
+    if (!showBackButton) return "鸦巢"
+    if (!tabChangedByUser && !explicitTitle.isNullOrBlank()) return explicitTitle
+    return when (selectedTab) {
+        LibraryHubTab.SHELVES -> if (favoritesSelected) "全部收藏" else "收藏与片单"
+        LibraryHubTab.DOWNLOADS -> "离线下载"
+        LibraryHubTab.LOCAL -> "本地导入"
+        LibraryHubTab.IMAGE_FAVORITES -> "单图收藏"
+    }
+}
+
+data class LibraryHubTopBarConfig(
+    val showBackButton: Boolean = false,
+    val onBack: (() -> Unit)? = null,
+    val explicitTitle: String? = null,
+    val tabChangedByUser: Boolean = false,
+)
+
 /**
  * 「鸦巢」 Asset & Management Hub (`LibraryHubScreen`).
  *
@@ -70,6 +104,9 @@ fun LibraryHubScreen(
     modifier: Modifier = Modifier,
     initialTab: String? = null,
     siteId: SiteId? = null,
+    showBackButton: Boolean = false,
+    onBack: (() -> Unit)? = null,
+    title: String? = null,
     viewModel: LibraryHubViewModel = koinViewModel(),
     downloadsViewModel: DownloadsViewModel = koinViewModel(
         key = "downloads_${siteId?.value.orEmpty()}",
@@ -86,20 +123,24 @@ fun LibraryHubScreen(
     val uiState = if (cachedState.visibility == visibility && visibility == viewModel.currentVisibility()) cachedState
     else LibraryHubUiState(selectedTab = cachedState.selectedTab)
 
-    LaunchedEffect(initialTab, siteId?.value) {
-        val resolved = when (initialTab) {
-            "downloads" -> LibraryHubTab.DOWNLOADS
-            "local" -> LibraryHubTab.LOCAL
-            "images" -> LibraryHubTab.IMAGE_FAVORITES
-            else -> LibraryHubTab.SHELVES
+    val initialRequestKey = initialTab?.let { "${it.lowercase()}|${siteId?.value.orEmpty()}" }
+    var consumedInitialRequest by rememberSaveable { mutableStateOf<String?>(null) }
+    var tabChangedByUser by rememberSaveable(initialRequestKey) { mutableStateOf(false) }
+    LaunchedEffect(initialRequestKey) {
+        val resolved = resolveInitialLibraryHubTab(initialTab)
+        if (initialRequestKey != null && resolved != null && consumedInitialRequest != initialRequestKey) {
+            consumedInitialRequest = initialRequestKey
+            viewModel.selectTab(resolved)
         }
-        viewModel.selectTab(resolved)
     }
 
     LibraryHubScreenContent(
         uiState = uiState,
         navigator = navigator,
-        onSelectTab = viewModel::selectTab,
+        onSelectTab = { tab ->
+            tabChangedByUser = true
+            viewModel.selectTab(tab)
+        },
         openFavorites = initialTab == "favorites",
         siteId = siteId,
         onCreateShelf = viewModel::createShelf,
@@ -116,6 +157,12 @@ fun LibraryHubScreen(
         localLibrary = { LocalLibraryScreen(navigator, embedded = true) },
         downloadsViewModel = downloadsViewModel,
         favoritesViewModel = favoritesViewModel,
+        topBarConfig = LibraryHubTopBarConfig(
+            showBackButton = showBackButton,
+            onBack = onBack ?: navigator::navigateBack,
+            explicitTitle = title,
+            tabChangedByUser = tabChangedByUser,
+        ),
         modifier = modifier,
     )
 }
@@ -151,6 +198,7 @@ fun LibraryHubScreenContent(
     /** 由 [LibraryHubScreen] 注入；预览 / 截图直调内容函数时可保持 null（嵌入式分栏不渲染）。 */
     downloadsViewModel: DownloadsViewModel? = null,
     favoritesViewModel: FavoritesViewModel? = null,
+    topBarConfig: LibraryHubTopBarConfig = LibraryHubTopBarConfig(),
 ) {
     val controls = rememberShelfHubControls(openFavorites, siteId)
     val showingFavorites = uiState.selectedTab == LibraryHubTab.SHELVES && controls.shelvesPane == ShelvesPane.ALL_FAVORITES
@@ -168,6 +216,7 @@ fun LibraryHubScreenContent(
         localLibrary = localLibrary,
         downloadsViewModel = downloadsViewModel,
         favoritesViewModel = favoritesViewModel,
+        topBarConfig = topBarConfig,
         shelvesContent = {
             LibraryShelfList(
                 uiState = uiState,

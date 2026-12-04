@@ -1,13 +1,6 @@
 package com.raven.app.feature.library
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +19,9 @@ import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 
@@ -50,7 +45,7 @@ internal fun ShelfDetailSearch(
             } else {
                 "筛选与分类 · 共 ${uiState.visibleEntries.size} 项"
             },
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.tabular(),
             color = colors.inkSecondary,
             modifier = Modifier.weight(1f),
         )
@@ -86,21 +81,11 @@ internal fun ShelfDetailFilterPanel(
     onResetFilters: () -> Unit,
     controls: ShelfDetailControls,
 ) {
-    val motionReduced = com.raven.app.core.designsystem.theme.LocalMotionReduced.current
+    val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = controls.showFilters,
-        enter = if (motionReduced) {
-            EnterTransition.None
-        } else {
-            expandVertically(tween(200, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                fadeIn(tween(160))
-        },
-        exit = if (motionReduced) {
-            ExitTransition.None
-        } else {
-            shrinkVertically(tween(170, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                fadeOut(tween(120))
-        },
+        enter = librarySectionExpandEnter(motionReduced),
+        exit = librarySectionExpandExit(motionReduced),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(6.dp),

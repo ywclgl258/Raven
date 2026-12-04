@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenLinearProgress
@@ -85,13 +86,16 @@ internal fun LazyListScope.storageTransferProgress(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = "正在执行 SHA-256 校验迁移…",
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = if (progress.totalBytes > 0L) {
@@ -101,6 +105,7 @@ internal fun LazyListScope.storageTransferProgress(
                         },
                         style = MaterialTheme.typography.labelMedium.tabular(),
                         color = colors.inkSecondary,
+                        maxLines = 1,
                     )
                 }
 

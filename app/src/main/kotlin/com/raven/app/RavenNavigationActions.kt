@@ -2,6 +2,7 @@ package com.raven.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -13,6 +14,9 @@ import androidx.navigation.toRoute
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.designsystem.component.RavenTopDestination
 import com.raven.app.core.model.RavenRoute
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 internal fun isPureTopLevelSearch(route: RavenRoute.Search): Boolean =
     route.initialQuery.isNullOrBlank() &&
@@ -55,13 +59,58 @@ internal fun NavBackStackEntry.resolveTopLevelDestination(): RavenTopDestination
     else -> null
 }
 
+internal enum class TopDestinationAction {
+    RESELECT_ROOT,
+    POP_TO_ROOT,
+    SWITCH_TAB,
+}
+
+internal fun planTopDestinationSelection(
+    target: RavenTopDestination,
+    activeTopDestination: RavenTopDestination?,
+    owningTopDestination: RavenTopDestination,
+): TopDestinationAction = when {
+    activeTopDestination == target -> TopDestinationAction.RESELECT_ROOT
+    activeTopDestination == null && owningTopDestination == target -> TopDestinationAction.POP_TO_ROOT
+    else -> TopDestinationAction.SWITCH_TAB
+}
+
+@Stable
+internal class TopDestinationReselectBus {
+    private val channels = RavenTopDestination.entries.associateWith {
+        MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    }
+
+    fun eventsFor(destination: RavenTopDestination): SharedFlow<Unit> =
+        channels.getValue(destination).asSharedFlow()
+
+    fun emit(destination: RavenTopDestination) {
+        channels.getValue(destination).tryEmit(Unit)
+    }
+}
+
 @Composable
 internal fun rememberSelectTopDestination(
     navController: NavHostController,
+    owningTopDestination: () -> RavenTopDestination = { RavenTopDestination.HOME },
+    reselectBus: TopDestinationReselectBus? = null,
 ): (RavenTopDestination) -> Unit {
-    return remember(navController) {
+    val latestOwning by rememberUpdatedState(owningTopDestination)
+    return remember(navController, reselectBus) {
         select@{ destination ->
-            if (navController.currentBackStackEntry?.resolveTopLevelDestination() == destination) return@select
+            val activeTop = navController.currentBackStackEntry?.resolveTopLevelDestination()
+            when (planTopDestinationSelection(destination, activeTop, latestOwning())) {
+                TopDestinationAction.RESELECT_ROOT -> {
+                    reselectBus?.emit(destination)
+                    return@select
+                }
+                TopDestinationAction.POP_TO_ROOT -> {
+                    if (navController.popBackStack(destination.route, inclusive = false)) {
+                        return@select
+                    }
+                }
+                TopDestinationAction.SWITCH_TAB -> Unit
+            }
             navController.navigate(destination.route) {
                 popUpTo(navController.graph.findStartDestination().id) {
                     saveState = true

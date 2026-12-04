@@ -26,6 +26,7 @@ import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.UpdateInboxItem
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -52,7 +53,7 @@ internal fun InboxToolbar(
         )
         Text(
             text = if (uiState.unreadCount > 0) "${uiState.unreadCount} 条未读" else "全部已读",
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.tabular(),
             color = if (uiState.unreadCount > 0) colors.crimson else colors.inkTertiary,
             modifier = Modifier.weight(1f),
         )

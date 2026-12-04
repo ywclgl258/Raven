@@ -118,6 +118,7 @@ internal fun ImageFavoritesGrid(
 ) {
     val selection = uiState.selection
     val gridState = rememberLazyGridState()
+    LibraryReselectScrollEffect(gridState, enabled = onScrollFractionChange != null)
     val thresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
     LaunchedEffect(gridState, thresholdPx, onScrollFractionChange) {
         if (onScrollFractionChange == null) return@LaunchedEffect

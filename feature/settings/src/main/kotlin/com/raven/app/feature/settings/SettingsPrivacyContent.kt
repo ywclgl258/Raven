@@ -4,13 +4,6 @@ package com.raven.app.feature.settings
 
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -30,7 +23,6 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
-import com.raven.app.core.designsystem.theme.RavenMotion
 
 @Composable
 internal fun SettingsLockTimeout(
@@ -40,18 +32,8 @@ internal fun SettingsLockTimeout(
     val pinTimeoutMotionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = uiState.hasAppPin,
-        enter = if (pinTimeoutMotionReduced) {
-            EnterTransition.None
-        } else {
-            expandVertically(tween(200, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing))
-        },
-        exit = if (pinTimeoutMotionReduced) {
-            ExitTransition.None
-        } else {
-            shrinkVertically(tween(170, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing))
-        },
+        enter = settingsSectionExpandEnter(pinTimeoutMotionReduced),
+        exit = settingsSectionExpandExit(pinTimeoutMotionReduced),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             RavenGroupedDivider(insetWithIcon = true)
@@ -132,9 +114,9 @@ internal fun LazyListScope.privacyGroup(
     uiState: SettingsUiState,
     actions: SettingsPageActions,
     onOpenSheet: (SettingsSheetKind) -> Unit,
-    groupFilter: SettingsGroup?,
+    visibleGroups: Set<SettingsGroup>,
 ) {
-    settingsGroup(SettingsGroup.PRIVACY, groupFilter) {
+    settingsGroup(SettingsGroup.PRIVACY, visibleGroups) {
         RavenGroupedSection(
             title = SettingsGroup.PRIVACY.label,
             footer = "无痕模式会停止写入新的搜索、观影与阅读历史；PIN 锁与访客 PIN 均使用加盐 PBKDF2 + AndroidKeyStore 加密校验，绝不纳入导出备份。",

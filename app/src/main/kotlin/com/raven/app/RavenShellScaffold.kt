@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,12 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.RavenRoute
 
+internal fun shouldShowIncognitoStrip(isIncognito: Boolean, immersive: Boolean): Boolean =
+    isIncognito && !immersive
+
+internal fun shouldShowAudioMiniBar(immersive: Boolean, isAudioWork: Boolean): Boolean =
+    !immersive && !isAudioWork
+
 @Composable
 internal fun RavenShellScaffold(
     navController: NavHostController,
@@ -36,6 +43,9 @@ internal fun RavenShellScaffold(
     isIncognito: Boolean,
     onExitIncognito: (() -> Unit)?,
     hostSnackbarState: SnackbarHostState?,
+    lastTopDestinationState: MutableState<RavenTopDestination> = rememberSaveable(
+        saver = enumStateSaver(RavenTopDestination.entries),
+    ) { mutableStateOf(RavenTopDestination.HOME) },
     modifier: Modifier = Modifier,
     content: @Composable (String?) -> Unit,
 ) {
@@ -50,9 +60,7 @@ internal fun RavenShellScaffold(
             navBackStackEntry?.resolveTopLevelDestination()
         }
 
-    var lastTopDestination by rememberSaveable(saver = enumStateSaver(RavenTopDestination.entries)) {
-        mutableStateOf(RavenTopDestination.HOME)
-    }
+    var lastTopDestination by lastTopDestinationState
     var lastTransitionKey by remember { mutableStateOf<String?>(null) }
     var wasOnTopLevel by remember { mutableStateOf(true) }
     LaunchedEffect(activeTopDestination, navBackStackEntry?.id) {
@@ -70,6 +78,11 @@ internal fun RavenShellScaffold(
     val badges = remember(unreadInboxCount) {
         if (unreadInboxCount > 0) mapOf(RavenTopDestination.PROFILE to unreadInboxCount) else emptyMap()
     }
+    val showIncognito = shouldShowIncognitoStrip(isIncognito = isIncognito, immersive = isReader)
+    val showAudioMiniBar = shouldShowAudioMiniBar(
+        immersive = isReader,
+        isAudioWork = currentDestination?.hasRoute<RavenRoute.AudioWork>() == true,
+    )
 
     RavenAdaptiveScaffold(
         currentDestination = activeTopDestination ?: lastTopDestination,
@@ -78,12 +91,12 @@ internal fun RavenShellScaffold(
         keepSideNavigation = true,
         immersive = isReader,
         badges = badges,
-        isIncognito = isIncognito,
-        onExitIncognito = onExitIncognito,
-        // 音声后台播放时的底部迷你控制栏；音声详情页自身隐藏（详情页已有完整控制台）。
+        isIncognito = showIncognito,
+        onExitIncognito = if (showIncognito) onExitIncognito else null,
+        // 音声后台播放时的底部迷你控制栏；音声详情页与沉浸式阅读器隐藏。
         bottomOverlay = { applyNavigationBarsPadding ->
             AudioMiniBar(
-                visible = currentDestination?.hasRoute<RavenRoute.AudioWork>() != true,
+                visible = showAudioMiniBar,
                 applyNavigationBarsPadding = applyNavigationBarsPadding,
                 onOpen = { route ->
                     navController.navigate(route) { launchSingleTop = true }

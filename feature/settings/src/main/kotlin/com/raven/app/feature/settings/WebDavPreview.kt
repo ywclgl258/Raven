@@ -20,6 +20,7 @@ import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.security.BackupFormat
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 
@@ -53,12 +54,12 @@ internal fun WebDavPreviewCard(
                 )
                 Text(
                     text = "来源：${davPreview.endpointLabel}${davPreview.remoteFileName} · 下载于 ${SettingsFormatters.formatTimestamp(davPreview.downloadedAtMs)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.inkSecondary,
                 )
                 Text(
                     text = "备份导出时间：${SettingsFormatters.formatTimestamp(davPreview.summary.exportedAt)} · ${RavenFormatters.formatByteSize(davPreview.downloadedBytes.toLong())}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.inkSecondary,
                 )
             }

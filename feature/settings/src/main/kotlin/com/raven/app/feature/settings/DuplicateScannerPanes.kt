@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,7 +11,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +32,7 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenListDetailItem
 import com.raven.app.core.designsystem.component.RavenListDetailLayout
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.storage.DuplicateCopy
 import com.raven.app.core.media.storage.DuplicateGroup
 import com.raven.app.core.model.SiteId
@@ -106,12 +105,9 @@ internal fun DuplicateScannerPanes(
                 }
             }
         }
-        SnackbarHost(
+        SettingsSnackbarHost(
             hostState = snackbarHost,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
 }
@@ -143,7 +139,7 @@ private fun DuplicateGroupDetail(
             item(key = "duplicate_detail_summary") {
                 Text(
                     text = "可释放 ${RavenFormatters.formatByteSize(group.reclaimableBytes)} · SHA-256: ${group.fingerprint.take(12)}…",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
                     color = colors.inkSecondary,
                 )
             }

@@ -1,5 +1,6 @@
 package com.raven.app.feature.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -60,6 +61,9 @@ fun DownloadsScreen(
             onScrollFractionChange?.invoke(scrollFraction)
         }
     }
+    LibraryReselectScrollEffect(listState, enabled = embedded && activeLayout == LibraryCollectionLayout.LIST)
+    LibraryReselectScrollEffect(gridState, enabled = embedded && activeLayout == LibraryCollectionLayout.WATERFALL)
+    BackHandler(enabled = uiState.selectionMode, onBack = viewModel::clearSelection)
 
     val density = LocalDensity.current
     val topBarHeightPx = remember { mutableIntStateOf(0) }

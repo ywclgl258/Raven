@@ -6,10 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -115,6 +114,7 @@ internal fun LibraryShelfList(
     onDeleteSmartShelf: (SmartShelf) -> Unit,
 ) {
     val listState = rememberLazyListState()
+    LibraryReselectScrollEffect(listState)
     val scrollFraction by rememberRavenTopBarScrollFraction(listState)
     val hubScrollSink = LocalLibraryHubScrollSink.current
     LaunchedEffect(scrollFraction, hubScrollSink) {
@@ -157,7 +157,7 @@ internal fun HubCreateActionCard(
     val colors = LocalRavenColors.current
     Column(
         modifier = modifier
-            .aspectRatio(1.6f)
+            .height(88.dp)
             .clip(RavenShapes.CardShape)
             .background(colors.surface1)
             .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
