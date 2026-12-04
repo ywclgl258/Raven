@@ -86,6 +86,7 @@ fun RavenBottomSheet(
     dismissOnScrimClick: Boolean = true,
     confirmValueChange: (SheetValue) -> Boolean = { true },
     dismissOnBackPress: Boolean = dismissOnScrimClick,
+    secure: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val windowSize = rememberRavenWindowSize()
@@ -110,6 +111,7 @@ fun RavenBottomSheet(
             detent = detent,
             dismissOnScrimClick = dismissOnScrimClick,
             dismissOnBackPress = dismissOnBackPress,
+            secure = secure,
         ) { sheetContent(Modifier, false) }
     } else {
         val landscapePhone = widthDp > heightDp && heightDp < RavenLayout.SHEET_CENTER_MIN_VIEWPORT_HEIGHT_DP
@@ -122,6 +124,7 @@ fun RavenBottomSheet(
             dismissOnScrimClick = dismissOnScrimClick,
             confirmValueChange = confirmValueChange,
             dismissOnBackPress = dismissOnBackPress,
+            secure = secure,
         ) { sheetContent(it, true) }
     }
 }
@@ -137,6 +140,7 @@ private fun RavenAnchoredSheet(
     dismissOnScrimClick: Boolean,
     confirmValueChange: (SheetValue) -> Boolean,
     dismissOnBackPress: Boolean,
+    secure: Boolean,
     content: @Composable (Modifier) -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -183,6 +187,7 @@ private fun RavenAnchoredSheet(
         ),
         dragHandle = null,
     ) {
+        RavenSecureWindowEffect(secure = secure)
         LaunchedEffect(Unit) {
             feedback.perform(RavenFeedbackEffect.SHEET_OPEN)
             runCatching { focusRequester.requestFocus() }
@@ -193,18 +198,11 @@ private fun RavenAnchoredSheet(
             else -> Modifier
         }
         val sheetBackdropModifier = if (frosted) {
-            Modifier.ravenFrostedBackdropLayer(
-                shape = RavenShapes.SheetShape,
-                tier = RavenMaterialTier.THICK,
-            )
+            Modifier.ravenFrostedBackdropLayer(shape = RavenShapes.SheetShape, tier = RavenMaterialTier.THICK)
         } else {
             Modifier
         }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(sheetBackdropModifier),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().then(sheetBackdropModifier)) {
             RavenSheetDragHandle()
             content(detentModifier)
         }

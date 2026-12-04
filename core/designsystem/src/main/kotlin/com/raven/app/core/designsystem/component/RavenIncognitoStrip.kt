@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -39,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -69,7 +72,12 @@ internal fun RavenIncognitoStrip(
                     .fillMaxWidth()
                     .background(colors.surface2)
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 5.dp)
+                    .padding(
+                        start = 14.dp,
+                        end = if (onExitIncognito != null) 4.dp else 14.dp,
+                        top = if (onExitIncognito != null) 0.dp else 6.dp,
+                        bottom = if (onExitIncognito != null) 0.dp else 6.dp,
+                    )
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .testTag("raven_incognito_strip"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -95,13 +103,13 @@ internal fun RavenIncognitoStrip(
 private fun RavenExitIncognitoButton(onExitIncognito: () -> Unit) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
+    val borderColor = if (LocalReduceTransparency.current) colors.outlineSubtle else colors.hairline
     val exitInteraction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .sizeIn(minWidth = RavenMinTouchTargetSize, minHeight = RavenMinTouchTargetSize)
             .ravenSpringPress(interactionSource = exitInteraction)
-            .clip(RavenShapes.PillShape)
-            .background(colors.surface3)
-            .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
             .clickable(
                 interactionSource = exitInteraction,
                 indication = null,
@@ -112,15 +120,23 @@ private fun RavenExitIncognitoButton(onExitIncognito: () -> Unit) {
                 },
             )
             .semantics { contentDescription = "退出无痕模式" }
-            .padding(horizontal = 10.dp, vertical = 4.dp)
             .testTag("raven_incognito_exit"),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = "退出",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = colors.inkPrimary,
-            maxLines = 1,
-        )
+        Box(
+            modifier = Modifier
+                .clip(RavenShapes.PillShape)
+                .background(colors.surface3)
+                .border(0.5.dp, borderColor, RavenShapes.PillShape)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "退出",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.inkPrimary,
+                maxLines = 1,
+            )
+        }
     }
 }

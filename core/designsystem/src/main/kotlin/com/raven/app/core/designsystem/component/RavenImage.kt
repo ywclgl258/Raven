@@ -1,7 +1,5 @@
 package com.raven.app.core.designsystem.component
 
-import android.os.Build
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -34,28 +32,6 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.SiteId
-
-/**
- * Visual strategy applied by [RavenImage] when [LocalSafeCoverMode] is active.
- */
-enum class RavenSafeCoverVisualMode {
-    NONE,
-    NATIVE_BLUR,
-    OBSIDIAN_MASK,
-}
-
-/**
- * Resolves the safe-cover visual mode for [RavenImage] across Android API levels.
- */
-fun resolveSafeCoverVisualMode(
-    safeCoverMode: Boolean,
-    allowPrivacyBlur: Boolean,
-    sdkInt: Int = Build.VERSION.SDK_INT,
-): RavenSafeCoverVisualMode = when {
-    !safeCoverMode || !allowPrivacyBlur -> RavenSafeCoverVisualMode.NONE
-    sdkInt >= Build.VERSION_CODES.S -> RavenSafeCoverVisualMode.NATIVE_BLUR
-    else -> RavenSafeCoverVisualMode.OBSIDIAN_MASK
-}
 
 /**
  * Hook provided at app root so `:core:network` can attach per-site Coil 3 request extras
@@ -124,7 +100,7 @@ fun RavenImage(
     ) {
         if (url.isNotBlank()) {
             val imageBlurModifier = if (safeVisualMode == RavenSafeCoverVisualMode.NATIVE_BLUR) {
-                Modifier.blur(18.dp)
+                Modifier.blur(RavenSafeCoverBlurRadius)
             } else {
                 Modifier
             }
@@ -157,44 +133,10 @@ fun RavenImage(
             )
         }
 
-        if (safeVisualMode == RavenSafeCoverVisualMode.NATIVE_BLUR) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(colors.canvas.copy(alpha = 0.24f))
-                    .testTag("raven_image_safe_cover"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.VisibilityOff,
-                    contentDescription = null,
-                    tint = colors.inkPrimary.copy(alpha = 0.56f),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        } else if (safeVisualMode == RavenSafeCoverVisualMode.OBSIDIAN_MASK) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                colors.surface2.copy(alpha = 0.96f),
-                                colors.surface1.copy(alpha = 0.98f),
-                            ),
-                        ),
-                    )
-                    .testTag("raven_image_safe_cover"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.VisibilityOff,
-                    contentDescription = null,
-                    tint = colors.inkTertiary.copy(alpha = 0.72f),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
+        RavenSafeCoverVeil(
+            mode = safeVisualMode,
+            modifier = Modifier.fillMaxSize(),
+        )
 
         if (
             showErrorIcon &&

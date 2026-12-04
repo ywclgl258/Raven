@@ -37,10 +37,15 @@ class RavenMotionEffectsTest {
     }
 
     @Test
-    fun `squash press target scales preserve area`() {
+    fun `squash press target scales preserve area and lock to 1f under reduced motion`() {
         assertEquals(1.04f, SQUASH_PRESS_SX, 1e-4f)
         assertEquals(1f, SQUASH_PRESS_SX * SQUASH_PRESS_SY, 1e-4f)
         assertTrue(SQUASH_PRESS_SX > 1f)
         assertTrue(SQUASH_PRESS_SY < 1f)
+
+        assertEquals(SQUASH_PRESS_SX, resolveSquashPressTargetSx(isPressed = true, motionReduced = false), 1e-4f)
+        assertEquals(1f, resolveSquashPressTargetSx(isPressed = false, motionReduced = false), 1e-4f)
+        assertEquals(1f, resolveSquashPressTargetSx(isPressed = true, motionReduced = true), 1e-4f)
+        assertEquals(1f, resolveSquashPressTargetSx(isPressed = false, motionReduced = true), 1e-4f)
     }
 }

@@ -1,14 +1,10 @@
 package com.raven.app.core.designsystem
 
 import com.raven.app.core.designsystem.component.HorizontalEdgeFadeFractions
-import com.raven.app.core.designsystem.component.SpringUnderlineBounds
 import com.raven.app.core.designsystem.component.computeEdgeFadeFraction
 import com.raven.app.core.designsystem.component.resolveLazyListEdgeFadeFractions
 import com.raven.app.core.designsystem.component.resolveScrollStateEdgeFadeFractions
-import com.raven.app.core.designsystem.component.resolveSpringUnderlineBounds
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RavenNavigationMotionTest {
@@ -164,133 +160,5 @@ class RavenNavigationMotionTest {
             reverseLayout = true,
         )
         assertEquals(endPartial, rtlReversed)
-    }
-
-    @Test
-    fun `dual-spring underline stays centered at rest and stretches organically rightward and leftward`() {
-        val count = 4
-        val segmentWidth = 100f
-        val baseBarWidth = 18f
-
-        // Resting on each tab keeps exact baseBarWidth centered in its segment.
-        for (index in 0 until count) {
-            val rest = resolveSpringUnderlineBounds(
-                leadingIndex = index.toFloat(),
-                trailingIndex = index.toFloat(),
-                count = count,
-                segmentWidthPx = segmentWidth,
-                baseBarWidthPx = baseBarWidth,
-                isRtl = false,
-            )
-            val expectedCenter = index * segmentWidth + segmentWidth * 0.5f
-            assertTrue(rest.isValid)
-            assertEquals(baseBarWidth, rest.widthPx, 1e-4f)
-            assertEquals(expectedCenter - baseBarWidth * 0.5f, rest.leftPx, 1e-4f)
-            assertEquals(expectedCenter + baseBarWidth * 0.5f, rest.rightPx, 1e-4f)
-        }
-
-        // Switching rightward (0 -> 2): leading edge reaches 1.8 while trailing lags at 0.4.
-        val stretchRight = resolveSpringUnderlineBounds(
-            leadingIndex = 1.8f,
-            trailingIndex = 0.4f,
-            count = count,
-            segmentWidthPx = segmentWidth,
-            baseBarWidthPx = baseBarWidth,
-            isRtl = false,
-        )
-        assertTrue(stretchRight.isValid)
-        assertEquals(0.4f * 100f + 50f - 9f, stretchRight.leftPx, 1e-4f)
-        assertEquals(1.8f * 100f + 50f + 9f, stretchRight.rightPx, 1e-4f)
-        assertEquals(1.4f * 100f + baseBarWidth, stretchRight.widthPx, 1e-4f)
-        assertTrue("Underline must stretch wider than baseBarWidth during rightward flight", stretchRight.widthPx > baseBarWidth)
-
-        // Switching leftward (2 -> 0): leading edge reaches 0.2 while trailing lags at 1.6.
-        val stretchLeft = resolveSpringUnderlineBounds(
-            leadingIndex = 0.2f,
-            trailingIndex = 1.6f,
-            count = count,
-            segmentWidthPx = segmentWidth,
-            baseBarWidthPx = baseBarWidth,
-            isRtl = false,
-        )
-        assertTrue(stretchLeft.isValid)
-        assertEquals(0.2f * 100f + 50f - 9f, stretchLeft.leftPx, 1e-4f)
-        assertEquals(1.6f * 100f + 50f + 9f, stretchLeft.rightPx, 1e-4f)
-        assertEquals(1.4f * 100f + baseBarWidth, stretchLeft.widthPx, 1e-4f)
-        assertTrue("Underline must stretch wider than baseBarWidth during leftward flight", stretchLeft.widthPx > baseBarWidth)
-    }
-
-    @Test
-    fun `dual-spring underline clamps out-of-bounds indices, invalid inputs, and mirrors cleanly in RTL`() {
-        val count = 3
-        val segmentWidth = 120f
-        val totalWidth = count * segmentWidth
-        val baseBarWidth = 20f
-
-        // Overshooting spring indices clamp strictly inside [0, count - 1].
-        val clamped = resolveSpringUnderlineBounds(
-            leadingIndex = 4.5f,
-            trailingIndex = -1.2f,
-            count = count,
-            segmentWidthPx = segmentWidth,
-            baseBarWidthPx = baseBarWidth,
-            isRtl = false,
-        )
-        val fullTrackExpected = resolveSpringUnderlineBounds(
-            leadingIndex = 2f,
-            trailingIndex = 0f,
-            count = count,
-            segmentWidthPx = segmentWidth,
-            baseBarWidthPx = baseBarWidth,
-            isRtl = false,
-        )
-        assertEquals(fullTrackExpected, clamped)
-        assertTrue(clamped.leftPx >= 0f && clamped.rightPx <= totalWidth)
-
-        // Base bar wider than a segment clamps to segmentWidth.
-        val wideBar = resolveSpringUnderlineBounds(
-            leadingIndex = 0f,
-            trailingIndex = 0f,
-            count = count,
-            segmentWidthPx = 40f,
-            baseBarWidthPx = 80f,
-            isRtl = false,
-        )
-        assertEquals(0f, wideBar.leftPx, 1e-4f)
-        assertEquals(40f, wideBar.rightPx, 1e-4f)
-
-        // RTL mirrors bounds horizontally across totalWidth while preserving exact width.
-        val ltr = resolveSpringUnderlineBounds(
-            leadingIndex = 1.75f,
-            trailingIndex = 0.25f,
-            count = count,
-            segmentWidthPx = segmentWidth,
-            baseBarWidthPx = baseBarWidth,
-            isRtl = false,
-        )
-        val rtl = resolveSpringUnderlineBounds(
-            leadingIndex = 1.75f,
-            trailingIndex = 0.25f,
-            count = count,
-            segmentWidthPx = segmentWidth,
-            baseBarWidthPx = baseBarWidth,
-            isRtl = true,
-        )
-        assertEquals(ltr.widthPx, rtl.widthPx, 1e-4f)
-        assertEquals(totalWidth - ltr.rightPx, rtl.leftPx, 1e-4f)
-        assertEquals(totalWidth - ltr.leftPx, rtl.rightPx, 1e-4f)
-
-        // Degenerate or non-finite inputs safely yield empty invalid bounds.
-        val invalidCases = listOf(
-            resolveSpringUnderlineBounds(0f, 0f, count = 0, segmentWidthPx = 100f, baseBarWidthPx = 18f),
-            resolveSpringUnderlineBounds(0f, 0f, count = 3, segmentWidthPx = 0f, baseBarWidthPx = 18f),
-            resolveSpringUnderlineBounds(0f, 0f, count = 3, segmentWidthPx = 100f, baseBarWidthPx = -5f),
-            resolveSpringUnderlineBounds(Float.NaN, 0f, count = 3, segmentWidthPx = 100f, baseBarWidthPx = 18f),
-            resolveSpringUnderlineBounds(0f, Float.POSITIVE_INFINITY, count = 3, segmentWidthPx = 100f, baseBarWidthPx = 18f),
-        )
-        for (invalid in invalidCases) {
-            assertEquals(SpringUnderlineBounds(0f, 0f), invalid)
-            assertFalse(invalid.isValid)
-        }
     }
 }

@@ -42,12 +42,12 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.motion.NOTIF_POP_SCALE
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import com.raven.app.core.designsystem.theme.RavenTypography
+import com.raven.app.core.designsystem.theme.tabular
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -58,6 +58,9 @@ private const val BURST_DURATION_MS: Int = 380
 private const val BURST_SPARK_COUNT: Int = 7
 internal const val SQUASH_PRESS_SX: Float = 1.04f
 internal const val SQUASH_PRESS_SY: Float = 1f / SQUASH_PRESS_SX
+
+internal fun resolveSquashPressTargetSx(isPressed: Boolean, motionReduced: Boolean): Float =
+    if (isPressed && !motionReduced) SQUASH_PRESS_SX else 1f
 
 internal fun ravenBurstSparkEnvelope(progress: Float): Float {
     if (!progress.isFinite()) return 0f
@@ -357,20 +360,20 @@ private class RavenSquashPressNode(
         } else {
             pointerPressed
         }
-        val targetSx = if (isPressed) SQUASH_PRESS_SX else 1f
-        val previousVelocity = sxAnim.velocity
         val motionReduced = currentValueOf(LocalMotionReduced)
+        val targetSx = resolveSquashPressTargetSx(isPressed = isPressed, motionReduced = motionReduced)
+        val previousVelocity = sxAnim.velocity
 
         animJob?.cancel()
         animJob = coroutineScope.launch {
             if (motionReduced) {
-                sxAnim.snapTo(targetSx)
+                sxAnim.snapTo(1f)
             } else {
-                val spec = if (isPressed) {
-                    RavenMotion.pressScaleSpring
-                } else {
-                    spring(dampingRatio = 0.72f, stiffness = 460f, visibilityThreshold = 0.0004f)
-                }
+                val spec = if (isPressed) RavenMotion.pressScaleSpring else spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 460f,
+                    visibilityThreshold = 0.0004f,
+                )
                 sxAnim.animateTo(targetSx, spec, initialVelocity = previousVelocity)
             }
         }
@@ -403,7 +406,7 @@ private class RavenSquashPressNode(
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
             placeable.placeWithLayer(0, 0) {
-                val stretch = sxAnim.value
+                val stretch = if (currentValueOf(LocalMotionReduced)) 1f else sxAnim.value
                 scaleX = stretch
                 scaleY = 1f / stretch
             }
@@ -477,7 +480,7 @@ fun RavenPopBadge(
                 scaleX = s
                 scaleY = s
             }
-            .defaultMinSize(minWidth = 18.dp, minHeight = 16.dp)
+            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
             .clip(CircleShape)
             .background(resolvedContainer)
             .padding(horizontal = 5.dp, vertical = 1.dp),
@@ -485,11 +488,7 @@ fun RavenPopBadge(
     ) {
         Text(
             text = badgeText,
-            style = RavenTabularTextStyle.copy(
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                fontWeight = FontWeight.Bold,
-            ),
+            style = RavenTypography.labelSmall.tabular().copy(fontWeight = FontWeight.Bold),
             color = resolvedContent,
             maxLines = 1,
             softWrap = false,

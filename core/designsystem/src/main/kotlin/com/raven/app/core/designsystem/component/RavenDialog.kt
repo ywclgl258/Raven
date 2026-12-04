@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -51,6 +52,7 @@ fun RavenDialog(
     modifier: Modifier = Modifier,
     dismissOnScrimClick: Boolean = true,
     dismissOnBackPress: Boolean = true,
+    secure: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -70,7 +72,7 @@ fun RavenDialog(
         )
     }
 
-    RavenPanelDialog(onDismissRequest, dismissOnScrimClick, dismissOnBackPress) { focusModifier ->
+    RavenPanelDialog(onDismissRequest, dismissOnScrimClick, dismissOnBackPress, secure = secure) { focusModifier ->
         Surface(
             modifier = modifier
                 .width(dialogWidth)
@@ -108,6 +110,7 @@ internal fun RavenPanelDialog(
     onDismissRequest: () -> Unit,
     dismissOnScrimClick: Boolean,
     dismissOnBackPress: Boolean,
+    secure: Boolean = false,
     content: @Composable (Modifier) -> Unit,
 ) {
     Dialog(
@@ -116,8 +119,10 @@ internal fun RavenPanelDialog(
             usePlatformDefaultWidth = false,
             dismissOnClickOutside = dismissOnScrimClick,
             dismissOnBackPress = dismissOnBackPress,
+            securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
         ),
     ) {
+        RavenSecureWindowEffect(secure = secure)
         val focusRequester = remember { FocusRequester() }
         val feedback = LocalRavenFeedback.current
         LaunchedEffect(Unit) {

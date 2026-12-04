@@ -11,6 +11,7 @@ import com.raven.app.core.designsystem.component.clampWindowBlurRadiusPx
 import com.raven.app.core.designsystem.component.resolveAmbientGlowRenderMode
 import com.raven.app.core.designsystem.component.resolveSheetScrimAlpha
 import com.raven.app.core.designsystem.component.resolveWindowBlur
+import com.raven.app.core.designsystem.component.shouldRenderAmbientStardust
 import com.raven.app.core.designsystem.component.supportsCrossWindowBlur
 import com.raven.app.core.designsystem.motion.RAVEN_AGSL_MIN_SDK
 import com.raven.app.core.designsystem.motion.RAVEN_BORDER_SWEEP_MAX_ALPHA
@@ -177,7 +178,7 @@ class RavenAgslAndBlurTest {
             ),
         )
         assertEquals(
-            RavenAmbientGlowRenderMode.RADIAL_GRADIENT_FALLBACK,
+            RavenAmbientGlowRenderMode.NONE,
             resolveAmbientGlowRenderMode(
                 breathingGlow = true,
                 glowAlpha = 0.14f,
@@ -185,6 +186,18 @@ class RavenAgslAndBlurTest {
                 reduceTransparency = true,
             ),
         )
+        assertEquals(
+            RavenAmbientGlowRenderMode.NONE,
+            resolveAmbientGlowRenderMode(
+                breathingGlow = true,
+                glowAlpha = 0.14f,
+                sdkInt = 32,
+                reduceTransparency = true,
+            ),
+        )
+        assertTrue(shouldRenderAmbientStardust(stardust = true, reduceTransparency = false))
+        assertFalse(shouldRenderAmbientStardust(stardust = true, reduceTransparency = true))
+        assertFalse(shouldRenderAmbientStardust(stardust = false, reduceTransparency = false))
     }
 
     @Test

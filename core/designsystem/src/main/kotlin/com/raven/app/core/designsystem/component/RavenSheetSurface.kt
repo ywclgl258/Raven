@@ -101,6 +101,7 @@ internal fun RavenCenteredSheet(
     detent: RavenSheetDetent,
     dismissOnScrimClick: Boolean,
     dismissOnBackPress: Boolean,
+    secure: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -123,7 +124,7 @@ internal fun RavenCenteredSheet(
         )
         RavenSheetDetent.Auto -> Modifier.heightIn(max = maxHeight)
     }
-    RavenPanelDialog(onDismissRequest, dismissOnScrimClick, dismissOnBackPress) { focusModifier ->
+    RavenPanelDialog(onDismissRequest, dismissOnScrimClick, dismissOnBackPress, secure = secure) { focusModifier ->
         Surface(
             modifier = modifier
                 .padding(horizontal = 24.dp, vertical = 20.dp)

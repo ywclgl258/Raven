@@ -8,17 +8,25 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,7 +34,61 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
+
+internal val RavenMinTouchTargetSize: Dp = 48.dp
+
+/**
+ * Protects standard Raven buttons against callers passing `< minHeight` size modifiers before
+ * [minimumInteractiveComponentSize] / [heightIn] can establish the touch target.
+ */
+internal fun Modifier.ravenButtonTouchGuard(
+    callerModifier: Modifier,
+    minHeight: Dp,
+): Modifier = this
+    .minimumInteractiveComponentSize()
+    .heightIn(min = minHeight)
+    .then(callerModifier)
+    .widthIn(max = RavenLayout.ButtonMaxWidth)
+    .heightIn(min = minHeight)
+
+/**
+ * Protects [RavenIconButton] against callers passing `< 48dp` `.size(...)` modifiers, guaranteeing
+ * `>= 48dp` interactive bounds while preserving external padding, layout weight, and larger sizes.
+ */
+internal fun Modifier.ravenIconButtonTouchGuard(
+    callerModifier: Modifier,
+): Modifier = this
+    .minimumInteractiveComponentSize()
+    .sizeIn(minWidth = RavenMinTouchTargetSize, minHeight = RavenMinTouchTargetSize)
+    .then(callerModifier)
+    .sizeIn(minWidth = RavenMinTouchTargetSize, minHeight = RavenMinTouchTargetSize)
+
+@Composable
+internal fun RavenIconButtonVisualSurface(
+    visualSize: Dp?,
+    shape: Shape,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (visualSize != null) {
+        Box(
+            modifier = Modifier
+                .size(visualSize)
+                .clip(shape)
+                .background(containerColor, shape)
+                .then(modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides contentColor, content = content)
+        }
+    } else {
+        CompositionLocalProvider(LocalContentColor provides contentColor, content = content)
+    }
+}
 
 private enum class ButtonIconState { Idle, Loading, Success, Failure, Hidden }
 

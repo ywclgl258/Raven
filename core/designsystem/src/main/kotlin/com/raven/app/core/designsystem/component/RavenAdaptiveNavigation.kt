@@ -1,5 +1,6 @@
 package com.raven.app.core.designsystem.component
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.captionBar
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationDrawerItemDefaults
@@ -18,9 +20,14 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItemCo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -74,10 +81,17 @@ internal fun RavenAdaptiveNavigation(
             navigationDrawerContentColor = colors.inkPrimary,
         ),
     ) {
+        val indicatorBorder = resolveNavActiveIndicatorBorderColor(colors, reduceTransparency)
         RavenTopDestination.entries.forEach { destination ->
             val selected = destination == currentDestination
             val badgeCount = badges[destination] ?: 0
-            val itemModifier = Modifier.testTag(destination.testTag)
+            val itemModifier = Modifier.ravenNavItemModifier(
+                destination = destination,
+                selected = selected,
+                interactive = interactive,
+                layoutType = layoutType,
+                indicatorBorder = indicatorBorder,
+            )
             item(
                 selected = selected,
                 onClick = {
@@ -86,10 +100,10 @@ internal fun RavenAdaptiveNavigation(
                         onDestinationSelected(destination)
                     }
                 },
-                modifier = if (interactive) itemModifier else itemModifier
-                    .focusProperties { canFocus = false }
-                    .semantics { hideFromAccessibility() },
-                icon = { RavenNavDestinationIcon(destination, selected) },
+                modifier = itemModifier,
+                icon = {
+                    RavenNavDestinationIcon(destination, selected, layoutType, indicatorBorder)
+                },
                 label = { RavenNavDestinationLabel(destination.label, selected) },
                 badge = if (badgeCount > 0) {
                     {
@@ -156,18 +170,68 @@ private fun RavenNavDestinationLabel(label: String, selected: Boolean) {
     )
 }
 
+internal fun resolveNavActiveIndicatorBorderColor(
+    colors: RavenExtendedColors,
+    reduceTransparency: Boolean,
+): Color = if (reduceTransparency) colors.crimson.copy(alpha = 0.45f) else Color.Transparent
+
+private fun Modifier.ravenNavItemModifier(
+    destination: RavenTopDestination,
+    selected: Boolean,
+    interactive: Boolean,
+    layoutType: NavigationSuiteType,
+    indicatorBorder: Color,
+): Modifier {
+    val base = this.testTag(destination.testTag).then(
+        if (selected && layoutType == NavigationSuiteType.NavigationDrawer && indicatorBorder != Color.Transparent) {
+            Modifier.border(1.dp, indicatorBorder, CircleShape)
+        } else {
+            Modifier
+        },
+    )
+    return if (interactive) {
+        base
+    } else {
+        base.focusProperties { canFocus = false }.semantics { hideFromAccessibility() }
+    }
+}
+
 @Composable
 private fun RavenNavDestinationIcon(
     destination: RavenTopDestination,
     selected: Boolean,
+    layoutType: NavigationSuiteType,
+    indicatorBorderColor: Color,
 ) {
     val (outline, active) = navigationGlyphs.getValue(destination)
+    val capsuleBorderModifier = if (
+        selected &&
+        indicatorBorderColor != Color.Transparent &&
+        layoutType != NavigationSuiteType.NavigationDrawer
+    ) {
+        val pillWidth = if (layoutType == NavigationSuiteType.NavigationBar) 64.dp else 56.dp
+        Modifier.drawBehind {
+            val w = pillWidth.toPx()
+            val h = 32.dp.toPx()
+            val strokePx = 1.dp.toPx()
+            drawRoundRect(
+                color = indicatorBorderColor,
+                topLeft = Offset((size.width - w) * 0.5f, (size.height - h) * 0.5f),
+                size = Size(w, h),
+                cornerRadius = CornerRadius(h * 0.5f, h * 0.5f),
+                style = Stroke(width = strokePx),
+            )
+        }
+    } else {
+        Modifier
+    }
     RavenMorphIcon(
         glyph = if (selected) active else outline,
         size = 24.dp,
         strokeWidth = 2.dp,
         springPreset = MorphSpringPreset.SNAPPY,
         contentDescription = null,
+        modifier = capsuleBorderModifier,
     )
 }
 

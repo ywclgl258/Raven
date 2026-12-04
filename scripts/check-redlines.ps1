@@ -52,12 +52,19 @@ $files = @(foreach ($module in [regex]::Matches($settings, '"(:[^"]+)"') | ForEa
     }
 })
 
-function Find-Calls($file, [string]$rule, [string]$names, [string]$arguments = '') {
+function Find-CallMatches($file, [string]$rule, [string]$names, [string]$arguments = '') {
     $aliases = [regex]::Matches($file.Code, "(?m)^\s*import\s+[\w.]+\.(?:$names)\s+as\s+(\w+)") |
         ForEach-Object { [regex]::Escape($_.Groups[1].Value) }
     $callNames = (@($names) + @($aliases)) -join '|'
     foreach ($match in [regex]::Matches($file.Code, "\b(?:$callNames)\s*\($arguments")) {
-        Write-Finding $file $rule $match.Index
+        $line = [regex]::Matches($file.Code.Substring(0, $match.Index), '\n').Count + 1
+        [pscustomobject]@{ Rule = $rule; Path = $file.Path; Line = $line }
+    }
+}
+
+function Find-Calls($file, [string]$rule, [string]$names, [string]$arguments = '') {
+    foreach ($hit in (Find-CallMatches $file $rule $names $arguments)) {
+        "$($hit.Rule): $($hit.Path):$($hit.Line)"
     }
 }
 
@@ -144,11 +151,44 @@ function Get-RegexConstants($file) {
     return ,$constants
 }
 
+$ravenButtonCallPattern = [regex]"\bRaven(?:Primary|Secondary|Text|Danger|Icon)Button\s*$arguments"
+$smallSizeArgPattern = [regex]'\.(?:size|height)\s*\(\s*(?<dp>\d+(?:\.\d+)?)\s*\.dp\s*\)'
+
+function Find-UndersizedRavenButtons($file) {
+    foreach ($match in $ravenButtonCallPattern.Matches($file.Code)) {
+        foreach ($sizeMatch in $smallSizeArgPattern.Matches($match.Value)) {
+            if ([double]$sizeMatch.Groups['dp'].Value -lt 48.0) {
+                $offset = $match.Index + $sizeMatch.Index
+                $line = [regex]::Matches($file.Code.Substring(0, $offset), '\n').Count + 1
+                [pscustomobject]@{ Rule = 'undersized-raven-button'; Path = $file.Path; Line = $line }
+            }
+        }
+    }
+}
+
+$cappedHits = [System.Collections.Generic.List[object]]::new()
+
 $findings = @(foreach ($file in $files) {
     if ($file.Module.StartsWith(':feature:') -or $file.Module -eq ':app') {
         Find-Calls $file 'hardcoded-color' 'Color' '\s*(?:color\s*=\s*)?0[xX][0-9a-fA-F]'
         Find-Calls $file 'bare-alert-dialog' 'AlertDialog'
         Find-Calls $file 'bare-m3-button' 'Button|OutlinedButton|TextButton'
+        foreach ($hit in (Find-CallMatches $file 'bare-m3-interactive' 'IconButton|FilledTonalButton|ElevatedButton|FloatingActionButton|FilterChip')) {
+            $cappedHits.Add($hit)
+        }
+        foreach ($hit in (Find-CallMatches $file 'bare-m3-surface' 'ModalBottomSheet|LinearProgressIndicator')) {
+            $cappedHits.Add($hit)
+        }
+        foreach ($hit in (Find-CallMatches $file 'bare-snackbar-host' 'SnackbarHost')) {
+            $cappedHits.Add($hit)
+        }
+        foreach ($match in [regex]::Matches($file.Code, '\bRavenColors\s*\.')) {
+            $line = [regex]::Matches($file.Code.Substring(0, $match.Index), '\n').Count + 1
+            $cappedHits.Add([pscustomobject]@{ Rule = 'static-raven-colors'; Path = $file.Path; Line = $line })
+        }
+        foreach ($hit in (Find-UndersizedRavenButtons $file)) {
+            $cappedHits.Add($hit)
+        }
     }
     foreach ($match in [regex]::Matches($file.Code, '\bThread\s*\.\s*sleep\s*\(')) {
         Write-Finding $file 'thread-sleep' $match.Index
@@ -207,22 +247,42 @@ $oversized = @(foreach ($file in $files) {
     }
     Find-OversizedComposables $file
 })
+$cappedGroups = @($cappedHits | Group-Object { "rule:$($_.Rule)::$($_.Path)" })
+
 if ($UpdateBaseline) {
-    $rows = @($oversized | Sort-Object Id | ForEach-Object {
-        '  ' + (ConvertTo-Json -Compress -InputObject ([ordered]@{ id = $_.Id; lines = $_.Lines }))
-    })
+    $rows = @(
+        @($oversized | Sort-Object Id | ForEach-Object {
+            '  ' + (ConvertTo-Json -Compress -InputObject ([ordered]@{ id = $_.Id; lines = $_.Lines }))
+        }) +
+        @($cappedGroups | Sort-Object Name | ForEach-Object {
+            '  ' + (ConvertTo-Json -Compress -InputObject ([ordered]@{ id = $_.Name; count = $_.Count }))
+        })
+    )
     $json = "[`n" + ($rows -join ",`n") + "`n]`n"
     [System.IO.File]::WriteAllText($baselinePath, $json, [System.Text.UTF8Encoding]::new($false))
 }
 
 $baseline = [System.Collections.Generic.Dictionary[string,int]]::new([System.StringComparer]::Ordinal)
+$ruleBaseline = [System.Collections.Generic.Dictionary[string,int]]::new([System.StringComparer]::Ordinal)
 foreach ($entry in (Get-Content -Raw -Encoding UTF8 -LiteralPath $baselinePath | ConvertFrom-Json)) {
-    $baseline.Add($entry.id, $entry.lines)
+    if ($null -ne $entry.PSObject.Properties['count']) {
+        $ruleBaseline.Add($entry.id, [int]$entry.count)
+    } else {
+        $baseline.Add($entry.id, [int]$entry.lines)
+    }
 }
 foreach ($entry in $oversized) {
     $ceiling = if ($baseline.ContainsKey($entry.Id)) { $baseline[$entry.Id] } else { $entry.Limit }
     if ($entry.Lines -gt $ceiling) {
         $findings += "oversized-source: $($entry.Location) $($entry.Id) has $($entry.Lines) lines (limit $ceiling)"
+    }
+}
+foreach ($group in $cappedGroups) {
+    $ceiling = if ($ruleBaseline.ContainsKey($group.Name)) { $ruleBaseline[$group.Name] } else { 0 }
+    if ($group.Count -gt $ceiling) {
+        $lines = ($group.Group | Sort-Object Line | ForEach-Object { $_.Line }) -join ','
+        $first = $group.Group[0]
+        $findings += "$($first.Rule): $($first.Path):$lines has $($group.Count) occurrences (ceiling $ceiling)"
     }
 }
 

@@ -55,7 +55,13 @@ fun Modifier.ravenFrostedSurface(
         .opticalBorder(colors, shape, spec, frosted, darkTheme, borderColor, borderWidth)
 }
 
-/** Draws the standalone background of a frosted surface. */
+/**
+ * Draws the standalone background of a frosted surface.
+ *
+ * [blurRadius] is retained for source compatibility and represents the nominal optical tier blur
+ * budget; pure multi-stop Compose gradients are used across API 24+ to avoid per-frame compositor
+ * blur jank (window-level RenderEffect blur is handled separately by `RavenWindowBlurEffect`).
+ */
 @Composable
 fun Modifier.ravenFrostedBackdropLayer(
     reduceTransparency: Boolean = LocalReduceTransparency.current,
@@ -70,7 +76,10 @@ fun Modifier.ravenFrostedBackdropLayer(
     darkTheme = LocalRavenDarkTheme.current,
 )
 
-/** Draws a separate frosted backdrop layer beneath [content]. */
+/**
+ * Draws a separate frosted backdrop layer beneath [content].
+ * [blurRadius] is forwarded to [ravenFrostedBackdropLayer] for API compatibility.
+ */
 @Composable
 fun RavenFrostedBox(
     modifier: Modifier = Modifier,
@@ -123,6 +132,42 @@ private fun Modifier.opticalBackground(
     )
 }
 
+@Immutable
+internal data class RavenOpticalBorderStops(
+    val top: Color,
+    val bottom: Color,
+)
+
+/**
+ * Resolves the optical border colors for frosted and opaque surfaces:
+ * - Default neutral [borderColor] (`colors.hairline`) uses the vertical specular rim gradient.
+ * - Any explicit semantic [borderColor] (such as `colors.crimson`) is preserved with a subtle
+ *   top highlight lift when frosted, rather than silently falling back to neutral white.
+ */
+internal fun resolveOpticalBorderStops(
+    colors: RavenExtendedColors,
+    spec: RavenMaterialSpec,
+    frosted: Boolean,
+    darkTheme: Boolean,
+    borderColor: Color,
+): RavenOpticalBorderStops? {
+    if (borderColor == Color.Transparent) return null
+    if (!frosted) return RavenOpticalBorderStops(top = borderColor, bottom = borderColor)
+
+    if (borderColor == colors.hairline) {
+        val rimColor = if (darkTheme) RavenColors.OpticalRim else colors.inkPrimary
+        return RavenOpticalBorderStops(
+            top = rimColor.copy(alpha = spec.rimTopAlpha),
+            bottom = rimColor.copy(alpha = spec.rimBottomAlpha),
+        )
+    }
+    val topAlpha = (borderColor.alpha + 0.14f).coerceAtMost(1f)
+    return RavenOpticalBorderStops(
+        top = borderColor.copy(alpha = topAlpha),
+        bottom = borderColor,
+    )
+}
+
 private fun Modifier.opticalBorder(
     colors: RavenExtendedColors,
     shape: Shape,
@@ -132,17 +177,17 @@ private fun Modifier.opticalBorder(
     borderColor: Color,
     borderWidth: Dp,
 ): Modifier {
-    if (borderWidth <= 0.dp || borderColor == Color.Transparent) return this
-    if (!frosted) return border(borderWidth, borderColor, shape)
-
-    val rimColor = if (darkTheme) RavenColors.OpticalRim else colors.inkPrimary
-    return border(
-        width = borderWidth,
-        brush = Brush.verticalGradient(
-            colors = listOf(rimColor.copy(alpha = spec.rimTopAlpha), rimColor.copy(alpha = spec.rimBottomAlpha)),
-        ),
-        shape = shape,
-    )
+    if (borderWidth <= 0.dp) return this
+    val stops = resolveOpticalBorderStops(colors, spec, frosted, darkTheme, borderColor) ?: return this
+    return if (stops.top == stops.bottom) {
+        border(borderWidth, stops.top, shape)
+    } else {
+        border(
+            width = borderWidth,
+            brush = Brush.verticalGradient(colors = listOf(stops.top, stops.bottom)),
+            shape = shape,
+        )
+    }
 }
 
 /** Low-saturation ambient artwork glow with a capped opacity. */

@@ -6,8 +6,8 @@ internal object RavenTopNavigationGlyphs {
     val HomeActive = home("home_active", filled = true)
     val ExploreOutline = compass("explore_outline", filled = false)
     val ExploreActive = compass("explore_active", filled = true)
-    val SearchOutline = search("search_outline", lensRadius = 6.15f)
-    val SearchActive = search("search_active", lensRadius = 6.65f)
+    val SearchOutline = search("search_outline", lensRadius = 6.15f, filled = false)
+    val SearchActive = search("search_active", lensRadius = 6.65f, filled = true)
     val LibraryOutline = nest("library_outline", lowerArcY = 20f, filled = false)
     val LibraryActive = nest("library_active", lowerArcY = 20.5f, filled = true)
     val ProfileOutline = profile("profile_outline", filled = false)
@@ -51,10 +51,10 @@ internal object RavenTopNavigationGlyphs {
         ),
     )
 
-    private fun search(id: String, lensRadius: Float): RavenMorphGlyph = RavenMorphGlyph(
+    private fun search(id: String, lensRadius: Float, filled: Boolean): RavenMorphGlyph = RavenMorphGlyph(
         id = id,
         strokes = listOf(
-            MorphStroke.circle(10.5f, 10.5f, lensRadius, fill = false),
+            MorphStroke.circle(10.5f, 10.5f, lensRadius, fill = filled),
             MorphStroke.build(closed = false, fill = false) {
                 moveTo(15.4f, 15.4f)
                 quadTo(18.6f, 17.6f, 20.5f, 20.6f)

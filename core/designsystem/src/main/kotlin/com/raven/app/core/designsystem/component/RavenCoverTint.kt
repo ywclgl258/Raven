@@ -23,16 +23,37 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Samples a visible cover for the ambient layer. A missing sample leaves fallback policy to the caller. */
-@Composable
-fun rememberRavenCoverTint(coverUrl: String, siteId: SiteId, enabled: Boolean = true): Color? {
-    if (!enabled || coverUrl.isBlank() || LocalReduceTransparency.current || LocalSafeCoverMode.current) return null
+internal fun resolveRetainedCoverTint(
+    active: Boolean,
+    coverUrl: String,
+    cachedTint: Color?,
+): Color? = if (active && coverUrl.isNotBlank()) cachedTint else null
 
+/**
+ * Samples a visible cover for the ambient layer. Within the same [scopeKey] and [siteId], switching
+ * between non-blank [coverUrl] values retains the last valid sampled color until the new cover
+ * resolves so Hero carousels do not flash fallback crimson between pages.
+ */
+@Composable
+fun rememberRavenCoverTint(
+    coverUrl: String,
+    siteId: SiteId,
+    enabled: Boolean = true,
+    scopeKey: Any? = Unit,
+): Color? {
+    val active = enabled && !LocalReduceTransparency.current && !LocalSafeCoverMode.current
     val platformContext = LocalPlatformContext.current
     val imageDecorator = LocalRavenImageRequestDecorator.current
     val fallback = LocalRavenColors.current.crimson
-    var tint by remember(coverUrl, siteId, platformContext, imageDecorator, fallback) { mutableStateOf<Color?>(null) }
-    LaunchedEffect(coverUrl, siteId, platformContext, imageDecorator, fallback) {
+    var tint by remember(scopeKey, siteId, platformContext, imageDecorator, fallback) {
+        mutableStateOf<Color?>(null)
+    }
+
+    LaunchedEffect(active, coverUrl, siteId, scopeKey, platformContext, imageDecorator, fallback) {
+        if (!active || coverUrl.isBlank()) {
+            tint = null
+            return@LaunchedEffect
+        }
         tint = try {
             val request = imageDecorator(
                 ImageRequest.Builder(platformContext)
@@ -54,5 +75,5 @@ fun rememberRavenCoverTint(coverUrl: String, siteId: SiteId, enabled: Boolean = 
             null
         }
     }
-    return tint
+    return resolveRetainedCoverTint(active = active, coverUrl = coverUrl, cachedTint = tint)
 }

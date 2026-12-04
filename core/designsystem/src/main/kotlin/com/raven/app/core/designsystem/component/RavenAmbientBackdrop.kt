@@ -39,9 +39,10 @@ enum class RavenAmbientGlowRenderMode {
 
 /**
  * Resolves the ambient glow rendering path across API levels and transparency settings:
- * - Disabled or zero alpha -> [RavenAmbientGlowRenderMode.NONE]
+ * - Disabled, zero alpha, or `reduceTransparency == true` -> [RavenAmbientGlowRenderMode.NONE]
+ *   (aligned with `ambientHeroGlow`)
  * - API 33+ and `!reduceTransparency` -> [RavenAmbientGlowRenderMode.AGSL_FLUID_SHADER]
- * - API < 33 or `reduceTransparency == true` -> [RavenAmbientGlowRenderMode.RADIAL_GRADIENT_FALLBACK]
+ * - API < 33 and `!reduceTransparency` -> [RavenAmbientGlowRenderMode.RADIAL_GRADIENT_FALLBACK]
  */
 fun resolveAmbientGlowRenderMode(
     breathingGlow: Boolean,
@@ -49,15 +50,21 @@ fun resolveAmbientGlowRenderMode(
     sdkInt: Int = Build.VERSION.SDK_INT,
     reduceTransparency: Boolean = false,
 ): RavenAmbientGlowRenderMode {
-    if (!breathingGlow || RavenMotion.clampAmbientGlowAlpha(glowAlpha) <= 0f) {
+    if (reduceTransparency || !breathingGlow || RavenMotion.clampAmbientGlowAlpha(glowAlpha) <= 0f) {
         return RavenAmbientGlowRenderMode.NONE
     }
-    return if (supportsAgslShaders(sdkInt = sdkInt, reduceTransparency = reduceTransparency)) {
+    return if (supportsAgslShaders(sdkInt = sdkInt, reduceTransparency = false)) {
         RavenAmbientGlowRenderMode.AGSL_FLUID_SHADER
     } else {
         RavenAmbientGlowRenderMode.RADIAL_GRADIENT_FALLBACK
     }
 }
+
+/** Resolves whether decorative stardust particles should render (disabled under reduced transparency). */
+internal fun shouldRenderAmbientStardust(
+    stardust: Boolean,
+    reduceTransparency: Boolean,
+): Boolean = stardust && !reduceTransparency
 
 /** Visual tuning for [RavenAmbientBackdrop]. Defaults stay inside the Dark Obsidian glow budget. */
 @Immutable
@@ -99,16 +106,17 @@ fun RavenAmbientBackdrop(
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
-    val time = rememberRavenAmbientTime(
-        enabled = style.stardust || style.breathingGlow,
-        targetFps = RAVEN_AMBIENT_MICRO_TARGET_FPS,
-    )
-    val resolvedGlow = if (glowColor == Color.Unspecified) colors.crimson else glowColor
+    val renderStardust = shouldRenderAmbientStardust(style.stardust, reduceTransparency)
     val glowRenderMode = resolveAmbientGlowRenderMode(
         breathingGlow = style.breathingGlow,
         glowAlpha = style.glowAlpha,
         reduceTransparency = reduceTransparency,
     )
+    val time = rememberRavenAmbientTime(
+        enabled = renderStardust || glowRenderMode != RavenAmbientGlowRenderMode.NONE,
+        targetFps = RAVEN_AMBIENT_MICRO_TARGET_FPS,
+    )
+    val resolvedGlow = if (glowColor == Color.Unspecified) colors.crimson else glowColor
     val fluidShader = remember(glowRenderMode, reduceTransparency) {
         if (glowRenderMode == RavenAmbientGlowRenderMode.AGSL_FLUID_SHADER) {
             createRavenFluidGlowShader(reduceTransparency = reduceTransparency)
@@ -117,8 +125,10 @@ fun RavenAmbientBackdrop(
         }
     }
 
-    Box(
-        modifier = modifier
+    val backdropModifier = if (reduceTransparency) {
+        modifier
+    } else {
+        modifier
             .graphicsLayer()
             .ravenAmbientBackdrop(
                 time = time,
@@ -127,8 +137,11 @@ fun RavenAmbientBackdrop(
                 accentColor = colors.crimson,
                 glowColor = resolvedGlow,
                 fluidShader = fluidShader,
-            ),
-    )
+                renderStardust = renderStardust,
+                glowRenderMode = glowRenderMode,
+            )
+    }
+    Box(modifier = backdropModifier)
 }
 
 private fun Modifier.ravenAmbientBackdrop(
@@ -138,20 +151,23 @@ private fun Modifier.ravenAmbientBackdrop(
     accentColor: Color,
     glowColor: Color,
     fluidShader: RavenFluidGlowShader?,
+    renderStardust: Boolean,
+    glowRenderMode: RavenAmbientGlowRenderMode,
 ): Modifier = drawWithCache {
     val widthDp = size.width / density
     val heightDp = size.height / density
-    val stars = if (style.stardust) {
+    val stars = if (renderStardust) {
         generateStardust(stardustCount(widthDp, heightDp, style.starDensity), style.seed)
     } else {
         emptyList()
     }
     val peakAlpha = RavenMotion.clampAmbientGlowAlpha(style.glowAlpha)
-    val useAgsl = fluidShader != null && style.breathingGlow && peakAlpha > 0f
+    val useAgsl = fluidShader != null && glowRenderMode == RavenAmbientGlowRenderMode.AGSL_FLUID_SHADER && peakAlpha > 0f
+    val useRadial = glowRenderMode == RavenAmbientGlowRenderMode.RADIAL_GRADIENT_FALLBACK && peakAlpha > 0f
 
     val glowCenterPx = Offset(size.width * style.glowCenter.x, size.height * style.glowCenter.y)
     val glowRadius = maxOf(size.width, size.height).coerceAtLeast(1f) * style.glowRadiusFraction.coerceIn(0.1f, 1.5f)
-    val glowBrush = if (!useAgsl && style.breathingGlow && peakAlpha > 0f) {
+    val glowBrush = if (useRadial) {
         Brush.radialGradient(
             colors = listOf(glowColor, glowColor.copy(alpha = 0.35f), Color.Transparent),
             center = glowCenterPx,
@@ -163,7 +179,7 @@ private fun Modifier.ravenAmbientBackdrop(
     // A faint neutral counter-glow lower in the frame adds depth without a second accent color.
     val counterCenter = Offset(size.width * (1f - style.glowCenter.x * 0.6f), size.height * 0.86f)
     val counterRadius = glowRadius * 0.7f
-    val counterBrush = if (!useAgsl && style.breathingGlow && peakAlpha > 0f) {
+    val counterBrush = if (useRadial) {
         Brush.radialGradient(
             colors = listOf(starColor.copy(alpha = 0.05f), Color.Transparent),
             center = counterCenter,
@@ -189,7 +205,7 @@ private fun Modifier.ravenAmbientBackdrop(
             )
             fluidShader.updateUniforms(uniforms)
             drawRect(brush = fluidShader.brush)
-        } else if (style.breathingGlow && peakAlpha > 0f && glowBrush != null && counterBrush != null) {
+        } else if (useRadial && glowBrush != null && counterBrush != null) {
             val wave = breathingWave(t)
             scale(scale = 1f + 0.05f * wave, pivot = glowCenterPx) {
                 drawCircle(
