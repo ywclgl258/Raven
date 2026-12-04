@@ -8,6 +8,10 @@ import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.pressBack
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isRoot
 
 internal fun ComposeTestRule.selectDownloadLayout(targetTag: String): SemanticsNodeInteraction {
     val layouts = hasTestTag("downloads_list") or hasTestTag("downloads_waterfall_grid")
@@ -24,4 +28,8 @@ internal fun ComposeTestRule.selectDownloadLayout(targetTag: String): SemanticsN
         onAllNodes(hasTestTag(targetTag)).fetchSemanticsNodes(atLeastOneRootRequired = false).size == 1 && target.isDisplayed()
     }
     return target
+}
+
+internal fun pressSystemBackOnDialog() {
+    onView(isRoot()).inRoot(isDialog()).perform(pressBack())
 }

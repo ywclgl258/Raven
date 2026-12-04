@@ -120,7 +120,7 @@ jobs:
                 ;;
             esac
             case "$file" in
-              core/database/*|core/media/*|core/designsystem/src/*|app/src/*|feature/*/src/*|release.properties)
+              core/database/*|core/media/*|core/designsystem/src/*|app/src/*|feature/*/src/*|release.properties|scripts/ci-device-suite.sh|.github/workflows/ci.yml)
                 db_or_smoke="true"
                 ;;
             esac
@@ -320,11 +320,9 @@ jobs:
       matrix:
         include:
           - suite: navigation
-            runner-filter: class
             core: database
             gpu: swiftshader
           - suite: runtime
-            runner-filter: notClass
             core: media
             gpu: software
 
@@ -377,8 +375,7 @@ jobs:
             adb shell settings put global anr_show_background 0
             adb shell settings put secure show_first_crash_dialog 0
             adb logcat -b events -v threadtime -s am_crash am_anr am_kill watchdog > "$RUNNER_TEMP/device-events.log" 2>&1 < /dev/null &
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.${{ matrix.runner-filter }}=com.raven.app.RavenSmokeAndroidTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=180000 --no-daemon --no-parallel --max-workers=1 -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
-            ./gradlew :core:${{ matrix.core }}:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=180000 --no-daemon --no-parallel --max-workers=1 -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
+            bash scripts/ci-device-suite.sh "${{ matrix.suite }}"
 
       - name: Check runner resources after a device failure
         if: failure()
@@ -397,3 +394,4 @@ jobs:
             app/build/reports/androidTests/
             core/database/build/reports/androidTests/
             core/media/build/reports/androidTests/
+            ${{ runner.temp }}/navigation-instrumentation/

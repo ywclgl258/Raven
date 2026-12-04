@@ -3,7 +3,6 @@ package com.raven.app
 import android.content.Context
 import android.os.Build
 import android.util.Log
-import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
@@ -15,7 +14,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.filters.SdkSuppress
-import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.security.PrivacyLockStore
@@ -88,7 +86,7 @@ class SettingsPinWindowsAndroidTest {
                 host.window.attributes.secure
             }
         }
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        pressSystemBackOnDialog()
         compose.waitUntil(10_000) {
             onMain { modal !in WindowInspector.getGlobalWindowViews() && host.window.attributes.secure == secure }
         }

@@ -98,7 +98,7 @@ class CompletedDownloadPlaybackAndroidTest {
             more.performTouchInput { click(Offset(right - 2.dp.toPx(), centerY)) }
             awaitTag("download_item_sheet").assertIsDisplayed()
             assertFalse(controller.state.value.isPlaying)
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            pressSystemBackOnDialog()
             compose.waitUntil(10_000) { !compose.onNodeWithTag("download_item_sheet").isDisplayed() }
             card.performTouchInput { click() }
             awaitTag(PlayerTestTags.PLAYER_DETAIL_PANE)
