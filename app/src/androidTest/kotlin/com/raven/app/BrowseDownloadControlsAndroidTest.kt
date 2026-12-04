@@ -96,10 +96,7 @@ class BrowseDownloadControlsAndroidTest {
             compose.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("离线下载")).performClick()
             awaitTag("downloads_screen")
             for (layout in listOf("downloads_list", "downloads_waterfall_grid")) {
-                if (!compose.onNodeWithTag(layout).isDisplayed()) {
-                    awaitTag("library_collection_layout_toggle").performClick()
-                }
-                val collection = awaitTag(layout)
+                val collection = compose.selectDownloadLayout(layout)
                 val cards = compose.onAllNodes(fixtureCard and hasAnyAncestor(hasTestTag(layout)))
                 compose.waitUntil(15_000) { cards.fetchSemanticsNodes().isNotEmpty() }
                 collection.performScrollToIndex(15)
@@ -128,10 +125,7 @@ class BrowseDownloadControlsAndroidTest {
             val firstTag = "download_card_${downloads[0].id}"
             val secondTag = "download_card_${downloads[1].id}"
             for (layout in listOf("downloads_list", "downloads_waterfall_grid")) {
-                if (!compose.onNodeWithTag(layout).isDisplayed()) {
-                    awaitTag("library_collection_layout_toggle").performClick()
-                }
-                val collection = awaitTag(layout)
+                val collection = compose.selectDownloadLayout(layout)
                 val firstCard = awaitTag(firstTag).assertHasClickAction()
                 val secondCard = awaitTag(secondTag)
                 val more = compose.onNode(hasAnyAncestor(hasTestTag(firstTag)) and hasContentDescription("更多选项"))

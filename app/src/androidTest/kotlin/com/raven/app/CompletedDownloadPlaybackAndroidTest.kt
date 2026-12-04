@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -81,9 +82,7 @@ class CompletedDownloadPlaybackAndroidTest {
             awaitTag("search_mode_cross")
             awaitTag("nav_library").performClick()
             awaitTag("downloads_screen")
-            if (!compose.onNodeWithTag("downloads_waterfall_grid").isDisplayed()) {
-                awaitTag("library_collection_layout_toggle").performClick()
-            }
+            compose.selectDownloadLayout("downloads_waterfall_grid")
             val card = awaitTag("download_card_${item.id}")
             val more = compose.onNode(hasAnyAncestor(hasTestTag("download_card_${item.id}")) and hasContentDescription("更多选项"))
             more.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
@@ -131,7 +130,10 @@ class CompletedDownloadPlaybackAndroidTest {
     }
 
     private fun awaitTag(tag: String) = compose.onNodeWithTag(tag).also { node ->
-        compose.waitUntil(15_000) { node.isDisplayed() }
+        val matches = compose.onAllNodesWithTag(tag)
+        compose.waitUntil(15_000) {
+            matches.fetchSemanticsNodes(atLeastOneRootRequired = false).size == 1 && node.isDisplayed()
+        }
     }
 
     private fun cacheVideo(key: String, caches: DownloadCaches) {
